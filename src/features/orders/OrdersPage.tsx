@@ -8,6 +8,7 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { env } from "@/lib/env";
+import { networkFailureProblem } from "@/lib/api/problem";
 import { getTenantSession } from "@/lib/auth/session";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -57,10 +58,16 @@ export default function OrdersPage() {
   const exportCsv = async () => {
     setExportErr(null);
     const token = getTenantSession()?.accessToken;
-    const res = await fetch(`${env.apiBaseUrl}/orders/export.csv`, {
-      headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      credentials: "include",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${env.apiBaseUrl}/orders/export.csv`, {
+        headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        credentials: "include",
+      });
+    } catch {
+      setExportErr(problemMessage(networkFailureProblem()));
+      return;
+    }
     if (!res.ok) {
       setExportErr(res.status === 400 ? "Too many orders to download at once. Choose a smaller time period." : "Could not download the file.");
       return;

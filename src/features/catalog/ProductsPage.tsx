@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { env } from "@/lib/env";
+import { networkFailureProblem } from "@/lib/api/problem";
 import { getTenantSession } from "@/lib/auth/session";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -43,10 +44,16 @@ export default function ProductsPage() {
 
   const exportCsv = async () => {
     const token = getTenantSession()?.accessToken;
-    const res = await fetch(`${env.apiBaseUrl}/catalog/export.csv`, {
-      headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      credentials: "include",
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${env.apiBaseUrl}/catalog/export.csv`, {
+        headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        credentials: "include",
+      });
+    } catch {
+      setErr(problemMessage(networkFailureProblem()));
+      return;
+    }
     if (!res.ok) {
       setErr("Could not download the file.");
       return;

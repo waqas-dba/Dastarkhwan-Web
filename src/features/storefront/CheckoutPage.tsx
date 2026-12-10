@@ -147,7 +147,13 @@ function CheckoutForm({
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
   const taxRate = profile.taxRatePercent ?? 0;
   const taxEstimate = Math.round(subtotal * (taxRate / 100) * 100) / 100;
-  const estimatedTotal = Math.round((subtotal + deliveryFee + taxEstimate) * 100) / 100;
+  // Service charge applies to every order type server-side; omitting it
+  // here made every placement from a service-charging shop fail with
+  // orders.price_changed (live-found 2026-12-10).
+  const serviceRate = profile.serviceChargeRatePercent ?? 0;
+  const serviceEstimate = Math.round(subtotal * (serviceRate / 100) * 100) / 100;
+  const estimatedTotal =
+    Math.round((subtotal + deliveryFee + taxEstimate + serviceEstimate) * 100) / 100;
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
@@ -511,6 +517,14 @@ function CheckoutForm({
             <div className="flex justify-between">
               <dt className="text-muted">Delivery fee</dt>
               <dd>{deliveryFee === 0 ? "Free" : pkr(deliveryFee)}</dd>
+            </div>
+          ) : null}
+          {serviceRate > 0 ? (
+            <div className="flex justify-between">
+              <dt className="text-muted">
+                {"Service charge"} ({serviceRate}%)
+              </dt>
+              <dd>{pkr(serviceEstimate)}</dd>
             </div>
           ) : null}
           {taxRate > 0 ? (

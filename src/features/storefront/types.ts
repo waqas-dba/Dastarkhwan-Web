@@ -65,6 +65,9 @@ export interface StoreProfile {
   digitalMenuEnabled: boolean;
   branches: PublicBranch[];
   taxRatePercent?: number | null;
+  /** Service-charge rate Orders applies to every order type; projected
+   *  on the tax precedent so checkout can estimate the real total. */
+  serviceChargeRatePercent?: number | null;
   /** Published storefront theme config (Phase 8), or null/absent for the
    *  standard look. Read defensively via sanitizeConfig before use. */
   theme?: StorefrontConfig | null;

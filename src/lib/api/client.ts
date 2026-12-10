@@ -1,5 +1,5 @@
 import { env } from "../env";
-import { ApiProblem, parseProblem } from "./problem";
+import { networkFailureProblem, parseProblem } from "./problem";
 import { getPlatformToken, getTenantSession, setTenantSession } from "../auth/session";
 
 export type AuthKind = "none" | "tenant" | "platform";
@@ -85,7 +85,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       credentials: "include",
     });
   } catch {
-    throw new ApiProblem(0, "network.offline", "No internet connection. Check your connection and try again.");
+    throw networkFailureProblem();
   }
 
   if (res.status === 401 && auth === "tenant" && !noRefreshRetry) {

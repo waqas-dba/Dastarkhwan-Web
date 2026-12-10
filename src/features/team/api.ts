@@ -43,7 +43,7 @@ export const teamApi = {
     apiRequest(`/access/roles/${id}/permissions`, { method: "PUT", body: { permissions } }),
   deleteRole: (id: string) => apiRequest(`/access/roles/${id}`, { method: "DELETE" }),
   permissions: () => apiRequest<PermissionDto[]>("/access/permissions"),
-  userRoles: (userId: string) => apiRequest<{ roleIds?: string[]; roles?: RoleDto[] }>(`/access/users/${userId}/roles`),
+  userRoles: (userId: string) => apiRequest<RoleDto[]>(`/access/users/${userId}/roles`),
   setUserRoles: (userId: string, roleIds: string[]) =>
     apiRequest(`/access/users/${userId}/roles`, { method: "PUT", body: setUserRolesPayload(roleIds) }),
   accessAudit: () => apiRequest("/access/audit?page=1&pageSize=50").then(toPage),

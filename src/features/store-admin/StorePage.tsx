@@ -318,7 +318,7 @@ export default function StorePage() {
           ) : null}
         </div>
         <p className="mt-2 text-sm">
-          <Link className="font-semibold text-brand" to="/app/branches">
+          <Link className="font-semibold text-brand" to="/app/store/branches">
             Go to branches to print QR codes
           </Link>
           {" · "}

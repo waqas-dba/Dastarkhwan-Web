@@ -82,7 +82,7 @@ export default function BranchesPage() {
             const status = enumName(b.status, BRANCH_STATUS);
             return (
               <li key={b.id} className="rounded-xl border border-line bg-surface p-4">
-                <Link to={`/app/branches/${b.id}`} className="block">
+                <Link to={`/app/store/branches/${b.id}`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-lg font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}

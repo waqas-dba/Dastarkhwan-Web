@@ -112,7 +112,7 @@ export default function OnboardingPage() {
   // Prefill each step's fields from the saved records, once, so going Back
   // (or returning later) shows what is already saved instead of blank boxes
   // that invite a conflicting re-create.
-  const prefilled = useRef({ business: false, store: false, contacts: false, branch: false });
+  const prefilled = useRef({ business: false, store: false, contacts: false, branch: false, hours: false });
   useEffect(() => {
     if (!prefilled.current.business && existingBusiness) {
       prefilled.current.business = true;
@@ -145,7 +145,31 @@ export default function OnboardingPage() {
       setDistrict(a.district ?? "");
       setProvince(a.province ?? "");
       setStreet(a.street ?? "");
+      // Channels too: without this, re-entering step 6 showed the defaults
+      // (takeaway only) and Save silently turned saved channels off.
+      setChannels({
+        takeaway: branch.takeawayEnabled,
+        delivery: branch.deliveryEnabled,
+        dineIn: branch.dineInEnabled,
+        whatsApp: branch.whatsAppOrderingEnabled,
+      });
     }
+  }, [branch]);
+  // Hours likewise: show the saved first interval, not the 09:00–23:00
+  // defaults, so Back → Save cannot silently overwrite real hours.
+  useEffect(() => {
+    if (prefilled.current.hours || !branch) return;
+    prefilled.current.hours = true;
+    void storeApi
+      .getHours(branch.id)
+      .then((h) => {
+        const first = h.weekly.find((d) => d.intervals.length > 0)?.intervals[0];
+        if (first) {
+          setOpenTime(first.opensAt.slice(0, 5));
+          setCloseTime(first.closesAt.slice(0, 5));
+        }
+      })
+      .catch(() => undefined);
   }, [branch]);
 
   useEffect(() => {

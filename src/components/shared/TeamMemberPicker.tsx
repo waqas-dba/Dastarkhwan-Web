@@ -1,14 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { Input, Select } from "@/components/ui/input";
-import { useCurrentTenant } from "@/lib/auth/useSession";
+import { Select } from "@/components/ui/input";
+import { useCurrentTenant, useTenantSession } from "@/lib/auth/useSession";
 import { teamApi } from "@/features/team/api";
 
 /**
  * Pick a team member by name from the team list (GET /tenants/{id}/members)
  * instead of typing a raw user ID. The member list carries user IDs only,
  * so options show the ID — the same identifier the Team page shows.
- * Graceful fallback: if the team list cannot load (or there is no tenant
- * context), a plain ID box is shown so the action is never blocked.
+ * The signed-in person is always offered as "Me" — a waiter opening a
+ * table assigns themselves, and waiters cannot read the member list
+ * (403, verified live 2026-12-10), so without this they faced a raw
+ * account-number box for their own name. When the list cannot load,
+ * the picker still offers nobody + Me instead of blocking the action.
  */
 export function TeamMemberPicker({
   id,
@@ -26,43 +29,39 @@ export function TeamMemberPicker({
   disabled?: boolean;
 }) {
   const tenant = useCurrentTenant();
+  const { user } = useTenantSession();
   const tenantId = tenant?.tenantId ?? "";
   const members = useQuery({
     queryKey: ["tenants", tenantId, "members"],
     queryFn: () => teamApi.members(tenantId),
     enabled: !!tenantId,
+    retry: false,
   });
 
-  if (!tenantId || members.isError) {
-    return (
-      <Input
-        id={id}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Team member ID"
-      />
-    );
-  }
-  if (members.isLoading) {
+  if (members.isLoading && tenantId) {
     return (
       <Select id={id} disabled value="">
         <option value="">Loading your team…</option>
       </Select>
     );
   }
-  const items = members.data?.items ?? [];
-  const known = items.some((m) => m.userId === value);
+  const items = members.isError ? [] : (members.data?.items ?? []);
+  const known = items.some((m) => m.userId === value) || value === user?.id;
   return (
     <Select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       <option value="">{nobodyLabel}</option>
+      {user ? (
+        <option value={user.id}>Me{user.displayName ? ` (${user.displayName})` : ""}</option>
+      ) : null}
       {value && !known ? <option value={value}>{value} (current)</option> : null}
-      {items.map((m) => (
-        <option key={m.userId} value={m.userId}>
-          {m.userId}
-          {m.isOwner ? " — owner" : ""}
-        </option>
-      ))}
+      {items
+        .filter((m) => m.userId !== user?.id)
+        .map((m) => (
+          <option key={m.userId} value={m.userId}>
+            {m.userId}
+            {m.isOwner ? " — owner" : ""}
+          </option>
+        ))}
     </Select>
   );
 }

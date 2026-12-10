@@ -24,12 +24,19 @@ export function personLabel(userId: string): string {
   return `Person ${userId.replace(/-/g, "").slice(0, 8)}`;
 }
 
-/** Role ids from GET /access/users/{id}/roles, whichever shape it sends. */
-export function roleIdsFromResponse(data: {
-  roleIds?: string[];
-  roles?: { id: string }[];
-} | null | undefined): string[] {
+/** Role ids from GET /access/users/{id}/roles. Backend truth (verified
+ *  live 2026-12-10): it returns a BARE ARRAY of role DTOs — the object
+ *  shapes below never arrive, and reading only them left every person
+ *  showing "No job yet" after a successful assignment. */
+export function roleIdsFromResponse(
+  data:
+    | { id: string }[]
+    | { roleIds?: string[]; roles?: { id: string }[] }
+    | null
+    | undefined,
+): string[] {
   if (!data) return [];
+  if (Array.isArray(data)) return [...new Set(data.map((r) => r.id))];
   if (data.roleIds) return [...new Set(data.roleIds)];
   return [...new Set((data.roles ?? []).map((r) => r.id))];
 }

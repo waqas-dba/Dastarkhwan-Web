@@ -60,7 +60,7 @@ export function Field({
  *  error codes first; this is the shared fallback. Raw exceptions never render. */
 export function problemMessage(err: unknown): string {
   if (err instanceof ApiProblem) {
-    if (err.code === "network.offline") return err.detail;
+    if (err.code.startsWith("network.")) return err.detail;
     return err.detail || "Something went wrong. Please try again.";
   }
   return "Something went wrong. Please try again.";

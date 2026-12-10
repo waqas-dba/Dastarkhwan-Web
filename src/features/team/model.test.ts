@@ -35,6 +35,10 @@ describe("role assignment payload shaping", () => {
   it("reads roleIds shape", () => {
     expect(roleIdsFromResponse({ roleIds: ["a", "b", "a"] })).toEqual(["a", "b"]);
   });
+  it("reads the bare-array shape the backend actually sends", () => {
+    expect(roleIdsFromResponse([{ id: "a" }, { id: "b" }, { id: "a" }])).toEqual(["a", "b"]);
+    expect(roleIdsFromResponse([])).toEqual([]);
+  });
   it("reads roles shape", () => {
     expect(roleIdsFromResponse({ roles: [{ id: "a" }, { id: "b" }] })).toEqual(["a", "b"]);
   });

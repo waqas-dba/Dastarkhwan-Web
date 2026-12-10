@@ -18,7 +18,7 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 const TABS = ["Basics", "Address & place", "Opening hours", "Ways to order", "Delivery & payment", "Tables", "QR codes"] as const;
 
 export default function BranchDetailPage() {
-  const { id = "" } = useParams();
+  const { branchId: id = "" } = useParams();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canManage = can("store.manage");
@@ -51,7 +51,7 @@ export default function BranchDetailPage() {
 
   return (
     <div>
-      <Link to="/app/branches" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
       </Link>
       <PageHeader

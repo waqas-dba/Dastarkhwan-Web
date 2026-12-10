@@ -103,7 +103,13 @@ export interface TenantAuditEntry {
 const base = "/subscription";
 
 export const subscriptionApi = {
-  plans: () => apiRequest<PlanDto[]>(`${base}/plans`, { auth: "none" }),
+  // GET /subscription/plans answers a PAGE ({items:[...]}), not a bare
+  // array — reading it as PlanDto[] crashed /pricing with
+  // "(plans.data ?? []).map is not a function" (live-found 2026-12-10).
+  plans: (): Promise<PlanDto[]> =>
+    apiRequest(`${base}/plans?page=1&pageSize=50`, { auth: "none" }).then(
+      (raw) => toPage<PlanDto>(raw).items,
+    ),
   current: () => apiRequest<CurrentSubscription>(`${base}/current`),
   invoices: (): Promise<Page<InvoiceDto>> => apiRequest(`${base}/invoices?page=1&pageSize=50`).then(toPage<InvoiceDto>),
   invoice: (id: string) => apiRequest<InvoiceDto>(`${base}/invoices/${id}`),

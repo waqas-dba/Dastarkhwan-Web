@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
+import { networkFailureProblem } from "@/lib/api/problem";
 import { env } from "@/lib/env";
 import { getTenantSession } from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
@@ -231,14 +232,19 @@ export const storeApi = {
 export async function downloadQrPng(kind: "store" | "branch", branchId?: string): Promise<void> {
   const path = kind === "store" ? `${base}/qr/image` : `${base}/branches/${branchId}/qr/image`;
   const token = getTenantSession()?.accessToken;
-  const res = await fetch(`${env.apiBaseUrl}${path}`, {
+  let res: Response;
+  try {
+    res = await fetch(`${env.apiBaseUrl}${path}`, {
     method: "POST",
     headers: {
       "X-Requested-With": "DastarkhwanWeb",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     credentials: "include",
-  });
+    });
+  } catch {
+    throw networkFailureProblem();
+  }
   if (!res.ok) throw new Error("Could not download the QR picture.");
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -309,13 +315,18 @@ export const tenantApi = {
  *  QR PNG download — a plain link could not carry the bearer token. */
 export async function downloadCsv(path: string, filename: string): Promise<void> {
   const token = getTenantSession()?.accessToken;
-  const res = await fetch(`${env.apiBaseUrl}${path}`, {
+  let res: Response;
+  try {
+    res = await fetch(`${env.apiBaseUrl}${path}`, {
     headers: {
       "X-Requested-With": "DastarkhwanWeb",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     credentials: "include",
-  });
+    });
+  } catch {
+    throw networkFailureProblem();
+  }
   if (!res.ok) throw new Error("The download did not work. Please try again.");
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
