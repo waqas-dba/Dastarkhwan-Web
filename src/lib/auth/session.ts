@@ -39,6 +39,27 @@ export function getTenantSession(): TenantSession | null {
   return tenantSession;
 }
 
+/** The tenant_id claim carried by the in-memory access token, or null when
+ *  the session is not scoped to a business yet. Sign-in and silent refresh
+ *  issue UNSCOPED tokens by design; the workspace bootstrap (TenantShell)
+ *  reads this only to decide whether it must switch into the user's
+ *  business. UX bookkeeping only — the server re-checks membership and
+ *  permissions on every call, never this value. */
+export function getSessionTenantId(): string | null {
+  const token = tenantSession?.accessToken;
+  if (!token) return null;
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const claims = JSON.parse(
+      atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as { tenant_id?: unknown };
+    return typeof claims.tenant_id === "string" && claims.tenant_id ? claims.tenant_id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function setTenantSession(session: TenantSession | null): void {
   tenantSession = session;
   emit();

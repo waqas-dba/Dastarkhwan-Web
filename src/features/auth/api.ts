@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import { setTenantSession, type SessionUser } from "@/lib/auth/session";
+import { getTenantSession, setTenantSession, type SessionUser } from "@/lib/auth/session";
 
 export interface LoginResponse {
   accessToken: string;
@@ -10,11 +10,16 @@ export interface LoginResponse {
 }
 
 function adoptSession(res: LoginResponse): LoginResponse {
-  setTenantSession({
-    accessToken: res.accessToken,
-    accessTokenExpiresAt: res.accessTokenExpiresAt,
-    user: res.user,
-  });
+  // switch-tenant answers with a bare token (no user object): keep the
+  // signed-in user rather than wiping the session's identity.
+  const user = res.user ?? getTenantSession()?.user;
+  if (user) {
+    setTenantSession({
+      accessToken: res.accessToken,
+      accessTokenExpiresAt: res.accessTokenExpiresAt,
+      user,
+    });
+  }
   return res;
 }
 

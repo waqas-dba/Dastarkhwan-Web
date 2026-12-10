@@ -7,6 +7,7 @@ import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
+import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
@@ -53,6 +54,15 @@ export default function DashboardPage() {
     enabled: can("subscription.view"),
   });
   const onboardingIncomplete = store.isError || (store.data && !store.data.slug);
+  // A brand-new user has no tenant yet, and a tenant who finished step 1 has
+  // no store yet: GET /store answers access.scope_required / store.not_found
+  // for those NORMAL pre-setup states. They must render as "not set up yet"
+  // (the setup card above already offers Continue setup), never as a raw
+  // server error on the dashboard.
+  const storeNotSetUp =
+    store.isError &&
+    store.error instanceof ApiProblem &&
+    (store.error.code === "access.scope_required" || store.error.code === "store.not_found");
 
   if (store.isLoading && !access) return <SkeletonPage />;
 
@@ -100,7 +110,12 @@ export default function DashboardPage() {
         ) : null}
         <div className="rounded-xl border border-line bg-surface p-5">
           <StoreIcon className="mb-2 h-7 w-7 text-brand" aria-hidden />
-          {store.isError ? (
+          {storeNotSetUp ? (
+            <>
+              <p className="text-lg font-bold">No shop yet</p>
+              <p className="text-muted">Finish setup to open your shop.</p>
+            </>
+          ) : store.isError ? (
             <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
           ) : (
             <>

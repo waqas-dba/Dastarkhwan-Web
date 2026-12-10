@@ -1,5 +1,6 @@
+import { useEffect, useRef } from "react";
 import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Bell,
@@ -20,9 +21,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getTenantSession } from "@/lib/auth/session";
-import { usePermissions } from "@/lib/auth/useSession";
-import { logout } from "@/features/auth/api";
+import { getSessionTenantId, getTenantSession } from "@/lib/auth/session";
+import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
 import { SkeletonPage } from "@/components/ui/misc";
 
@@ -143,7 +144,31 @@ const NAV: NavItem[] = [
 export function TenantShell() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { can, isLoading } = usePermissions();
+
+  // Session bootstrap: sign-in and silent refresh issue UNSCOPED tokens (no
+  // tenant claim) by design, and every workspace API needs a tenant scope —
+  // without this step a returning owner lands on a dashboard that can only
+  // say "no shop yet" and a navigation with no permissions, even though they
+  // have a business. Enter the default (else first) business automatically;
+  // the Settings "Switch business" action remains for changing it later.
+  const { isSignedIn } = useTenantSession();
+  const myTenants = useMyTenants();
+  const switchAttemptedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isSignedIn || getSessionTenantId()) return;
+    const tenants = myTenants.data;
+    if (!tenants || tenants.length === 0) return;
+    const target = tenants.find((x) => x.isDefault) ?? tenants[0];
+    if (!target?.tenantId || switchAttemptedFor.current === target.tenantId) return;
+    switchAttemptedFor.current = target.tenantId;
+    void switchTenant(target.tenantId)
+      .then(() => queryClient.invalidateQueries())
+      .catch(() => {
+        switchAttemptedFor.current = null;
+      });
+  }, [isSignedIn, myTenants.data, queryClient]);
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
