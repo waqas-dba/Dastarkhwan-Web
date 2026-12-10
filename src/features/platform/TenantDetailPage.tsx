@@ -277,7 +277,7 @@ export default function TenantDetailPage() {
                 ))}
               </Select>
             </Field>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               <Field label="Agreed price" htmlFor="td-price" optional>
                 <Input id="td-price" type="number" min="0" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
               </Field>

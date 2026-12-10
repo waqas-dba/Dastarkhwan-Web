@@ -145,7 +145,7 @@ export default function NewOrderPage() {
               ))}
             </Select>
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="How did it come?" htmlFor="noChannel">
               <Select id="noChannel" value={channel} onChange={(e) => setChannel(e.target.value)}>
                 <option value="1">At the counter / phone</option>
@@ -198,7 +198,7 @@ export default function NewOrderPage() {
 
           {can("orders.discount") ? (
             <div className="mt-4 rounded-lg bg-brand-soft/60 p-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Discount" htmlFor="noDiscType">
                   <Select id="noDiscType" value={discountType} onChange={(e) => setDiscountType(e.target.value)}>
                     <option value="0">No discount</option>

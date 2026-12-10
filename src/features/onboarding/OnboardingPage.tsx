@@ -266,7 +266,7 @@ export default function OnboardingPage() {
           <Field label="Branch name" htmlFor="obBranch">
             <Input id="obBranch" value={branchName} onChange={(e) => setBranchName(e.target.value)} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="City" htmlFor="obCity"><Input id="obCity" value={city} onChange={(e) => setCity(e.target.value)} /></Field>
             <Field label="District" htmlFor="obDistrict"><Input id="obDistrict" value={district} onChange={(e) => setDistrict(e.target.value)} /></Field>
             <Field label="Province / Region" htmlFor="obProvince"><Input id="obProvince" value={province} onChange={(e) => setProvince(e.target.value)} placeholder="e.g. Punjab, AJK" /></Field>
@@ -318,11 +318,11 @@ export default function OnboardingPage() {
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Opening hours</h1>
           <p className="mb-4 text-muted">When are you open? We will set the same hours for every day — you can change single days later in branch settings.</p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="You open at" htmlFor="obOpen"><Input id="obOpen" type="time" value={openTime} onChange={(e) => setOpenTime(e.target.value)} /></Field>
             <Field label="You close at" htmlFor="obClose"><Input id="obClose" type="time" value={closeTime} onChange={(e) => setCloseTime(e.target.value)} /></Field>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setStep(4)}>Back</Button>
             <Button variant="ghost" onClick={() => setStep(6)}>Skip for now</Button>
             <Button
@@ -354,7 +354,7 @@ export default function OnboardingPage() {
           <Switch checked={channels.delivery} onChange={(v) => setChannels((c) => ({ ...c, delivery: v }))} label="Delivery — you deliver" />
           <Switch checked={channels.dineIn} onChange={(v) => setChannels((c) => ({ ...c, dineIn: v }))} label="Dine-in — order at the table" />
           <Switch checked={channels.whatsApp} onChange={(v) => setChannels((c) => ({ ...c, whatsApp: v }))} label="WhatsApp — customers can message you" />
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setStep(5)}>Back</Button>
             <Button variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
             <Button
@@ -453,7 +453,7 @@ function FirstItemStep({
       <Field label="Price (Rs)" htmlFor="obPrice">
         <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => setItemPrice(e.target.value)} placeholder="e.g. 450" />
       </Field>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={onBack}>Back</Button>
         <Button variant="ghost" onClick={() => onDone(true)}>Skip for now</Button>
         <Button size="lg" className="flex-1" disabled={busy || !itemName.trim()} onClick={() => onDone(false)}>

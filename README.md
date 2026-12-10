@@ -24,8 +24,9 @@ npm run dev        # http://localhost:5173
 
 In dev, `/identity`, `/tenants`, `/access`, `/subscription`, `/store`,
 `/catalog`, `/orders`, `/onboarding`, `/s`, `/qr` and `/platform` are proxied
-to the API at `http://localhost:5000` (see `vite.config.ts`). Start the API
-first, or set `VITE_API_BASE_URL` (below) to a running API.
+to the API at `http://localhost:5001` (the API's HTTP listener — HTTPS is on
+5000; see `vite.config.ts`, override with `DEV_API_PROXY_TARGET`). Start the
+API first, or set `VITE_API_BASE_URL` (below) to a running API.
 
 ## Configuration
 

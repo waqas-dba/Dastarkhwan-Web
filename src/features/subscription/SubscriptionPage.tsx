@@ -209,7 +209,7 @@ export default function SubscriptionPage() {
                   ))}
                 </Select>
               </Field>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="How did you pay?" htmlFor="payMethod">
                   <Select id="payMethod" value={payForm.method} onChange={(e) => setPayForm((f) => ({ ...f, method: e.target.value }))}>
                     <option value="BankTransfer">Bank transfer</option>
