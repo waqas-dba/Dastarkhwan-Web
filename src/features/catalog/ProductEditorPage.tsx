@@ -9,6 +9,7 @@ import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/co
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
+import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import {
   catalogApi,
   publishAffectedMenus,
@@ -44,6 +45,8 @@ export default function ProductEditorPage() {
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const canManage = can("catalog.manage");
+  const plan = usePlanEntitlements();
+  const digitalMenu = plan.known ? plan.has("store.digital_menu") : null;
   const detail = useQuery({
     queryKey: ["catalog", "product-detail", id],
     queryFn: () => catalogApi.getProductDetail(id as string),
@@ -81,7 +84,7 @@ export default function ProductEditorPage() {
     await queryClient.invalidateQueries({ queryKey: ["catalog"] });
     await detail.refetch();
     const outcome = await publishAffectedMenus();
-    const note = `${okText} ${publishOutcomeNote(outcome)}`;
+    const note = `${okText} ${publishOutcomeNote(outcome, { digitalMenu })}`;
     if (outcome.failed.length > 0) {
       setErr(note);
       setMsg(null);
@@ -149,6 +152,15 @@ export default function ProductEditorPage() {
         <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
       </Link>
       <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Photo, name and price are enough. Everything else is under More options." />
+      {digitalMenu === false ? (
+        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          Your plan does not include the online menu, so customers cannot see your foods online yet. You can
+          still set everything up here.{" "}
+          <Link className="font-semibold underline" to="/app/subscription">
+            See plans
+          </Link>
+        </div>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <section className="mb-6 rounded-xl border border-line bg-surface p-5">
@@ -239,6 +251,7 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
             nameUrdu: target.nameUrdu ?? null,
             price: target.price,
             displayOrder: u.displayOrder,
+            concurrencyStamp: target.concurrencyStamp ?? null,
           });
       }
     }, "Size order changed.");
@@ -271,7 +284,7 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
                       }
                       if (parsed.value === 0 && !window.confirm(`${editName.trim()} will be free for customers. Is that right?`)) return;
                       void act(
-                        () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value, displayOrder: v.displayOrder }),
+                        () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value, displayOrder: v.displayOrder, concurrencyStamp: v.concurrencyStamp ?? null }),
                         `Size “${editName.trim()}” saved.`,
                       ).then(() => setEditingId(null));
                     }}
@@ -322,6 +335,10 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
               const parsed = parseMoney(price, { label: "size price" });
               if ("error" in parsed || parsed.value == null) {
                 setErr("error" in parsed ? parsed.error : "Write the size price.");
+                return;
+              }
+              if (variants.some((v) => v.name.trim().toLowerCase() === name.trim().toLowerCase())) {
+                setErr(`This food already has a size called “${name.trim()}”. Use a different name.`);
                 return;
               }
               if (parsed.value === 0 && !window.confirm(`${name.trim()} will be free for customers. Is that right?`)) return;
@@ -388,6 +405,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
             minSelections: target.minSelections,
             maxSelections: target.maxSelections,
             displayOrder: u.displayOrder,
+            concurrencyStamp: target.concurrencyStamp ?? null,
           });
       }
     }, "Group order changed.");
@@ -407,6 +425,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
             nameUrdu: target.nameUrdu ?? null,
             priceDelta: target.priceDelta,
             displayOrder: u.displayOrder,
+            concurrencyStamp: target.concurrencyStamp ?? null,
           });
       }
     }, "Choice order changed.");
@@ -425,7 +444,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
               <span className="font-semibold">
                 {g.name}{" "}
                 <span className="text-sm font-normal text-muted">
-                  {g.isRequired ? "· customer must choose" : "· optional"} · pick {g.minSelections}–{g.maxSelections}
+                  {g.isRequired || g.minSelections > 0 ? "· customer must choose" : "· optional"} · pick {g.minSelections}–{g.maxSelections}
                   {!g.isActive ? " · off" : ""}
                 </span>
               </span>
@@ -486,6 +505,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                           minSelections: min,
                           maxSelections: max,
                           displayOrder: g.displayOrder,
+                          concurrencyStamp: g.concurrencyStamp ?? null,
                         }),
                       `Group “${groupDraft.name.trim()}” saved.`,
                     ).then(() => setEditingGroupId(null));
@@ -522,6 +542,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                                   nameUrdu: m.nameUrdu ?? null,
                                   priceDelta: parsed.value ?? 0,
                                   displayOrder: m.displayOrder,
+                                  concurrencyStamp: m.concurrencyStamp ?? null,
                                 }),
                               `Choice “${modDraft.name.trim()}” saved.`,
                             ).then(() => setEditingModId(null));
@@ -591,6 +612,10 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                       return;
                     }
                     const choiceName = (modInputs[g.id]?.name ?? "").trim();
+                    if (g.modifiers.some((m) => m.name.trim().toLowerCase() === choiceName.toLowerCase())) {
+                      setErr(`“${g.name}” already has a choice called “${choiceName}”. Use a different name.`);
+                      return;
+                    }
                     void act(
                       () =>
                         catalogApi.createModifier(productId, g.id, {
@@ -622,7 +647,11 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                 checked={gRequired}
                 onChange={(v) => {
                   setGRequired(v);
+                  // Backend: must-choose needs fewest >= 1; optional with
+                  // fewest >= 1 still forces a pick, so turning must-choose
+                  // off resets fewest to 0 (owner can raise it again).
                   if (v && gMin === "0") setGMin("1");
+                  if (!v) setGMin("0");
                 }}
                 label="Customer must choose"
               />
@@ -630,7 +659,11 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
             <Button
               disabled={!gName.trim()}
               onClick={() => {
-                const min = parseCount(gRequired ? gMin : "0", "Fewest choices");
+                if (groups.some((g) => g.name.trim().toLowerCase() === gName.trim().toLowerCase())) {
+                  setErr(`This food already has a group called “${gName.trim()}”. Use a different name.`);
+                  return;
+                }
+                const min = parseCount(gMin, "Fewest choices");
                 const max = parseCount(gMax, "Most choices");
                 if (min == null || max == null) return;
                 if (max < 1 || min > max || (gRequired && min < 1)) {

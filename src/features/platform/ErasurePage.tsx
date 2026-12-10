@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { formatDateTime } from "@/lib/format";
 import { eraseTenantOrders } from "./api";
+import { isGuid } from "./platformAccess";
 import { Feedback, errText } from "./shared";
 
 /**
@@ -53,13 +54,15 @@ export default function ErasurePage() {
           subscription are not touched. This cannot be undone.
         </p>
         <form onSubmit={onSubmit}>
-          <Field label="Tenant ID" htmlFor="er-tenant" helper="Copy the exact tenant id from the Tenants page.">
+          <Field label="Tenant ID" htmlFor="er-tenant" helper="Copy the exact tenant id from the Tenants page."
+            error={tenantId.trim() && !isGuid(tenantId) ? "That is not a tenant id. Copy the exact id from the Tenants page." : undefined}>
             <Input id="er-tenant" value={tenantId} onChange={(e) => setTenantId(e.target.value)} required />
           </Field>
-          <Field label="Reason" htmlFor="er-reason" helper="Recorded with the erasure for the audit trail.">
-            <Textarea id="er-reason" value={reason} onChange={(e) => setReason(e.target.value)} required />
+          <Field label="Reason" htmlFor="er-reason" optional
+            helper="Strongly recommended: recorded with the erasure for the audit trail (first 500 characters kept).">
+            <Textarea id="er-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
           </Field>
-          <Button type="submit" variant="destructive" disabled={!tenantId.trim() || !reason.trim()}>
+          <Button type="submit" variant="destructive" disabled={!isGuid(tenantId)}>
             Continue to confirmation
           </Button>
         </form>

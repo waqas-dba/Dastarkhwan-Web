@@ -121,12 +121,12 @@ function PlanCard({ plan }: { plan: PlanDto }) {
       {buyable ? (
         <p className="mb-3">
           <span className="text-2xl font-bold">{formatPlanMoney(plan.monthlyPrice!, plan.currency)}</span> <span className="text-muted">/ month</span>
-          {plan.annualPrice ? <span className="block text-sm text-muted">or {formatPlanMoney(plan.annualPrice, plan.currency)} / year</span> : null}
+          {plan.annualPrice != null ? <span className="block text-sm text-muted">or {formatPlanMoney(plan.annualPrice, plan.currency)} / year</span> : null}
         </p>
       ) : (
         <p className="mb-3 text-lg font-semibold text-muted">Coming soon</p>
       )}
-      {buyable && plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days</p> : null}
+      {buyable && plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days (once per shop)</p> : null}
       {entitlements.length > 0 ? (
         <ul className="mb-4 space-y-1.5 text-sm">
           {entitlements.map((e) => {
@@ -169,7 +169,7 @@ export function PricingPage() {
   return (
     <div>
       <h1 className="mb-2 text-3xl font-bold text-brand-deep">Simple prices</h1>
-      <p className="mb-6 text-muted">One monthly price. No commission on your orders, ever. Free trial on eligible plans.</p>
+      <p className="mb-6 text-muted">Monthly (30 days) or yearly (365 days) price. No commission on your orders, ever. Free trial on eligible plans, once per shop.</p>
       {plans.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {plans.isError ? <p className="text-muted">Prices could not load right now. Please try again in a little while.</p> : null}
       <div className="grid gap-4 md:grid-cols-3">

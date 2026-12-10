@@ -43,7 +43,10 @@ describe("payment method labels (R-2)", () => {
   });
 });
 
-describe("branch name join (R-1)", () => {
+describe("branch name (D-146C server name, R-1 join fallback)", () => {
+  it("prefers the server-sent branchName", () => {
+    expect(branchNameFor("b1", undefined, "Main branch")).toBe("Main branch");
+  });
   const branches = [{ id: "b1", name: "Main branch" }];
   it("joins the name from the branch list", () => {
     expect(branchNameFor("b1", branches)).toBe("Main branch");
@@ -64,11 +67,15 @@ describe("daily zero-fill", () => {
     outstandingAmount: 0,
     currency: "PKR",
   });
-  it("fills sparse UTC days across the touched range", () => {
-    // Pakistan "today" range touches two UTC dates.
+  it("fills sparse Pakistan days across the range (D-146C)", () => {
+    // Pakistan "today" (2026-12-11 PKT) is one bucket, not two UTC dates.
     const out = zeroFillDaily([row("2026-12-11", 500)], "2026-12-10T19:00:00.000Z", "2026-12-11T19:00:00.000Z");
-    expect(out.map((r) => r.date)).toEqual(["2026-12-10", "2026-12-11"]);
-    expect(out[0]?.salesTotal).toBe(0);
-    expect(out[1]?.salesTotal).toBe(500);
+    expect(out.map((r) => r.date)).toEqual(["2026-12-11"]);
+    expect(out[0]?.salesTotal).toBe(500);
+    const week = zeroFillDaily([], "2026-12-04T19:00:00.000Z", "2026-12-11T19:00:00.000Z");
+    expect(week.map((r) => r.date)).toEqual([
+      "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08",
+      "2026-12-09", "2026-12-10", "2026-12-11",
+    ]);
   });
 });

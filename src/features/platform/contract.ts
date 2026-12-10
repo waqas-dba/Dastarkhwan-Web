@@ -91,18 +91,19 @@ function sameEntitlement(a: EntitlementInput | undefined, b: EntitlementInput): 
 }
 
 /**
- * P-9: SubscriptionSummaryDto.entitlements is the EFFECTIVE set (plan values
- * with overrides merged in — SubscriptionService.ReadEntitlementsAsync), so
- * overrides are recovered by diffing against the plan version's values.
- * An override identical to the plan value is indistinguishable and is
- * dropped on save, which leaves the effective value unchanged.
+ * P-9/D-146C: SubscriptionSummaryDto.entitlements is the EFFECTIVE set
+ * (plan values with overrides merged in), each stamped source "Plan" |
+ * "Override" by the server — overrides are exactly the Override rows,
+ * including one identical to the plan value. Rows without a marker (older
+ * payloads) fall back to diffing against the plan version's values.
  */
 export function diffOverrides(
   effective: EntitlementInput[],
   planValues: EntitlementInput[],
 ): EntitlementInput[] {
   const plan = new Map(planValues.map((e) => [e.featureKey, e]));
-  return effective.filter((e) => !sameEntitlement(plan.get(e.featureKey), e));
+  return effective.filter((e) =>
+    e.source ? e.source === "Override" : !sameEntitlement(plan.get(e.featureKey), e));
 }
 
 export interface OutboxHealth { module: string; pendingCount: number; failedCount: number }

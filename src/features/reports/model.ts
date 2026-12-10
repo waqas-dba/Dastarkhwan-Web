@@ -1,11 +1,10 @@
 /**
  * Pure contract helpers for Reports.
  *
- * Backend truth (audit 05 §11): report ranges are caller-supplied UTC
- * instants; the daily series buckets by UTC date (no Store timezone port
- * yet); BranchSalesDto carries branchId only (names are composed client-side
- * from Store's branch list); PaymentMethodTotalDto always returns both
- * methods zero-filled with collected/refunded/net.
+ * Backend truth (D-146C): report ranges are caller-supplied UTC instants;
+ * the daily series buckets by shop-local (Asia/Karachi) date;
+ * BranchSalesDto carries branchName from the server; PaymentMethodTotalDto
+ * always returns both methods zero-filled with collected/refunded/net.
  */
 
 /** OrderSummaryReportDto — sales counted from COMPLETED orders only;
@@ -36,6 +35,7 @@ export interface DailyRow {
 }
 export interface BranchRow {
   branchId: string;
+  branchName?: string | null;
   totalOrders: number;
   salesTotal: number;
   collectedAmount: number;
@@ -121,22 +121,26 @@ export function paymentMethodLabel(method: number | string): string {
   return String(method);
 }
 
-/** R-1: join the branch name from Store's branch list; fall back to a short
- *  id (e.g. for a cashier who cannot read the branch list). */
+/** D-146C: the server sends branchName; the branch-list join and short-id
+ *  fallback remain only for payloads without it. */
 export function branchNameFor(
   branchId: string,
   branches: { id: string; name: string }[] | undefined,
+  branchName?: string | null,
 ): string {
-  return branches?.find((b) => b.id === branchId)?.name ?? `Branch ${branchId.slice(0, 8)}`;
+  return branchName ?? branches?.find((b) => b.id === branchId)?.name ?? `Branch ${branchId.slice(0, 8)}`;
 }
 
-/** Zero-fill the sparse daily series. Keys are UTC dates (the backend
- *  buckets by UTC day — R-3), covering every UTC date the range touches. */
+/** Zero-fill the sparse daily series. Keys are Pakistan dates (the backend
+ *  buckets by Asia/Karachi day — D-146C); from/to are the UTC instants of
+ *  the Pakistan day boundaries, converted back to Pakistan dates here. */
 export function zeroFillDaily(rows: DailyRow[], from: string, to: string): DailyRow[] {
   const byDate = new Map(rows.map((r) => [String(r.date).slice(0, 10), r]));
   const out: DailyRow[] = [];
-  const start = new Date(`${from.slice(0, 10)}T00:00:00Z`);
-  const end = new Date(new Date(to).getTime() - 1);
+  const pktDate = (iso: string, minusMs = 0) =>
+    new Date(new Date(iso).getTime() - minusMs + PKT_OFFSET_MS).toISOString().slice(0, 10);
+  const start = new Date(`${pktDate(from)}T00:00:00Z`);
+  const end = new Date(`${pktDate(to, 1)}T00:00:00Z`);
   for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
     const key = d.toISOString().slice(0, 10);
     out.push(

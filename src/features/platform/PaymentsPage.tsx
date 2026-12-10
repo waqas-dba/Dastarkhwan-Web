@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
-import { formatDate, formatDateTime, pkr } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { money, paymentMethodLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
-import { Feedback, TableShell, TenantCell, errText, tdCls, thCls, useTenantNames } from "./shared";
+import { Feedback, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
  *  paid-at and remarks the backend sends for exactly this screen (P-8);
@@ -20,7 +21,6 @@ export default function PaymentsPage() {
   const [dialog, setDialog] = useState<{ payment: PaymentDto; mode: "verify" | "reject" } | null>(null);
   const [reason, setReason] = useState("");
   const query = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments });
-  const names = useTenantNames();
   const items = query.data?.items ?? [];
 
   function done(msg: string) {
@@ -30,7 +30,7 @@ export default function PaymentsPage() {
   }
   const verifyMut = useMutation({
     mutationFn: (args: { id: string; reason: string }) => verifyPayment(args.id, args.reason),
-    onSuccess: () => done("Payment verified. The subscription is activated for the paid period."),
+    onSuccess: () => done("Payment verified. The bill is settled and the subscription runs for the paid period."),
     onError: (e) => setError(errText(e)),
   });
   const rejectMut = useMutation({
@@ -72,9 +72,9 @@ export default function PaymentsPage() {
           <tbody>
             {items.map((p) => (
               <tr key={p.id} className="border-b border-line/60 last:border-0">
-                <td className={tdCls}><TenantCell tenantId={p.tenantId} names={names} /></td>
-                <td className={tdCls}>{pkr(p.amount)} <span className="text-muted">{p.currency}</span></td>
-                <td className={tdCls}>{p.method}<span className="block font-mono text-xs text-muted">{p.reference}</span></td>
+                <td className={tdCls}><TenantCell tenantId={p.tenantId} tenantName={p.tenantName} /></td>
+                <td className={tdCls}>{money(p.amount, p.currency)}</td>
+                <td className={tdCls}>{paymentMethodLabel(p.method)}<span className="block font-mono text-xs text-muted">{p.reference}</span></td>
                 <td className={tdCls}><span className="font-mono text-xs">{p.invoiceNumber ?? "—"}</span>
                   <span className="block text-xs text-muted">{p.planName ?? ""}</span></td>
                 <td className={tdCls}>Paid {formatDate(p.paidAtUtc)}<span className="block text-xs text-muted">Sent {formatDateTime(p.submittedAtUtc)}</span></td>
@@ -98,12 +98,12 @@ export default function PaymentsPage() {
         {dialog ? (
           <form onSubmit={submit}>
             <div className="mb-4 space-y-1 text-base text-ink">
-              <p>{pkr(dialog.payment.amount)} {dialog.payment.currency} from{" "}
-                {dialog.payment.tenantId ? (names.get(dialog.payment.tenantId) ?? "this tenant") : "this tenant"}
+              <p>{money(dialog.payment.amount, dialog.payment.currency)} from{" "}
+                {dialog.payment.tenantId ? (dialog.payment.tenantName ?? "this tenant") : "this tenant"}
                 {dialog.mode === "verify" ? ". Verifying activates the subscription for the paid period." : ". The tenant will see your reason and can submit again."}
               </p>
               <p className="text-sm text-muted">
-                {dialog.payment.method} · ref <span className="font-mono">{dialog.payment.reference}</span>
+                {paymentMethodLabel(dialog.payment.method)} · ref <span className="font-mono">{dialog.payment.reference}</span>
                 {dialog.payment.invoiceNumber ? <> · invoice <span className="font-mono">{dialog.payment.invoiceNumber}</span></> : null}
                 {dialog.payment.planName ? <> · {dialog.payment.planName}</> : null}
                 {" "}· paid {formatDate(dialog.payment.paidAtUtc)}

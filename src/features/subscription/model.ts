@@ -150,3 +150,38 @@ export function paidAtUtcFromInput(value: string, now = new Date()): string {
   if (!value || value === todayInputValue(now)) return now.toISOString();
   return new Date(`${value}T12:00:00`).toISOString();
 }
+
+/** Plain words for subscription audit operations (Lane D): the backend
+ *  records codes like "subscription.plan_change_requested"; tenants read
+ *  what happened, not the code. Unknown codes are prettified, never hidden. */
+const AUDIT_OPERATION_LABELS: Record<string, string> = {
+  "subscription.assigned": "Plan assigned by our team",
+  "subscription.requested": "Plan chosen",
+  "subscription.plan_change_requested": "Plan change asked for",
+  "subscription.plan_changed": "Plan changed",
+  "subscription.cancellation_requested": "Cancellation asked for",
+  "subscription.cancelled": "Plan cancelled",
+  "subscription.suspended": "Plan paused by our team",
+  "subscription.reactivated": "Plan restarted by our team",
+  "subscription.trial_extended": "Free trial extended",
+  "subscription.grace_extended": "Extra time to pay granted",
+  "subscription.overrides_updated": "Plan features adjusted for your shop",
+  "subscription.renewal_requested": "Renewal bill asked for",
+  "subscription.renewal_invoice_issued": "Renewal bill sent",
+  "subscription.renewal_blocked": "Renewal could not be billed",
+  "subscription.expired": "Plan ended",
+  "subscription.payment_activated": "Payment confirmed — plan active",
+  "invoice.settled": "Bill paid in full",
+  "payment.submitted": "Payment told to us",
+  "payment.approved": "Payment confirmed",
+  "payment.rejected": "Payment not accepted",
+  "payment.recorded": "Cash payment recorded by our team",
+  "payment.expired": "Payment checking expired",
+};
+
+export function auditOperationLabel(operation: string): string {
+  const known = AUDIT_OPERATION_LABELS[operation];
+  if (known) return known;
+  const words = operation.replace(/[._-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : operation;
+}

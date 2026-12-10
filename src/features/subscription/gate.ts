@@ -1,0 +1,108 @@
+/**
+ * No plan, no operations (D-146F, owner directive 2026-12-10).
+ *
+ * The backend entitlement reader grants a plan's features only while the
+ * subscription is Trialing, Active, or PastDue inside its grace window.
+ * Pending (chosen but unpaid), Suspended, Expired, Cancelled — and having
+ * no subscription at all — grant nothing, and the server refuses the
+ * subscription operations fail-closed:
+ *   - creating a branch (store.max_branches resolves to 0)
+ *   - turning on ordering channels (ordering.* entitlements)
+ *   - building / publishing the menu (store.digital_menu, catalog.manage)
+ *   - the public online menu and customer ordering eligibility
+ *   - storefront theme customization (storefront.customization)
+ * Viewing existing data, shop profile/contacts, hours, tables and team
+ * stay open — they are not subscription operations.
+ *
+ * This module mirrors that rule for the UI so gated operations are
+ * disabled with a plain explanation instead of failing after the tap.
+ * The server remains the authority; a stale UI answer can only ever
+ * produce the server's plain refusal, never an admitted operation.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { subscriptionApi, type CurrentSubscription } from "./api";
+import { isNoCurrentSubscription, subscriptionStatusName } from "./model";
+
+export type PlanGateState =
+  | "loading"
+  | "entitled"
+  | "no-plan"
+  | "pending-payment"
+  | "suspended"
+  | "ended";
+
+export function planGateState(
+  sub: CurrentSubscription | null | undefined,
+  now = new Date(),
+): Exclude<PlanGateState, "loading"> {
+  if (!sub) return "no-plan";
+  switch (subscriptionStatusName(sub.status)) {
+    case "Trialing":
+    case "Active":
+      // Past the trial/period end the backend still entitles through the
+      // plan's grace days until the lifecycle sweep moves the row to
+      // PastDue/Expired; the UI does not know the grace length, so it
+      // never locks out early — the server refusal is the backstop.
+      return "entitled";
+    case "PastDue": {
+      const graceEnd = sub.graceEndsAtUtc ? new Date(sub.graceEndsAtUtc).getTime() : NaN;
+      return Number.isFinite(graceEnd) && graceEnd > now.getTime() ? "entitled" : "ended";
+    }
+    case "Pending":
+      return "pending-payment";
+    case "Suspended":
+      return "suspended";
+    default:
+      return "ended";
+  }
+}
+
+/** Plain words for why operations are paused, per gate state. */
+export const PLAN_GATE_MESSAGE: Record<Exclude<PlanGateState, "loading" | "entitled">, string> = {
+  "no-plan":
+    "Your shop has no plan yet. Building your menu, opening your shop and taking orders need a plan. You can still look at everything here.",
+  "pending-payment":
+    "Your plan is chosen but not paid yet. Building your menu, opening your shop and taking orders start when your payment is checked and confirmed. You can still look at everything here.",
+  suspended:
+    "Your plan is paused. Building your menu, opening your shop and taking orders are paused with it. You can still look at everything here.",
+  ended:
+    "Your plan has ended. Building your menu, opening your shop and taking orders need a plan. You can still look at everything here.",
+};
+
+export interface PlanGate {
+  state: PlanGateState;
+  /** True only when subscription operations may proceed. */
+  entitled: boolean;
+  subscription: CurrentSubscription | null;
+  refetch: () => void;
+}
+
+/**
+ * Reads GET /subscription/current. A 404 is the no-plan state, not an
+ * error. Other errors resolve to "loading" (never a false lockout, never
+ * a false entitlement claim — the server still refuses).
+ */
+export function usePlanGate(enabled = true): PlanGate {
+  const query = useQuery({
+    queryKey: ["subscription", "current"],
+    queryFn: subscriptionApi.current,
+    enabled,
+    retry: false,
+  });
+  if (!enabled || query.isLoading) {
+    return { state: "loading", entitled: false, subscription: null, refetch: () => void query.refetch() };
+  }
+  if (query.isError) {
+    if (isNoCurrentSubscription(query.error)) {
+      return { state: "no-plan", entitled: false, subscription: null, refetch: () => void query.refetch() };
+    }
+    return { state: "loading", entitled: false, subscription: null, refetch: () => void query.refetch() };
+  }
+  const state = planGateState(query.data);
+  return {
+    state,
+    entitled: state === "entitled",
+    subscription: query.data ?? null,
+    refetch: () => void query.refetch(),
+  };
+}

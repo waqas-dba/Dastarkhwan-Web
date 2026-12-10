@@ -134,6 +134,11 @@ export default function BranchesPage() {
             autoComplete="off"
           />
         </Field>
+        {name.trim().length > 160 ? (
+          <p className="mb-3 text-sm font-medium text-warning" role="note">
+            The branch name is too long — at most 160 letters.
+          </p>
+        ) : null}
         {name.trim() && codeProblem && !codeTouched ? (
           <p className="mb-3 text-sm font-medium text-warning" role="note">
             This name is too short to make a branch code by itself — please write a code above, at
@@ -142,7 +147,7 @@ export default function BranchesPage() {
         ) : null}
         <Button
           className="w-full"
-          disabled={!name.trim() || !!codeProblem}
+          disabled={!name.trim() || name.trim().length > 160 || !!codeProblem}
           onClick={() =>
             void (async () => {
               setErr(null);

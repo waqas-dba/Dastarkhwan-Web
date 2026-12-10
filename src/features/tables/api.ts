@@ -5,7 +5,8 @@ import { toPage, type Page } from "@/lib/utils";
  * Tables + waiters API.
  *
  * Backend truth (audit D, 2026-12-10): table/section CRUD lives under
- * /store/branches/{id}/… and is enforced by store.view / store.manage;
+ * /store/branches/{id}/… and is enforced by tables.view|store.view /
+ * tables.manage|store.manage (D-146A);
  * sessions live under /orders/table-sessions and are enforced by
  * orders.view / orders.create / orders.update. The tables.view /
  * tables.manage permissions exist in the catalogue and gate the nav, but
@@ -147,7 +148,8 @@ export const tablesApi = {
       body: { reason, expectedConcurrencyStamp: stamp },
     }),
 
-  /* Table / area registration (store.view to read, store.manage to change).
+  /* Table / area registration (tables.view|store.view to read,
+   * tables.manage|store.manage to change — D-146A).
      Defined here, not in store-admin, because this feature owns the floor:
      the DTOs carry capacity/notes/hasActiveQr, which the store-admin types
      do not surface. */

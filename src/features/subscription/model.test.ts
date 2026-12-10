@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiProblem } from "@/lib/api/problem";
 import {
+  auditOperationLabel,
   canChangePlan,
   canRequestRenewalBill,
   daysLeftText,
@@ -101,5 +102,13 @@ describe("alerts and money (S-8/S-9)", () => {
     expect(paidAtUtcFromInput("2026-12-10", now)).toBe(now.toISOString());
     const earlier = new Date(paidAtUtcFromInput("2026-12-09", now));
     expect(earlier.getDate()).toBe(9);
+  });
+});
+
+describe("audit plain words (Lane D)", () => {
+  it("never shows raw operation codes for known operations", () => {
+    expect(auditOperationLabel("subscription.plan_change_requested")).toBe("Plan change asked for");
+    expect(auditOperationLabel("payment.rejected")).toBe("Payment not accepted");
+    expect(auditOperationLabel("something.new_here")).toBe("Something new here");
   });
 });

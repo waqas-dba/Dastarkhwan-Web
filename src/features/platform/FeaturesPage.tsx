@@ -1,16 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { Check, Plus } from "lucide-react";
+import { Check, Pencil, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
-import { createFeature, listFeatures, setFeatureActive } from "./api";
+import { createFeature, listFeatures, setFeatureActive, updateFeature } from "./api";
 import {
   createFeatureBody,
   featureTypeName,
+  updateFeatureBody,
   validateFeatureForm,
+  type FeatureDto,
   type FeatureForm,
   type FeatureType,
 } from "./planContract";
@@ -29,13 +31,17 @@ const emptyForm: FeatureForm = {
 /**
  * Entitlement feature catalogue — mirrors the backend contract
  * (planContract.ts): key + name required, type is Boolean or Numeric only,
- * unit/unlimited apply to Numeric features.
+ * unit/unlimited apply to Numeric features. Key and kind never change
+ * after creation; name, description, unit, pricing visibility and
+ * unlimited-allowed can be edited (Lane D). Deactivating is refused while
+ * a published plan version uses the feature.
  */
 export default function FeaturesPage() {
   const qc = useQueryClient();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<FeatureDto | null>(null);
   const [form, setForm] = useState<FeatureForm>(emptyForm);
   const [errors, setErrors] = useState<Partial<Record<keyof FeatureForm, string>>>({});
 
@@ -45,6 +51,7 @@ export default function FeaturesPage() {
     setSuccess(msg);
     setError(null);
     setCreateOpen(false);
+    setEditing(null);
     setForm(emptyForm);
     setErrors({});
     void qc.invalidateQueries({ queryKey: ["platform", "features"] });
@@ -61,6 +68,12 @@ export default function FeaturesPage() {
     onError: (e) => setError(errText(e)),
   });
 
+  const editMut = useMutation({
+    mutationFn: () => updateFeature(editing!.key, updateFeatureBody(form)),
+    onSuccess: () => done(`Feature "${form.name.trim()}" saved.`),
+    onError: (e) => setError(errText(e)),
+  });
+
   const toggleMut = useMutation({
     mutationFn: (args: { key: string; active: boolean }) => setFeatureActive(args.key, args.active),
     onSuccess: (_d, args) => done(`Feature ${args.key} ${args.active ? "activated" : "deactivated"}.`),
@@ -69,18 +82,35 @@ export default function FeaturesPage() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const errs = validateFeatureForm(form);
+    const errs = validateFeatureForm(form, { keyRequired: !editing });
     setErrors(errs);
-    if (Object.keys(errs).length === 0) createMut.mutate();
+    if (Object.keys(errs).length === 0) {
+      if (editing) editMut.mutate();
+      else createMut.mutate();
+    }
+  }
+
+  function startEdit(f: FeatureDto) {
+    setEditing(f);
+    setErrors({});
+    setForm({
+      key: f.key,
+      name: f.name,
+      description: f.description ?? "",
+      type: featureTypeName(f.type),
+      unit: f.unit ?? "",
+      publiclyDisplayed: f.publiclyDisplayed,
+      unlimitedAllowed: f.unlimitedAllowed,
+    });
   }
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Features"
-        subtitle="What plans can include — on/off features and numeric limits (for example ordering.delivery, store.max_branches)."
+        subtitle="What plans can include — on/off features and numeric limits (for example ordering.delivery, store.max_branches). The name is what shops read; the key is the permanent code plans and the system use."
         action={
-          <Button className="w-full sm:w-auto" onClick={() => setCreateOpen(true)}>
+          <Button className="w-full sm:w-auto" onClick={() => { setEditing(null); setForm(emptyForm); setErrors({}); setCreateOpen(true); }}>
             <Plus className="h-4 w-4" aria-hidden /> New feature
           </Button>
         }
@@ -100,7 +130,7 @@ export default function FeaturesPage() {
               <th className={thCls}>Feature</th>
               <th className={thCls}>Kind</th>
               <th className={thCls}>Shown on pricing</th>
-              <th className={thCls}>Active</th>
+              <th className={thCls}>Active</th><th className={thCls}>Edit</th>
             </tr>
           </thead>
           <tbody>
@@ -136,6 +166,11 @@ export default function FeaturesPage() {
                       label={f.active ? "Active" : "Inactive"}
                     />
                   </td>
+                  <td className={tdCls}>
+                    <Button size="sm" variant="outline" onClick={() => startEdit(f)}>
+                      <Pencil className="h-4 w-4" aria-hidden /> Edit
+                    </Button>
+                  </td>
                 </tr>
               );
             })}
@@ -143,7 +178,7 @@ export default function FeaturesPage() {
         </TableShell>
       )}
 
-      <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="New feature">
+      <Dialog open={createOpen || !!editing} onClose={() => { setCreateOpen(false); setEditing(null); }} title={editing ? `Edit feature: ${editing.name}` : "New feature"}>
         <form onSubmit={submit}>
           <Field
             label="Name"
@@ -157,25 +192,26 @@ export default function FeaturesPage() {
             label="Feature key"
             htmlFor="ft-key"
             error={errors.key}
-            helper="Dot-style key, for example ordering.delivery. This cannot be changed later."
+            helper={editing ? "Permanent — the key cannot be changed." : "Dot-style key, for example ordering.delivery. This cannot be changed later."}
           >
             <Input
               id="ft-key"
               value={form.key}
               maxLength={100}
+              disabled={!!editing}
               onChange={(e) => set("key", e.target.value.toLowerCase())}
             />
           </Field>
-          <Field label="Kind" htmlFor="ft-kind">
-            <Select id="ft-kind" value={form.type} onChange={(e) => set("type", e.target.value as FeatureType)}>
+          <Field label="Kind" htmlFor="ft-kind" helper={editing ? "Permanent — the kind cannot be changed." : undefined}>
+            <Select id="ft-kind" value={form.type} disabled={!!editing} onChange={(e) => set("type", e.target.value as FeatureType)}>
               <option value="Boolean">On / off — plan includes it or not</option>
               <option value="Numeric">Limit — plan sets a maximum number</option>
             </Select>
           </Field>
           {form.type === "Numeric" ? (
             <>
-              <Field label="Unit" htmlFor="ft-unit" optional helper="What the number counts, for example branches.">
-                <Input id="ft-unit" value={form.unit} onChange={(e) => set("unit", e.target.value)} />
+              <Field label="Unit" htmlFor="ft-unit" optional error={errors.unit} helper="What the number counts, for example branches.">
+                <Input id="ft-unit" value={form.unit} maxLength={40} onChange={(e) => set("unit", e.target.value)} />
               </Field>
               <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
                 <span className="text-sm">Plans may offer this as unlimited</span>
@@ -187,8 +223,8 @@ export default function FeaturesPage() {
               </div>
             </>
           ) : null}
-          <Field label="Description" htmlFor="ft-desc" optional>
-            <Textarea id="ft-desc" rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} />
+          <Field label="Description" htmlFor="ft-desc" optional error={errors.description}>
+            <Textarea id="ft-desc" rows={2} maxLength={1000} value={form.description} onChange={(e) => set("description", e.target.value)} />
           </Field>
           <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
             <span className="text-sm">Show on the public pricing page</span>
@@ -198,8 +234,9 @@ export default function FeaturesPage() {
               label="Shown on pricing page"
             />
           </div>
-          <Button type="submit" className="w-full" disabled={createMut.isPending}>
-            <Check className="h-4 w-4" aria-hidden /> {createMut.isPending ? "Creating…" : "Create feature"}
+          <Button type="submit" className="w-full" disabled={createMut.isPending || editMut.isPending}>
+            <Check className="h-4 w-4" aria-hidden />{" "}
+            {createMut.isPending || editMut.isPending ? "Saving…" : editing ? "Save feature" : "Create feature"}
           </Button>
         </form>
       </Dialog>

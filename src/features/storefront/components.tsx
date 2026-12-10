@@ -61,17 +61,18 @@ export function QtyStepper({
 }
 
 function fromPrice(item: PublicMenuItem): number {
+  // Backend rule: a food WITH sizes requires one, and the size price
+  // replaces the usual/menu price entirely. The "from" price is therefore
+  // the cheapest size — never the (unpayable) base price.
   if (item.variants.length === 0) return item.price;
-  return Math.min(item.price, ...item.variants.map((v) => v.price));
+  return Math.min(...item.variants.map((v) => v.price));
 }
 
-/** A plain item needs no choices: no sizes and no must-pick extras. It adds
- *  in one tap; anything with a real choice opens the sheet. */
+/** A plain item needs no choices: no sizes and no extras at all. It adds
+ *  in one tap; anything with sizes or extras (even optional ones — the
+ *  customer must be able to reach them) opens the sheet. */
 export function itemNeedsChoices(item: PublicMenuItem): boolean {
-  return (
-    item.variants.length > 0 ||
-    item.modifierGroups.some((g) => g.isRequired || g.minSelections > 0)
-  );
+  return item.variants.length > 0 || item.modifierGroups.length > 0;
 }
 
 export function ItemCard({
@@ -98,7 +99,7 @@ export function ItemCard({
   return (
     <article
       className={cn(
-        "flex gap-3 rounded-xl border border-line bg-surface p-3",
+        "flex gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md sm:p-4",
         soldOut && "opacity-60",
       )}
     >
@@ -116,10 +117,24 @@ export function ItemCard({
             </span>
           ) : null}
         </button>
-        <p className="mt-2 text-base font-bold text-brand-deep">
+        <p className="mt-2 text-lg font-extrabold tracking-tight text-brand-deep">
           {item.variants.length > 0 ? "From " : ""}
           {pkr(fromPrice(item))}
         </p>
+        {needsChoices && !soldOut ? (
+          <p className="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold text-muted">
+            {item.variants.length > 0 ? (
+              <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand-deep">
+                {item.variants.length} sizes
+              </span>
+            ) : null}
+            {item.modifierGroups.length > 0 ? (
+              <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand-deep">
+                Extras you can add
+              </span>
+            ) : null}
+          </p>
+        ) : null}
         {soldOut ? (
           <p className="mt-1 inline-block rounded-full bg-line/70 px-2.5 py-1 text-xs font-semibold text-ink">
             Finished
@@ -136,12 +151,12 @@ export function ItemCard({
             width={88}
             height={88}
             loading="lazy"
-            className="aspect-square h-[88px] w-[88px] rounded-lg object-cover"
+            className="aspect-square h-24 w-24 rounded-xl object-cover"
           />
         ) : (
           <div
             aria-hidden
-            className="flex aspect-square h-[88px] w-[88px] items-center justify-center rounded-lg bg-brand-soft text-3xl font-bold text-brand-deep"
+            className="flex aspect-square h-24 w-24 items-center justify-center rounded-xl bg-brand-soft text-4xl font-bold text-brand-deep"
           >
             {item.name.trim().charAt(0).toUpperCase() || "?"}
           </div>
@@ -157,9 +172,9 @@ export function ItemCard({
             onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
             disabled={addDisabled}
             className="min-w-24 px-4"
-            aria-label={`Add ${item.name}`}
+            aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
           >
-            <Plus className="h-5 w-5" aria-hidden /> Add
+            <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
           </Button>
         )}
       </div>
@@ -177,9 +192,11 @@ interface SheetSelection {
 
 function initialSelection(item: PublicMenuItem): SheetSelection {
   const groups: Record<number, string[]> = {};
-  item.modifierGroups.forEach((g, gi) => {
-    const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
-    groups[gi] = min > 0 ? g.modifiers.slice(0, min).map((m) => m.orderCode) : [];
+  // Never preselect extras: a must-pick group may carry paid choices, and
+  // silently adding one charges the customer for something they did not
+  // choose. The sheet asks until the minimum is picked.
+  item.modifierGroups.forEach((_g, gi) => {
+    groups[gi] = [];
   });
   return {
     variantOrderCode: item.variants[0]?.orderCode ?? null,
@@ -241,13 +258,15 @@ export function ItemSheet({
       return req(a) - req(b) || a.gi - b.gi;
     });
 
-  const toggleModifier = (gi: number, code: string, max: number) => {
+  const toggleModifier = (gi: number, code: string, max: number, min: number) => {
     setSel((prev) => {
       if (!prev) return prev;
       const current = prev.groups[gi] ?? [];
       let next: string[];
       if (max === 1) {
-        next = [code];
+        // Optional single-choice group: tapping the chosen one again
+        // clears it (backend allows zero picks when min is 0).
+        next = min === 0 && current.includes(code) ? [] : [code];
       } else if (current.includes(code)) {
         next = current.filter((c) => c !== code);
       } else {
@@ -353,7 +372,13 @@ export function ItemSheet({
                           className="h-5 w-5 accent-brand"
                           checked={checked}
                           disabled={atMax}
-                          onChange={() => toggleModifier(gi, m.orderCode, g.maxSelections)}
+                          onChange={() => toggleModifier(gi, m.orderCode, g.maxSelections, min)}
+                          onClick={() => {
+                            // A checked radio fires no change event; the
+                            // click is what lets an optional pick clear.
+                            if (single && checked && min === 0)
+                              toggleModifier(gi, m.orderCode, g.maxSelections, min);
+                          }}
                         />
                         <span className="text-base text-ink">{m.name}</span>
                       </span>

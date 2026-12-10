@@ -15,12 +15,17 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "./api";
 import { BusinessSettings } from "./BusinessSettings";
+import { BeforeYouOpen } from "./BeforeYouOpen";
+import { checklistComplete, storeChecklist } from "./completeness";
+import { catalogApi } from "@/features/catalog/api";
+import { subscriptionApi } from "@/features/subscription/api";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 import {
-  absolutizeMediaUrl,
+  brandingUrlToSave,
   brandingUrlWillBeRefused,
   emailError,
   percentError,
+  normalizeSlug,
   phoneError,
   slugError,
   websiteError,
@@ -44,6 +49,28 @@ export default function StorePage() {
   const { can } = usePermissions();
   const canManage = can("store.manage");
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
+  // "Before you open" inputs: branches, published menu and plan (enforced
+  // at order/channel time, shown here before opening). Reads the user may
+  // not make stay "unknown" and are not shown as missing.
+  const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
+  const mayReadPlan = can("subscription.view");
+  const plan = useQuery({
+    queryKey: qk.subscriptionCurrent,
+    queryFn: subscriptionApi.current,
+    enabled: mayReadPlan,
+    retry: false,
+  });
+  const defaultMenu = useQuery({
+    queryKey: qk.defaultMenu,
+    queryFn: catalogApi.getDefaultMenu,
+    retry: false,
+  });
+  const menuDetail = useQuery({
+    queryKey: qk.menu(defaultMenu.data?.id ?? ""),
+    queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
+    enabled: !!defaultMenu.data?.id,
+    retry: false,
+  });
   const [form, setForm] = useState<Record<string, string>>({});
   const [isPublic, setIsPublic] = useState(false);
   const [businessType, setBusinessType] = useState<string>("");
@@ -99,6 +126,24 @@ export default function StorePage() {
 
   const statusName = enumName(s.status, STORE_STATUS);
   const shopLive = statusName === "Active" && s.isPublic;
+  const planStatus = plan.data?.status;
+  const checklist = storeChecklist(s, branches.data?.items ?? [], {
+    menuReady:
+      defaultMenu.isSuccess && menuDetail.isSuccess
+        ? !!defaultMenu.data?.isPublished && (menuDetail.data?.items.length ?? 0) > 0
+        : undefined,
+    planActive:
+      mayReadPlan && plan.isSuccess
+        ? planStatus === 1 || planStatus === 2 || planStatus === "Trialing" || planStatus === "Active"
+        : mayReadPlan && plan.isError
+          ? false
+          : undefined,
+  });
+  // The backend gate (store.incomplete) covers business type + contact, and
+  // branch opening covers branch completeness. Start stays blocked in the
+  // UI until the whole checklist is done (open branch, published menu,
+  // active plan, public) — complete before public, per owner directive.
+  const allReady = checklistComplete(checklist);
 
   const fail = (message: string) => {
     setMsg(null);
@@ -110,9 +155,9 @@ export default function StorePage() {
   const profileError = (): string | null => {
     if (!form.name?.trim()) return "Please write your shop name.";
     if (form.name.trim().length > 160) return "The shop name is too long — at most 160 letters.";
-    if ((form.descriptionShort ?? "").length > 300)
+    if ((form.descriptionShort ?? "").trim().length > 300)
       return "The short description is too long — at most 300 letters.";
-    if ((form.descriptionFull ?? "").length > 2000)
+    if ((form.descriptionFull ?? "").trim().length > 2000)
       return "The full description is too long — at most 2000 letters.";
     if (!businessType && (statusName === "Active" || statusName === "Suspended"))
       return "Please choose the kind of business — an open shop must keep one.";
@@ -255,26 +300,20 @@ export default function StorePage() {
           <Button
             variant="outline"
             onClick={() => {
-              const origin = window.location.origin;
-              // B4: uploads come back as relative /media/files/… urls and
-              // the backend only accepts absolute https. Absolutize so
-              // saving works on the https site; on an http address (local
-              // testing) say so plainly instead of faking success — the
-              // backend must learn to accept its own uploaded pictures.
-              if (
-                brandingUrlWillBeRefused(form.logoUrl, origin) ||
-                brandingUrlWillBeRefused(form.coverUrl, origin)
-              ) {
+              // D-146B: uploaded pictures save by their relative
+              // /media/files/… url on any origin; a pasted link must be
+              // https. Flag a certainly-refused value before round-trip.
+              if (brandingUrlWillBeRefused(form.logoUrl) || brandingUrlWillBeRefused(form.coverUrl)) {
                 fail(
-                  "These pictures cannot be saved from this web address yet: picture links must start with https://. On your live https shop address, uploaded pictures save normally.",
+                  "Picture links must start with https:// — or upload the picture here and it will save as it is.",
                 );
                 return;
               }
               void run(
                 () =>
                   storeApi.updateBranding({
-                    logoUrl: absolutizeMediaUrl(form.logoUrl, origin),
-                    coverUrl: absolutizeMediaUrl(form.coverUrl, origin),
+                    logoUrl: brandingUrlToSave(form.logoUrl),
+                    coverUrl: brandingUrlToSave(form.coverUrl),
                   }),
                 "Pictures saved.",
               );
@@ -412,7 +451,9 @@ export default function StorePage() {
             <Button
               variant="outline"
               onClick={() => {
-                const next = (form.slug ?? "").trim().toLowerCase();
+                // Mirror backend NormalizeSlug: spaces/punctuation become
+                // dashes instead of being refused by a stricter UI rule.
+                const next = normalizeSlug(form.slug ?? "");
                 if (next === s.slug) {
                   fail("That is already your address — nothing to change.");
                   return;
@@ -442,6 +483,10 @@ export default function StorePage() {
 
       <BusinessSettings />
 
+      {statusName === "Draft" || statusName === "Suspended" ? (
+        <BeforeYouOpen items={checklist} />
+      ) : null}
+
       {canManage ? (
         <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Shop status">
           <h2 className="mb-2 text-lg font-semibold">Shop status: {statusName}</h2>
@@ -449,6 +494,7 @@ export default function StorePage() {
           <div className="flex flex-wrap gap-2">
             {statusName === "Draft" ? (
               <Button
+                disabled={!allReady}
                 onClick={() => {
                   // The SAVED type is what the backend checks (M11): a type
                   // picked above but not saved does not count yet.
@@ -467,7 +513,7 @@ export default function StorePage() {
               </Button>
             ) : null}
             {statusName === "Suspended" ? (
-              <Button onClick={() => void run(() => storeApi.lifecycle("reactivate"), "Your shop is open again.")}>Re-open shop</Button>
+              <Button disabled={!allReady} onClick={() => void run(() => storeApi.lifecycle("reactivate"), "Your shop is open again.")}>Re-open shop</Button>
             ) : null}
             {statusName === "Active" ? (
               <Button variant="outline" onClick={() => setConfirm("suspend")}>

@@ -7,22 +7,31 @@ import { Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { listAccessAudit, listSubscriptionAudit } from "./api";
 import { shortId } from "./contract";
+import { P, usePlatformAccess } from "./platformAccess";
 import { TableShell, tdCls, thCls } from "./shared";
 
 /** P-12: each tab maps its own DTO fields — subscription audit has
  *  operation/actorId/reason/occurredAtUtc; access audit has
  *  action/actorUserId/actorType/details/occurredAt. */
+const PAGE = 50;
+
 export default function AuditPage() {
-  const [tab, setTab] = useState<"subscriptions" | "access">("subscriptions");
-  const subs = useQuery({ queryKey: ["platform", "audit", "subscriptions"], queryFn: listSubscriptionAudit, enabled: tab === "subscriptions" });
-  const access = useQuery({ queryKey: ["platform", "audit", "access"], queryFn: listAccessAudit, enabled: tab === "access" });
+  const { can } = usePlatformAccess();
+  // Each tab is a different backend permission; a role holding only one
+  // sees only that tab (and never fires the refused request).
+  const canSubs = can(P.subscriptionsAudit);
+  const canAccess = can(P.accessAuditRead);
+  const [tab, setTab] = useState<"subscriptions" | "access">(canSubs ? "subscriptions" : "access");
+  const [shown, setShown] = useState(PAGE);
+  const subs = useQuery({ queryKey: ["platform", "audit", "subscriptions"], queryFn: listSubscriptionAudit, enabled: tab === "subscriptions" && canSubs });
+  const access = useQuery({ queryKey: ["platform", "audit", "access"], queryFn: listAccessAudit, enabled: tab === "access" && canAccess });
   const active = tab === "subscriptions" ? subs : access;
   return (
     <div className="space-y-4">
       <PageHeader title="Audit" subtitle="Who changed what, and when. This record cannot be edited." />
       <div className="flex gap-2" role="tablist" aria-label="Audit type">
-        <Button size="sm" variant={tab === "subscriptions" ? "primary" : "outline"} onClick={() => setTab("subscriptions")}>Subscription audit</Button>
-        <Button size="sm" variant={tab === "access" ? "primary" : "outline"} onClick={() => setTab("access")}>Access audit</Button>
+        {canSubs ? <Button size="sm" variant={tab === "subscriptions" ? "primary" : "outline"} onClick={() => { setTab("subscriptions"); setShown(PAGE); }}>Subscription audit</Button> : null}
+        {canAccess ? <Button size="sm" variant={tab === "access" ? "primary" : "outline"} onClick={() => { setTab("access"); setShown(PAGE); }}>Access audit</Button> : null}
       </div>
       {active.isLoading ? (
         <Skeleton className="h-24 w-full" />
@@ -36,7 +45,7 @@ export default function AuditPage() {
               <th className={thCls}>Tenant</th><th className={thCls}>Reason / entity</th>
             </tr></thead>
             <tbody>
-              {(subs.data?.items ?? []).map((a) => (
+              {(subs.data?.items ?? []).slice(0, shown).map((a) => (
                 <tr key={a.id} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>{formatDateTime(a.occurredAtUtc)}</td>
                   <td className={`${tdCls} font-medium`}>{a.operation}</td>
@@ -54,7 +63,7 @@ export default function AuditPage() {
             <th className={thCls}>When</th><th className={thCls}>Action</th><th className={thCls}>By</th><th className={thCls}>Detail</th>
           </tr></thead>
           <tbody>
-            {(access.data?.items ?? []).map((a) => (
+            {(access.data?.items ?? []).slice(0, shown).map((a) => (
               <tr key={a.id} className="border-b border-line/60 last:border-0">
                 <td className={tdCls}>{formatDateTime(a.occurredAt)}</td>
                 <td className={`${tdCls} font-medium`}>{a.action}</td>
@@ -66,6 +75,14 @@ export default function AuditPage() {
           </tbody>
         </TableShell>
       )}
+      {active.data && active.data.items.length > shown ? (
+        <div className="flex items-center justify-between text-sm text-muted">
+          <span>Showing {shown} of {active.data.items.length} entries, newest first.</span>
+          <Button size="sm" variant="outline" onClick={() => setShown((n) => n + PAGE)}>Show more</Button>
+        </div>
+      ) : active.data && active.data.items.length > 0 ? (
+        <p className="text-sm text-muted">{active.data.items.length} entr{active.data.items.length === 1 ? "y" : "ies"}, newest first.</p>
+      ) : null}
     </div>
   );
 }

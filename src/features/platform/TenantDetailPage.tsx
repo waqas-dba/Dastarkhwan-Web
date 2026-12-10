@@ -9,6 +9,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { ORDER_STATUS } from "@/lib/enums";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
+import { money } from "@/features/subscription/model";
 import { enumName } from "@/lib/utils";
 import {
   assignPlan, deleteTenant, extendGrace, extendTrial, getTenant, getTenantInvoices,
@@ -110,7 +111,12 @@ export default function TenantDetailPage() {
       if (action === "extend-trial") return extendTrial(id, daysNum, actionReason);
       return extendGrace(id, daysNum, actionReason);
     },
-    onSuccess: (_d, action) => done(`Subscription action done: ${action}.`),
+    onSuccess: (_d, action) => done({
+        suspend: "Subscription suspended. The tenant keeps their data but loses paid access until reactivated.",
+        reactivate: "Subscription reactivated.",
+        "extend-trial": "Free trial extended.",
+        "grace-extension": "Grace period extended — the tenant has more time to pay.",
+      }[action]),
     onError: failed,
   });
   const allowed = subscriptionActions(subscription?.status);
@@ -249,12 +255,18 @@ export default function TenantDetailPage() {
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Plan</dt><dd className="font-medium">{subscription.planName} v{subscription.planVersion} · {billingCycleName(subscription.billingCycle)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status</dt><dd><Badge tone="brand">{subscriptionStatusName(subscription.status)}</Badge></dd></div>
-            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Agreed price</dt><dd className="font-medium">{pkr(subscription.agreedPrice)} {subscription.currency}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Agreed price</dt><dd className="font-medium">{money(subscription.agreedPrice, subscription.currency)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Started</dt><dd className="font-medium">{formatDate(subscription.startsAtUtc)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Period ends</dt><dd className="font-medium">{formatDate(subscription.currentPeriodEndsAtUtc ?? undefined)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Trial ends</dt><dd className="font-medium">{formatDate(subscription.trialEndsAtUtc ?? undefined)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Grace ends</dt><dd className="font-medium">{formatDate(subscription.graceEndsAtUtc ?? undefined)}{subscription.graceExtensionDays ? ` (+${subscription.graceExtensionDays} granted)` : ""}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Cancels at</dt><dd className="font-medium">{formatDate(subscription.cancelAtUtc ?? undefined)}</dd></div>
+            {subscription.pendingPlanChangeStatus ? (
+              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Pending plan change</dt><dd className="font-medium">{subscription.pendingPlanName ?? "—"} · {billingCycleName(subscription.pendingBillingCycle ?? 0)} from {formatDate(subscription.pendingChangeAtUtc ?? undefined)} <Badge tone="brand">{subscription.pendingPlanChangeStatus}</Badge></dd></div>
+            ) : null}
+            {(subscription.entitlements ?? []).some((e) => e.source === "Override") ? (
+              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Entitlement overrides</dt><dd className="font-medium">{(subscription.entitlements ?? []).filter((e) => e.source === "Override").map((e) => e.featureKey).join(", ")} <Badge tone="brand">Override</Badge></dd></div>
+            ) : null}
           </dl>
         ) : (
           <p className="text-sm text-muted">No subscription yet — assign a plan below.</p>
@@ -356,13 +368,18 @@ export default function TenantDetailPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <h3 className="mb-2 text-sm font-semibold text-ink">Assign a plan</h3>
-            {subscription ? (
+            {subscription && !["Expired", "Cancelled"].includes(subscriptionStatusName(subscription.status)) ? (
               <p className="mb-2 text-sm text-muted">
-                This tenant already has a subscription ({subscription.planName}, {subscriptionStatusName(subscription.status)}).
+                This tenant already has a current subscription ({subscription.planName}, {subscriptionStatusName(subscription.status)}).
                 Assigning is refused while a current subscription exists.
               </p>
+            ) : subscription ? (
+              <p className="mb-2 text-sm text-muted">
+                The last subscription ({subscription.planName}) has {subscriptionStatusName(subscription.status).toLowerCase()},
+                so a new plan can be assigned. For an expired subscription, a grace extension can also revive it instead.
+              </p>
             ) : null}
-            <Field label="Plan" htmlFor="td-plan" helper="Only published plans can be assigned.">
+            <Field label="Plan" htmlFor="td-plan" helper="Only published, already-live plans can be assigned — including hidden (private) plans, which tenants cannot choose themselves.">
               <Select id="td-plan" value={planId} onChange={(e) => setPlanId(e.target.value)}>
                 <option value="">Choose a plan…</option>
                 {publishedPlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -372,8 +389,8 @@ export default function TenantDetailPage() {
               versions.isLoading ? <Skeleton className="mb-3 h-10 w-full" />
               : assignable ? (
                 <p className="mb-3 rounded-lg bg-brand-soft/50 px-3 py-2 text-sm text-ink">
-                  Version v{assignable.versionNumber} — {pkr(assignable.monthlyPrice)} {assignable.currency} / month,
-                  {" "}{pkr(assignable.annualPrice)} {assignable.currency} / year · trial {assignable.trialDays} days.
+                  Version v{assignable.versionNumber} — {money(assignable.monthlyPrice, assignable.currency)} / month (30 days),
+                  {" "}{money(assignable.annualPrice, assignable.currency)} / year (365 days) · trial {assignable.trialDays} days.
                   <span className="block text-xs text-muted">Only the newest published, already-effective version can be assigned; older, draft and future versions are refused by the backend.</span>
                 </p>
               ) : (
@@ -392,7 +409,7 @@ export default function TenantDetailPage() {
               <Field label="Agreed price" htmlFor="td-price" optional helper={assignable ? `Currency: ${assignable.currency} (from the plan version)` : undefined}>
                 <Input id="td-price" type="number" min="0" step="0.01" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
               </Field>
-              <Field label="Trial days" htmlFor="td-trial" optional helper="Leave empty for the plan's trial.">
+              <Field label="Trial days" htmlFor="td-trial" optional helper="Leave empty for the plan's trial (granted once per tenant). A number here is honoured even if the tenant already had a trial; 0 = no trial, first bill straight away.">
                 <Input id="td-trial" type="number" min="0" max="365" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
               </Field>
               <Field label="Starts on" htmlFor="td-starts" optional>
@@ -469,6 +486,11 @@ export default function TenantDetailPage() {
       <Card title="Entitlement overrides">
         {!subscription ? (
           <p className="text-sm text-muted">Assign a plan first — overrides belong to a subscription.</p>
+        ) : ["Expired", "Cancelled"].includes(subscriptionStatusName(subscription.status)) ? (
+          <p className="text-sm text-muted">
+            This subscription has ended, so its overrides cannot be changed. Assign a new plan (or revive an
+            expired subscription with a grace extension) first.
+          </p>
         ) : features.isLoading || subVersions.isLoading ? (
           <Skeleton className="h-16 w-full" />
         ) : features.isError || !planEntitlements ? (
@@ -548,9 +570,9 @@ export default function TenantDetailPage() {
               {(invoices.data?.items ?? []).map((inv) => (
                 <tr key={inv.id} className="border-b border-line/60 last:border-0">
                   <td className={`${tdCls} font-mono text-xs`}>{inv.number}</td>
-                  <td className={tdCls}>{pkr(inv.total)} {inv.currency}</td>
-                  <td className={tdCls}>{pkr(inv.paid)}</td>
-                  <td className={tdCls}>{pkr(inv.outstanding)}</td>
+                  <td className={tdCls}>{money(inv.total, inv.currency)}</td>
+                  <td className={tdCls}>{money(inv.paid, inv.currency)}</td>
+                  <td className={tdCls}>{money(inv.outstanding, inv.currency)}</td>
                   <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
                   <td className={tdCls}>{formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}</td>
                   <td className={tdCls}>{formatDate(inv.issuedAtUtc)}<span className="block text-xs text-muted">due {formatDate(inv.dueAtUtc)}</span></td>
@@ -573,7 +595,7 @@ export default function TenantDetailPage() {
               <option value="">Choose an invoice…</option>
               {payableInvoices.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.number} — {pkr(inv.outstanding)} {inv.currency} still owed
+                  {inv.number} — {money(inv.outstanding, inv.currency)} still owed
                 </option>
               ))}
             </Select>
@@ -588,7 +610,7 @@ export default function TenantDetailPage() {
           </Field>
           {selectedInvoice && !cashExact ? (
             <p role="alert" className="mb-3 text-sm font-medium text-danger">
-              Amount must be exactly {pkr(selectedInvoice.outstanding)} {selectedInvoice.currency} (the amount still owed).
+              Amount must be exactly {money(selectedInvoice.outstanding, selectedInvoice.currency)} (the amount still owed).
             </p>
           ) : null}
           <Field label="Note" htmlFor="td-cash-note" optional helper="Kept on the payment record.">

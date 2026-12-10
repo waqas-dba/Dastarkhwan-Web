@@ -14,6 +14,9 @@ import { enumName } from "@/lib/utils";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
+import { usePlanGate } from "@/features/subscription/gate";
+import { entitlementView } from "@/features/subscription/entitlements";
+import { money, planPriceForCycle } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
 import {
   firstItemPriceError,
@@ -24,7 +27,7 @@ import {
   WHATSAPP_INVALID_MESSAGE,
 } from "./validation";
 
-const TOTAL_STEPS = 8;
+const TOTAL_STEPS = 9;
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
   Cafe: "Café",
@@ -49,13 +52,14 @@ function slugify(name: string): string {
  * Onboarding wizard — one meaningful task per step, each step saves before
  * moving on. There is no draft API: completed steps are real saved records,
  * so leaving and coming back resumes at the first unfinished step, derived
- * from the API state (business? store? branch? menu item?).
+ * from the API state (business? store? plan? branch? menu item?).
  *
  * Steps are safe to re-enter: Back → Continue never re-creates a record.
  * Each Continue first validates the step's fields (field-level messages,
  * no advance on invalid data), then UPDATES the saved record when one
  * already exists (store profile/slug, branch, hours, channels are PUTs;
- * step 1 skips its create when a business exists; step 7 reuses the
+ * step 1 skips its create when a business exists; the plan step (4)
+ * keeps an entitled plan as-is; step 8 reuses the
  * product it already created and skips re-adding it to the menu).
  */
 export default function OnboardingPage() {
@@ -74,6 +78,11 @@ export default function OnboardingPage() {
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
     enabled: !!defaultMenu.data?.id,
   });
+  // D-146F: setup cannot complete without a chosen, entitled plan. The
+  // plan step (4) sits after store/contacts and before branch creation,
+  // because the backend refuses the first branch without the plan's
+  // store.max_branches entitlement.
+  const gate = usePlanGate(!!store.data);
   const [step, setStep] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,9 +118,6 @@ export default function OnboardingPage() {
   // The product created by step 7 in this session: if a later call in the
   // step fails and the user retries, reuse it instead of adding a duplicate.
   const [createdItemId, setCreatedItemId] = useState<string | null>(null);
-  // What step 1 actually got back: trial start is best-effort on the
-  // server, so the finish step must not promise a trial that never began.
-  const [trialStarted, setTrialStarted] = useState<boolean | null>(null);
   // Saved weekly hours, kept whole so re-entering step 5 cannot wipe
   // per-day hours set later in branch settings (see step 5 save).
   const [savedWeekly, setSavedWeekly] = useState<{ day: number; intervals: { opensAt: string; closesAt: string }[] }[] | null>(null);
@@ -255,17 +261,22 @@ export default function OnboardingPage() {
     else if (store.isError) {
       if (store.error instanceof ApiProblem && store.error.isNotFound) setStep(2);
     } else if (!store.data) return;
+    else if (gate.state === "loading") return; // wait for the plan answer
+    // No entitled plan (never chosen, unpaid, ended): the plan step is
+    // required before branch/menu/open can proceed — the backend refuses
+    // those operations without one (D-146F).
+    else if (!gate.entitled) setStep(4);
     else if (!branches.data) return; // wait for the branch list before deciding
-    else if (branches.data.items.length === 0) setStep(4);
+    else if (branches.data.items.length === 0) setStep(5);
     // Wait until the menu queries have SETTLED (fetched or errored) before
-    // deciding between steps 7 and 8: a disabled/not-yet-started query
+    // deciding between steps 8 and 9: a disabled/not-yet-started query
     // reports isLoading=false with no data, and reading it early would
-    // strand a finished user back on step 7 after every refresh.
+    // strand a finished user back on step 8 after every refresh.
     else if (!defaultMenu.isFetched && !defaultMenu.isError) return;
     else if (defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError) return;
-    else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(8);
-    else setStep(7);
-  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data]);
+    else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
+    else setStep(8);
+  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data]);
 
   const fail = (e: unknown) => {
     setErr(problemMessage(e));
@@ -397,8 +408,8 @@ export default function OnboardingPage() {
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Let&apos;s set up your restaurant</h1>
           <p className="mb-4 text-muted">
-            We will do it together, one small step at a time. You will need: your shop&apos;s name and a phone number customers can call.
-            You do not choose a plan now.
+            We will do it together, one small step at a time. You will need: your shop&apos;s name, a phone number customers can call,
+            and to choose your plan — your shop needs a plan before it can open.
           </p>
           <Field label="Your business name" htmlFor="obBusiness" helper="The name of your company or family business." error={errors.obBusiness}>
             <Input
@@ -434,7 +445,6 @@ export default function OnboardingPage() {
               }
               void next(async () => {
                 const res = await onboardingApi.createBusiness(businessName.trim());
-                setTrialStarted(res.subscriptionStarted);
                 if (res.accessToken) {
                   // The response carries NO user object: keep the signed-in
                   // user (wiping it blanked Settings and the account
@@ -664,6 +674,18 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 4 ? (
+        <PlanStep
+          onBack={() => setStep(3)}
+          onDone={() => {
+            // Continue at the first unfinished step (re-enterable wizard).
+            if (!branch) setStep(5);
+            else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
+            else setStep(8);
+          }}
+        />
+      ) : null}
+
+      {step === 5 ? (
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Your main branch</h1>
           <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one.</p>
@@ -684,7 +706,7 @@ export default function OnboardingPage() {
             <Field label="Street" htmlFor="obStreet" error={errors.obStreet}><Input id="obStreet" value={street} onChange={(e) => { setStreet(e.target.value); clearError("obStreet"); }} /></Field>
           </div>
           <div className="flex gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(3)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -770,7 +792,7 @@ export default function OnboardingPage() {
                     });
                   }
                   await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
-                }, 5);
+                }, 6);
               }}
             >
               {busy ? "Please wait…" : "Continue"}
@@ -779,7 +801,7 @@ export default function OnboardingPage() {
         </section>
       ) : null}
 
-      {step === 5 ? (
+      {step === 6 ? (
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Opening hours</h1>
           <p className="mb-4 text-muted">When are you open? We will set the same hours for every day — you can change single days later in branch settings.</p>
@@ -788,8 +810,8 @@ export default function OnboardingPage() {
             <Field label="You close at" htmlFor="obClose" error={errors.obClose}><Input id="obClose" type="time" value={closeTime} onChange={(e) => { setCloseTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
-            <Button size="lg" variant="ghost" onClick={() => setStep(6)}>Skip for now</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
+            <Button size="lg" variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -823,7 +845,7 @@ export default function OnboardingPage() {
                           intervals: [{ opensAt: openTime, closesAt: closeTime }],
                         })),
                   );
-                }, 6);
+                }, 7);
               }}
             >
               {busy ? "Please wait…" : "Save and continue"}
@@ -840,7 +862,7 @@ export default function OnboardingPage() {
         </section>
       ) : null}
 
-      {step === 6 ? (
+      {step === 7 ? (
         <section>
           <h1 className="mb-2 text-2xl font-semibold">How can customers order?</h1>
           <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, we will tell you here.</p>
@@ -849,8 +871,8 @@ export default function OnboardingPage() {
           <Switch checked={channels.dineIn} onChange={(v) => setChannels((c) => ({ ...c, dineIn: v }))} label="Dine-in — order at the table" />
           <Switch checked={channels.whatsApp} onChange={(v) => setChannels((c) => ({ ...c, whatsApp: v }))} label="WhatsApp — customers can message you" />
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
-            <Button size="lg" variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(6)}>Back</Button>
+            <Button size="lg" variant="ghost" onClick={() => setStep(8)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -864,7 +886,7 @@ export default function OnboardingPage() {
                     whatsAppOrderingEnabled: channels.whatsApp,
                     deliveryEnabled: channels.delivery,
                   });
-                }, 7)
+                }, 8)
               }
             >
               {busy ? "Please wait…" : "Save and continue"}
@@ -873,7 +895,7 @@ export default function OnboardingPage() {
         </section>
       ) : null}
 
-      {step === 7 ? (
+      {step === 8 ? (
         <FirstItemStep
           busy={busy}
           itemName={itemName}
@@ -887,7 +909,7 @@ export default function OnboardingPage() {
             setItemPrice(v);
             clearError("obPrice");
           }}
-          onBack={() => setStep(6)}
+          onBack={() => setStep(7)}
           onDone={(skip) => {
             // Validate first, then advance.
             if (!skip) {
@@ -954,15 +976,15 @@ export default function OnboardingPage() {
                 await catalogApi.publishMenu(menu.id);
                 await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
               }
-            }, 8);
+            }, 9);
           }}
         />
       ) : null}
 
-      {step === 8 ? (
+      {step === 9 ? (
         <FinishStep
           slug={store.data?.slug ?? slug}
-          trialStarted={trialStarted}
+          onChoosePlan={() => setStep(4)}
           onGo={() => navigate("/app", { replace: true })}
         />
       ) : null}
@@ -1028,14 +1050,15 @@ function subscriptionState(status: string | number | undefined): "trial" | "acti
 
 function FinishStep({
   slug,
-  trialStarted,
+  onChoosePlan,
   onGo,
 }: {
   slug: string;
-  trialStarted: boolean | null;
+  onChoosePlan: () => void;
   onGo: () => void;
 }) {
   const queryClient = useQueryClient();
+  const gate = usePlanGate();
   const sub = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionApi.current });
   const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
@@ -1057,14 +1080,19 @@ function FinishStep({
     setOpening(true);
     setOpenError(null);
     try {
-      const freshStore = await storeApi.getStore();
-      if (lifecycleState(freshStore.status) === "draft") {
-        await storeApi.lifecycle("activate");
-      }
+      // Branch first, then shop: the backend completeness gate refuses to
+      // open a shop with no open branch (and a branch that is not finished
+      // — address, map pin, hours, ordering way, delivery area). If either
+      // is refused, the error below names what is still needed and the
+      // shop is honestly "not open yet", never "ready".
       const freshBranches = await storeApi.listBranches();
       const first = freshBranches.items[0];
       if (first && lifecycleState(first.status) === "draft") {
         await storeApi.branchLifecycle(first.id, "activate");
+      }
+      const freshStore = await storeApi.getStore();
+      if (lifecycleState(freshStore.status) === "draft") {
+        await storeApi.lifecycle("activate");
       }
       await queryClient.invalidateQueries({ queryKey: ["store"] });
     } catch (e) {
@@ -1074,12 +1102,14 @@ function FinishStep({
     }
   };
   useEffect(() => {
-    if (!needsOpening || openAttempted.current) return;
+    // D-146F: never open the shop without an entitled plan — ordering and
+    // the public menu would refuse anyway; say so plainly instead.
+    if (!needsOpening || openAttempted.current || !gate.entitled) return;
     openAttempted.current = true;
     void openShop();
     // openShop reads fresh server state; run once when Draft is first seen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsOpening]);
+  }, [needsOpening, gate.entitled]);
 
   const s = sub.data;
   const subState = s ? subscriptionState(s.status) : null;
@@ -1096,7 +1126,7 @@ function FinishStep({
             </a>
           </p>
         </>
-      ) : opening || (needsOpening && !openError) ? (
+      ) : opening || (needsOpening && gate.entitled && !openError) ? (
         <>
           <h1 className="mb-2 text-2xl font-semibold">Opening your shop…</h1>
           <p className="mb-4 text-muted">One moment — we are opening your shop so customers can order.</p>
@@ -1113,11 +1143,15 @@ function FinishStep({
               <ErrorState message={openError} />
             </div>
           ) : null}
-          {needsOpening ? (
+          {needsOpening && !gate.entitled && gate.state !== "loading" ? (
+            <Button size="lg" className="mb-4 w-full" onClick={onChoosePlan}>
+              Choose a plan to open your shop
+            </Button>
+          ) : needsOpening ? (
             <Button
               size="lg"
               className="mb-4 w-full"
-              disabled={opening}
+              disabled={opening || !gate.entitled}
               onClick={() => {
                 openAttempted.current = true;
                 void openShop();
@@ -1141,7 +1175,7 @@ function FinishStep({
             {s.trialEndsAtUtc ? ` · trial ends ${new Date(s.trialEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
           </p>
           <p className="mt-1 text-sm text-muted">
-            When the trial ends, your shop pauses until you choose a plan. See plans any time under “Plan &amp; bills”.
+            When the trial ends, we will ask you to pay for this plan to keep your shop open. See “Plan &amp; bills” any time.
           </p>
         </div>
       ) : s && subState === "active" ? (
@@ -1158,11 +1192,11 @@ function FinishStep({
         <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
           <p className="font-semibold">No plan yet</p>
           <p className="mt-1 text-sm text-muted">
-            {trialStarted === false
-              ? "Your free trial could not be started automatically. "
-              : ""}
-            Choose a plan under “Plan &amp; bills” so your shop can keep taking orders.
+            Your shop needs a plan before it can open and take orders.
           </p>
+          <Button size="lg" className="mt-3 w-full" onClick={onChoosePlan}>
+            Choose a plan
+          </Button>
         </div>
       )}
       <div className="mt-4 flex flex-col gap-2">
@@ -1178,6 +1212,221 @@ function FinishStep({
           See the plans
         </Link>
       </div>
+    </section>
+  );
+}
+
+/**
+ * Plan selection (D-146F, owner directive 2026-12-10): required to
+ * complete setup, from the real public catalogue (GET /subscription/plans).
+ * Backend mechanics, mirrored exactly:
+ *  - No current subscription → POST /subscription/plans with the chosen
+ *    published version. A plan with trial days starts Trialing at once
+ *    (no payment now; the first bill comes when the trial ends). A plan
+ *    without a trial starts Pending with an invoice: operations stay
+ *    paused until the manual payment (bank / JazzCash / Easypaisa) is
+ *    submitted and verified — there is no online payment to invent.
+ *  - A current entitled subscription (e.g. an auto-trial from before
+ *    D-146F) is kept as-is; choosing a different plan schedules the
+ *    change for the next renewal, never mid-period.
+ * Continue is enabled only with an entitled plan, because the next steps
+ * (branch, menu, opening) are refused by the backend without one.
+ */
+function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const gate = usePlanGate();
+  const plans = useQuery({ queryKey: ["subscription", "plans"], queryFn: subscriptionApi.plans });
+  const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
+  const [selected, setSelected] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const purchasable = (plans.data ?? []).filter((p) => p.publishedVersionId);
+  const current = gate.subscription;
+  const chosen = purchasable.find((p) => p.publishedVersionId === selected) ?? null;
+  const isCurrentChoice = !!chosen && !!current && chosen.id === current.planId;
+
+  const choose = async () => {
+    if (!chosen?.publishedVersionId) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    try {
+      if (!current) {
+        await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, true);
+      } else if (!isCurrentChoice) {
+        await subscriptionApi.planChange(chosen.publishedVersionId, cycle, null);
+        setNotice(
+          `Done. ${chosen.name} will start when your current plan period ends. Until then your shop keeps its current plan.`,
+        );
+      }
+      await queryClient.invalidateQueries({ queryKey: ["subscription", "current"] });
+      gate.refetch();
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section>
+      <h1 className="mb-2 text-2xl font-semibold">Choose your plan</h1>
+      <p className="mb-4 text-muted">
+        Your shop needs a plan before it can open: the plan decides your branches, your menu and
+        how customers can order. Nothing is charged online — when payment is due, you pay by bank
+        transfer, JazzCash or Easypaisa and we confirm it.
+      </p>
+      {current && gate.entitled ? (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on: {current.planName}
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            You can continue with this plan, or pick a different one below — a different plan
+            starts when the current period ends.
+          </p>
+        </div>
+      ) : gate.state === "pending-payment" && current ? (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+          <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
+          <p className="mt-1 text-sm text-muted">
+            This plan has no free trial, so your shop opens after your payment is checked and
+            confirmed. Pay under “Plan &amp; bills”, then come back here.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link to="/app/subscription">
+              <Button size="lg">See how to pay</Button>
+            </Link>
+            <Button size="lg" variant="outline" onClick={() => gate.refetch()}>
+              I paid — check again
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="mb-4">
+          <SuccessNote>{notice}</SuccessNote>
+        </div>
+      ) : null}
+      {plans.isLoading ? (
+        <p className="text-muted">Loading plans…</p>
+      ) : plans.isError ? (
+        <ErrorState
+          message="We could not load the plans. Please check your connection and try again."
+          onRetry={() => void plans.refetch()}
+        />
+      ) : purchasable.length === 0 ? (
+        <ErrorState message="No plan is available to choose just now. Please try again later, or contact support." />
+      ) : (
+        <>
+          <div className="mb-4 flex gap-2" role="group" aria-label="Pay monthly or yearly">
+            <Button
+              variant={cycle === 0 ? "primary" : "outline"}
+              aria-pressed={cycle === 0}
+              onClick={() => setCycle(0)}
+            >
+              Pay monthly
+            </Button>
+            <Button
+              variant={cycle === 1 ? "primary" : "outline"}
+              aria-pressed={cycle === 1}
+              onClick={() => setCycle(1)}
+            >
+              Pay yearly
+            </Button>
+          </div>
+          <div className="flex flex-col gap-3" role="radiogroup" aria-label="Plans">
+            {purchasable.map((plan) => {
+              const price = planPriceForCycle(plan, cycle);
+              const isSelected = selected === plan.publishedVersionId;
+              const trialDays = plan.trialDays ?? 0;
+              return (
+                <button
+                  key={plan.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  onClick={() => setSelected(plan.publishedVersionId ?? null)}
+                  className={`rounded-xl border p-4 text-start ${
+                    isSelected ? "border-brand bg-brand-soft" : "border-line bg-surface"
+                  }`}
+                >
+                  <span className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-lg font-semibold">
+                      {plan.name}
+                      {plan.recommended ? (
+                        <span className="ms-2 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-on-brand">
+                          Recommended
+                        </span>
+                      ) : null}
+                      {current && plan.id === current.planId ? (
+                        <span className="ms-2 text-sm font-semibold text-brand">Your plan now</span>
+                      ) : null}
+                    </span>
+                    <span className="font-semibold">
+                      {price == null ? "" : `${money(price, plan.currency)} / ${cycle === 1 ? "year" : "month"}`}
+                    </span>
+                  </span>
+                  {plan.description ? (
+                    <span className="mt-1 block text-sm text-muted">{plan.description}</span>
+                  ) : null}
+                  <span className="mt-1 block text-sm font-medium">
+                    {trialDays > 0
+                      ? `Free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
+                      : "No free trial — your shop opens after your first payment is confirmed."}
+                  </span>
+                  {plan.entitlements && plan.entitlements.length > 0 ? (
+                    <span className="mt-2 block text-sm text-muted">
+                      {plan.entitlements
+                        .map((e) => {
+                          const v = entitlementView(e);
+                          return v.state === "included" ? v.label : `${v.label}: ${v.text}`;
+                        })
+                        .join(" · ")}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button size="lg" variant="outline" onClick={onBack}>
+          Back
+        </Button>
+        {chosen && !isCurrentChoice ? (
+          <Button size="lg" variant="outline" disabled={busy} onClick={() => void choose()}>
+            {busy
+              ? "Please wait…"
+              : current
+                ? `Change to ${chosen.name} at renewal`
+                : `Choose ${chosen.name}`}
+          </Button>
+        ) : null}
+        <Button
+          size="lg"
+          className="flex-1"
+          disabled={!gate.entitled}
+          onClick={onDone}
+        >
+          Continue
+        </Button>
+      </div>
+      {!gate.entitled ? (
+        <p className="mt-2 text-sm text-muted">
+          {gate.state === "pending-payment"
+            ? "Continue opens when your payment is confirmed."
+            : "Choose a plan above to continue. Without a plan, your branch, menu and shop opening stay paused."}
+        </p>
+      ) : null}
     </section>
   );
 }

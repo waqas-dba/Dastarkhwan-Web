@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Select } from "@/components/ui/input";
 import { useCurrentTenant, useTenantSession } from "@/lib/auth/useSession";
 import { teamApi } from "@/features/team/api";
+import { memberLabel } from "@/features/team/model";
 
 /**
  * Pick a team member by name from the team list (GET /tenants/{id}/members)
- * instead of typing a raw user ID. The member list carries user IDs only,
- * so options show the ID — the same identifier the Team page shows.
+ * instead of typing a raw user ID. The member list carries display names
+ * since D-146A; a person with no name falls back to their email, then the
+ * honest person label.
  * The signed-in person is always offered as "Me" — a waiter opening a
  * table assigns themselves, and waiters cannot read the member list
  * (403, verified live 2026-12-10), so without this they faced a raw
@@ -58,7 +60,7 @@ export function TeamMemberPicker({
         .filter((m) => m.userId !== user?.id)
         .map((m) => (
           <option key={m.userId} value={m.userId}>
-            {m.userId}
+            {memberLabel(m)}
             {m.isOwner ? " — owner" : ""}
           </option>
         ))}

@@ -16,3 +16,11 @@ export function uploadMedia(file: File, purpose: UploadPurpose): Promise<UploadR
   form.append("purpose", purpose);
   return apiRequest<UploadResult>("/media/upload", { method: "POST", body: form });
 }
+
+/** DELETE an uploaded file by its /media/files/… url (D-146B). The backend
+ *  only deletes the caller's own tenant's files and requires store/catalog
+ *  manage permission. Callers must only delete files nothing references —
+ *  there is no reference count. */
+export function deleteMedia(url: string): Promise<unknown> {
+  return apiRequest(url, { method: "DELETE" });
+}

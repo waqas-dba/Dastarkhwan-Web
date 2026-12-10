@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Globe } from "lucide-react";
+import { Globe, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
@@ -14,10 +16,24 @@ import { TableShell, tdCls, thCls } from "./shared";
  *  string names. */
 export default function PlatformDomainsPage() {
   const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listPlatformDomains });
-  const items = domains.data?.items ?? [];
+  // The backend returns every domain in one list (no search/paging
+  // params), so filtering happens here over the full list.
+  const [search, setSearch] = useState("");
+  const all = domains.data?.items ?? [];
+  const q = search.trim().toLowerCase();
+  const items = q
+    ? all.filter((d) => d.host.toLowerCase().includes(q) || d.storeSlug.toLowerCase().includes(q))
+    : all;
   return (
     <div>
       <PageHeader title="Domains" subtitle="Custom web addresses tenants have connected to their shops. Read-only — tenants manage these themselves." />
+      {all.length > 0 ? (
+        <div className="relative mb-4">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input aria-label="Search domains" placeholder="Search by web address or shop slug" className="ps-9"
+            value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+      ) : null}
       {domains.isLoading ? (
         <div className="space-y-3" role="status" aria-label="Loading">
           <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
@@ -27,7 +43,7 @@ export default function PlatformDomainsPage() {
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
           <Globe className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
-          <p className="text-base text-ink">No custom domains yet.</p>
+          <p className="text-base text-ink">{all.length === 0 ? "No custom domains yet." : "No domains match your search."}</p>
           <p className="mt-1 text-sm text-muted">When a tenant connects their own address, it will appear here.</p>
         </div>
       ) : (

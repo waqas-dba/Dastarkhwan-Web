@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  absolutizeMediaUrl,
   branchCodeError,
+  brandingUrlToSave,
   brandingUrlWillBeRefused,
   dayHoursError,
   percentError,
@@ -10,24 +10,23 @@ import {
   websiteError,
 } from "./validate";
 
-describe("absolutizeMediaUrl (B4)", () => {
-  it("absolutizes the relative upload url against the origin", () => {
-    expect(absolutizeMediaUrl("/media/files/abc.png", "https://shop.example.pk")).toBe(
-      "https://shop.example.pk/media/files/abc.png",
+describe("branding urls (D-146B)", () => {
+  const scope = "a".repeat(32);
+  const file = "b".repeat(32);
+  it("saves the relative upload url as-is on any origin", () => {
+    expect(brandingUrlToSave(`/media/files/${scope}/${file}.png`)).toBe(
+      `/media/files/${scope}/${file}.png`,
     );
+    expect(brandingUrlToSave("https://cdn.example.pk/l.png")).toBe("https://cdn.example.pk/l.png");
+    expect(brandingUrlToSave("")).toBeNull();
+    expect(brandingUrlToSave(null)).toBeNull();
   });
-  it("leaves https links and empty values alone", () => {
-    expect(absolutizeMediaUrl("https://cdn.example.pk/l.png", "https://x.pk")).toBe(
-      "https://cdn.example.pk/l.png",
-    );
-    expect(absolutizeMediaUrl("", "https://x.pk")).toBeNull();
-    expect(absolutizeMediaUrl(null, "https://x.pk")).toBeNull();
-  });
-  it("flags values the backend https-only validator will refuse", () => {
-    expect(brandingUrlWillBeRefused("/media/files/a.png", "http://localhost:5173")).toBe(true);
-    expect(brandingUrlWillBeRefused("/media/files/a.png", "https://shop.pk")).toBe(false);
-    expect(brandingUrlWillBeRefused("http://cdn.example.pk/l.png", "https://shop.pk")).toBe(true);
-    expect(brandingUrlWillBeRefused("", "http://localhost")).toBe(false);
+  it("accepts uploaded media + https, flags everything else", () => {
+    expect(brandingUrlWillBeRefused(`/media/files/${scope}/${file}.webp`)).toBe(false);
+    expect(brandingUrlWillBeRefused("https://cdn.example.pk/l.png")).toBe(false);
+    expect(brandingUrlWillBeRefused("http://cdn.example.pk/l.png")).toBe(true);
+    expect(brandingUrlWillBeRefused("/media/files/a.png")).toBe(true);
+    expect(brandingUrlWillBeRefused("")).toBe(false);
   });
 });
 

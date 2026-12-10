@@ -14,7 +14,8 @@ vi.mock("@/lib/api/client", () => ({
         websiteUrl: null, digitalMenuEnabled: true, taxRatePercent: 0,
         branches: [{ name: "Main", code: "main", isMain: true, address: null, latitude: null, longitude: null,
           phone: null, whatsAppNumber: null, availability: { isOpen: true, todayIntervals: [], nextOpeningUtc: null, nextClosingUtc: null },
-          channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true }, deliveryFeeAmount: 150, deliveryRadiusKm: 10 }],
+          channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true }, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+          paymentMethods: { cashAtCounter: true, cashOnDelivery: false, manualTransfer: true } }],
         theme: null,
       };
     }
@@ -48,9 +49,12 @@ describe("checkout place-order flow", () => {
     fireEvent.change(name, { target: { value: "Browser Guest" } });
     const phone = document.querySelector("#co-phone") as HTMLElement;
     fireEvent.change(phone, { target: { value: "03217778888" } });
-    // No payment-method choice is offered (S-2): the profile does not
-    // publish accepted methods, so the order must send paymentIntent null.
-    expect(document.querySelectorAll('input[name="paymentIntent"]').length).toBe(0);
+    // D-146B: only the branch's accepted methods are offered. This order
+    // is pickup, so cash-at-counter (0) + bank transfer (2); the disabled
+    // cash-on-delivery (1) never appears.
+    const paymentValues = [...document.querySelectorAll('input[name="paymentIntent"]')]
+      .map((el) => (el as HTMLInputElement).value);
+    expect(paymentValues).toEqual(["0", "2"]);
     // Delivery is listed first; this order is pickup (value 0).
     const ot = document.querySelector('input[name="orderType"][value="0"]');
     fireEvent.click(ot as Element);
@@ -58,7 +62,7 @@ describe("checkout place-order flow", () => {
     fireEvent.click(btn);
     await waitFor(() => expect(calls.placed.length).toBe(1), { timeout: 3000 }).then(() => {
       const body = calls.placed[0] as { paymentIntent: unknown; expectedTotal: number };
-      expect(body.paymentIntent).toBeNull();
+      expect(body.paymentIntent).toBe(0);
       expect(body.expectedTotal).toBe(100);
     }).catch(async () => {
       console.log("BODY AFTER FAILED SUBMIT:", document.body.innerHTML.slice(0, 2000));

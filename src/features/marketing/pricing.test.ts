@@ -14,13 +14,17 @@ describe("pricing honesty (M-1/M-2)", () => {
     expect(planCta(plan({ monthlyPrice: 100, trialDays: 0 }))).toBe("Choose this plan");
     expect(planCta(plan({ monthlyPrice: 100, trialDays: null }))).toBe("Choose this plan");
   });
-  it("unknown/internal feature keys are hidden; numeric 0 is not included", () => {
+  it("owner-created public features are shown (backend filters internal ones); numeric 0 is not included", () => {
     const p = plan({ entitlements: [
       { featureKey: "store.max_branches", numericValue: 0 },
-      { featureKey: "internal.secret_flag", booleanValue: true },
+      { featureKey: "lane.custom_feature", booleanValue: true },
       { featureKey: "ordering.delivery", booleanValue: true },
     ] });
-    expect(publicEntitlements(p).map((e) => e.featureKey)).toEqual(["store.max_branches", "ordering.delivery"]);
+    expect(publicEntitlements(p).map((e) => e.featureKey)).toEqual([
+      "store.max_branches",
+      "lane.custom_feature",
+      "ordering.delivery",
+    ]);
     expect(entitlementIncluded({ featureKey: "store.max_branches", numericValue: 0 })).toBe(false);
     expect(entitlementIncluded({ featureKey: "store.max_branches", numericValue: 3 })).toBe(true);
   });

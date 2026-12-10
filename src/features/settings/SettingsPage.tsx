@@ -3,11 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
-import { changePassword, fetchMe, logout, requestAccountDeletion, switchTenant } from "@/features/auth/api";
+import { changePassword, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
 import { PasswordInput } from "@/features/auth/pages";
 import {
   PASSWORD_HELPER,
@@ -41,6 +41,8 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [nameBusy, setNameBusy] = useState(false);
 
   // The session user only comes from login/refresh payloads and can be
   // stale (or blank after onboarding step 1 in older sessions). Refresh it
@@ -89,6 +91,27 @@ export default function SettingsPage() {
     }
   };
 
+  /** Self-service name edit (D-146A). Email/mobile stay read-only: email is
+   *  immutable and the mobile is a login identifier. */
+  const doSaveName = async () => {
+    if (nameDraft === null) return;
+    setErr(null);
+    setMsg(null);
+    setNameBusy(true);
+    try {
+      const updated = await updateProfile(nameDraft.trim());
+      const session = getTenantSession();
+      if (session) setTenantSession({ ...session, user: updated });
+      await queryClient.invalidateQueries({ queryKey: ["identity", "me"] });
+      setNameDraft(null);
+      setMsg("Your name is saved.");
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setNameBusy(false);
+    }
+  };
+
   const doLogout = async () => {
     await logout();
     queryClient.clear();
@@ -116,7 +139,35 @@ export default function SettingsPage() {
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your account">
         <h2 className="mb-3 text-lg font-semibold">Your account</h2>
         <dl className="space-y-1.5 text-base">
-          <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Name</dt><dd>{account?.displayName ?? "—"}</dd></div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <dt className="text-muted">Name</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              {nameDraft === null ? (
+                <>
+                  <span>{account?.displayName ?? "—"}</span>
+                  <Button size="sm" variant="outline" onClick={() => setNameDraft(account?.displayName ?? "")}>
+                    Change name
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Input
+                    aria-label="Your name"
+                    value={nameDraft}
+                    maxLength={200}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    className="w-56"
+                  />
+                  <Button size="sm" disabled={nameBusy} onClick={() => void doSaveName()}>
+                    {nameBusy ? "Saving…" : "Save name"}
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={nameBusy} onClick={() => setNameDraft(null)}>
+                    Cancel
+                  </Button>
+                </>
+              )}
+            </dd>
+          </div>
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Email</dt><dd><bdi>{account?.email ?? "—"}</bdi></dd></div>
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
           <div className="flex flex-wrap justify-between gap-2">

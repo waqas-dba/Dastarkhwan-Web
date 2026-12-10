@@ -9,6 +9,7 @@ import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { createTenant, listTenants } from "./api";
 import { TENANT_STATUS } from "./contract";
+import { P, isGuid, tenantNameError, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
@@ -22,6 +23,9 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
 /** Tenant list. TenantDto has no slug/owner (P-16), so neither is shown or
  *  promised in search; search + status run on the server (P-15). */
 export default function TenantsPage() {
+  const { can } = usePlatformAccess();
+  const canCreate = can(P.tenantsCreate);
+  const canOpenDetail = can(P.supportRead);
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -41,6 +45,8 @@ export default function TenantsPage() {
   const total = query.data?.totalCount ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / 50));
 
+  const nameError = tenantNameError(newName);
+  const ownerError = ownerId.trim() && !isGuid(ownerId) ? "Owner user ID must be the exact id from the Users page." : null;
   const createMut = useMutation({
     mutationFn: () => createTenant({ name: newName.trim(), activateImmediately: activate, ownerUserId: ownerId.trim() || undefined }),
     onSuccess: (t) => {
@@ -54,22 +60,22 @@ export default function TenantsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
-        action={<Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button>} />
+        action={canCreate ? <Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button> : undefined} />
       <Feedback success={success} error={error} />
-      {showCreate ? (
+      {showCreate && canCreate ? (
         <Card title="Create a tenant">
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); createMut.mutate(); }}>
             <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-              <Field label="Business name" htmlFor="tn-name">
-                <Input id="tn-name" value={newName} onChange={(e) => setNewName(e.target.value)} required />
+              <Field label="Business name" htmlFor="tn-name" error={newName ? nameError ?? undefined : undefined}>
+                <Input id="tn-name" value={newName} onChange={(e) => setNewName(e.target.value)} required maxLength={200} />
               </Field>
-              <Field label="Owner user ID" htmlFor="tn-owner" optional helper="This user becomes the first owner and member.">
+              <Field label="Owner user ID" htmlFor="tn-owner" optional helper="This user becomes the first owner and member." error={ownerError ?? undefined}>
                 <Input id="tn-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} />
               </Field>
             </div>
             <Switch checked={activate} onChange={setActivate} label="Activate immediately (off = created as Pending)" />
             <div className="mt-3">
-              <Button size="sm" type="submit" disabled={createMut.isPending || !newName.trim()}>
+              <Button size="sm" type="submit" disabled={createMut.isPending || !!nameError || !!ownerError}>
                 {createMut.isPending ? "Creating…" : "Create tenant"}
               </Button>
             </div>
@@ -111,7 +117,7 @@ export default function TenantsPage() {
                   </td>
                   <td className={tdCls}><Badge tone={statusTone(t.status)}>{t.status}</Badge></td>
                   <td className={tdCls}>{formatDate(t.createdAt)}</td>
-                  <td className={tdCls}><Link to={`/platform/tenants/${t.id}`} className="font-medium text-brand underline">View</Link></td>
+                  <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}`} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>

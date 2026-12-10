@@ -59,13 +59,12 @@ export function TablesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // Backend enforcement: branch/table/section reads need store.view,
-  // table setup needs store.manage, sessions need orders.*. tables.view /
-  // tables.manage gate only the nav — no endpoint enforces them. The
-  // Waiter/Manager templates hold store.view + catalog.view today; a
-  // custom role without store.view gets an explanation, not a blank page.
+  // Backend enforcement (D-146A): branch reads need store.view; table/
+  // section reads accept tables.view or store.view; table setup accepts
+  // tables.manage or store.manage; sessions need orders.*. A Manager
+  // (tables.manage, no store.manage) can therefore set up tables.
   const canReadStore = can("store.view") || can("store.manage");
-  const canManageTables = can("store.manage");
+  const canManageTables = can("tables.manage") || can("store.manage");
   // Permission-true UI (owner directive 2026-12-10): visibility is driven
   // by backend-reported permissions only — never role names. Floor staff
   // are simply users without table-management permission.

@@ -6,35 +6,55 @@ import { Badge, Skeleton } from "@/components/ui/misc";
 import { pkr } from "@/lib/format";
 import { getOperationsHealth, listDues, listPendingPayments, listTenants } from "./api";
 import { operationsSummary } from "./contract";
+import { P, usePlatformAccess } from "./platformAccess";
 import { Card } from "./shared";
 
-/** Platform overview. Dues are paged through in full before totalling
- *  (P-15/P-21) — the figure is never a page-1 sum. */
+/**
+ * Platform overview, ordered as the admin's day: payments waiting for
+ * review first, then dues to chase, then businesses, then health. Each
+ * card (and its request) exists only when the role holds the permission
+ * that screen's API enforces — a limited role never sees a misleading
+ * zero from a refused request. Dues are paged in full before totalling
+ * (P-15/P-21) — never a page-1 sum.
+ */
 export default function OverviewPage() {
-  const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }) });
-  const pending = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments });
-  const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues });
-  const health = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth });
+  const { can } = usePlatformAccess();
+  const canMoney = can(P.subscriptionsManage);
+  const canTenants = can(P.tenantsPlatform);
+  const canHealth = can(P.supportRead);
+  const pending = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments, enabled: canMoney });
+  const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues, enabled: canMoney });
+  const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }), enabled: canTenants });
+  const health = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth, enabled: canHealth });
   const duesTotal = (dues.data?.items ?? []).reduce((sum, d) => sum + d.amountDue, 0);
   const summary = operationsSummary(health.data);
+  const overdueCount = (dues.data?.items ?? []).filter((d) => d.isOverdue).length;
   const stats = [
-    { label: "Businesses (tenants)", value: tenants.isLoading ? null : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
-    { label: "Payments waiting for review", value: pending.isLoading ? null : String(pending.data?.totalCount ?? 0), icon: CreditCard, to: "/platform/payments" },
-    { label: "Total dues outstanding", value: dues.isLoading ? null : pkr(duesTotal), icon: Wallet, to: "/platform/dues" },
-  ];
+    canMoney && { label: "Payments waiting for review", hint: (pending.data?.totalCount ?? 0) > 0 ? "Review these first — verifying starts the paid period." : "Nothing waiting. New submissions appear here.", value: pending.isLoading ? null : String(pending.data?.totalCount ?? 0), icon: CreditCard, to: "/platform/payments" },
+    canMoney && { label: "Total dues outstanding", hint: overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : pkr(duesTotal), icon: Wallet, to: "/platform/dues" },
+    canTenants && { label: "Businesses (tenants)", hint: "Open one for support detail and actions.", value: tenants.isLoading ? null : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
+  ].filter(Boolean) as { label: string; hint: string; value: string | null; icon: typeof CreditCard; to: string }[];
   return (
     <div>
-      <PageHeader title="Overview" subtitle="The whole platform at a glance." />
+      <PageHeader title="Overview" subtitle="What needs you today, in order." />
+      {stats.length === 0 && !canHealth ? (
+        <div className="mb-4 rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
+          <p className="text-base text-ink">Your role has no daily screens yet.</p>
+          <p className="mt-1 text-sm text-muted">Ask a platform administrator to give your role the permissions for your work.</p>
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {stats.map(({ label, value, icon: Icon, to }) => (
+        {stats.map(({ label, hint, value, icon: Icon, to }) => (
           <Link key={label} to={to} className="rounded-xl border border-line bg-surface p-4 hover:bg-brand-soft/40">
             <div className="mb-2 flex items-center gap-2 text-muted">
               <Icon className="h-5 w-5" aria-hidden /><span className="text-sm font-medium">{label}</span>
             </div>
             {value === null ? <Skeleton className="h-8 w-20" /> : <p className="text-2xl font-semibold text-ink">{value}</p>}
+            <p className="mt-1 text-sm text-muted">{hint}</p>
           </Link>
         ))}
       </div>
+      {canHealth ? (
       <div className="mt-4">
         <Card title="System health" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
           {health.isLoading ? (
@@ -50,6 +70,7 @@ export default function OverviewPage() {
           )}
         </Card>
       </div>
+      ) : null}
     </div>
   );
 }

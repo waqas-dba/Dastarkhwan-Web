@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   stage: "create_business",
   emailConfirmed: true,
   storeError: null as Error | null,
+  subscription: null as unknown,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -32,7 +33,33 @@ vi.mock("@/lib/api/client", () => ({
       return { id: "s1", name: "Shop", slug: "shop" };
     }
     if (path === "/store/branches") return { items: [], totalCount: 0 };
-    if (path === "/subscription/current") throw new Error("none");
+    if (path === "/subscription/current") {
+      if (!state.subscription)
+        throw new ApiProblem(404, "subscription.not_found", "No current subscription was found.");
+      return state.subscription;
+    }
+    if (path.startsWith("/subscription/plans")) {
+      return {
+        items: [
+          {
+            id: "plan1",
+            code: "STARTER",
+            name: "Starter",
+            monthlyPrice: 1500,
+            annualPrice: 15000,
+            currency: "PKR",
+            trialDays: 14,
+            recommended: true,
+            publishedVersionId: "ver1",
+            entitlements: [
+              { featureKey: "store.max_branches", numericValue: 1 },
+              { featureKey: "store.digital_menu", booleanValue: true },
+            ],
+          },
+        ],
+        totalCount: 1,
+      };
+    }
     throw new Error(`unexpected ${path}`);
   }),
 }));
@@ -55,12 +82,13 @@ describe("onboarding wizard resume", () => {
     state.stage = "create_business";
     state.emailConfirmed = true;
     state.storeError = null;
+    state.subscription = null;
   });
 
   it("starts at step 1 (business) when the user has no business yet", async () => {
     renderWizard();
     expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 8")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
     expect(screen.getByLabelText(/Your business name/)).toBeInTheDocument();
   });
 
@@ -68,9 +96,21 @@ describe("onboarding wizard resume", () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
     expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText("Step 2 of 8")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 9")).toBeInTheDocument();
     // The plain-language label for the slug field, never the word "slug".
     expect(screen.getByLabelText(/online menu address/)).toBeInTheDocument();
+  });
+
+  it("resumes at the plan step (4) when the store exists but no plan is chosen (D-146F)", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText("Step 4 of 9")).toBeInTheDocument();
+    expect(await screen.findByText(/Starter/)).toBeInTheDocument();
+    expect(screen.getByText(/Free for 14 days/)).toBeInTheDocument();
+    // Continue stays disabled until a plan is chosen and entitled.
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
   it("shows the verify-email screen (with resend) when the email is unconfirmed", async () => {
@@ -79,14 +119,14 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText("Please confirm your email first")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send the email again" })).toBeInTheDocument();
-    expect(screen.queryByText("Step 1 of 8")).not.toBeInTheDocument();
+    expect(screen.queryByText("Step 1 of 9")).not.toBeInTheDocument();
   });
 
   it("does not push a staff member (non-owner) into owner setup steps", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: false }];
     renderWizard();
     expect(await screen.findByText(/You are part of Khan Foods/)).toBeInTheDocument();
-    expect(screen.queryByText("Step 2 of 8")).not.toBeInTheDocument();
+    expect(screen.queryByText("Step 2 of 9")).not.toBeInTheDocument();
   });
 
   it("treats a non-404 store error as an error, not as 'no store yet'", async () => {
@@ -94,6 +134,6 @@ describe("onboarding wizard resume", () => {
     state.storeError = new ApiProblem(403, "access.scope_required", "A tenant scope is required.");
     renderWizard();
     expect(await screen.findByText("We could not load your shop. Please try again.")).toBeInTheDocument();
-    expect(screen.queryByText("Step 2 of 8")).not.toBeInTheDocument();
+    expect(screen.queryByText("Step 2 of 9")).not.toBeInTheDocument();
   });
 });

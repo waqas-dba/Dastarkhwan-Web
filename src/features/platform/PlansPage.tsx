@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
-import { formatDate, pkr } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { money } from "@/features/subscription/model";
 import { featureLabel } from "@/features/subscription/entitlements";
 import {
   createPlan,
@@ -90,16 +91,19 @@ export default function PlansPage() {
     setConfirm(null);
   }
 
+  const [publishDate, setPublishDate] = useState("");
   const publishMut = useMutation({
-    mutationFn: (planId: string) => publishPlan(planId, new Date().toISOString()),
-    onSuccess: () => done("Plan published. It is live now."),
+    mutationFn: (planId: string) =>
+      publishPlan(planId, publishDate ? new Date(`${publishDate}T00:00:00`).toISOString() : new Date().toISOString()),
+    onSuccess: () =>
+      done(publishDate ? `Plan published. It goes live on ${publishDate}.` : "Plan published. It is live now."),
     onError: failed,
   });
   const statusMut = useMutation({
     mutationFn: (args: { planId: string; status: "Inactive" | "Archived" }) =>
       setPlanStatus(args.planId, args.status),
     onSuccess: (_d, args) =>
-      done(args.status === "Archived" ? "Plan archived." : "Plan paused. New shops cannot choose it."),
+      done(args.status === "Archived" ? "Plan archived." : "Plan paused. New shops cannot choose it; shops already on it keep renewing."),
     onError: failed,
   });
   const newDraftMut = useMutation({
@@ -114,12 +118,15 @@ export default function PlansPage() {
   const selectedPlan = (plans.data?.items ?? []).find((p) => p.id === selected);
   const selectedStatus = selectedPlan ? planStatusName(selectedPlan.status) : null;
   const hasDraft = !!selectedPlan?.draftVersion;
+  const newestPublished = (versions.data ?? []).find((v) => planStatusName(v.status) === "Published");
+  const liveFrom = newestPublished?.effectiveAtUtc ? new Date(newestPublished.effectiveAtUtc) : null;
+  const notYetLive = !!liveFrom && liveFrom.getTime() > Date.now();
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Plans"
-        subtitle="The subscription plans shops can buy. Changes are prepared as a draft, then published."
+        subtitle="The subscription plans shops can buy. A plan is the offer; each published version fixes its price and features until the next version. Changes are prepared as a draft version, then published."
         action={
           <Button className="w-full sm:w-auto" onClick={() => setWizard({ kind: "create" })}>
             <Plus className="h-4 w-4" aria-hidden /> New plan
@@ -166,9 +173,21 @@ export default function PlansPage() {
                   <td className={tdCls}>
                     {p.monthlyPrice != null ? (
                       <>
-                        {pkr(p.monthlyPrice)}
+                        {money(p.monthlyPrice, p.currency)}
                         <span className="block text-xs text-muted">
-                          / month · {pkr(p.annualPrice)} / year
+                          / month · {money(p.annualPrice, p.currency)} / year
+                        </span>
+                        {p.draftVersion ? (
+                          <span className="block text-xs text-muted">
+                            Draft v{p.draftVersion.versionNumber}: {money(p.draftVersion.monthlyPrice, p.draftVersion.currency)} / month (not live)
+                          </span>
+                        ) : null}
+                      </>
+                    ) : p.draftVersion ? (
+                      <>
+                        {money(p.draftVersion.monthlyPrice, p.draftVersion.currency)}
+                        <span className="block text-xs text-muted">
+                          / month · draft v{p.draftVersion.versionNumber}, not published yet
                         </span>
                       </>
                     ) : (
@@ -200,10 +219,16 @@ export default function PlansPage() {
         <Card title={`Manage: ${selectedPlan.name}`}>
           <p className="mb-3 text-sm text-muted">
             {hasDraft
-              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared. Publishing makes it live; shops already subscribed move to the new terms at renewal.`
-              : selectedStatus === "Published"
-                ? "This plan is live. Published versions never change — start a new version to change price or features."
-                : "This plan is not live. Start a new version, then publish it to make it live."}
+              ? `Draft version ${selectedPlan.draftVersion?.versionNumber} is being prepared and is not live yet. Publishing makes it the version new shops buy; shops already subscribed move to the new terms at renewal.`
+              : selectedStatus === "Published" && notYetLive
+                ? `Published, but not live yet — version ${newestPublished?.versionNumber} starts on ${formatDate(newestPublished?.effectiveAtUtc)}. Until then shops cannot buy this version.`
+                : selectedStatus === "Published"
+                  ? "This plan is live. Published versions never change — start a new version to change price or features."
+                  : selectedStatus === "Inactive"
+                    ? "This plan is paused: new shops cannot choose it, but shops already on it keep it and renew normally. Publish a new version to offer it again."
+                    : selectedStatus === "Archived"
+                      ? "This plan is archived and cannot be bought. It can be brought back: start a new version and publish it."
+                      : "This plan is not live. Start a new version, then publish it to make it live."}
           </p>
           <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {hasDraft ? (
@@ -211,20 +236,34 @@ export default function PlansPage() {
                 <Button className="w-full sm:w-auto" onClick={() => setWizard({ kind: "edit", plan: selectedPlan })}>
                   <Pencil className="h-4 w-4" aria-hidden /> Edit draft
                 </Button>
-                <Button
-                  variant="outline"
-                  className="w-full sm:w-auto"
-                  onClick={() =>
-                    setConfirm({
-                      title: "Publish this plan now?",
-                      body: "The draft becomes the live version straight away. Shops already subscribed pick up the new terms at renewal.",
-                      label: "Publish now",
-                      run: () => publishMut.mutate(selectedPlan.id),
-                    })
-                  }
-                >
-                  <Rocket className="h-4 w-4" aria-hidden /> Publish draft
-                </Button>
+                <span className="flex w-full flex-col gap-1 sm:w-auto">
+                  <Button
+                    variant="outline"
+                    className="w-full sm:w-auto"
+                    onClick={() =>
+                      setConfirm({
+                        title: publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?",
+                        body: publishDate
+                          ? "The draft is published but shops cannot buy it until that date. Shops already subscribed pick up the new terms at renewal after it goes live."
+                          : "The draft becomes the live version straight away. Shops already subscribed pick up the new terms at renewal.",
+                        label: publishDate ? "Publish from that date" : "Publish now",
+                        run: () => publishMut.mutate(selectedPlan.id),
+                      })
+                    }
+                  >
+                    <Rocket className="h-4 w-4" aria-hidden /> Publish draft
+                  </Button>
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    Go live on (optional)
+                    <Input
+                      type="date"
+                      aria-label="Publish effective date"
+                      className="w-auto"
+                      value={publishDate}
+                      onChange={(e) => setPublishDate(e.target.value)}
+                    />
+                  </label>
+                </span>
               </>
             ) : (
               <Button
@@ -243,7 +282,7 @@ export default function PlansPage() {
                 onClick={() =>
                   setConfirm({
                     title: "Pause this plan?",
-                    body: "New shops will not be able to choose it. Shops already on it keep it.",
+                    body: "New shops will not be able to choose it. Shops already on it keep it and renew normally.",
                     label: "Pause plan",
                     run: () => statusMut.mutate({ planId: selectedPlan.id, status: "Inactive" }),
                   })
@@ -259,7 +298,7 @@ export default function PlansPage() {
                 onClick={() =>
                   setConfirm({
                     title: "Archive this plan?",
-                    body: "Archiving is refused while shops still have current subscriptions on this plan.",
+                    body: "Archiving is refused while shops still have current subscriptions on this plan. An archived plan can be brought back later by publishing a new version.",
                     label: "Archive plan",
                     run: () => statusMut.mutate({ planId: selectedPlan.id, status: "Archived" }),
                   })
@@ -281,7 +320,7 @@ export default function PlansPage() {
             <TableShell>
               <thead>
                 <tr className="border-b border-line">
-                  <th className={thCls}>Version</th>
+                  <th className={thCls}>Version</th><th className={thCls}>Features</th>
                   <th className={thCls}>Price</th>
                   <th className={thCls}>Trial / grace</th>
                   <th className={thCls}>Status</th>
@@ -291,10 +330,11 @@ export default function PlansPage() {
               <tbody>
                 {(versions.data ?? []).map((v) => (
                   <tr key={v.id} className="border-b border-line/60 last:border-0">
-                    <td className={tdCls}>v{v.versionNumber}</td>
+                    <td className={tdCls}>v{v.versionNumber}<span className="block text-xs text-muted">{v.name}</span></td>
+                    <td className={tdCls}>{v.entitlements?.length ?? 0} included</td>
                     <td className={tdCls}>
-                      {pkr(v.monthlyPrice)} / month
-                      <span className="block text-xs text-muted">{pkr(v.annualPrice)} / year</span>
+                      {money(v.monthlyPrice, v.currency)} / month
+                      <span className="block text-xs text-muted">{money(v.annualPrice, v.currency)} / year</span>
                     </td>
                     <td className={tdCls}>
                       {v.trialDays} days trial
@@ -361,6 +401,13 @@ function PlanWizard({
   const [errors, setErrors] = useState<PlanFormErrors>({});
   const [publishNow, setPublishNow] = useState(isCreate);
   const activeFeatures = useMemo(() => features.filter((f) => f.active), [features]);
+  const inactiveInDraft = useMemo(
+    () => features.filter((f) => {
+      const c = form.choices[f.key];
+      return !f.active && !!c && (c.included || c.unlimited || !!c.limit.trim());
+    }),
+    [features, form.choices],
+  );
 
   const set = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -395,7 +442,16 @@ function PlanWizard({
       const plan = isCreate
         ? await createPlan(createPlanBody(form, activeFeatures))
         : await updatePlanDraft(mode.plan.id, updateDraftBody(form, activeFeatures));
-      if (publishNow) await publishPlan(plan.id, new Date().toISOString());
+      if (publishNow) {
+        try {
+          await publishPlan(plan.id, new Date().toISOString());
+        } catch (err) {
+          throw new Error(
+            `The plan was saved as a draft, but publishing failed: ${errText(err)} ` +
+              "Fix the problem and publish from Manage — do not create the plan again.",
+          );
+        }
+      }
       return plan;
     },
     onSuccess: () =>
@@ -469,12 +525,12 @@ function PlanWizard({
                 }}
               />
             </Field>
-            <Field label="Category" htmlFor="pw-category" error={errors.category} helper="For example Restaurant or Cafe.">
+            <Field label="Category" htmlFor="pw-category" error={errors.category} helper="Your own grouping label for this list. Shops do not see it.">
               <Input id="pw-category" value={form.category} maxLength={40} onChange={(e) => set("category", e.target.value)} />
             </Field>
           </div>
           <Field label="Description" htmlFor="pw-desc" optional helper="One short line shops read on the pricing page.">
-            <Textarea id="pw-desc" rows={2} value={form.description} onChange={(e) => set("description", e.target.value)} />
+            <Textarea id="pw-desc" rows={2} maxLength={2000} value={form.description} onChange={(e) => set("description", e.target.value)} />
           </Field>
           <div className="grid gap-2 sm:grid-cols-2">
             <Field label="Who can see this plan?" htmlFor="pw-visibility">
@@ -555,7 +611,7 @@ function PlanWizard({
               className="mb-3"
               onClick={() => set("annualPrice", String(Number(form.monthlyPrice) * 12))}
             >
-              Set yearly price to 12 × monthly ({pkr(Number(form.monthlyPrice) * 12)})
+              Set yearly price to 12 × monthly ({money(Number(form.monthlyPrice) * 12, form.currency)})
             </Button>
           ) : null}
           <div className="grid gap-2 sm:grid-cols-2">
@@ -563,7 +619,7 @@ function PlanWizard({
               label="Free trial days"
               htmlFor="pw-trial"
               error={errors.trialDays}
-              helper="Days free before the first payment. 0 = no trial."
+              helper="Days free before the first bill. A shop gets a trial only once, ever. 0 = no trial."
             >
               <Input
                 id="pw-trial"
@@ -579,7 +635,7 @@ function PlanWizard({
               label="Grace days"
               htmlFor="pw-grace"
               error={errors.gracePeriodDays}
-              helper="Extra days to pay after the due date before the shop is paused."
+              helper="Extra days after a bill is due before the plan ends for non-payment. These days are inside the new paid period, not added to it."
             >
               <Input
                 id="pw-grace"
@@ -599,8 +655,16 @@ function PlanWizard({
         <div>
           <p className="mb-3 text-sm text-muted">
             Switch on what this plan includes. For a limit, type the number — leave it empty if the plan does not
-            include it. Features come from the Features page.
+            include it. Features come from the Features page; only features marked “shown on pricing” appear on
+            the public pricing page.
           </p>
+          {inactiveInDraft.length > 0 ? (
+            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              This draft includes deactivated feature(s): {inactiveInDraft.map((f) => f.name || f.key).join(", ")}.
+              Publishing is refused while a draft references a deactivated feature, and saving this draft removes
+              them. Reactivate the feature on the Features page first if the plan should keep it.
+            </p>
+          ) : null}
           {featuresLoading ? (
             <Skeleton className="h-20 w-full" />
           ) : activeFeatures.length === 0 ? (
@@ -619,6 +683,10 @@ function PlanWizard({
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-ink">{f.name || featureLabel(f.key)}</span>
                         <span className="block break-all font-mono text-xs text-muted">{f.key}</span>
+                        <span className="block text-xs text-muted">
+                          {f.publiclyDisplayed ? "Shown on pricing page" : "Not shown on pricing page"}
+                          {f.description ? ` · ${f.description}` : ""}
+                        </span>
                       </span>
                       {isBoolean ? (
                         <Switch
@@ -669,7 +737,7 @@ function PlanWizard({
               ["Plan", `${form.name.trim()} (${form.code.trim().toUpperCase()})`],
               ["Category", form.category.trim()],
               ["Visibility", form.visibility === "Public" ? "Everyone can see it" : "Hidden — staff assign only"],
-              ["Price", `${pkr(Number(form.monthlyPrice) || 0)} / month · ${pkr(Number(form.annualPrice) || 0)} / year (${form.currency.trim().toUpperCase()})`],
+              ["Price", `${money(Number(form.monthlyPrice) || 0, form.currency)} / month (30 days) · ${money(Number(form.annualPrice) || 0, form.currency)} / year (365 days)`],
               ["Free trial", `${form.trialDays || 0} days`],
               ["Grace period", `${form.gracePeriodDays || 0} days`],
               ["Features included", `${includedCount} of ${activeFeatures.length}`],

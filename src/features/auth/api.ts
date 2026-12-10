@@ -47,6 +47,16 @@ export async function fetchMe(): Promise<SessionUser> {
   return apiRequest<SessionUser>("/identity/auth/me");
 }
 
+/** PUT /identity/auth/me/profile — self-service display-name edit (D-146A).
+ *  Email is immutable and the mobile is a login identifier, so neither is
+ *  editable here. Returns the updated user. */
+export async function updateProfile(displayName: string): Promise<SessionUser> {
+  return apiRequest<SessionUser>("/identity/auth/me/profile", {
+    method: "PUT",
+    body: { displayName },
+  });
+}
+
 export async function register(input: {
   displayName: string;
   email: string;

@@ -3,23 +3,23 @@ import { MessageCircle } from "lucide-react";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { formatDate, pkr } from "@/lib/format";
+import { formatDate } from "@/lib/format";
+import { money } from "@/features/subscription/model";
 import { listDues } from "./api";
-import { duesWhatsAppUrl } from "./dues";
-import { TableShell, TenantCell, tdCls, thCls, useTenantNames } from "./shared";
+import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
+import { TableShell, TenantCell, tdCls, thCls } from "./shared";
 
 /** Outstanding dues (all pages — P-15). WhatsApp reminder is a manual send
  *  by the admin personally; nothing is sent automatically. */
 export default function DuesPage() {
   const query = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues });
-  const names = useTenantNames();
   const items = query.data?.items ?? [];
-  const total = items.reduce((sum, d) => sum + d.amountDue, 0);
+  const totals = duesTotalsByCurrency(items).map((t) => money(t.total, t.currency)).join(" + ");
   return (
     <div className="space-y-4">
       <PageHeader
         title="Dues"
-        subtitle={items.length > 0 ? `${items.length} open due(s) — ${pkr(total)} outstanding in total.` : "Who owes what, and since when."}
+        subtitle={items.length > 0 ? `${items.length} open due(s) — ${totals} outstanding in total. A due date is 14 days after the bill was sent; the shop's grace deadline can differ.` : "Who owes what, and since when."}
       />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
@@ -40,10 +40,10 @@ export default function DuesPage() {
               const wa = duesWhatsAppUrl(d as unknown as Record<string, unknown>);
               return (
                 <tr key={d.invoiceId} className="border-b border-line/60 last:border-0">
-                  <td className={tdCls}><TenantCell tenantId={d.tenantId} names={names} /></td>
-                  <td className={tdCls}><span className="font-mono text-xs">{d.invoiceNumber}</span><span className="block text-xs text-muted">{d.purpose}</span></td>
-                  <td className={tdCls}>{pkr(d.amountDue)} <span className="text-muted">{d.currency}</span>
-                    {d.paid > 0 ? <span className="block text-xs text-muted">of {pkr(d.total)} ({pkr(d.paid)} paid)</span> : null}</td>
+                  <td className={tdCls}><TenantCell tenantId={d.tenantId} tenantName={d.tenantName} /></td>
+                  <td className={tdCls}><span className="font-mono text-xs">{d.invoiceNumber}</span><span className="block text-xs text-muted">{duePurposeLabel(d.purpose)} · sent {formatDate(d.issuedAtUtc)}</span></td>
+                  <td className={tdCls}>{money(d.amountDue, d.currency)}
+                    {d.paid > 0 ? <span className="block text-xs text-muted">of {money(d.total, d.currency)} ({money(d.paid, d.currency)} paid)</span> : null}</td>
                   <td className={tdCls}>{formatDate(d.dueAtUtc)}</td>
                   <td className={tdCls}>{d.isOverdue ? <Badge tone="danger">{d.daysOverdue} day{d.daysOverdue === 1 ? "" : "s"}</Badge> : "Not yet"}</td>
                   <td className={tdCls}>

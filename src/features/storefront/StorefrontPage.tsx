@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Clock, MapPin, MessageCircle, Phone, QrCode, Search } from "lucide-react";
+import { Bike, Check, Clock, MapPin, MessageCircle, Phone, QrCode, Search, X } from "lucide-react";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,9 +70,9 @@ function fullAddress(branch: PublicBranch | undefined): string {
 }
 
 /* ---- Loading skeletons -------------------------------------------------
- * Mirror the real layout block for block (cover h-40 reserved even before
+ * Mirror the real layout block for block (cover h-44/sm:h-52 reserved even before
  * we know whether a cover image exists — the known CLS residual — logo,
- * name, status, sticky pill/chips, item rows with 88px photo + Add), so
+ * name, status, sticky pill/chips, item rows with 96px photo + Add), so
  * arriving data causes ~zero layout shift. */
 
 function ItemRowSkeleton() {
@@ -85,7 +85,7 @@ function ItemRowSkeleton() {
         <Skeleton className="mt-2 h-6 w-20" />
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2">
-        <Skeleton className="h-[88px] w-[88px] rounded-lg" />
+        <Skeleton className="h-24 w-24 rounded-xl" />
         <Skeleton className="h-11 w-24 rounded-lg" />
       </div>
     </div>
@@ -95,6 +95,7 @@ function ItemRowSkeleton() {
 function MenuSkeleton() {
   return (
     <div aria-hidden>
+      <Skeleton className="mb-1 h-11 w-full rounded-full" />
       <div className="flex gap-2 py-2">
         <Skeleton className="h-11 w-32 shrink-0 rounded-full" />
         <Skeleton className="h-11 w-24 shrink-0 rounded-full" />
@@ -117,12 +118,19 @@ function MenuSkeleton() {
 function StorefrontSkeleton() {
   return (
     <main className="mx-auto w-full max-w-3xl pb-28 lg:max-w-6xl" role="status" aria-label="Loading">
-      <Skeleton className="h-40 w-full rounded-none" />
+      <Skeleton className="h-44 w-full rounded-none sm:h-52" />
       <div className="px-4">
         <Skeleton className="-mt-8 h-16 w-16 rounded-xl" />
-        <Skeleton className="mt-3 h-8 w-56" />
-        <Skeleton className="mt-2 h-5 w-44" />
-        <Skeleton className="mt-2 h-5 w-64" />
+        <Skeleton className="mt-3 h-9 w-64" />
+        <Skeleton className="mt-2 h-5 w-72 max-w-full" />
+        <Skeleton className="mt-1 h-5 w-32 sm:hidden" />
+        <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap">
+          <Skeleton className="h-8 w-28 rounded-full" />
+          <Skeleton className="h-8 w-36 rounded-full" />
+          <Skeleton className="h-9 w-48 rounded-full" />
+        </div>
+        <Skeleton className="mt-4 h-5 w-48" />
+        <Skeleton className="mt-2 h-11 w-64 rounded-full" />
       </div>
       <div className="px-4 pt-4 lg:grid lg:grid-cols-[180px_minmax(0,1fr)_320px] lg:gap-6">
         <div aria-hidden className="hidden lg:block">
@@ -405,35 +413,34 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     )
   ) : null;
 
-  const facts: string[] = [];
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
-  if (area) facts.push(area);
   const phone = branch?.phone ?? profile.phone;
-  if (phone) facts.push(phone);
-  if (branch?.channels?.delivery && branch.deliveryFeeAmount != null) {
-    facts.push(
-      branch.deliveryFeeAmount === 0
+  const deliveryFact =
+    branch?.channels?.delivery && branch.deliveryFeeAmount != null
+      ? branch.deliveryFeeAmount === 0
         ? "Free delivery"
-        : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`,
-    );
-  }
+        : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
+      : null;
 
   const branchesBlock =
     profile.branches.length > 1 && visibleInfo.includes("branches") ? (
       <nav aria-label="Branches" className="px-4 pt-4">
-        <p className="mb-2 text-sm font-medium text-ink">Pick your nearest branch</p>
-        <div className="flex flex-wrap gap-2">
+        <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
+          <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
+        </p>
+        <div className="flex gap-2 overflow-x-auto pb-1">
           {profile.branches.map((b) => (
             <Link
               key={b.code}
               to={`/s/${slug}/b/${b.code}`}
               className={cn(
-                "flex min-h-touch items-center rounded-lg border px-3 text-sm font-semibold",
+                "flex min-h-touch shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold",
                 b.code === branch?.code
                   ? "border-brand bg-brand-soft text-brand-deep"
                   : "border-strong bg-surface text-ink",
               )}
             >
+              {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
               {branchLabel(b)}
             </Link>
           ))}
@@ -535,7 +542,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     </div>
   ) : menu ? (
     <>
-      {totalItems > 15 ? (
+      {totalItems > 8 ? (
         <div className="relative mb-1">
           <Search
             className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
@@ -545,24 +552,53 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search food…"
-            className="ps-10"
+            className="rounded-full ps-10 pe-11"
             aria-label="Search food…"
           />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          ) : null}
         </div>
+      ) : null}
+      {search.trim() ? (
+        <p role="status" className="py-1 text-sm text-muted">
+          {filteredSections.reduce((n, f) => n + f.section.items.length, 0)} food found for
+          “{search.trim()}”
+        </p>
       ) : null}
 
       {filteredSections.length === 0 ? (
-        <p className="py-8 text-center text-base text-muted">
-          {search ? "No food found. Try another word." : "No food on the menu yet."}
-        </p>
+        <div className="py-8 text-center">
+          <p className="text-base text-muted">
+            {search ? "No food found. Try another word." : "No food on the menu yet."}
+          </p>
+          {search ? (
+            <Button variant="outline" className="mt-3" onClick={() => setSearch("")}>
+              See all food
+            </Button>
+          ) : null}
+        </div>
       ) : (
         filteredSections.map(({ section, idx }) => (
           <section
             key={`${section.name ?? "menu"}-${idx}`}
             id={`menu-section-${idx}`}
-            className="scroll-mt-24 pt-5"
+            className="scroll-mt-28 pt-6"
           >
-            <h2 className="mb-3 text-lg font-bold text-ink">{section.name ?? "Menu"}</h2>
+            <h2 className="mb-3 flex items-baseline gap-2 text-xl font-extrabold tracking-tight text-ink">
+              <span aria-hidden className="h-5 w-1.5 shrink-0 translate-y-0.5 rounded-full bg-accent" />
+              {section.name ?? "Menu"}
+              <span className="text-sm font-medium text-muted">
+                {section.items.length} {section.items.length === 1 ? "item" : "items"}
+              </span>
+            </h2>
             <div className="space-y-3">
               {section.items.map((item) => (
                 <ItemCard
@@ -585,6 +621,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   const groupNav = (menu?.sections ?? []).map((s, idx) => ({
     idx,
     name: s.name ?? "Menu",
+    count: s.items.length,
   }));
 
   return (
@@ -609,13 +646,16 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
               alt=""
               width={1200}
               height={400}
-              className="h-40 w-full object-cover"
+              className="h-44 w-full object-cover sm:h-52"
             />
           ) : (
             <div
               aria-hidden
-              className="flex h-40 w-full items-center justify-center border-b-4"
-              style={{ backgroundColor: tokens.primary, borderColor: tokens.accent }}
+              className="flex h-44 w-full items-center justify-center border-b-4 sm:h-52"
+              style={{
+                background: `linear-gradient(135deg, ${tokens.primary} 0%, ${tokens.deep} 100%)`,
+                borderColor: tokens.accent,
+              }}
             >
               <span className="text-6xl font-bold text-white/90">
                 {profile.name.trim().charAt(0).toUpperCase() || "?"}
@@ -640,7 +680,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
               )}
             />
           ) : null}
-          <h1 className={cn("mt-2 text-2xl font-bold", modern ? "text-white" : "text-ink")}>
+          <h1 className={cn("mt-2 text-3xl font-extrabold tracking-tight", modern ? "text-white" : "text-ink")}>
             {profile.name}
           </h1>
           {profile.descriptionShort ? (
@@ -655,10 +695,23 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
                 {statusLine}
               </Badge>
             ) : null}
-            {facts.length > 0 ? (
-              <span className={cn("text-sm", modern ? "text-white/85" : "text-muted")}>
-                {facts.join(" · ")}
+            {area ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-sm font-medium text-brand-deep">
+                <MapPin className="h-4 w-4" aria-hidden /> {area}
               </span>
+            ) : null}
+            {deliveryFact ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-1 text-sm font-medium text-brand-deep">
+                <Bike className="h-4 w-4" aria-hidden /> {deliveryFact}
+              </span>
+            ) : null}
+            {phone ? (
+              <a
+                href={`tel:${phone}`}
+                className="inline-flex min-h-9 items-center gap-1 rounded-full border border-strong bg-surface px-2.5 py-1 text-sm font-semibold text-ink"
+              >
+                <Phone className="h-4 w-4 text-brand" aria-hidden /> Call {phone}
+              </a>
             ) : null}
           </div>
         </div>
@@ -670,20 +723,21 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
         {/* Desktop group rail */}
         <nav aria-label="Food groups" className="sticky top-24 hidden lg:block">
           <ul className="space-y-1">
-            {groupNav.map(({ idx, name }) => (
+            {groupNav.map(({ idx, name, count }) => (
               <li key={idx}>
                 <button
                   type="button"
                   onClick={() => scrollToSection(idx)}
                   aria-current={activeSection === idx ? "true" : undefined}
                   className={cn(
-                    "min-h-touch w-full rounded-lg px-3 text-start text-base font-semibold",
+                    "flex min-h-touch w-full items-center justify-between gap-2 rounded-lg px-3 text-start text-base font-semibold",
                     activeSection === idx
                       ? "bg-brand text-white"
                       : "text-ink hover:bg-brand-soft",
                   )}
                 >
-                  {name}
+                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="text-xs font-bold opacity-70">{count}</span>
                 </button>
               </li>
             ))}
@@ -700,7 +754,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
                 className="flex gap-2 overflow-x-auto lg:hidden"
                 aria-label="Food groups"
               >
-                {groupNav.map(({ idx, name }) => (
+                {groupNav.map(({ idx, name, count }) => (
                   <button
                     key={idx}
                     type="button"
@@ -715,6 +769,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
                     )}
                   >
                     {name}
+                    <span className="ms-1.5 text-xs font-bold opacity-70">{count}</span>
                   </button>
                 ))}
               </div>

@@ -36,6 +36,12 @@ export interface PublicChannels {
   delivery: boolean;
 }
 
+export interface PublicPaymentMethods {
+  cashAtCounter: boolean;
+  cashOnDelivery: boolean;
+  manualTransfer: boolean;
+}
+
 export interface PublicBranch {
   name: string;
   code: string;
@@ -49,6 +55,8 @@ export interface PublicBranch {
   channels?: PublicChannels | null;
   deliveryFeeAmount?: number | null;
   deliveryRadiusKm?: number | null;
+  /** Accepted payment methods (D-146B); absent on older backends. */
+  paymentMethods?: PublicPaymentMethods | null;
 }
 
 export interface StoreProfile {

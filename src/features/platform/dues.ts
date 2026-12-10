@@ -9,3 +9,24 @@ export function duesWhatsAppUrl(due: Record<string, unknown>): string | null {
   const url = due.ownerWhatsAppUrl;
   return typeof url === "string" && url ? url : null;
 }
+
+/** Plain words for invoice purposes the backend stamps (Lane D). */
+const PURPOSE_LABELS: Record<string, string> = {
+  Initial: "First bill",
+  Renewal: "Renewal bill",
+  PlanChange: "Plan-change bill",
+  TrialConversion: "First bill after trial",
+};
+
+export function duePurposeLabel(purpose: string): string {
+  return PURPOSE_LABELS[purpose] ?? purpose;
+}
+
+/** Outstanding totals grouped by currency — never summed across currencies. */
+export function duesTotalsByCurrency(
+  dues: { amountDue: number; currency: string }[],
+): { currency: string; total: number }[] {
+  const byCurrency = new Map<string, number>();
+  for (const d of dues) byCurrency.set(d.currency, (byCurrency.get(d.currency) ?? 0) + d.amountDue);
+  return [...byCurrency.entries()].map(([currency, total]) => ({ currency, total }));
+}

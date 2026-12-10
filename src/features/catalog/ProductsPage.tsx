@@ -12,6 +12,7 @@ import { getTenantSession } from "@/lib/auth/session";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishOutcomeNote } from "./api";
+import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import { isArchivedMenu } from "./menuLogic";
 
 export default function ProductsPage() {
@@ -20,6 +21,7 @@ export default function ProductsPage() {
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const canManage = can("catalog.manage");
+  const plan = usePlanEntitlements();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export default function ProductsPage() {
     try {
       await fn();
       const outcome = await publishAffectedMenus();
-      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome)}`;
+      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome, { digitalMenu: plan.known ? plan.has("store.digital_menu") : null })}`;
       if (outcome.failed.length > 0) setErr(note);
       else setMsg(note);
       await queryClient.invalidateQueries({ queryKey: ["catalog"] });

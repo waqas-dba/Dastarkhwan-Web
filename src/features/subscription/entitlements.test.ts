@@ -25,4 +25,13 @@ describe("entitlementView", () => {
   it("unknown keys are shown prettified, not hidden or invented", () => {
     expect(featureLabel("reports.advanced_export")).toBe("Reports advanced export");
   });
+  it("prefers the backend feature name over the key-derived label (Lane D)", () => {
+    expect(
+      entitlementView({ featureKey: "lane.d_delivery", featureName: "Rider delivery", booleanValue: true }).label,
+    ).toBe("Rider delivery");
+  });
+
+  it("numeric 0 is not included, never 'up to 0' (Lane D)", () => {
+    expect(entitlementView({ featureKey: "store.max_branches", numericValue: 0 }).state).toBe("not-included");
+  });
 });

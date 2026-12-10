@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Plus } from "lucide-react";
-import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
+import { EyeOff, Plus, Trash2 } from "lucide-react";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton, Switch } from "@/components/ui/misc";
-import { getPaymentInstructions, savePaymentInstructions, type PaymentInstructionDto } from "./api";
+import { deletePaymentInstruction, getPaymentInstructions, savePaymentInstructions, type PaymentInstructionDto } from "./api";
 import { Card, Feedback, errText } from "./shared";
+import { paymentMethodLabel } from "@/features/subscription/model";
 
-/** P-3: the backend keeps ONE row per method and PUT upserts a single
- *  method. There is no delete — hiding is active=false. "Other" is refused
- *  by the backend, so it is not offered. */
+/** P-3/D-146C: the backend keeps ONE row per method and PUT upserts a
+ *  single method; hiding is active=false, deleting is DELETE by id.
+ *  "Other" is refused by the backend, so it is not offered. */
 const METHODS = ["BankTransfer", "JazzCash", "Easypaisa", "Cash"] as const;
 
 export default function InstructionsPage() {
@@ -18,6 +19,7 @@ export default function InstructionsPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rows, setRows] = useState<PaymentInstructionDto[]>([]);
+  const [deleting, setDeleting] = useState<PaymentInstructionDto | null>(null);
   const query = useQuery({ queryKey: ["platform", "payment-instructions"], queryFn: getPaymentInstructions });
 
   useEffect(() => {
@@ -40,6 +42,17 @@ export default function InstructionsPage() {
     onError: (e) => setError(errText(e)),
   });
 
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => deletePaymentInstruction(id),
+    onSuccess: () => {
+      setSuccess("Payment instruction deleted.");
+      setError(null);
+      setDeleting(null);
+      void qc.invalidateQueries({ queryKey: ["platform", "payment-instructions"] });
+    },
+    onError: (e) => setError(errText(e)),
+  });
+
   function setRow(i: number, patch: Partial<PaymentInstructionDto>) {
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   }
@@ -48,7 +61,7 @@ export default function InstructionsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Payment instructions"
-        subtitle="The accounts tenants send money to — one account per method. Shown to tenants word for word, so keep them exact."
+        subtitle="The accounts tenants send money to — one account per method, shown to tenants word for word. Cash instructions tell tenants how to pay in person; our team records cash payments, tenants never submit them."
         action={
           <Button size="sm" variant="outline" disabled={unused.length === 0}
             onClick={() => setRows((prev) => [...prev, { method: unused[0] ?? "BankTransfer", accountTitle: "", accountNumber: "", instructions: "", active: true }])}>
@@ -67,18 +80,29 @@ export default function InstructionsPage() {
         <>
           <div className="space-y-4">
             {rows.map((r, i) => (
-              <Card key={`${r.method}-${i}`} title={r.method}
-                action={r.active ? (
-                  <Button size="sm" variant="ghost" onClick={() => setRow(i, { active: false })}>
-                    <EyeOff className="h-4 w-4" aria-hidden /> Hide from tenants
-                  </Button>
-                ) : <span className="text-xs font-semibold text-muted">Hidden from tenants</span>}>
+              <Card key={`${r.method}-${i}`} title={paymentMethodLabel(r.method)}
+                action={(
+                  <span className="flex items-center gap-1">
+                    {r.active ? (
+                      <Button size="sm" variant="ghost" onClick={() => setRow(i, { active: false })}>
+                        <EyeOff className="h-4 w-4" aria-hidden /> Hide from tenants
+                      </Button>
+                    ) : <span className="text-xs font-semibold text-muted">Hidden from tenants</span>}
+                    {r.id ? (
+                      <Button size="sm" variant="ghost" onClick={() => setDeleting(r)}>
+                        <Trash2 className="h-4 w-4" aria-hidden /> Delete
+                      </Button>
+                    ) : null}
+                  </span>
+                )}>
                 <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
                   <Field label="Method" htmlFor={`ins-method-${i}`}
-                    helper="One account per method — saving replaces that method's account.">
-                    <Select id={`ins-method-${i}`} value={r.method} onChange={(e) => setRow(i, { method: e.target.value })}>
+                    helper={r.id
+                      ? "One account per method. To change method, delete this account and add the new one — renaming here would leave the old account live."
+                      : "One account per method — saving replaces that method's account."}>
+                    <Select id={`ins-method-${i}`} value={r.method} disabled={!!r.id} onChange={(e) => setRow(i, { method: e.target.value })}>
                       {METHODS.map((m) => (
-                        <option key={m} value={m} disabled={m !== r.method && usedMethods.has(m)}>{m}</option>
+                        <option key={m} value={m} disabled={m !== r.method && usedMethods.has(m)}>{paymentMethodLabel(m)}</option>
                       ))}
                     </Select>
                   </Field>
@@ -93,7 +117,7 @@ export default function InstructionsPage() {
                   </div>
                 </div>
                 <Field label="Instructions" htmlFor={`ins-text-${i}`} optional>
-                  <Textarea id={`ins-text-${i}`} value={r.instructions ?? ""} onChange={(e) => setRow(i, { instructions: e.target.value })} />
+                  <Textarea id={`ins-text-${i}`} maxLength={2000} value={r.instructions ?? ""} onChange={(e) => setRow(i, { instructions: e.target.value })} />
                 </Field>
               </Card>
             ))}
@@ -105,6 +129,15 @@ export default function InstructionsPage() {
           </Button>
         </>
       )}
+      <ConfirmDialog
+        open={!!deleting}
+        title={`Delete the ${deleting?.method ?? ""} payment instruction?`}
+        body="Tenants will no longer see this account. This cannot be undone — hiding it instead keeps it for later."
+        confirmLabel="Delete instruction"
+        destructive
+        onClose={() => setDeleting(null)}
+        onConfirm={() => { if (deleting?.id) deleteMut.mutate(deleting.id); }}
+      />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   canAssignRole,
   isOwnerRole,
   normalizeAccountNumber,
+  memberLabel,
   personLabel,
   roleIdsFromResponse,
   toggleRoleId,
@@ -126,11 +127,12 @@ export default function TeamPage() {
               <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span>
                   <span className="font-semibold">
-                    {isMe && me?.displayName ? me.displayName : personLabel(m.userId)}
+                    {isMe && me?.displayName ? me.displayName : memberLabel(m)}
                   </span>{" "}
                   {isMe ? <Badge tone="info">You</Badge> : null}{" "}
                   {m.isOwner ? <Badge tone="brand">Owner</Badge> : null}
                   <span className="block text-sm text-muted">
+                    {m.email ? <>{m.email}{m.mobile ? <> · {m.mobile}</> : null} · </> : null}
                     Joined {new Date(m.joinedAt).toLocaleDateString("en-PK")} ·{" "}
                     <bdi className="font-mono text-xs">{m.userId}</bdi>
                   </span>

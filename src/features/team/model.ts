@@ -1,8 +1,8 @@
 /**
  * Pure helpers for the Your team page.
  *
- * Backend truth (verified 2026-12-10): there is no invite flow and no
- * name/email on the member list — a person signs up themselves (email +
+ * Backend truth (verified 2026-12-10): there is no invite flow — a person
+ * signs up themselves (email +
  * mobile, email verification), then the owner adds them by their account
  * number (user GUID, shown in their Settings). Membership is shop-wide;
  * there is no staff-to-branch assignment. These helpers keep that flow
@@ -22,6 +22,16 @@ export function normalizeAccountNumber(raw: string): string | null {
 /** Honest label when the backend gives no name: "Person a1b2c3d4". */
 export function personLabel(userId: string): string {
   return `Person ${userId.replace(/-/g, "").slice(0, 8)}`;
+}
+
+/** A member's display label (D-146A): their real name when the backend
+ *  sends one, else their email, else the honest person label. */
+export function memberLabel(member: {
+  userId: string;
+  displayName?: string | null;
+  email?: string | null;
+}): string {
+  return member.displayName?.trim() || member.email?.trim() || personLabel(member.userId);
 }
 
 /** Role ids from GET /access/users/{id}/roles. Backend truth (verified

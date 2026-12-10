@@ -218,11 +218,9 @@ export default function ReportsPage() {
 
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Daily sales">
         <h2 className="mb-1 text-lg font-semibold">Sales each day</h2>
-        {/* R-3: the backend buckets this series by UTC day; say so instead of
-            presenting UTC days as shop days. Totals above use Pakistan time. */}
+        {/* D-146C: the backend buckets this series by Pakistan day. */}
         <p className="mb-3 text-sm text-muted">
-          Days in this table are counted in UTC (Pakistan is 5 hours ahead), so an order after
-          midnight may appear on the previous day here. The totals above use Pakistan time.
+          Days in this table are Pakistan days, like the totals above.
         </p>
         <SectionState query={daily} empty={false} emptyText="" />
         {!daily.isError ? (
@@ -234,7 +232,7 @@ export default function ReportsPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-start text-muted">
-                    <th className="p-1.5 text-start">Day (UTC)</th>
+                    <th className="p-1.5 text-start">Day</th>
                     <th className="p-1.5 text-start">Orders</th>
                     <th className="p-1.5 text-start">Finished</th>
                     <th className="p-1.5 text-start">Sales</th>
@@ -317,7 +315,7 @@ export default function ReportsPage() {
             <ul className="space-y-1.5">
               {(branchReport.data ?? []).map((b) => (
                 <li key={b.branchId} className="flex flex-wrap justify-between gap-2">
-                  <span>{branchNameFor(b.branchId, branches.data?.items)}</span>
+                  <span>{branchNameFor(b.branchId, branches.data?.items, b.branchName)}</span>
                   <span>
                     {b.totalOrders} orders · <bdi className="font-semibold">{pkr(Number(b.salesTotal ?? 0))}</bdi>
                     {" · "}collected {pkr(Number(b.collectedAmount ?? 0))}

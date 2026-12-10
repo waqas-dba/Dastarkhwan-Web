@@ -12,6 +12,7 @@ import { ImageUpload } from "@/features/media/ImageUpload";
 import { subscriptionApi } from "./api";
 import { entitlementView, type Entitlement } from "./entitlements";
 import {
+  auditOperationLabel,
   canChangePlan,
   canRequestRenewalBill,
   daysLeftText,
@@ -76,9 +77,6 @@ export default function SubscriptionPage() {
   const [startTrial, setStartTrial] = useState(true);
   const [cycle, setCycle] = useState("0");
   const [cancelOpen, setCancelOpen] = useState(false);
-  // S-7: the summary DTO does not expose the pending plan change, so the
-  // saved choice is kept here for this visit and worded as the user's ask.
-  const [pendingChange, setPendingChange] = useState<{ planName: string; cycle: number } | null>(null);
   const payKey = useRef<string>(newIdempotencyKey());
 
   const run = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
@@ -201,15 +199,17 @@ export default function SubscriptionPage() {
               </Select>
             </div>
           </Field>
-          <label className="flex min-h-touch items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-5 w-5"
-              checked={startTrial}
-              onChange={(e) => setStartTrial(e.target.checked)}
-            />
-            Start with a free trial (if your shop has not had one yet)
-          </label>
+          {purchasablePlans.find((p) => String(p.publishedVersionId) === choosePlanId)?.trialDays ? (
+            <label className="flex min-h-touch items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-5 w-5"
+                checked={startTrial}
+                onChange={(e) => setStartTrial(e.target.checked)}
+              />
+              Start with a free trial (once per shop — if your shop already had one, the first bill is made straight away)
+            </label>
+          ) : null}
           <Button
             disabled={!choosePlanId}
             onClick={() =>
@@ -221,6 +221,9 @@ export default function SubscriptionPage() {
           >
             Start this plan
           </Button>
+          {(history.data?.items ?? []).some((h) =>
+            ["Pending", "Trialing", "Active", "PastDue", "Expired"].includes(subscriptionStatusName(h.status)),
+          ) ? (
           <div className="border-t border-line pt-3">
             <p className="mb-2 text-sm text-muted">
               Had a plan before that ended? You can get a renewal bill for it instead. The bill is
@@ -238,6 +241,7 @@ export default function SubscriptionPage() {
               Get my renewal bill
             </Button>
           </div>
+          ) : null}
         </div>
       ) : (
         <p className="text-sm text-muted">Ask the shop owner to choose a plan — your job does not include managing the plan.</p>
@@ -309,20 +313,20 @@ export default function SubscriptionPage() {
           ))}
         </ul>
       )}
-      {pendingChange ? (
+      {sub.pendingPlanChangeStatus ? (
         <p className="mt-4 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
-          You asked to change to <strong>{pendingChange.planName}</strong> ({pendingChange.cycle === 1 ? "yearly" : "monthly"})
-          at renewal{sub.currentPeriodEndsAtUtc ? ` on ${formatDate(sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
+          You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
+          at renewal{(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
         </p>
       ) : null}
       {can("subscription.manage") ? (
         <div className="mt-4 space-y-3">
           {canChangePlan(sub.status) ? (
-            <Field label="Change to another plan" htmlFor="planChange" helper="The change starts when your current paid time ends — never in the middle.">
+            <Field label="Change to another plan" htmlFor="planChange" helper="The change starts when your current paid time ends — never in the middle. You can also keep the same plan and only change monthly/yearly.">
               <div className="flex flex-wrap gap-2">
                 <Select id="planChange" value={changePlanId} onChange={(e) => setChangePlanId(e.target.value)} className="max-w-[240px]">
                   <option value="">Choose a plan…</option>
-                  {planOptions(sub.planId)}
+                  {planOptions()}
                 </Select>
                 <Select aria-label="Billing period" value={cycle} onChange={(e) => setCycle(e.target.value)} className="max-w-[150px]">
                   <option value="0">Monthly</option>
@@ -332,13 +336,10 @@ export default function SubscriptionPage() {
                   variant="outline"
                   disabled={!changePlanId}
                   onClick={() => {
-                    const chosen = purchasablePlans.find((p) => String(p.publishedVersionId) === changePlanId);
                     void run(
                       () => subscriptionApi.planChange(changePlanId, cycleNum, null),
                       "Plan change saved. It will start at your next renewal.",
-                    ).then((ok) => {
-                      if (ok && chosen) setPendingChange({ planName: chosen.name, cycle: cycleNum });
-                    });
+                    );
                   }}
                 >
                   Save plan change
@@ -421,9 +422,15 @@ export default function SubscriptionPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="How did you pay?" htmlFor="payMethod">
               <Select id="payMethod" value={payForm.method} onChange={(e) => setPayForm((f) => ({ ...f, method: e.target.value }))}>
-                <option value="BankTransfer">Bank transfer</option>
-                <option value="JazzCash">JazzCash</option>
-                <option value="Easypaisa">Easypaisa</option>
+                {(() => {
+                  const offered = (instructions.data ?? [])
+                    .filter((i) => i.active && ["BankTransfer", "JazzCash", "Easypaisa"].includes(i.method))
+                    .map((i) => i.method);
+                  const methods = offered.length > 0 ? [...new Set(offered)] : ["BankTransfer", "JazzCash", "Easypaisa"];
+                  return methods.map((m) => (
+                    <option key={m} value={m}>{paymentMethodLabel(m)}</option>
+                  ));
+                })()}
               </Select>
             </Field>
             {/* S-6: the amount must equal the bill's exact outstanding, so it
@@ -515,7 +522,7 @@ export default function SubscriptionPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   Bill <bdi className="font-semibold">{i.number}</bdi>{" "}
-                  <span className="text-sm text-muted">{formatDate(i.periodStartUtc)} – {formatDate(i.periodEndUtc)} · pay by {formatDate(i.dueAtUtc)}</span>
+                  <span className="text-sm text-muted">{formatDate(i.periodStartUtc)} – {formatDate(i.periodEndUtc)} · bill due {formatDate(i.dueAtUtc)}</span>
                 </span>
                 <span className="flex items-center gap-2">
                   <bdi className="font-semibold">{money(i.total, i.currency)}</bdi>
@@ -596,8 +603,7 @@ export default function SubscriptionPage() {
           {(audit.data?.items ?? []).map((a) => (
             <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span>
-                <span className="font-medium text-ink">{a.operation}</span>{" "}
-                <span className="text-muted">· {a.entityType}</span>
+                <span className="font-medium text-ink">{auditOperationLabel(a.operation)}</span>
                 {a.reason ? <span className="block text-muted">{a.reason}</span> : null}
               </span>
               <span className="text-muted">{formatDate(a.occurredAtUtc)}</span>

@@ -41,6 +41,14 @@ export interface CurrentSubscription {
   graceExtensionDays: number;
   cancelAtUtc?: string | null;
   entitlements?: Entitlement[];
+  tenantName?: string | null;
+  /** Pending plan change (D-146C): status is "Pending" when recorded. */
+  pendingPlanVersionId?: string | null;
+  pendingPlanName?: string | null;
+  pendingBillingCycle?: string | number | null;
+  pendingChangeAtUtc?: string | null;
+  pendingChangeRequestedAtUtc?: string | null;
+  pendingPlanChangeStatus?: string | null;
   [key: string]: unknown;
 }
 export interface InvoiceDto {

@@ -6,6 +6,7 @@ import {
   emptyPlanForm,
   entitlementsToChoices,
   suggestCode,
+  updateFeatureBody,
   updateDraftBody,
   validateFeatureForm,
   validatePlanBasics,
@@ -169,6 +170,25 @@ describe("feature contract", () => {
         publiclyDisplayed: true,
         unlimitedAllowed: false,
       },
+    });
+  });
+});
+
+describe("feature edit contract (Lane D)", () => {
+  const form = {
+    key: "ordering.delivery", name: "Rider delivery", description: "By rider",
+    type: "Boolean" as const, unit: "ignored", publiclyDisplayed: false, unlimitedAllowed: true,
+  };
+  it("rejects keys with spaces/symbols and oversized unit/description", () => {
+    expect(validateFeatureForm({ ...form, key: "bad key!" }).key).toBeTruthy();
+    expect(validateFeatureForm({ ...form, type: "Numeric", unit: "x".repeat(41) }).unit).toBeTruthy();
+    expect(validateFeatureForm({ ...form, description: "x".repeat(1001) }).description).toBeTruthy();
+    expect(validateFeatureForm(form)).toEqual({});
+  });
+  it("edit body carries no key/kind and forces boolean unlimited off", () => {
+    expect(updateFeatureBody(form)).toEqual({
+      name: "Rider delivery", description: "By rider", unit: null,
+      publiclyDisplayed: false, unlimitedAllowed: false,
     });
   });
 });

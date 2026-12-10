@@ -1,13 +1,15 @@
 /**
- * Pricing-page honesty helpers (audit 06, M-1/M-2).
+ * Pricing-page honesty helpers (audit 06, M-1/M-2; Lane D 2026-12-10).
  *
- * The public plans payload has no PubliclyDisplayed flag, so internal
- * feature keys cannot be distinguished by data alone — the client shows
- * only the known public-facing feature keys (FEATURE_LABELS) and hides
- * unknown keys rather than leaking internal names prettified. Backend flag:
- * filter the public projection to PubliclyDisplayed features or send the flag.
+ * The backend public projection (GET /subscription/plans) already carries
+ * ONLY features the platform marked "show on pricing page"
+ * (PubliclyDisplayed) — so the page shows every entitlement it receives.
+ * The old client-side whitelist of seven known keys hid any feature the
+ * owner created themselves, which is exactly the plan/feature mismatch
+ * the owner reported: features added in the platform portal never
+ * appeared on pricing even when marked public.
  */
-import { FEATURE_LABELS, type Entitlement } from "@/features/subscription/entitlements";
+import type { Entitlement } from "@/features/subscription/entitlements";
 import type { PlanDto } from "@/features/subscription/api";
 
 /** A plan with no effective version yet has monthlyPrice null — it cannot
@@ -21,9 +23,9 @@ export function planCta(plan: PlanDto): string {
   return plan.trialDays != null && plan.trialDays > 0 ? "Start free trial" : "Choose this plan";
 }
 
-/** Only known public-facing entitlements; numeric 0 means not included. */
+/** Every entitlement the backend sent is public by construction. */
 export function publicEntitlements(plan: PlanDto): Entitlement[] {
-  return (plan.entitlements ?? []).filter((e) => e.featureKey in FEATURE_LABELS);
+  return plan.entitlements ?? [];
 }
 
 export function entitlementIncluded(e: Entitlement): boolean {

@@ -12,6 +12,7 @@ import {
   createFeatureBody,
   createPlanBody,
   updateDraftBody,
+  updateFeatureBody,
   type EntitlementInput,
   type FeatureDto,
   type PlanDto,
@@ -41,7 +42,8 @@ export interface TenantDto {
   statusChangedAt?: string;
 }
 
-/** SubscriptionSummaryDto — no tenantName (P-7); entitlements are EFFECTIVE. */
+/** SubscriptionSummaryDto — tenantName + pending plan-change fields are
+ *  server-composed (D-146C); entitlements are EFFECTIVE. */
 export interface TenantSubscriptionDto {
   id: string;
   tenantId: string;
@@ -60,6 +62,13 @@ export interface TenantSubscriptionDto {
   graceExtensionDays: number;
   cancelAtUtc?: string | null;
   entitlements: EntitlementInput[];
+  tenantName?: string | null;
+  pendingPlanVersionId?: string | null;
+  pendingPlanName?: string | null;
+  pendingBillingCycle?: number | string | null;
+  pendingChangeAtUtc?: string | null;
+  pendingChangeRequestedAtUtc?: string | null;
+  pendingPlanChangeStatus?: string | null;
 }
 
 export interface PlatformTenantStoreDto {
@@ -111,9 +120,10 @@ export interface PaymentDto {
   planName?: string | null;
   rejectionReason?: string | null;
   proofUrl?: string | null;
+  tenantName?: string | null;
 }
 
-/** DuePaymentDto — no tenantName (P-7). */
+/** DuePaymentDto — tenantName server-composed (D-146C). */
 export interface DueDto {
   tenantId: string;
   invoiceId: string;
@@ -128,6 +138,7 @@ export interface DueDto {
   isOverdue: boolean;
   daysOverdue: number;
   ownerWhatsAppUrl?: string | null;
+  tenantName?: string | null;
 }
 
 export interface PaymentInstructionDto {
@@ -154,7 +165,7 @@ export interface RoleDto {
   scopeId?: string;
 }
 
-/** UserDto — no isPlatformMember, no mfaEnabled (P-11). */
+/** UserDto — mfaEnrolled/isPlatformMember sent since D-146A (P-11). */
 export interface PlatformUserDto {
   id: string;
   email: string;
@@ -162,6 +173,8 @@ export interface PlatformUserDto {
   displayName?: string | null;
   isActive: boolean;
   emailConfirmed: boolean;
+  mfaEnrolled?: boolean;
+  isPlatformMember?: boolean;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -384,6 +397,14 @@ export function createFeature(body: ReturnType<typeof createFeatureBody>) {
   return apiRequest<FeatureDto>("/platform/subscriptions/features", { auth: "platform", body });
 }
 
+export function updateFeature(key: string, body: ReturnType<typeof updateFeatureBody>) {
+  return apiRequest<FeatureDto>(`/platform/subscriptions/features/${encodeURIComponent(key)}`, {
+    auth: "platform",
+    method: "PUT",
+    body,
+  });
+}
+
 export function setFeatureActive(key: string, active: boolean) {
   return apiRequest<FeatureDto>(
     `/platform/subscriptions/features/${encodeURIComponent(key)}/active?active=${active}`,
@@ -543,6 +564,14 @@ export function upsertPaymentInstruction(row: PaymentInstructionDto) {
       instructions: row.instructions?.trim() || null,
       active: row.active,
     },
+  });
+}
+
+/** DELETE one instruction outright (D-146C); hiding stays active=false. */
+export function deletePaymentInstruction(id: string) {
+  return apiRequest<unknown>(`/platform/subscriptions/payment-instructions/${id}`, {
+    auth: "platform",
+    method: "DELETE",
   });
 }
 

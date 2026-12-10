@@ -131,6 +131,35 @@ function CheckoutForm({
 
   const orderType = watch("orderType");
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
+  // D-146B: the public profile now projects the branch's accepted payment
+  // methods, so checkout offers only those and sends the chosen intent
+  // (CashAtCounter=0, CashOnDelivery=1, ManualTransfer=2). Cash-at-counter
+  // only makes sense for pickup, cash-on-delivery only for delivery. When
+  // the profile carries no toggles (older backend) or none is enabled for
+  // this fulfilment type, no choice is offered and the intent stays null —
+  // an absent intent is never refused.
+  const paymentMethods = branch?.paymentMethods ?? null;
+  const paymentOptions: { value: number; label: string; hint?: string }[] = [];
+  if (paymentMethods) {
+    if (!isDelivery && paymentMethods.cashAtCounter)
+      paymentOptions.push({ value: 0, label: "Cash at the counter", hint: "Pay when you collect your order" });
+    if (isDelivery && paymentMethods.cashOnDelivery)
+      paymentOptions.push({ value: 1, label: "Cash on delivery", hint: "Pay the rider when your order arrives" });
+    if (paymentMethods.manualTransfer)
+      paymentOptions.push({ value: 2, label: "Bank transfer", hint: "The shop will share its account details" });
+  }
+  const [paymentIntent, setPaymentIntent] = useState<number | null>(null);
+  const paymentOptionValues = paymentOptions.map((o) => o.value).join(",");
+  useEffect(() => {
+    // Keep the selection inside the offered set when fulfilment type (or
+    // the branch) changes; default to the first offered method.
+    setPaymentIntent((current) =>
+      current != null && paymentOptionValues.split(",").includes(String(current))
+        ? current
+        : paymentOptions[0]?.value ?? null,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentOptionValues]);
   const currentChoice: OrderChoice = isDelivery ? "delivery" : "pickup";
 
   // Revalidate the cart against the chosen type's channel menu (same query
@@ -208,8 +237,9 @@ function CheckoutForm({
             setServerError("Sorry, we cannot deliver to this area. You can collect your order from the shop instead.");
             return;
           case "orders.payment_method_not_eligible":
-            // No intent is sent any more (S-2), so this should not happen;
-            // if it does, a plain retry is the recovery.
+            // The method was switched off after the page loaded; refetch
+            // the profile so the offered set is current, then retry.
+            void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
             idemRef.current = null;
             setServerError("The shop could not accept that payment choice. Please press Place order once more — you pay the shop directly.");
             return;
@@ -256,6 +286,7 @@ function CheckoutForm({
       address: values.deliveryAddress?.trim() ?? "",
       notes: values.notes?.trim() ?? "",
       total: estimatedTotal,
+      paymentIntent,
     });
     if (!idemRef.current || idemRef.current.fingerprint !== fingerprint) {
       idemRef.current = { key: newIdempotencyKey(), fingerprint };
@@ -281,11 +312,9 @@ function CheckoutForm({
       notes: values.notes?.trim() || null,
       deliveryLatitude: isDelivery && coords ? coords.lat : null,
       deliveryLongitude: isDelivery && coords ? coords.lng : null,
-      // S-2: the public profile does not expose the branch's accepted
-      // payment methods, and a stated intent the branch switched off fails
-      // every order. An absent intent is never refused, so send null until
-      // the profile projects the toggles.
-      paymentIntent: null,
+      // D-146B: the customer's chosen method, from the branch's accepted
+      // set only; null when no choice was offered (never refused).
+      paymentIntent,
     };
     setServerError(null);
     mutation.mutate(body);
@@ -499,16 +528,43 @@ function CheckoutForm({
         </div>
       ) : null}
 
-      {/* Payment: no method choice is offered because the shop's accepted
-          methods are not published to this page (S-2) — promising one the
-          shop switched off would fail the order. */}
-      <section aria-label="How will you pay?">
-        <h2 className="mb-2 text-lg font-semibold text-ink">How will you pay?</h2>
-        <p className="rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink">
-          Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"} — cash, or
-          transfer if the shop asks. The shop will confirm how to pay.
-        </p>
-      </section>
+      {/* Payment (D-146B): only the methods this branch accepts, from the
+          public profile. No toggles / none enabled → no choice offered and
+          no intent sent, exactly as before. */}
+      <fieldset>
+        <legend className="mb-2 text-lg font-semibold text-ink">How will you pay?</legend>
+        {paymentOptions.length === 0 ? (
+          <p className="rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink">
+            Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
+            will confirm how to pay.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {paymentOptions.map((opt) => (
+              <label
+                key={opt.value}
+                className={cn(
+                  "flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border px-3 py-2",
+                  paymentIntent === opt.value ? "border-brand bg-brand-soft" : "border-strong bg-surface",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="paymentIntent"
+                  value={opt.value}
+                  checked={paymentIntent === opt.value}
+                  onChange={() => setPaymentIntent(opt.value)}
+                  className="h-5 w-5 accent-brand"
+                />
+                <span>
+                  <span className="block text-base text-ink">{opt.label}</span>
+                  {opt.hint ? <span className="block text-sm text-muted">{opt.hint}</span> : null}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </fieldset>
 
       <Field label="Anything we should know? (optional)" htmlFor="co-notes" optional>
         <Textarea id="co-notes" {...register("notes")} />

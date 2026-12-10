@@ -5,6 +5,11 @@ import { setUserRolesPayload } from "./model";
 export interface MemberDto {
   tenantId: string;
   userId: string;
+  /** D-146A: enriched from Identity at the composition layer; null when the
+   *  person set no name. Email/mobile identify people with the same name. */
+  displayName?: string | null;
+  email?: string | null;
+  mobile?: string | null;
   isOwner: boolean;
   isDefault: boolean;
   joinedAt: string;

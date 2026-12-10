@@ -65,6 +65,7 @@ export default function MenuBuilderPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [archiveConfirm, setArchiveConfirm] = useState(false);
+  const [unpublishConfirm, setUnpublishConfirm] = useState(false);
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["catalog"] });
@@ -97,8 +98,10 @@ export default function MenuBuilderPage() {
       return { ok: true, published: false };
     }
     const wasPublished = detail.data?.menu.isPublished ?? false;
+    let publishWarnings: string[] = [];
     try {
-      await catalogApi.publishMenu(menuId);
+      const publishedMenu = await catalogApi.publishMenu(menuId);
+      publishWarnings = publishedMenu.warnings ?? [];
     } catch (e) {
       setErr(`${okText} ${publishFailureMessage(e, wasPublished)}`);
       await refresh();
@@ -111,7 +114,12 @@ export default function MenuBuilderPage() {
       for (const f of outcome.failed) {
         note += ` “${f.name}” could not go live: ${publishFailureMessage(f.error, f.wasPublished)}`;
       }
+      for (const warning of outcome.warnings)
+        if (!publishWarnings.includes(warning)) publishWarnings.push(warning);
     }
+    // D-146B: publish warnings (e.g. a food priced at 0 going live free)
+    // must reach the owner, not vanish.
+    for (const warning of publishWarnings) note += ` Please check: ${warning}`;
     setMsg(note);
     await refresh();
     return { ok: true, published: true };
@@ -133,13 +141,20 @@ export default function MenuBuilderPage() {
             archived ? (
               <Badge tone="neutral">Closed menu</Badge>
             ) : detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges ? (
-              isPrimaryMenu ? (
-                <Badge tone="success">
-                  <CheckCircle2 className="h-4 w-4" aria-hidden /> Live for customers
-                </Badge>
-              ) : (
-                <Badge tone="info">Published — customers mainly see the main menu</Badge>
-              )
+              <span className="flex items-center gap-2">
+                {isPrimaryMenu ? (
+                  <Badge tone="success">
+                    <CheckCircle2 className="h-4 w-4" aria-hidden /> Live for customers
+                  </Badge>
+                ) : (
+                  <Badge tone="info">Published — customers mainly see the main menu</Badge>
+                )}
+                {canManage && menuId ? (
+                  <Button size="sm" variant="outline" onClick={() => setUnpublishConfirm(true)}>
+                    Take offline
+                  </Button>
+                ) : null}
+              </span>
             ) : (
               <span className="flex items-center gap-2">
                 <Badge tone="warning">
@@ -198,6 +213,24 @@ export default function MenuBuilderPage() {
           onArchiveMenu={() => setArchiveConfirm(true)}
         />
       ) : null}
+      <ConfirmDialog
+        open={unpublishConfirm}
+        title="Take this menu offline?"
+        body="Customers will stop seeing this menu. Nothing is deleted — you can put it live again any time with “Put live now”. Making a change here will also put it back live."
+        confirmLabel="Yes, take it offline"
+        onClose={() => setUnpublishConfirm(false)}
+        onConfirm={() => {
+          setUnpublishConfirm(false);
+          if (menuId)
+            void run(
+              async () => {
+                await catalogApi.unpublishMenu(menuId);
+              },
+              "Menu is offline. Customers cannot see it now.",
+              { publish: false },
+            );
+        }}
+      />
       <ConfirmDialog
         open={archiveConfirm}
         title="Close this menu for good?"
@@ -2041,6 +2074,8 @@ function itemBody(item: MenuItemDto, patch: Partial<MenuItemDto>): Record<string
     takeaway: merged.takeaway,
     whatsAppOrdering: merged.whatsAppOrdering,
     delivery: merged.delivery,
+    // D-146B: guard the full replace against a stale editor.
+    concurrencyStamp: item.concurrencyStamp ?? null,
   };
 }
 

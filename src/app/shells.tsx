@@ -10,6 +10,7 @@ import { ordersApi } from "@/features/orders/api";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { meetsRequirement, mobileNav, routeRequirement, visibleNav } from "./nav";
+import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 
 /** Marketing/public shell — header and footer. */
 export function PublicShell() {
@@ -223,7 +224,10 @@ export function TenantShell() {
               </Link>
             </div>
           ) : (
-            <Outlet />
+            <>
+              <PlanGateBanner />
+              <Outlet />
+            </>
           )}
         </main>
         <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden" aria-label="Quick menu">

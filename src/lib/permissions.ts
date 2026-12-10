@@ -38,8 +38,8 @@ export const PERMISSIONS: PermissionInfo[] = [
   { name: "tables.manage", label: "Manage tables", group: "Tables" },
   { name: "payments.confirm", label: "Take payment for orders", group: "Orders" },
   { name: "billing.view", label: "See bills and totals", group: "Orders" },
-  { name: "sales.create", label: "Make a counter sale", group: "Orders" },
-  { name: "sales.refund", label: "Give a refund", group: "Orders" },
+  { name: "sales.create", label: "Counter sale (old — use Take new orders)", group: "Orders" },
+  { name: "sales.refund", label: "Refund (old — use Take payment for orders)", group: "Orders" },
   { name: "products.view", label: "See menu items", group: "Menu" },
   { name: "products.manage", label: "Change menu items", group: "Menu" },
 ];

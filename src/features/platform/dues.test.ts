@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { duesWhatsAppUrl } from "./dues";
+import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
 
 describe("duesWhatsAppUrl", () => {
   it("reads the backend's ownerWhatsAppUrl field", () => {
@@ -13,5 +13,25 @@ describe("duesWhatsAppUrl", () => {
     expect(duesWhatsAppUrl({ ownerWhatsAppUrl: null })).toBeNull();
     expect(duesWhatsAppUrl({ ownerWhatsAppUrl: "" })).toBeNull();
     expect(duesWhatsAppUrl({ whatsAppUrl: "https://wa.me/1" })).toBeNull();
+  });
+});
+
+describe("dues plain words (Lane D)", () => {
+  it("labels invoice purposes", () => {
+    expect(duePurposeLabel("Initial")).toBe("First bill");
+    expect(duePurposeLabel("PlanChange")).toBe("Plan-change bill");
+    expect(duePurposeLabel("SomethingElse")).toBe("SomethingElse");
+  });
+  it("never sums across currencies", () => {
+    expect(
+      duesTotalsByCurrency([
+        { amountDue: 100, currency: "PKR" },
+        { amountDue: 50, currency: "PKR" },
+        { amountDue: 10, currency: "USD" },
+      ]),
+    ).toEqual([
+      { currency: "PKR", total: 150 },
+      { currency: "USD", total: 10 },
+    ]);
   });
 });

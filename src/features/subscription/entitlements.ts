@@ -11,6 +11,11 @@ export interface Entitlement {
   booleanValue?: boolean | null;
   numericValue?: number | null;
   unlimited?: boolean;
+  /** Output-only marker (D-146C): "Plan" | "Override" on projections. */
+  source?: string | null;
+  /** Feature display name from the catalogue (Lane D) — the words the
+   *  owner typed on the Features page; preferred over key-derived labels. */
+  featureName?: string | null;
 }
 
 export const FEATURE_LABELS: Record<string, string> = {
@@ -41,12 +46,15 @@ export interface EntitlementView {
 }
 
 export function entitlementView(e: Entitlement): EntitlementView {
-  const label = featureLabel(e.featureKey);
+  const label = e.featureName?.trim() || featureLabel(e.featureKey);
   if (e.unlimited) return { label, state: "unlimited", text: "Unlimited" };
   if (e.booleanValue != null)
     return e.booleanValue
       ? { label, state: "included", text: "Included" }
       : { label, state: "not-included", text: "Not included" };
-  if (e.numericValue != null) return { label, state: "limit", text: `Up to ${e.numericValue}` };
+  if (e.numericValue != null)
+    return e.numericValue > 0
+      ? { label, state: "limit", text: `Up to ${e.numericValue}` }
+      : { label, state: "not-included", text: "Not included" };
   return { label, state: "unset", text: "Not set up yet" };
 }

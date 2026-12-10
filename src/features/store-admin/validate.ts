@@ -5,27 +5,25 @@
  * The server stays the authority — these only fail earlier and clearer.
  */
 
-/** B4 interim mitigation: media upload returns a RELATIVE url
- *  ("/media/files/…") but PUT /store/branding only accepts absolute https
- *  URLs. Absolutizing against the page origin makes saving work when the
- *  app itself is served over https. On an http origin (local dev) the
- *  result is still http and the backend will refuse — that is a backend
- *  defect (it must accept its own /media/files/… urls); we surface it
- *  honestly instead of faking success. Returns null for empty input. */
-export function absolutizeMediaUrl(url: string | null | undefined, origin: string): string | null {
+/** The branding value to SAVE (D-146B): uploaded pictures keep their
+ *  relative "/media/files/…" url exactly as the upload returned it — the
+ *  backend accepts its own media urls on any origin, http dev included.
+ *  (The old absolutize-against-origin mitigation is gone: it produced an
+ *  http url in dev that the validator rightly refused.) Pasted https
+ *  links pass through; empty becomes null (clears the picture). */
+export function brandingUrlToSave(url: string | null | undefined): string | null {
   const v = (url ?? "").trim();
-  if (!v) return null;
-  if (/^https:\/\//i.test(v)) return v;
-  if (v.startsWith("/")) return `${origin.replace(/\/+$/, "")}${v}`;
-  return v;
+  return v ? v : null;
 }
 
 /** True when a branding value will certainly be refused by the backend
- *  validator (absolute https only): a pasted http:// link, or an uploaded
- *  relative url absolutized onto an http origin. */
-export function brandingUrlWillBeRefused(url: string | null | undefined, origin: string): boolean {
-  const abs = absolutizeMediaUrl(url, origin);
-  return abs != null && !/^https:\/\//i.test(abs);
+ *  validator (uploaded /media/files/… url or absolute https only): a
+ *  pasted http:// link, another relative path, or a non-https scheme. */
+export function brandingUrlWillBeRefused(url: string | null | undefined): boolean {
+  const v = (url ?? "").trim();
+  if (!v) return false;
+  if (/^\/media\/files\/[0-9a-f]{32}\/[0-9a-f]{32}\.(jpg|png|webp)$/.test(v)) return false;
+  return !/^https:\/\/[^/\s]+/i.test(v);
 }
 
 /** Percent fields (tax / service charge / discount threshold): 0–100, ≤2dp. */
@@ -51,29 +49,34 @@ export function amountError(label: string, raw: string): string | null {
   return null;
 }
 
-/** Phone/WhatsApp plausibility: 7–15 digits (country code + number). */
+/** Phone/WhatsApp plausibility, mirroring IsPlausibleContactNumber exactly:
+ *  at most 32 characters, only digits/+ /space/-/()/ , 7–15 digits. */
 export function phoneError(label: string, raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
   const digits = v.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15 || !/^\+?[\d\s()-]+$/.test(v))
+  if (v.length > 32 || digits.length < 7 || digits.length > 15 || !/^\+?[\d\s()-]+$/.test(v))
     return `The ${label} does not look right. Write it with the country code, like +92 300 1234567.`;
   return null;
 }
 
+/** Mirrors IsPlausibleEmail: ≤256 chars, one @ with text both sides, no
+ *  spaces. (Stricter dot-in-domain checks refused addresses the backend
+ *  accepts, so they are gone — the UI mirrors the backend, not vice versa.) */
 export function emailError(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+  const at = v.indexOf("@");
+  return v.length <= 256 && at > 0 && at === v.lastIndexOf("@") && at < v.length - 1 && !v.includes(" ")
     ? null
     : "That email address does not look right — it should look like name@example.com.";
 }
 
-/** Website must be an absolute https link (backend validator, audit B4). */
+/** Website must be an absolute https link, ≤500 chars (IsAbsoluteHttpUrl). */
 export function websiteError(raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
-  return /^https:\/\/[^\s]+\.[^\s]+$/i.test(v)
+  return v.length <= 500 && /^https:\/\/[^/\s]+/i.test(v)
     ? null
     : "The website must be a full secure link starting with https:// — for example https://www.myrestaurant.pk.";
 }
@@ -139,4 +142,101 @@ export function dayHoursError(dayName: string, intervals: HourInterval[]): strin
       return `${dayName}: two open times overlap. Please make them separate, like 9:00–13:00 and 17:00–22:00.`;
   }
   return null;
+}
+
+/** Branch address field lengths (ValidateAddress caps), plain words. The
+ *  required set (province/district/city/street) is checked by the caller. */
+export function addressLengthError(form: {
+  province: string;
+  district: string;
+  city: string;
+  street: string;
+  locality: string;
+  building: string;
+  landmark: string;
+  postalCode: string;
+}): string | null {
+  const caps: [string, string, number][] = [
+    ["province or region", form.province, 80],
+    ["district", form.district, 80],
+    ["city", form.city, 80],
+    ["street", form.street, 200],
+    ["area / locality", form.locality, 120],
+    ["building", form.building, 120],
+    ["landmark", form.landmark, 160],
+    ["postal code", form.postalCode, 16],
+  ];
+  for (const [label, value, cap] of caps) {
+    if (value.trim().length > cap)
+      return `The ${label} is too long — at most ${cap} letters.`;
+  }
+  return null;
+}
+
+/** Delivery radius (UpdateBranchDeliverySettings): when set, >0, ≤20,000 km,
+ *  at most 2 decimal places. Empty means no radius (area not defined yet). */
+export function radiusError(radiusKm: number | null): string | null {
+  if (radiusKm == null) return null;
+  if (!Number.isFinite(radiusKm) || radiusKm <= 0)
+    return "The delivery distance must be more than 0 km.";
+  if (radiusKm > 20000) return "The delivery distance cannot be more than 20,000 km.";
+  if (Math.abs(Math.round(radiusKm * 100) - radiusKm * 100) > 1e-9)
+    return "The delivery distance can have at most 2 numbers after the dot, like 5 or 5.25.";
+  return null;
+}
+
+/** Special-day date window (ValidateSpecialDateWindow): yesterday to
+ *  +366 days, branch-local. Compared on calendar dates; Asia/Karachi is
+ *  UTC+5 with no DST, so the local date is derived exactly. */
+export function specialDateError(date: string, now = new Date()): string | null {
+  if (!date) return "Please choose the date.";
+  const local = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y || !m || !d) return "Please choose the date.";
+  const picked = Date.UTC(y, m - 1, d);
+  if (picked < today - 24 * 60 * 60 * 1000)
+    return "That date is in the past — a special day can only be yesterday or a future date.";
+  if (picked > today + 366 * 24 * 60 * 60 * 1000)
+    return "That date is more than a year ahead — a special day can be at most 366 days from now.";
+  return null;
+}
+
+/** Whole-week hours: per-day rules plus the backend's overnight-spill rule —
+ *  a day closing after midnight (e.g. 18:00–02:00) overlaps a next-day
+ *  interval opening before that close time. */
+export function weekHoursError(
+  dayNames: string[],
+  days: { day: number; intervals: HourInterval[] }[],
+): string | null {
+  for (const d of days) {
+    const problem = dayHoursError(dayNames[d.day]!, d.intervals);
+    if (problem) return problem;
+  }
+  for (const d of days) {
+    const next = days.find((x) => x.day === (d.day + 1) % 7);
+    if (!next) continue;
+    for (const iv of d.intervals) {
+      const open = toMinutes(iv.opensAt);
+      const close = toMinutes(iv.closesAt);
+      if (open == null || close == null || close >= open) continue;
+      for (const niv of next.intervals) {
+        const nOpen = toMinutes(niv.opensAt);
+        if (nOpen != null && nOpen < close)
+          return `${dayNames[d.day]} stays open past midnight until ${iv.closesAt}, but ${dayNames[next.day]} opens at ${niv.opensAt} — those times overlap. Please change one of them.`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Backend NormalizeSlug exactly: lowercase, every run of non [a-z0-9]
+ *  becomes one dash, ends trimmed; valid only at 3–80 chars (never
+ *  truncated — a longer address is refused, not silently shortened). */
+export function normalizeSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }

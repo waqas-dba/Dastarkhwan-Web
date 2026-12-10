@@ -16,12 +16,19 @@ import { tablesApi } from "@/features/tables/api";
 import { ApiProblem } from "@/lib/api/problem";
 import { usePlanEntitlements } from "./planEntitlements";
 import {
+  addressLengthError,
   amountError,
   dayHoursError,
   emailError,
   phoneError,
+  radiusError,
+  specialDateError,
+  weekHoursError,
   type HourInterval,
 } from "./validate";
+import { BeforeYouOpen } from "./BeforeYouOpen";
+import { branchChecklist, checklistComplete } from "./completeness";
+import type { StoreDto } from "./api";
 
 const MapPicker = lazy(() => import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })));
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
@@ -35,6 +42,11 @@ export default function BranchDetailPage() {
   const canManage = can("store.manage");
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
+  const hours = useQuery({
+    queryKey: ["store", "hours", id],
+    queryFn: () => storeApi.getHours(id),
+    retry: false,
+  });
   const [tab, setTab] = useState<(typeof TABS)[number]>("Basics");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -105,7 +117,22 @@ export default function BranchDetailPage() {
         ))}
       </div>
 
-      {tab === "Basics" ? <BasicsTab b={b} canManage={canEdit} run={run} /> : null}
+      {status === "Draft" || status === "Suspended" ? (
+        <BeforeYouOpen
+          items={branchChecklist(store.data, b, hours.data)}
+          onFixTab={(t) => setTab(t as (typeof TABS)[number])}
+        />
+      ) : null}
+
+      {tab === "Basics" ? (
+        <BasicsTab
+          b={b}
+          store={store.data}
+          complete={checklistComplete(branchChecklist(store.data, b, hours.data))}
+          canManage={canEdit}
+          run={run}
+        />
+      ) : null}
       {tab === "Address & place" ? <AddressTab b={b} canManage={canEdit} run={run} /> : null}
       {tab === "Opening hours" ? <HoursTab branchId={id} canManage={canEdit} run={run} /> : null}
       {tab === "Ways to order" ? <ChannelsTab b={b} canManage={canEdit} run={run} /> : null}
@@ -120,7 +147,7 @@ export default function BranchDetailPage() {
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-function BasicsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; run: Run }) {
+function BasicsTab({ b, complete, canManage, run }: { b: BranchDto; store?: StoreDto; complete: boolean; canManage: boolean; run: Run }) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
   const status = enumName(b.status, BRANCH_STATUS);
@@ -161,7 +188,11 @@ function BasicsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; ru
           <Button
             onClick={() => {
               const problem =
-                (!form.name.trim() ? "Please write the branch name." : null) ??
+                (!form.name.trim()
+                  ? "Please write the branch name."
+                  : form.name.trim().length > 160
+                    ? "The branch name is too long — at most 160 letters."
+                    : null) ??
                 phoneError("branch phone number", form.phone) ??
                 phoneError("branch WhatsApp number", form.whatsAppNumber) ??
                 emailError(form.email);
@@ -191,12 +222,12 @@ function BasicsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; ru
             </Button>
           ) : null}
           {status === "Draft" ? (
-            <Button variant="outline" onClick={() => void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.")}>
+            <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.")}>
               Open branch
             </Button>
           ) : null}
           {status === "Suspended" ? (
-            <Button variant="outline" onClick={() => void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.")}>
+            <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.")}>
               Re-open branch
             </Button>
           ) : null}
@@ -261,7 +292,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
     if (!form.district.trim()) return "Please write the district.";
     if (!form.city.trim()) return "Please write the city.";
     if (!form.street.trim()) return "Please write the street.";
-    return null;
+    return addressLengthError(form);
   };
   return (
     <section className="rounded-xl border border-line bg-surface p-5">
@@ -309,9 +340,15 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
 
       <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
       <p className="mb-2 text-sm text-muted">
-        Put the pin on your branch. Delivery distance is set under “Delivery &amp; payment” — moving
-        the circle here does not change it.
+        Put the pin on your branch — it is needed before the branch can open, and delivery
+        distance is measured from it. The delivery area itself is set under “Delivery &amp;
+        payment”.
       </p>
+      {pin.latitude == null ? (
+        <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          No pin yet — tap the map where your branch is, then press “Save map place”.
+        </p>
+      ) : null}
       <Suspense fallback={<p className="text-muted">Loading map…</p>}>
         <MapPicker value={pin} onChange={setPin} />
       </Suspense>
@@ -409,12 +446,10 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
         <Button
           className="mt-4"
           onClick={() => {
-            for (const d of days) {
-              const problem = dayHoursError(DAY_NAMES[d.day]!, d.intervals);
-              if (problem) {
-                setLocalErr(problem);
-                return;
-              }
+            const weekProblem = weekHoursError(DAY_NAMES, days);
+            if (weekProblem) {
+              setLocalErr(weekProblem);
+              return;
             }
             setLocalErr(null);
             void run(
@@ -507,6 +542,15 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
           variant="outline"
           disabled={!special.date}
           onClick={() => {
+            const dateProblem =
+              specialDateError(special.date) ??
+              (special.reason.trim().length > 160
+                ? "The reason is too long — at most 160 letters."
+                : null);
+            if (dateProblem) {
+              setLocalErr(dateProblem);
+              return;
+            }
             // M3: saving with the switch off must send real intervals —
             // isClosed:false + no intervals is the backend's CLEAR call.
             if (!special.closed) {
@@ -683,7 +727,7 @@ function DeliveryTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
           <Input id="fee" type="number" inputMode="decimal" min={0} step="0.01" value={fee} onChange={(e) => setFee(e.target.value)} disabled={!canManage} />
         </Field>
         {areaType === "radius" ? (
-          <Field label="How far you deliver (km)" htmlFor="radius" optional helper="Leave empty for no distance limit.">
+          <Field label="How far you deliver (km)" htmlFor="radius" optional helper="Needed before the branch can open with delivery on. Orders farther than this are refused.">
             <Input
               id="radius"
               type="number"
@@ -699,6 +743,13 @@ function DeliveryTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
       </div>
 
       <h3 className="mb-2 mt-4 text-base font-semibold">Your delivery area</h3>
+      <p className="mb-3 text-sm text-muted">
+        {areaType === "polygon"
+          ? "Delivery orders are accepted only when the customer's place is inside your drawn area."
+          : area.radiusKm != null && area.radiusKm > 0
+            ? `Delivery orders are accepted only within ${area.radiusKm} km of your branch pin.`
+            : "No delivery area is set yet — set a distance or draw your area. The branch cannot open with delivery on until one is set."}
+      </p>
       <div className="mb-3 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Delivery area kind">
         <button
           type="button"
@@ -786,13 +837,12 @@ function DeliveryTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
               setLocalErr(feeProblem);
               return;
             }
-            if (
-              areaType === "radius" &&
-              area.radiusKm != null &&
-              (!Number.isFinite(area.radiusKm) || area.radiusKm <= 0)
-            ) {
-              setLocalErr("The delivery distance must be more than 0 km, or leave it empty for no limit.");
-              return;
+            if (areaType === "radius") {
+              const radiusProblem = radiusError(area.radiusKm);
+              if (radiusProblem) {
+                setLocalErr(radiusProblem);
+                return;
+              }
             }
             if (areaType === "radius" && area.radiusKm != null && !hasPin) {
               setLocalErr("Please put the pin on your branch on the map first — a delivery distance needs the branch place to measure from.");

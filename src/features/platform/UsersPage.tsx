@@ -143,6 +143,8 @@ export default function UsersPage() {
               <th className={thCls}>User</th>
               <th className={thCls}>Email / mobile</th>
               <th className={thCls}>Account</th>
+              <th className={thCls}>Platform member</th>
+              <th className={thCls}>Authenticator (MFA)</th>
               <th className={thCls}>Email confirmed</th>
               <th className={thCls}>Joined</th>
               <th className={thCls}>Actions</th>
@@ -158,6 +160,8 @@ export default function UsersPage() {
                 <td className={tdCls}>{u.email}
                   {u.mobile ? <span className="block text-xs text-muted">{u.mobile}</span> : null}</td>
                 <td className={tdCls}>{u.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="danger">Deactivated</Badge>}</td>
+                <td className={tdCls}>{u.isPlatformMember ? <Badge tone="brand">Staff</Badge> : <span className="text-muted">—</span>}</td>
+                <td className={tdCls}>{u.mfaEnrolled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}</td>
                 <td className={tdCls}>{u.emailConfirmed ? <Badge tone="success">Yes</Badge> : <Badge tone="warning">No</Badge>}</td>
                 <td className={tdCls}>{formatDate(u.createdAt)}</td>
                 <td className={tdCls}>

@@ -23,6 +23,7 @@ export interface VariantDto {
   price: number;
   displayOrder: number;
   isActive: boolean;
+  concurrencyStamp?: string | null;
 }
 export interface ModifierDto {
   id: string;
@@ -32,6 +33,7 @@ export interface ModifierDto {
   priceDelta: number;
   displayOrder: number;
   isActive: boolean;
+  concurrencyStamp?: string | null;
 }
 export interface ModifierGroupDto {
   id: string;
@@ -43,6 +45,7 @@ export interface ModifierGroupDto {
   maxSelections: number;
   displayOrder: number;
   isActive: boolean;
+  concurrencyStamp?: string | null;
   modifiers: ModifierDto[];
 }
 export interface ProductDetail {
@@ -61,6 +64,10 @@ export interface MenuDto {
   isPublished: boolean;
   publishedVersion: number;
   hasUnpublishedChanges: boolean;
+  concurrencyStamp?: string;
+  /** Publish warnings (D-146B, e.g. a food priced at 0) — only on the
+   *  publish response; null/absent on ordinary reads. */
+  warnings?: string[] | null;
 }
 export interface MenuSectionDto {
   id: string;
@@ -69,6 +76,7 @@ export interface MenuSectionDto {
   nameUrdu?: string | null;
   displayOrder: number;
   isActive: boolean;
+  concurrencyStamp?: string;
 }
 export interface MenuItemDto {
   id: string;
@@ -89,6 +97,7 @@ export interface MenuItemDto {
   takeaway: boolean;
   whatsAppOrdering: boolean;
   delivery: boolean;
+  concurrencyStamp?: string;
 }
 export interface BranchOverrideDto {
   id: string;
@@ -206,6 +215,11 @@ export const catalogApi = {
   copyMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}/copy`, { method: "POST", body: {} }),
   archiveMenu: (id: string) => apiRequest(`${base}/menus/${id}/archive`, { method: "POST", body: {} }),
   publishMenu: (id: string) => apiRequest<MenuDto>(`${base}/menus/${id}/publish`, { method: "POST", body: {} }),
+  /** Take a published menu offline without closing it (D-146B). */
+  unpublishMenu: (id: string) => apiRequest<MenuDto>(`${base}/menus/${id}/unpublish`, { method: "POST", body: {} }),
+  /** Menus placing one product (D-146B). */
+  listMenusContainingProduct: (productId: string) =>
+    apiRequest<MenuDto[]>(`${base}/products/${productId}/menus`),
   setMenuBranches: (id: string, branchIds: string[]) =>
     apiRequest(`${base}/menus/${id}/branches`, { method: "PUT", body: { branchIds } }),
   createSection: (menuId: string, body: Record<string, unknown>) =>
@@ -263,6 +277,8 @@ export interface PublishOutcome {
   failed: { name: string; error: unknown; wasPublished: boolean }[];
   /** Names of menus that are not live for customers (drafts/archived). */
   notLive: string[];
+  /** Publish warnings from the backend (D-146B), e.g. zero-priced foods. */
+  warnings: string[];
 }
 
 export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): Promise<PublishOutcome> {
@@ -270,18 +286,21 @@ export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): P
   try {
     menus = await catalogApi.listAllMenus();
   } catch (error) {
-    return { published: [], failed: [{ name: "your menus", error, wasPublished: true }], notLive: [] };
+    return { published: [], failed: [{ name: "your menus", error, wasPublished: true }], notLive: [], warnings: [] };
   }
   const outcome: PublishOutcome = {
     published: [],
     failed: [],
     notLive: menus.filter((m) => !m.isPublished && !isArchivedMenu(m.status)).map((m) => m.name),
+    warnings: [],
   };
   for (const menu of menusToRepublish(menus)) {
     if (menu.id === opts?.excludeMenuId) continue;
     try {
-      await catalogApi.publishMenu(menu.id);
+      const publishedMenu = await catalogApi.publishMenu(menu.id);
       outcome.published.push(menu.name);
+      for (const warning of publishedMenu.warnings ?? [])
+        if (!outcome.warnings.includes(warning)) outcome.warnings.push(warning);
     } catch (error) {
       outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
     }
@@ -293,14 +312,18 @@ export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): P
  * One honest sentence for a product-level save: live only where a publish
  * actually happened, naming menus that failed or are not live yet.
  */
-export function publishOutcomeNote(outcome: PublishOutcome): string {
+export function publishOutcomeNote(outcome: PublishOutcome, opts?: { digitalMenu?: boolean | null }): string {
   const parts: string[] = [];
   if (outcome.published.length > 0) {
-    parts.push(
-      outcome.published.length === 1
-        ? "Customers see it now."
-        : `Customers see it now on: ${outcome.published.join(", ")}.`,
-    );
+    if (opts?.digitalMenu === false) {
+      parts.push("Saved and put live, but your plan does not include the online menu yet, so customers cannot see it. See plans to add it.");
+    } else {
+      parts.push(
+        outcome.published.length === 1
+          ? "Customers see it now."
+          : `Customers see it now on: ${outcome.published.join(", ")}.`,
+      );
+    }
   }
   for (const f of outcome.failed) {
     parts.push(`“${f.name}”: ${publishFailureMessage(f.error, f.wasPublished)}`);
@@ -312,6 +335,7 @@ export function publishOutcomeNote(outcome: PublishOutcome): string {
         : "It is not on a live menu yet, so customers do not see it.",
     );
   }
+  for (const warning of outcome.warnings ?? []) parts.push(`Please check: ${warning}`);
   return parts.join(" ");
 }
 

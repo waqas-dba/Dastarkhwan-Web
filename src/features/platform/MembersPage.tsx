@@ -17,6 +17,7 @@ import {
   setUserRoles,
   updateRole,
 } from "./api";
+import { P, isGuid, roleDescriptionError, roleNameError, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 function groupOf(permission: string): string {
@@ -27,13 +28,19 @@ function groupOf(permission: string): string {
 /** Platform access control: roles with a checkbox permission editor, plus
  *  platform membership (add / look up / remove by user id) and per-user roles. */
 export default function MembersPage() {
+  const { can } = usePlatformAccess();
+  const canRolesRead = can(P.rolesRead);
+  const canRolesManage = can(P.rolesManage);
+  const canAssignmentsRead = can(P.assignmentsRead);
+  const canAssignmentsManage = can(P.assignmentsManage);
+  const canMembersManage = can(P.membersManage);
   const qc = useQueryClient();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; destructive?: boolean; run: () => void } | null>(null);
 
-  const roles = useQuery({ queryKey: ["platform", "access", "roles"], queryFn: listRoles });
-  const permissions = useQuery({ queryKey: ["platform", "access", "permissions"], queryFn: listPlatformPermissions });
+  const roles = useQuery({ queryKey: ["platform", "access", "roles"], queryFn: listRoles, enabled: canRolesRead });
+  const permissions = useQuery({ queryKey: ["platform", "access", "permissions"], queryFn: listPlatformPermissions, enabled: canRolesRead });
 
   function done(msg: string) {
     setSuccess(msg);
@@ -49,8 +56,9 @@ export default function MembersPage() {
   // --- Role create / edit / delete ------------------------------------------
   const [roleName, setRoleName] = useState("");
   const [roleDesc, setRoleDesc] = useState("");
+  const newRoleError = roleNameError(roleName) ?? roleDescriptionError(roleDesc);
   const createMut = useMutation({
-    mutationFn: () => createRole({ name: roleName, description: roleDesc || undefined }),
+    mutationFn: () => createRole({ name: roleName.trim(), description: roleDesc.trim() || undefined }),
     onSuccess: () => {
       setRoleName("");
       setRoleDesc("");
@@ -61,6 +69,7 @@ export default function MembersPage() {
   const [editId, setEditId] = useState("");
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
+  const editRoleError = roleNameError(editName) ?? roleDescriptionError(editDesc);
   const updateMut = useMutation({
     // P-4: the loaded role's concurrencyStamp is required by the backend.
     mutationFn: () => {
@@ -129,14 +138,17 @@ export default function MembersPage() {
   // --- Per-user role assignment ---------------------------------------------------
   const [assignUserId, setAssignUserId] = useState("");
   const [assignChecked, setAssignChecked] = useState<Set<string>>(new Set());
+  // Save is replace-all on the backend: never allow it before this exact
+  // user's current roles were loaded, or an empty checkbox set wipes them.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const loadUserRolesMut = useMutation({
     mutationFn: () => getUserRoles(assignUserId.trim()),
-    onSuccess: (ids) => setAssignChecked(new Set(ids)),
+    onSuccess: (ids) => { setAssignChecked(new Set(ids)); setLoadedFor(assignUserId.trim()); },
     onError: failed,
   });
   const saveUserRolesMut = useMutation({
     mutationFn: () => setUserRoles(assignUserId.trim(), [...assignChecked]),
-    onSuccess: () => done("User roles saved."),
+    onSuccess: () => { setLoadedFor(null); done("User roles saved."); },
     onError: failed,
   });
 
@@ -145,6 +157,7 @@ export default function MembersPage() {
       <PageHeader title="Members & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
       <Feedback success={success} error={error} />
 
+      {canRolesRead ? (
       <Card title="Roles">
         {roles.isLoading ? (
           <Skeleton className="h-20 w-full" />
@@ -171,6 +184,7 @@ export default function MembersPage() {
                     <td className={tdCls}>{r.description ?? "—"}</td>
                     <td className={tdCls}>{perms.length}{r.memberCount != null ? <span className="block text-xs text-muted">{r.memberCount} member(s)</span> : null}</td>
                     <td className={tdCls}>
+                      {canRolesManage ? (
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => openEditor(r.id)}>
                           Permissions
@@ -202,6 +216,7 @@ export default function MembersPage() {
                           Delete
                         </Button>
                       </div>
+                      ) : <span className="text-muted">Read only</span>}
                     </td>
                   </tr>
                 );
@@ -210,6 +225,7 @@ export default function MembersPage() {
           </TableShell>
         )}
 
+        {canRolesManage ? (
         <form
           className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
           onSubmit={(e: FormEvent) => {
@@ -217,16 +233,17 @@ export default function MembersPage() {
             createMut.mutate();
           }}
         >
-          <Field label="New role name" htmlFor="mb-role-name">
-            <Input id="mb-role-name" value={roleName} onChange={(e) => setRoleName(e.target.value)} required />
+          <Field label="New role name" htmlFor="mb-role-name" error={roleName ? roleNameError(roleName) ?? undefined : undefined}>
+            <Input id="mb-role-name" value={roleName} onChange={(e) => setRoleName(e.target.value)} required maxLength={100} />
           </Field>
-          <Field label="Description" htmlFor="mb-role-desc" optional>
-            <Input id="mb-role-desc" value={roleDesc} onChange={(e) => setRoleDesc(e.target.value)} />
+          <Field label="Description" htmlFor="mb-role-desc" optional error={roleDescriptionError(roleDesc) ?? undefined}>
+            <Input id="mb-role-desc" value={roleDesc} onChange={(e) => setRoleDesc(e.target.value)} maxLength={500} />
           </Field>
-          <Button type="submit" disabled={createMut.isPending || !roleName.trim()}>
+          <Button type="submit" disabled={createMut.isPending || !!newRoleError}>
             Create role
           </Button>
         </form>
+        ) : null}
 
         {editId ? (
           <form
@@ -236,14 +253,14 @@ export default function MembersPage() {
               updateMut.mutate();
             }}
           >
-            <Field label="Role name" htmlFor="mb-edit-name">
-              <Input id="mb-edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
+            <Field label="Role name" htmlFor="mb-edit-name" error={roleNameError(editName) ?? undefined}>
+              <Input id="mb-edit-name" value={editName} onChange={(e) => setEditName(e.target.value)} required maxLength={100} />
             </Field>
-            <Field label="Description" htmlFor="mb-edit-desc" optional>
-              <Input id="mb-edit-desc" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+            <Field label="Description" htmlFor="mb-edit-desc" optional error={roleDescriptionError(editDesc) ?? undefined}>
+              <Input id="mb-edit-desc" value={editDesc} onChange={(e) => setEditDesc(e.target.value)} maxLength={500} />
             </Field>
             <div className="flex gap-2">
-              <Button type="submit" disabled={updateMut.isPending}>
+              <Button type="submit" disabled={updateMut.isPending || !!editRoleError}>
                 Save
               </Button>
               <Button type="button" variant="ghost" onClick={() => setEditId("")}>
@@ -253,8 +270,9 @@ export default function MembersPage() {
           </form>
         ) : null}
       </Card>
+      ) : null}
 
-      {permRole ? (
+      {permRole && canRolesManage ? (
         <Card
           title={`Permissions: ${permRole.name}`}
           action={
@@ -269,6 +287,7 @@ export default function MembersPage() {
             <p className="text-sm text-muted">The permission list could not be loaded.</p>
           ) : (
             <div className="space-y-4">
+              <p className="text-sm text-muted">You can only give permissions you hold yourself. Greyed-out permissions are outside your own role.</p>
               {permGroups.map(([group, perms]) => (
                 <fieldset key={group}>
                   <legend className="mb-1 text-sm font-semibold text-ink">{group}</legend>
@@ -278,6 +297,7 @@ export default function MembersPage() {
                         <input
                           type="checkbox"
                           className="h-4 w-4 shrink-0"
+                          disabled={!can(p)}
                           checked={checked.has(p)}
                           onChange={(e) =>
                             setChecked((prev) => {
@@ -299,20 +319,33 @@ export default function MembersPage() {
         </Card>
       ) : null}
 
+      {canMembersManage || canAssignmentsRead ? (
       <Card title="Platform members">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
-          <Field label="User ID" htmlFor="mb-user-id" helper="The account's user id from the Users page.">
+          <Field label="User ID" htmlFor="mb-user-id" helper="The account's user id from the Users page."
+            error={memberUserId.trim() && !isGuid(memberUserId) ? "Enter the exact user id from the Users page." : undefined}>
             <Input id="mb-user-id" value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)} />
           </Field>
-          <Button disabled={!memberUserId.trim() || addMemberMut.isPending} onClick={() => addMemberMut.mutate()}>
+          {canMembersManage ? (
+          <Button disabled={!isGuid(memberUserId) || addMemberMut.isPending}
+            onClick={() => setConfirm({
+              title: "Add this platform member?",
+              body: "They will be able to sign in to the platform portal. Give them a role below so they can do their work — membership alone opens no screens.",
+              label: "Add member",
+              run: () => addMemberMut.mutate(),
+            })}>
             Add member
           </Button>
-          <Button variant="outline" disabled={!memberUserId.trim() || lookupMut.isPending} onClick={() => lookupMut.mutate()}>
+          ) : null}
+          {canAssignmentsRead ? (
+          <Button variant="outline" disabled={!isGuid(memberUserId) || lookupMut.isPending} onClick={() => lookupMut.mutate()}>
             Look up
           </Button>
+          ) : null}
+          {canMembersManage ? (
           <Button
             variant="destructive"
-            disabled={!memberUserId.trim()}
+            disabled={!isGuid(memberUserId)}
             onClick={() =>
               setConfirm({
                 title: "Remove this platform member?",
@@ -325,6 +358,7 @@ export default function MembersPage() {
           >
             Remove
           </Button>
+          ) : null}
         </div>
         {memberInfo ? (
           <p className="mt-3 text-sm text-ink" role="status">
@@ -334,16 +368,22 @@ export default function MembersPage() {
           </p>
         ) : null}
       </Card>
+      ) : null}
 
+      {canAssignmentsRead || canAssignmentsManage ? (
       <Card title="Roles for one user">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          <Field label="User ID" htmlFor="mb-assign-user">
-            <Input id="mb-assign-user" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)} />
+          <Field label="User ID" htmlFor="mb-assign-user" helper="Load their current roles first — saving replaces the whole set."
+            error={assignUserId.trim() && !isGuid(assignUserId) ? "Enter the exact user id from the Users page." : undefined}>
+            <Input id="mb-assign-user" value={assignUserId} onChange={(e) => { setAssignUserId(e.target.value); setLoadedFor(null); }} />
           </Field>
-          <Button variant="outline" disabled={!assignUserId.trim() || loadUserRolesMut.isPending} onClick={() => loadUserRolesMut.mutate()}>
+          {canAssignmentsRead ? (
+          <Button variant="outline" disabled={!isGuid(assignUserId) || loadUserRolesMut.isPending} onClick={() => loadUserRolesMut.mutate()}>
             Load their roles
           </Button>
+          ) : null}
         </div>
+        {!canRolesRead ? <p className="mt-2 text-sm text-muted">Your role cannot list roles, so role assignment is not available here.</p> : null}
         <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
           {(roles.data?.items ?? []).map((r) => (
             <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
@@ -364,10 +404,21 @@ export default function MembersPage() {
             </label>
           ))}
         </div>
-        <Button className="mt-3" size="sm" disabled={!assignUserId.trim() || saveUserRolesMut.isPending} onClick={() => saveUserRolesMut.mutate()}>
+        {canAssignmentsManage ? (
+        <Button className="mt-3" size="sm"
+          disabled={loadedFor !== assignUserId.trim() || saveUserRolesMut.isPending}
+          title={loadedFor !== assignUserId.trim() ? "Load their current roles first" : undefined}
+          onClick={() => setConfirm({
+            title: "Save this user's roles?",
+            body: "Their platform permissions become exactly the ticked roles, from their next request.",
+            label: "Save roles",
+            run: () => saveUserRolesMut.mutate(),
+          })}>
           Save user roles
         </Button>
+        ) : null}
       </Card>
+      ) : null}
 
       <ConfirmDialog
         open={!!confirm}

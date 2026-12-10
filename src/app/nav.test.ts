@@ -7,19 +7,22 @@ import { meetsRequirement, mobileNav, routeRequirement, visibleNav } from "./nav
  * everything via isOwner in usePermissions().can(), modelled here as can=()=>true.
  */
 const MANAGER = [
-  "sales.create", "sales.refund", "products.view", "products.manage",
+  "products.view", "products.manage",
   "orders.view", "orders.create", "orders.update", "orders.discount",
   "payments.confirm", "tables.view", "tables.manage", "discounts.approve",
   "store.view", "catalog.view", "catalog.manage",
   "tenants.members.read", "tenants.settings.read",
   "access.roles.read", "access.assignments.read", "access.assignments.manage",
 ];
-const CASHIER = ["sales.create", "products.view", "billing.view", "payments.confirm", "orders.view"];
+const CASHIER = [
+  "orders.create", "orders.view", "store.view", "catalog.view",
+  "products.view", "billing.view", "payments.confirm",
+];
 const WAITER = [
   "orders.view", "orders.create", "orders.update", "tables.view", "products.view",
   "store.view", "catalog.view", "payments.confirm",
 ];
-const KITCHEN = ["kitchen.view", "kitchen.update", "orders.view", "products.view"];
+const KITCHEN = ["kitchen.view", "kitchen.update", "orders.view", "products.view", "store.view"];
 
 const canFor = (perms: string[]) => (p: string) => perms.includes(p);
 const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label);
@@ -44,9 +47,9 @@ describe("permission-true nav", () => {
     expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Settings"]);
   });
 
-  it("cashier sees orders, customers and reports — no new order (sales.create is enforced by no endpoint), menu, tables or team", () => {
+  it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "Customers", "Reports", "Settings",
+      "Home", "Orders", "New order", "Customers", "Reports", "Settings",
     ]);
   });
 

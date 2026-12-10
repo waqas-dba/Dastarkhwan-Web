@@ -39,6 +39,10 @@ export interface EntitlementInput {
   booleanValue?: boolean | null;
   numericValue?: number | null;
   unlimited: boolean;
+  /** Output-only marker (D-146C): "Plan" | "Override" on projections. */
+  source?: string | null;
+  /** Feature display name stamped by the backend (Lane D). */
+  featureName?: string | null;
 }
 
 export interface PlanVersionDto {
@@ -75,6 +79,8 @@ export interface PlanDto {
   gracePeriodDays?: number | null;
   entitlements: EntitlementInput[];
   draftVersion?: PlanVersionDto | null;
+  /** When the published version goes live (Lane D); future = not buyable yet. */
+  publishedVersionEffectiveAtUtc?: string | null;
   [key: string]: unknown;
 }
 
@@ -320,12 +326,25 @@ export interface FeatureForm {
   unlimitedAllowed: boolean;
 }
 
-export function validateFeatureForm(form: FeatureForm): Partial<Record<keyof FeatureForm, string>> {
+/** Backend feature-key rule (FeatureInputValidator): dot/underscore segments. */
+export const FEATURE_KEY_PATTERN = /^[a-z0-9]+([._-][a-z0-9]+)*$/;
+
+export function validateFeatureForm(
+  form: FeatureForm,
+  opts: { keyRequired?: boolean } = {},
+): Partial<Record<keyof FeatureForm, string>> {
   const errors: Partial<Record<keyof FeatureForm, string>> = {};
-  if (!form.key.trim()) errors.key = "Feature key is needed, for example ordering.delivery.";
-  else if (form.key.trim().length > 100) errors.key = "Feature key is too long (100 characters at most).";
+  if (opts.keyRequired !== false) {
+    if (!form.key.trim()) errors.key = "Feature key is needed, for example ordering.delivery.";
+    else if (form.key.trim().length > 100) errors.key = "Feature key is too long (100 characters at most).";
+    else if (!FEATURE_KEY_PATTERN.test(form.key.trim().toLowerCase()))
+      errors.key = "Use letters, numbers, dots or underscores, for example ordering.delivery.";
+  }
   if (!form.name.trim()) errors.name = "Name is needed. This is what people read.";
   else if (form.name.trim().length > 160) errors.name = "Name is too long (160 characters at most).";
+  if (form.unit.trim().length > 40) errors.unit = "Unit is too long (40 characters at most).";
+  if (form.description.trim().length > 1000)
+    errors.description = "Description is too long (1000 characters at most).";
   return errors;
 }
 
@@ -340,5 +359,16 @@ export function createFeatureBody(form: FeatureForm) {
       publiclyDisplayed: form.publiclyDisplayed,
       unlimitedAllowed: form.type === "Numeric" && form.unlimitedAllowed,
     },
+  };
+}
+
+/** PUT /features/{key} body (Lane D): key and kind are immutable. */
+export function updateFeatureBody(form: FeatureForm) {
+  return {
+    name: form.name.trim(),
+    description: form.description.trim() || null,
+    unit: form.type === "Numeric" ? form.unit.trim() || null : null,
+    publiclyDisplayed: form.publiclyDisplayed,
+    unlimitedAllowed: form.type === "Numeric" && form.unlimitedAllowed,
   };
 }
