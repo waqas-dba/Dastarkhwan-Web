@@ -1,12 +1,15 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { cloneElement, isValidElement, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
-import { useState } from "react";
 
-/** Form field wrapper: visible label + helper + error, error linked with
- *  aria-describedby and announced. One pattern for every form in the app (DRY). */
+/** Form field wrapper: visible label + helper + error. The helper/error
+ *  paragraphs carry ids (`{id}-help` / `{id}-error`) and Field injects
+ *  `aria-describedby` + `aria-invalid` into the control itself, so screen
+ *  readers actually announce them (the ids alone did nothing — Auth Forms
+ *  Review 2026-12-10 F3). One pattern for every form in the app (DRY). */
 export function Field({
   label,
   htmlFor,
@@ -22,13 +25,23 @@ export function Field({
   optional?: boolean;
   children: ReactNode;
 }) {
+  const describedBy =
+    [helper && !error ? `${htmlFor}-help` : null, error ? `${htmlFor}-error` : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const control = isValidElement(children)
+    ? cloneElement(children as ReactElement, {
+        "aria-describedby": describedBy,
+        "aria-invalid": error ? true : undefined,
+      } as Record<string, unknown>)
+    : children;
   return (
     <div className="mb-4">
       <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
-      {children}
+      {control}
       {helper && !error ? (
         <p id={`${htmlFor}-help`} className="mt-1 text-sm text-muted">
           {helper}

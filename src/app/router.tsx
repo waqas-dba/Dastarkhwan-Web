@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
-import { LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
+import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
 
 const lazyDefault = <T extends Record<string, unknown>>(
   loader: () => Promise<T>,
@@ -97,11 +97,17 @@ export const router = createBrowserRouter([
       { path: "terms", element: wrap(<LegalPage kind="terms" />) },
     ],
   },
-  { path: "/register", element: wrap(<RegisterPage />) },
-  { path: "/login", element: wrap(<LoginPage />) },
-  { path: "/verify-email", element: wrap(<VerifyEmailPage />) },
-  { path: "/forgot-password", element: wrap(<ForgotPasswordPage />) },
-  { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
+  {
+    element: <AuthShell />,
+    errorElement: <RouteErrorPage />,
+    children: [
+      { path: "/register", element: wrap(<RegisterPage />) },
+      { path: "/login", element: wrap(<LoginPage />) },
+      { path: "/verify-email", element: wrap(<VerifyEmailPage />) },
+      { path: "/forgot-password", element: wrap(<ForgotPasswordPage />) },
+      { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
+    ],
+  },
   {
     element: <StorefrontShell />,
     errorElement: <RouteErrorPage />,

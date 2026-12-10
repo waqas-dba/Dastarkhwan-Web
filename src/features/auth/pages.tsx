@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,10 +27,12 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
   function PasswordInput(props, ref) {
   const { t } = useTranslation();
   const [show, setShow] = useState(false);
-  const { label, id, ...rest } = props;
+  const { label, id, className, ...rest } = props;
   return (
     <div className="relative">
-      <Input ref={ref} id={id} type={show ? "text" : "password"} autoComplete="current-password" {...rest} />
+      {/* pe-12: typed characters must clear the absolutely-positioned
+          show/hide toggle at the end of the field (Auth Forms Review F4). */}
+      <Input ref={ref} id={id} type={show ? "text" : "password"} autoComplete="current-password" className={`pe-12 ${className ?? ""}`} {...rest} />
       <button
         type="button"
         onClick={() => setShow((s) => !s)}
@@ -54,6 +56,53 @@ function FormError({ message }: { message: string | null }) {
   );
 }
 
+/** GOV.UK-style error summary (Auth Forms Review F8): on a phone the first
+ *  inline error can be off-screen, so a submit with field errors also shows
+ *  this summary at the top of the card and moves focus to it. Each entry
+ *  jumps to (and focuses) its field. Renders only after a submit attempt. */
+function ErrorSummary({
+  errors,
+  submitCount,
+}: {
+  errors: Record<string, { message?: string } | undefined>;
+  submitCount: number;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const entries = Object.entries(errors).filter(([, e]) => e?.message);
+  const visible = submitCount > 0 && entries.length > 0;
+  useEffect(() => {
+    if (visible) ref.current?.focus();
+  }, [visible, submitCount]);
+  if (!visible) return null;
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="alert"
+      className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
+    >
+      <p className="mb-1 font-semibold text-danger">{t("auth.errorSummaryTitle")}</p>
+      <ul className="list-inside list-disc text-sm text-danger">
+        {entries.map(([id, e]) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              className="underline"
+              onClick={(ev) => {
+                ev.preventDefault();
+                document.getElementById(id)?.focus();
+              }}
+            >
+              {e?.message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function RegisterPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -62,7 +111,7 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, submitCount },
   } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
 
   const onSubmit = async (values: RegisterInput) => {
@@ -90,10 +139,11 @@ export function RegisterPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Create your account</h1>
-      <p className="mb-6 text-muted">For restaurant and café owners. Free to try.</p>
+      <h1 className="mb-1 text-2xl font-semibold">{t("auth.createAccountHeading")}</h1>
+      <p className="mb-6 text-muted">{t("auth.createAccountSub")}</p>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label={t("auth.fullName")} htmlFor="displayName" error={errors.displayName?.message}>
           <Input id="displayName" autoComplete="name" placeholder="e.g. Ahmed Khan" {...register("displayName")} />
         </Field>
@@ -103,20 +153,31 @@ export function RegisterPage() {
         <Field
           label={t("auth.mobile")}
           htmlFor="mobile"
-          helper="You can sign in with this number later."
+          helper={t("auth.mobileHelper")}
           error={errors.mobile?.message}
         >
           <Input id="mobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" {...register("mobile")} />
         </Field>
-        <Field label={t("auth.password")} htmlFor="password" helper="At least 8 characters." error={errors.password?.message}>
+        <Field label={t("auth.password")} htmlFor="password" helper={t("auth.passwordHelper")} error={errors.password?.message}>
           <PasswordInput label={t("auth.password")} id="password" autoComplete="new-password" {...register("password")} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? "Please wait…" : t("auth.createAccount")}
+          {isSubmitting ? t("auth.pleaseWait") : t("auth.createAccount")}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
-        Already have an account?{" "}
+        {t("auth.termsAgree")}{" "}
+        <Link className="font-semibold text-brand" to="/terms">
+          {t("auth.terms")}
+        </Link>{" "}
+        {t("auth.and")}{" "}
+        <Link className="font-semibold text-brand" to="/privacy">
+          {t("auth.privacy")}
+        </Link>{" "}
+        {t("auth.termsAgreeEnd")}
+      </p>
+      <p className="mt-4 text-center text-sm text-muted">
+        {t("auth.alreadyHaveAccount")}{" "}
         <Link className="font-semibold text-brand" to="/login">
           {t("auth.signIn")}
         </Link>
@@ -135,7 +196,7 @@ export function LoginPage() {
     register,
     handleSubmit,
     getValues,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, submitCount },
   } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
 
   const onSubmit = async (values: LoginInput) => {
@@ -159,83 +220,98 @@ export function LoginPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Welcome back</h1>
-      <p className="mb-6 text-muted">Sign in to manage your restaurant.</p>
+      <h1 className="mb-1 text-2xl font-semibold">{t("auth.welcomeBack")}</h1>
+      <p className="mb-6 text-muted">{t("auth.signInSub")}</p>
       {params.get("expired") ? (
         <div className="mb-4">
-          <SuccessNote>Your session ended. Please sign in again.</SuccessNote>
+          <SuccessNote>{t("auth.sessionEnded")}</SuccessNote>
         </div>
       ) : null}
       <FormError message={serverError} />
       {needsVerification ? (
         <div className="mb-4 rounded-lg bg-warning/10 px-3 py-3 text-sm text-warning" role="alert">
-          <p className="mb-2 font-medium">Please confirm your email first. Check your inbox for the link.</p>
+          <p className="mb-2 font-medium">{t("auth.confirmEmailFirst")}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => void resendVerification(needsVerification).catch(() => undefined)}
           >
-            Send the email again
+            {t("auth.resendEmail")}
           </Button>
           <span className="sr-only">{getValues("identifier")}</span>
         </div>
       ) : null}
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label={t("auth.emailOrMobile")} htmlFor="identifier" error={errors.identifier?.message}>
           <Input id="identifier" autoComplete="username" placeholder="you@example.com or 0300 1234567" {...register("identifier")} />
         </Field>
         <Field label={t("auth.password")} htmlFor="password" error={errors.password?.message}>
           <PasswordInput label={t("auth.password")} id="password" {...register("password")} />
         </Field>
+        {/* Forgot-password sits with the password field, where people look
+            for it when they cannot remember it (Auth Forms Review F7). */}
+        <p className="-mt-2 mb-4 text-end text-sm">
+          <Link className="font-semibold text-brand" to="/forgot-password">
+            {t("auth.forgotPassword")}
+          </Link>
+        </p>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? "Please wait…" : t("auth.signIn")}
+          {isSubmitting ? t("auth.pleaseWait") : t("auth.signIn")}
         </Button>
       </form>
-      <div className="mt-4 flex items-center justify-between text-sm">
-        <Link className="font-semibold text-brand" to="/forgot-password">
-          {t("auth.forgotPassword")}
-        </Link>
+      <p className="mt-4 text-center text-sm text-muted">
+        {t("auth.newHere")}{" "}
         <Link className="font-semibold text-brand" to="/register">
           {t("auth.getStarted")}
         </Link>
-      </div>
+      </p>
     </div>
   );
 }
 
 export function VerifyEmailPage() {
+  const { t } = useTranslation();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get("token") ?? "";
   const [state, setState] = useState<"working" | "ok" | "bad">("working");
+  // The token is single-use, and React StrictMode (dev) invokes effects
+  // twice: without this guard the second call fails with "already used"
+  // and overwrote the success state, so the page told the user "This link
+  // did not work" for a link that had just worked (the email WAS verified —
+  // sign-in succeeded afterwards). Submit each token exactly once.
+  const submittedToken = useRef<string | null>(null);
   useEffect(() => {
     if (!token) {
       setState("bad");
       return;
     }
+    if (submittedToken.current === token) return;
+    submittedToken.current = token;
     verifyEmail(token)
       .then(() => setState("ok"))
-      .catch(() => setState("bad"));
+      .catch(() => setState((s) => (s === "ok" ? s : "bad")));
   }, [token]);
   return (
     <div className="text-center">
-      {state === "working" ? <p className="text-lg">Confirming your email…</p> : null}
+      {state === "working" ? <p className="text-lg">{t("auth.confirmingEmail")}</p> : null}
       {state === "ok" ? (
         <>
           <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-          <h1 className="mb-2 text-2xl font-semibold">Email confirmed</h1>
-          <p className="mb-6 text-muted">Now sign in and set up your restaurant. It takes a few minutes.</p>
+          <h1 className="mb-2 text-2xl font-semibold">{t("auth.emailConfirmed")}</h1>
+          <p className="mb-6 text-muted">{t("auth.emailConfirmedBody")}</p>
           <Button className="w-full" onClick={() => navigate("/login")}>
-            Sign in
+            {t("auth.signIn")}
           </Button>
         </>
       ) : null}
       {state === "bad" ? (
         <>
-          <h1 className="mb-2 text-2xl font-semibold">This link did not work</h1>
-          <p className="mb-6 text-muted">The link may have expired. Sign in and we will send a new one.</p>
+          <h1 className="mb-2 text-2xl font-semibold">{t("auth.linkFailed")}</h1>
+          <p className="mb-6 text-muted">{t("auth.linkFailedBody")}</p>
           <Button className="w-full" onClick={() => navigate("/login")}>
-            Sign in
+            {t("auth.signIn")}
           </Button>
         </>
       ) : null}
@@ -244,11 +320,12 @@ export function VerifyEmailPage() {
 }
 
 export function ForgotPasswordPage() {
+  const { t } = useTranslation();
   const [sent, setSent] = useState(false);
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, submitCount },
   } = useForm<{ email: string }>({ resolver: zodResolver(emailSchema) });
   const onSubmit = async (v: { email: string }) => {
     // Always the same answer — never reveal whether an account exists.
@@ -259,21 +336,22 @@ export function ForgotPasswordPage() {
     return (
       <div className="text-center">
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
-        <h1 className="mb-2 text-2xl font-semibold">Check your email</h1>
-        <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
+        <h1 className="mb-2 text-2xl font-semibold">{t("auth.checkEmailReset")}</h1>
+        <p className="text-muted">{t("auth.checkEmailResetBody")}</p>
       </div>
     );
   }
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Forgot your password?</h1>
-      <p className="mb-6 text-muted">Write your email and we will send you a link to set a new password.</p>
+      <h1 className="mb-1 text-2xl font-semibold">{t("auth.forgotHeading")}</h1>
+      <p className="mb-6 text-muted">{t("auth.forgotSub")}</p>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <Field label="Email address" htmlFor="email" error={errors.email?.message}>
+        <ErrorSummary errors={errors} submitCount={submitCount} />
+        <Field label={t("auth.email")} htmlFor="email" error={errors.email?.message}>
           <Input id="email" type="email" inputMode="email" autoComplete="email" {...register("email")} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          Send the link
+          {t("auth.sendLink")}
         </Button>
       </form>
     </div>
@@ -281,6 +359,7 @@ export function ForgotPasswordPage() {
 }
 
 export function ResetPasswordPage() {
+  const { t } = useTranslation();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get("token") ?? "";
@@ -288,7 +367,7 @@ export function ResetPasswordPage() {
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, submitCount },
   } = useForm<{ newPassword: string; confirm: string }>({ resolver: zodResolver(resetSchema) });
   const onSubmit = async (v: { newPassword: string }) => {
     setServerError(null);
@@ -296,27 +375,28 @@ export function ResetPasswordPage() {
       await resetPassword(token, v.newPassword);
       navigate("/login", { replace: true });
     } catch {
-      setServerError("This link did not work. It may have expired — please request a new one.");
+      setServerError(t("auth.resetFailed"));
     }
   };
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold">Set a new password</h1>
+      <h1 className="mb-6 text-2xl font-semibold">{t("auth.resetHeading")}</h1>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
-        <Field label="New password" htmlFor="newPassword" error={errors.newPassword?.message}>
-          <PasswordInput label="New password" id="newPassword" autoComplete="new-password" {...register("newPassword")} />
+        <ErrorSummary errors={errors} submitCount={submitCount} />
+        <Field label={t("auth.newPassword")} htmlFor="newPassword" error={errors.newPassword?.message}>
+          <PasswordInput label={t("auth.newPassword")} id="newPassword" autoComplete="new-password" {...register("newPassword")} />
         </Field>
-        <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>
-          <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} />
+        <Field label={t("auth.confirmPassword")} htmlFor="confirm" error={errors.confirm?.message}>
+          <PasswordInput label={t("auth.confirmPassword")} id="confirm" autoComplete="new-password" {...register("confirm")} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          Save new password
+          {t("auth.saveNewPassword")}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm">
         <Link className="font-semibold text-brand" to="/forgot-password">
-          Request a new link
+          {t("auth.requestNewLink")}
         </Link>
       </p>
     </div>
