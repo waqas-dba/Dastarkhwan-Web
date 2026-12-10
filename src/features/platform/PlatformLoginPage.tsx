@@ -11,11 +11,11 @@ import { Feedback } from "./shared";
 type View = "login" | "enroll" | "confirm";
 
 /**
- * Platform staff sign-in. Email + password + authenticator code (the code is
- * optional until MFA is enrolled). If the backend answers with an enrollment
- * URI and no token, the staff member must enrol MFA first: the URI is shown
- * as text to add to an authenticator app, then the confirm form verifies a
- * code. Failures show one plain message — never which part failed.
+ * Platform staff sign-in — staff only, never linked from public pages.
+ * Email + password + authenticator code are ALL required: the backend
+ * refuses sign-in until MFA is enrolled, so a first-time staff account must
+ * complete authenticator setup (below) before it can sign in. Failures show
+ * one plain message — never which part failed.
  */
 export default function PlatformLoginPage() {
   const navigate = useNavigate();
@@ -49,7 +49,13 @@ export default function PlatformLoginPage() {
     setError(null);
     try {
       const result = await platformLogin({ email, password, code: code.trim() || undefined });
-      if (!finish(result)) setError(genericError);
+      if (!finish(result)) {
+        setError(
+          code.trim()
+            ? genericError
+            : "Sign-in failed. Staff sign-in needs the 6-digit authenticator code — if this is your first sign-in, set up your authenticator below first.",
+        );
+      }
     } catch {
       setError(genericError);
     } finally {
@@ -116,10 +122,12 @@ export default function PlatformLoginPage() {
             <div className="mb-4 rounded-lg bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
               <p className="mb-2 text-sm text-muted">
-                Add this key to your authenticator app (for example Google Authenticator or Microsoft
-                Authenticator), then enter the 6-digit code it shows.
+                In your authenticator app (for example Google Authenticator or Microsoft Authenticator)
+                choose "Enter a setup key", type this key, then enter the 6-digit code the app shows.
               </p>
-              <p className="break-all rounded-md bg-surface px-2 py-1.5 font-mono text-xs text-ink">{enrollmentUri}</p>
+              <p className="break-all rounded-md bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-ink">
+                {setupKey(enrollmentUri)}
+              </p>
             </div>
             <Field label="Authenticator code" htmlFor="pl-code">
               <Input
@@ -161,7 +169,7 @@ export default function PlatformLoginPage() {
               />
             </Field>
             {view === "login" ? (
-              <Field label="Authenticator code" htmlFor="pl-code" optional helper="Leave empty if you have not set up MFA yet.">
+              <Field label="Authenticator code" htmlFor="pl-code" helper="The 6-digit code from your authenticator app. Required for staff sign-in.">
                 <Input
                   id="pl-code"
                   inputMode="numeric"
@@ -171,16 +179,31 @@ export default function PlatformLoginPage() {
                 />
               </Field>
             ) : null}
+            {view === "enroll" ? (
+              <p className="mb-3 text-sm text-muted">
+                Enter your staff email and password. We will give you a setup key for your authenticator
+                app; after you confirm the code it shows, you are signed in.
+              </p>
+            ) : null}
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "Please wait…" : view === "enroll" ? "Start MFA setup" : "Sign in"}
+              {busy ? "Please wait…" : view === "enroll" ? "Start authenticator setup" : "Sign in"}
             </Button>
             {view === "login" ? (
               <>
-                <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("enroll")}>
-                  Set up MFA for this account
-                </Button>
-                <p className="mt-2 text-center text-sm">
-                  <Link to="/forgot-password" className="font-medium text-primary underline-offset-4 hover:underline">
+                <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
+                  <p className="mb-2 text-sm text-ink">
+                    <span className="font-semibold">First time signing in?</span> Staff accounts must set up
+                    an authenticator app before the first sign-in — email and password alone will not work.
+                  </p>
+                  <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
+                    Set up my authenticator
+                  </Button>
+                </div>
+                <p className="mt-3 text-center text-sm">
+                  <Link
+                    to="/forgot-password?return=platform"
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                  >
                     Forgot your password?
                   </Link>
                 </p>
@@ -195,4 +218,13 @@ export default function PlatformLoginPage() {
       </div>
     </div>
   );
+}
+
+/** Extracts the TOTP secret from the otpauth URI and groups it in fours so
+ *  it can be typed into an authenticator app by hand. Falls back to the
+ *  full URI if the shape is unexpected. */
+function setupKey(enrollmentUri: string): string {
+  const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1];
+  if (!secret) return enrollmentUri;
+  return secret.replace(/(.{4})/g, "$1 ").trim();
 }

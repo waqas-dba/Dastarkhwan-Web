@@ -55,8 +55,11 @@ export async function sendVerification(): Promise<void> {
   await apiRequest("/identity/auth/send-verification", { body: {} });
 }
 
-export async function forgotPassword(email: string): Promise<void> {
-  await apiRequest("/identity/auth/forgot-password", { auth: "none", body: { email } });
+export async function forgotPassword(email: string, returnTo?: "platform"): Promise<void> {
+  await apiRequest("/identity/auth/forgot-password", {
+    auth: "none",
+    body: returnTo ? { email, returnTo } : { email },
+  });
 }
 
 export async function resetPassword(token: string, newPassword: string): Promise<void> {

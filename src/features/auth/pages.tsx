@@ -314,6 +314,10 @@ export function VerifyEmailPage() {
 }
 
 export function ForgotPasswordPage() {
+  const [params] = useSearchParams();
+  // Staff sign-in sends ?return=platform so the reset finishes back at the
+  // staff login, never the public one. Allow-listed value only.
+  const forPlatform = params.get("return") === "platform";
   const [sent, setSent] = useState(false);
   const {
     register,
@@ -322,7 +326,7 @@ export function ForgotPasswordPage() {
   } = useForm<{ email: string }>({ resolver: zodResolver(emailSchema) });
   const onSubmit = async (v: { email: string }) => {
     // Always the same answer — never reveal whether an account exists.
-    await forgotPassword(v.email).catch(() => undefined);
+    await forgotPassword(v.email, forPlatform ? "platform" : undefined).catch(() => undefined);
     setSent(true);
   };
   if (sent) {
@@ -331,13 +335,24 @@ export function ForgotPasswordPage() {
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
         <h1 className="mb-2 text-2xl font-semibold">Check your email</h1>
         <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
+        {forPlatform ? (
+          <p className="mt-4 text-sm">
+            <Link className="font-semibold text-brand" to="/platform/login">
+              Back to staff sign in
+            </Link>
+          </p>
+        ) : null}
       </div>
     );
   }
   return (
     <div>
       <h1 className="mb-1 text-2xl font-semibold">Forgot your password?</h1>
-      <p className="mb-6 text-muted">Write your email and we will send you a link to set a new password.</p>
+      <p className="mb-6 text-muted">
+        {forPlatform
+          ? "Staff accounts only. Write your staff email and we will send you a link to set a new password."
+          : "Write your email and we will send you a link to set a new password."}
+      </p>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
@@ -355,6 +370,7 @@ export function ResetPasswordPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get("token") ?? "";
+  const forPlatform = params.get("return") === "platform";
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
@@ -365,7 +381,7 @@ export function ResetPasswordPage() {
     setServerError(null);
     try {
       await resetPassword(token, v.newPassword);
-      navigate("/login", { replace: true });
+      navigate(forPlatform ? "/platform/login" : "/login", { replace: true });
     } catch {
       setServerError("This link did not work. It may have expired — please request a new one.");
     }
@@ -387,7 +403,10 @@ export function ResetPasswordPage() {
         </Button>
       </form>
       <p className="mt-4 text-center text-sm">
-        <Link className="font-semibold text-brand" to="/forgot-password">
+        <Link
+          className="font-semibold text-brand"
+          to={forPlatform ? "/forgot-password?return=platform" : "/forgot-password"}
+        >
           {"Request a new link"}
         </Link>
       </p>

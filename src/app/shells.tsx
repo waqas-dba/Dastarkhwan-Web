@@ -48,7 +48,6 @@ export function PublicShell() {
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
             <Link to="/contact">Contact</Link>
-            <Link to="/platform/login">Staff sign in</Link>
           </nav>
         </div>
       </footer>
