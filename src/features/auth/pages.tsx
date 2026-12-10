@@ -350,8 +350,8 @@ export function ForgotPasswordPage() {
       <h1 className="mb-1 text-2xl font-semibold">Forgot your password?</h1>
       <p className="mb-6 text-muted">
         {forPlatform
-          ? "Staff accounts only. Write your staff email and we will send you a link to set a new password."
-          : "Write your email and we will send you a link to set a new password."}
+          ? "Staff accounts only. Write your staff email and we will send you a link to set a new password. The link works for 24 hours."
+          : "Write your email and we will send you a link to set a new password. The link works for 24 hours."}
       </p>
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />

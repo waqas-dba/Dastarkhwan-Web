@@ -20,7 +20,7 @@ export default function UsersPage() {
   const resetMut = useMutation({
     mutationFn: (id: string) => resetUserMfa(id),
     onSuccess: () => {
-      setSuccess("MFA reset. The user must set up their authenticator again at next sign-in.");
+      setSuccess("MFA reset. The user can sign in with email and password, and may set up an authenticator again if they want.");
       setError(null);
       setConfirm(null);
     },
@@ -105,7 +105,7 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!confirm}
         title="Reset this user's MFA?"
-        body={`MFA for ${confirm ? str(pick(confirm.user, "email", "displayName")) : "this user"} will be removed. They must enrol again before their next platform sign-in. Only do this after confirming who they are.`}
+        body={`MFA for ${confirm ? str(pick(confirm.user, "email", "displayName")) : "this user"} will be removed. They will sign in with email and password only, and may set up an authenticator again if they want. Only do this after confirming who they are.`}
         confirmLabel="Reset MFA"
         destructive
         busy={resetMut.isPending}

@@ -7,15 +7,16 @@ import { Field } from "@/components/shared";
 import { setPlatformToken } from "@/lib/auth/session";
 import { platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
 import { Feedback } from "./shared";
+import { qrSvgPath } from "@/features/tables/qr";
 
 type View = "login" | "enroll" | "confirm";
 
 /**
  * Platform staff sign-in — staff only, never linked from public pages.
- * Email + password + authenticator code are ALL required: the backend
- * refuses sign-in until MFA is enrolled, so a first-time staff account must
- * complete authenticator setup (below) before it can sign in. Failures show
- * one plain message — never which part failed.
+ * MFA is OPTIONAL (D-145): email + password sign in; the authenticator
+ * code is needed only for accounts that set one up. Setup stays available
+ * below for staff who want it. Failures show one plain message — never
+ * which part failed.
  */
 export default function PlatformLoginPage() {
   const navigate = useNavigate();
@@ -25,6 +26,7 @@ export default function PlatformLoginPage() {
   const [code, setCode] = useState("");
   const [enrollmentUri, setEnrollmentUri] = useState("");
   const [busy, setBusy] = useState(false);
+  const [keyCopied, setKeyCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
@@ -49,13 +51,7 @@ export default function PlatformLoginPage() {
     setError(null);
     try {
       const result = await platformLogin({ email, password, code: code.trim() || undefined });
-      if (!finish(result)) {
-        setError(
-          code.trim()
-            ? genericError
-            : "Sign-in failed. Staff sign-in needs the 6-digit authenticator code — if this is your first sign-in, set up your authenticator below first.",
-        );
-      }
+      if (!finish(result)) setError(genericError);
     } catch {
       setError(genericError);
     } finally {
@@ -121,15 +117,37 @@ export default function PlatformLoginPage() {
           <form onSubmit={onConfirm}>
             <div className="mb-4 rounded-lg bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
-              <p className="mb-2 text-sm text-muted">
-                In your authenticator app (for example Google Authenticator or Microsoft Authenticator)
-                choose "Enter a setup key", type this key, then enter the 6-digit code the app shows.
+              <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-muted">
+                <li>Install an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).</li>
+                <li>In the app, tap <span className="font-medium text-ink">+</span> and scan this QR code — or choose "Enter a setup key" and type the key below.</li>
+                <li>The app now shows a 6-digit code that changes every 30 seconds. Type that code below.</li>
+              </ol>
+              <p className="mb-3 text-sm text-muted">
+                No code is sent to you by email or SMS — the app on your phone makes the codes.
               </p>
+              <div className="mb-3 flex justify-center">
+                <QrImage value={enrollmentUri} />
+              </div>
+              <p className="mb-1 text-sm text-muted">Setup key (if you cannot scan):</p>
               <p className="break-all rounded-md bg-surface px-2 py-1.5 font-mono text-sm font-semibold tracking-wider text-ink">
                 {setupKey(enrollmentUri)}
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-2 w-full"
+                onClick={() => {
+                  const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
+                  void navigator.clipboard?.writeText(secret).then(
+                    () => setKeyCopied(true),
+                    () => setKeyCopied(false),
+                  );
+                }}
+              >
+                {keyCopied ? "Setup key copied" : "Copy setup key"}
+              </Button>
             </div>
-            <Field label="Authenticator code" htmlFor="pl-code">
+            <Field label="Code from the app" htmlFor="pl-code" helper="The 6-digit code your authenticator app is showing now.">
               <Input
                 id="pl-code"
                 inputMode="numeric"
@@ -169,7 +187,7 @@ export default function PlatformLoginPage() {
               />
             </Field>
             {view === "login" ? (
-              <Field label="Authenticator code" htmlFor="pl-code" helper="The 6-digit code from your authenticator app. Required for staff sign-in.">
+              <Field label="Authenticator code" htmlFor="pl-code" optional helper="Only if you set up an authenticator app. Leave empty if you have not.">
                 <Input
                   id="pl-code"
                   inputMode="numeric"
@@ -181,8 +199,8 @@ export default function PlatformLoginPage() {
             ) : null}
             {view === "enroll" ? (
               <p className="mb-3 text-sm text-muted">
-                Enter your staff email and password. We will give you a setup key for your authenticator
-                app; after you confirm the code it shows, you are signed in.
+                Enter your staff email and password. We will show a QR code and setup key for your
+                authenticator app; after you confirm the code it shows, you are signed in.
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={busy}>
@@ -192,8 +210,8 @@ export default function PlatformLoginPage() {
               <>
                 <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
-                    <span className="font-semibold">First time signing in?</span> Staff accounts must set up
-                    an authenticator app before the first sign-in — email and password alone will not work.
+                    <span className="font-semibold">Want extra security?</span> An authenticator app is
+                    optional — email and password alone sign you in. Set one up any time:
                   </p>
                   <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
                     Set up my authenticator
@@ -227,4 +245,26 @@ function setupKey(enrollmentUri: string): string {
   const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1];
   if (!secret) return enrollmentUri;
   return secret.replace(/(.{4})/g, "$1 ").trim();
+}
+
+/** Scannable QR of the otpauth URI, rendered with the vendored table-QR
+ *  encoder (no extra dependency). Falls back to nothing if encoding fails —
+ *  the setup key below the QR still works by hand. */
+function QrImage({ value }: { value: string }) {
+  try {
+    const qr = qrSvgPath(value);
+    return (
+      <svg
+        viewBox={qr.viewBox}
+        role="img"
+        aria-label="QR code for authenticator setup"
+        className="h-44 w-44 rounded-md bg-white p-2"
+      >
+        <rect width="100%" height="100%" fill="#fff" />
+        <path d={qr.path} fill="#000" />
+      </svg>
+    );
+  } catch {
+    return null;
+  }
 }
