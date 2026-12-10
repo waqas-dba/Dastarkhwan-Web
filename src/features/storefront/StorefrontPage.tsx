@@ -36,7 +36,6 @@ import {
   isBranchClosed,
   loadChoice,
   orderOptions,
-  reconcileMenuCodes,
   saveChoice,
   unavailableLines,
   type OrderChoice,
@@ -216,34 +215,20 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     setSheetOpen(false);
   };
 
-  /* Menu: channel-agnostic projection (the orderCodes placement resolves)
-   * plus, once a type is chosen, the `?channel=` projection for that type
-   * with its codes reconciled to the agnostic ones — see orderType.ts. */
+  /* Menu: one fetch — the `?channel=` projection once a type is chosen,
+   * the full menu before that. Order codes are channel-agnostic (backend
+   * D-143), so they are placement codes and survive a type switch. */
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
-  const baseMenuQuery = useQuery({
-    queryKey: ["public", "menu", slug, branch?.code ?? null, null],
-    queryFn: () => getMenu(slug, branch?.code ?? null),
-    enabled: menuEnabled,
-  });
-  const channelMenuQuery = useQuery({
+  const menuQuery = useQuery({
     queryKey: ["public", "menu", slug, branch?.code ?? null, choice ? channelName(choice) : null],
     queryFn: () => getMenu(slug, branch?.code ?? null, choice ? channelName(choice) : null),
-    enabled: menuEnabled && !!choice,
+    enabled: menuEnabled,
     placeholderData: (prev) => prev,
   });
-  const menu = useMemo(() => {
-    if (!choice) return baseMenuQuery.data;
-    if (!baseMenuQuery.data || !channelMenuQuery.data) return undefined;
-    return reconcileMenuCodes(channelMenuQuery.data, baseMenuQuery.data);
-  }, [choice, baseMenuQuery.data, channelMenuQuery.data]);
-  const menuLoading =
-    menuEnabled && (baseMenuQuery.isLoading || (!!choice && channelMenuQuery.isLoading));
-  const menuError = baseMenuQuery.isError || (!!choice && channelMenuQuery.isError);
-  const menuMissing =
-    menuError &&
-    [baseMenuQuery.error, channelMenuQuery.error].some(
-      (e) => e instanceof ApiProblem && e.isNotFound,
-    );
+  const menu = menuQuery.data;
+  const menuLoading = menuEnabled && menuQuery.isLoading;
+  const menuError = menuQuery.isError;
+  const menuMissing = menuError && menuQuery.error instanceof ApiProblem && menuQuery.error.isNotFound;
 
   const totalItems = useMemo(
     () => menu?.sections.reduce((sum, s) => sum + s.items.length, 0) ?? 0,
@@ -317,7 +302,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   const noOnlineOrdering = !closed && options.length === 0;
 
   const unavailable =
-    choice && menu && !channelMenuQuery.isPlaceholderData
+    choice && menu && !menuQuery.isPlaceholderData
       ? unavailableLines(cart.lines, menu)
       : [];
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
@@ -746,7 +731,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
             </div>
           ) : null}
 
-          {channelMenuQuery.isFetching && choice ? (
+          {menuQuery.isFetching && choice ? (
             <p role="status" className="mt-2 text-sm text-muted">
               Updating menu for {choiceLabel(choice)}…
             </p>

@@ -1,5 +1,5 @@
 import type { CartLine } from "./cart";
-import type { PublicBranch, PublicMenu, PublicMenuItem } from "./types";
+import type { PublicBranch, PublicMenu } from "./types";
 
 /** The two order types a public storefront may offer. Dine-in is NEVER a
  *  storefront choice: backend truth (overhaul audit §G) is that dine-in
@@ -118,77 +118,12 @@ export function choiceStillValid(
   return orderOptions(branch).some((o) => o.choice === choice && o.available);
 }
 
-/* ---- Channel menu ↔ order codes ------------------------------------------
- * BACKEND TRAP (verified in CatalogResolver.cs): a menu fetched WITH
- * `?channel=` mints orderCodes as positions inside the channel-FILTERED
- * projection, but order placement resolves codes against the
- * channel-AGNOSTIC projection (`ProjectSections(content, branchId)` with no
- * channel). Sending a channel-menu code would silently order whichever
- * item sits at that position in the full menu.
- *
- * So the storefront fetches both projections for the branch and rewrites
- * the channel menu's codes to the agnostic ones (the codes placement
- * understands, and the codes that stay stable when the customer switches
- * delivery ↔ pickup, so the cart survives the switch). Items are matched
- * as a multiset on their full display identity; truly identical items are
- * interchangeable, so any pairing among them orders the same food. An
- * item with no match (menu republished between the two fetches) keeps its
- * channel code — placement's published-version check then refuses it as
- * stale instead of ordering the wrong thing. */
-
-function itemIdentity(item: PublicMenuItem): string {
-  return JSON.stringify([
-    item.name,
-    item.description ?? null,
-    item.imageUrl ?? null,
-    item.price,
-    item.variants.map((v) => [v.name, v.price]),
-    item.modifierGroups.map((g) => [
-      g.name,
-      g.isRequired,
-      g.minSelections,
-      g.maxSelections,
-      g.modifiers.map((m) => [m.name, m.priceDelta]),
-    ]),
-  ]);
-}
-
-export function reconcileMenuCodes(channelMenu: PublicMenu, baseMenu: PublicMenu): PublicMenu {
-  const pool = new Map<string, PublicMenuItem[]>();
-  for (const section of baseMenu.sections) {
-    for (const item of section.items) {
-      const key = itemIdentity(item);
-      const queue = pool.get(key);
-      if (queue) queue.push(item);
-      else pool.set(key, [item]);
-    }
-  }
-  return {
-    ...channelMenu,
-    sections: channelMenu.sections.map((section) => ({
-      ...section,
-      items: section.items.map((item) => {
-        const match = pool.get(itemIdentity(item))?.shift();
-        if (!match || match.orderCode === item.orderCode) return item;
-        return {
-          ...item,
-          orderCode: match.orderCode,
-          variants: item.variants.map((v, i) => ({
-            ...v,
-            orderCode: match.variants[i]?.orderCode ?? v.orderCode,
-          })),
-          modifierGroups: item.modifierGroups.map((g, gi) => ({
-            ...g,
-            modifiers: g.modifiers.map((m, mi) => ({
-              ...m,
-              orderCode: match.modifierGroups[gi]?.modifiers[mi]?.orderCode ?? m.orderCode,
-            })),
-          })),
-        };
-      }),
-    })),
-  };
-}
+/* ---- Cart revalidation ---------------------------------------------------
+ * Order codes are minted from the channel-agnostic projection (backend
+ * D-143), so a code from any channel menu is the code placement resolves
+ * and stays stable when the customer switches delivery <-> pickup: the
+ * cart survives the switch, and lines the new channel cannot sell are
+ * flagged for the customer to decide on. */
 
 /** Cart lines the given (channel) menu cannot sell. The customer decides:
  *  remove them or switch type — nothing is silently dropped. */

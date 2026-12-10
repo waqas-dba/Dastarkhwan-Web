@@ -20,7 +20,6 @@ import {
   isBranchClosed,
   loadChoice,
   orderTypeNumber,
-  reconcileMenuCodes,
   saveChoice,
   unavailableLines,
   type OrderChoice,
@@ -133,25 +132,16 @@ function CheckoutForm({
   const currentChoice: OrderChoice = isDelivery ? "delivery" : "pickup";
 
   // Revalidate the cart against the chosen type's channel menu (same query
-  // keys as the storefront, so this is usually already cached). Codes are
-  // reconciled to the channel-agnostic projection placement resolves.
-  const baseMenuQuery = useQuery({
-    queryKey: ["public", "menu", slug, branch?.code ?? null, null],
-    queryFn: () => getMenu(slug, branch?.code ?? null),
-    enabled: !!branch,
-  });
+  // key as the storefront, so this is usually already cached). Order codes
+  // are channel-agnostic (backend D-143), so they compare directly.
   const channelMenuQuery = useQuery({
     queryKey: ["public", "menu", slug, branch?.code ?? null, channelName(currentChoice)],
     queryFn: () => getMenu(slug, branch?.code ?? null, channelName(currentChoice)),
     enabled: !!branch && (isDelivery ? canDelivery : canTakeaway),
   });
-  const unavailable =
-    baseMenuQuery.data && channelMenuQuery.data
-      ? unavailableLines(
-          cart.lines,
-          reconcileMenuCodes(channelMenuQuery.data, baseMenuQuery.data),
-        )
-      : [];
+  const unavailable = channelMenuQuery.data
+    ? unavailableLines(cart.lines, channelMenuQuery.data)
+    : [];
 
   const subtotal = cart.displayTotal;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;

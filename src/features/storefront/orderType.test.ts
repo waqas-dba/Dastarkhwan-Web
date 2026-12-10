@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   choiceStillValid,
   orderOptions,
-  reconcileMenuCodes,
   unavailableLines,
 } from "./orderType";
 import type { CartLine } from "./cart";
@@ -81,70 +80,25 @@ function item(name: string, orderCode: string, extra?: Partial<PublicMenuItem>):
   };
 }
 
-describe("reconcileMenuCodes — channel codes rewritten to placement codes", () => {
-  // Base (agnostic) projection: Burger, DineInOnly Steak, Pizza.
-  // Delivery projection drops the steak, so Pizza's channel code (1-0.1)
-  // points at the steak in the base projection placement resolves against.
-  const base: PublicMenu = {
-    sections: [
-      {
-        name: "Food",
-        items: [
-          item("Burger", "1-0.0"),
-          item("Steak", "1-0.1"),
-          item("Pizza", "1-0.2", {
-            variants: [{ name: "Large", price: 900, orderCode: "1-0.2/v0" }],
-            modifierGroups: [
-              {
-                name: "Extras",
-                isRequired: false,
-                minSelections: 0,
-                maxSelections: 2,
-                modifiers: [{ name: "Cheese", priceDelta: 50, orderCode: "1-0.2/m0.0" }],
-              },
-            ],
-          }),
-        ],
-      },
-    ],
-  };
+describe("unavailableLines — cart revalidation on type switch", () => {
+  // Delivery projection drops the dine-in-only steak. Order codes are
+  // channel-agnostic (backend D-143), so Pizza keeps its full-menu code
+  // 1-0.2 in the delivery menu and cart lines compare directly.
   const delivery: PublicMenu = {
     sections: [
       {
         name: "Food",
-        items: [
-          item("Burger", "1-0.0"),
-          item("Pizza", "1-0.1", {
-            variants: [{ name: "Large", price: 900, orderCode: "1-0.1/v0" }],
-            modifierGroups: [
-              {
-                name: "Extras",
-                isRequired: false,
-                minSelections: 0,
-                maxSelections: 2,
-                modifiers: [{ name: "Cheese", priceDelta: 50, orderCode: "1-0.1/m0.0" }],
-              },
-            ],
-          }),
-        ],
+        items: [item("Burger", "1-0.0"), item("Pizza", "1-0.2")],
       },
     ],
   };
 
-  it("rewrites item, variant and modifier codes to the agnostic projection", () => {
-    const menu = reconcileMenuCodes(delivery, base);
-    const pizza = menu.sections[0]?.items[1];
-    expect(pizza?.orderCode).toBe("1-0.2");
-    expect(pizza?.variants[0]?.orderCode).toBe("1-0.2/v0");
-    expect(pizza?.modifierGroups[0]?.modifiers[0]?.orderCode).toBe("1-0.2/m0.0");
-  });
-
-  it("cart revalidation flags lines the channel menu cannot sell", () => {
-    const menu = reconcileMenuCodes(delivery, base);
+  it("flags lines the channel menu cannot sell, keeps the rest", () => {
     const lines: CartLine[] = [
       { key: "a", orderCode: "1-0.0", name: "Burger", unitPrice: 100, quantity: 1, modifiers: [] },
       { key: "b", orderCode: "1-0.1", name: "Steak", unitPrice: 100, quantity: 1, modifiers: [] },
+      { key: "c", orderCode: "1-0.2", name: "Pizza", unitPrice: 100, quantity: 1, modifiers: [] },
     ];
-    expect(unavailableLines(lines, menu).map((l) => l.name)).toEqual(["Steak"]);
+    expect(unavailableLines(lines, delivery).map((l) => l.name)).toEqual(["Steak"]);
   });
 });
