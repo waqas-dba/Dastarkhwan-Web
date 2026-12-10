@@ -1,12 +1,13 @@
-import { Fragment, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Clock, MapPin, MessageCircle, Phone, Search } from "lucide-react";
+import { Clock, MapPin, MessageCircle, Phone, QrCode, Search } from "lucide-react";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
+import { pkr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -14,23 +15,44 @@ import {
   sanitizeConfig,
   themeTokens,
   type StorefrontConfig,
-  type StorefrontSectionKey,
 } from "@/features/storefront-theme/theme";
 import { getMenu, getProfile, whatsAppLink } from "./api";
-import { CartProvider, useCart } from "./cart";
-import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
+import { buildCartLine, CartProvider, useCart } from "./cart";
+import {
+  CartBar,
+  CartDrawer,
+  CartLinesList,
+  ItemCard,
+  ItemSheet,
+  OrderTypePill,
+  OrderTypeSheet,
+} from "./components";
+import {
+  channelName,
+  choiceLabel,
+  choiceStillValid,
+  closedReason,
+  formatClock,
+  isBranchClosed,
+  loadChoice,
+  orderOptions,
+  reconcileMenuCodes,
+  saveChoice,
+  unavailableLines,
+  type OrderChoice,
+} from "./orderType";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 
-function formatTime(raw: string | null | undefined): string {
+function formatIntervalTime(raw: string | null | undefined): string {
   if (!raw) return "";
-  // Intervals arrive as "09:00:00"-style strings or full ISO timestamps.
-  if (raw.includes("T")) {
-    const d = new Date(raw);
-    if (!Number.isNaN(d.getTime()))
-      return new Intl.DateTimeFormat("en-PK", { hour: "numeric", minute: "2-digit" }).format(d);
-    return raw;
-  }
-  return raw.slice(0, 5);
+  if (raw.includes("T")) return formatClock(raw);
+  // "09:00:00"-style branch-local wall time.
+  const [h = "0", m = "00"] = raw.split(":");
+  const hour = Number(h);
+  if (Number.isNaN(hour)) return raw.slice(0, 5);
+  const suffix = hour >= 12 ? "pm" : "am";
+  const display = hour % 12 === 0 ? 12 : hour % 12;
+  return `${display}:${m} ${suffix}`;
 }
 
 function branchLabel(branch: PublicBranch): string {
@@ -38,30 +60,32 @@ function branchLabel(branch: PublicBranch): string {
   return parts.length > 0 ? `${branch.name} · ${parts.join(", ")}` : branch.name;
 }
 
-/* ---- Loading skeletons -------------------------------------------------
- * These reserve the SAME space as the real storefront layout, block for
- * block, so arriving data causes ~zero layout shift (the completion
- * program's Lighthouse run measured CLS 0.579 desktop / 0.17 mobile from
- * the old generic placeholders, which reserved a fraction of the real
- * height). Dimensions are mirrored from the real components:
- * header logo h-16 (64px) + text-2xl title (32px line), hours Badge (24px),
- * contact Buttons min-h-touch (44px), search Input min-h-touch (44px),
- * category chips min-h-touch (44px) inside the sticky row's py-2,
- * section headings text-lg (28px line) with mb-3, and ItemCard rows
- * (p-3, h-24 image, name/description lines, 44px price/Add row). */
+function fullAddress(branch: PublicBranch | undefined): string {
+  const a = branch?.address;
+  if (!a) return "";
+  return [a.building, a.street, a.locality, a.city, a.district, a.province, a.postalCode]
+    .filter(Boolean)
+    .join(", ");
+}
 
-function ItemCardSkeleton() {
+/* ---- Loading skeletons -------------------------------------------------
+ * Mirror the real layout block for block (cover h-40 reserved even before
+ * we know whether a cover image exists — the known CLS residual — logo,
+ * name, status, sticky pill/chips, item rows with 88px photo + Add), so
+ * arriving data causes ~zero layout shift. */
+
+function ItemRowSkeleton() {
   return (
     <div aria-hidden className="flex gap-3 rounded-xl border border-line bg-surface p-3">
-      <Skeleton className="h-24 w-24 shrink-0 rounded-lg" />
       <div className="min-w-0 flex-1">
         <Skeleton className="h-6 w-3/5" />
         <Skeleton className="mt-1 h-5 w-full" />
         <Skeleton className="mt-1 h-5 w-4/5" />
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <Skeleton className="h-6 w-20" />
-          <Skeleton className="h-11 w-24 rounded-lg" />
-        </div>
+        <Skeleton className="mt-2 h-6 w-20" />
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <Skeleton className="h-[88px] w-[88px] rounded-lg" />
+        <Skeleton className="h-11 w-24 rounded-lg" />
       </div>
     </div>
   );
@@ -70,24 +94,17 @@ function ItemCardSkeleton() {
 function MenuSkeleton() {
   return (
     <div aria-hidden>
-      {/* Search — real Input is min-h-touch (44px) */}
-      <Skeleton className="h-11 w-full rounded-lg" />
-      {/* Category chips — real sticky row: mt-3, py-2, chips min-h-touch */}
-      <div className="-mx-4 mt-3 flex gap-2 px-4 py-2">
+      <div className="flex gap-2 py-2">
+        <Skeleton className="h-11 w-32 shrink-0 rounded-full" />
         <Skeleton className="h-11 w-24 shrink-0 rounded-full" />
         <Skeleton className="h-11 w-28 shrink-0 rounded-full" />
-        <Skeleton className="h-11 w-20 shrink-0 rounded-full" />
-        <Skeleton className="h-11 w-24 shrink-0 rounded-full" />
       </div>
-      {/* Two menu sections at real spacing: pt-5, heading h-7 + mb-3,
-          item rows space-y-3 — enough to fill the first viewport on
-          desktop as well as mobile. */}
       {[0, 1].map((section) => (
         <div key={section} className="pt-5">
           <Skeleton className="mb-3 h-7 w-40" />
           <div className="space-y-3">
             {[0, 1, 2].map((item) => (
-              <ItemCardSkeleton key={item} />
+              <ItemRowSkeleton key={item} />
             ))}
           </div>
         </div>
@@ -96,39 +113,27 @@ function MenuSkeleton() {
   );
 }
 
-/** Whole-page placeholder while the profile loads: mirrors the real page
- *  shell (max-w-3xl, header, hours, contact, menu) instead of the generic
- *  SkeletonPage, whose four short blocks under-reserved the real height. */
 function StorefrontSkeleton() {
   return (
-    <main className="mx-auto max-w-3xl pb-28" role="status" aria-label="Loading">
-      <div className="px-4 pt-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Skeleton className="h-16 w-16 shrink-0 rounded-xl" />
-            <div>
-              <Skeleton className="h-8 w-44" />
-              <Skeleton className="mt-1 h-5 w-28" />
-            </div>
-          </div>
-          <Skeleton className="h-11 w-20 shrink-0 rounded-lg" />
-        </div>
-      </div>
-      {/* Hours row — real block: mt-3 Badge (24px) */}
+    <main className="mx-auto w-full max-w-3xl pb-28 lg:max-w-6xl" role="status" aria-label="Loading">
+      <Skeleton className="h-40 w-full rounded-none" />
       <div className="px-4">
-        <Skeleton className="mt-3 h-6 w-44 rounded-full" />
+        <Skeleton className="-mt-8 h-16 w-16 rounded-xl" />
+        <Skeleton className="mt-3 h-8 w-56" />
+        <Skeleton className="mt-2 h-5 w-44" />
+        <Skeleton className="mt-2 h-5 w-64" />
       </div>
-      {/* Contact — real block: address line mt-2, buttons mt-4 at 44px */}
-      <div className="px-4">
-        <Skeleton className="mt-2 h-5 w-40" />
-        <div className="mt-4 flex gap-2">
-          <Skeleton className="h-11 flex-1 rounded-lg" />
-          <Skeleton className="h-11 flex-1 rounded-lg" />
+      <div className="px-4 pt-4 lg:grid lg:grid-cols-[180px_minmax(0,1fr)_320px] lg:gap-6">
+        <div aria-hidden className="hidden lg:block">
+          <Skeleton className="h-11 w-full rounded-lg" />
+          <Skeleton className="mt-2 h-11 w-full rounded-lg" />
+          <Skeleton className="mt-2 h-11 w-full rounded-lg" />
         </div>
-      </div>
-      <section className="px-4 pt-6">
         <MenuSkeleton />
-      </section>
+        <div aria-hidden className="hidden lg:block">
+          <Skeleton className="h-64 w-full rounded-xl" />
+        </div>
+      </div>
     </main>
   );
 }
@@ -136,12 +141,13 @@ function StorefrontSkeleton() {
 function ContactButtons({ profile, branch }: { profile: StoreProfile; branch?: PublicBranch }) {
   const phone = branch?.phone ?? profile.phone;
   const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
+  if (!phone && !wa) return null;
   return (
     <div className="flex flex-wrap gap-2">
       {phone ? (
         <a href={`tel:${phone}`} className="flex-1">
           <Button variant="outline" className="w-full">
-            <Phone className="h-5 w-5" aria-hidden /> {"Call us"}
+            <Phone className="h-5 w-5" aria-hidden /> Call us
           </Button>
         </a>
       ) : null}
@@ -162,6 +168,8 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState(0);
+  const chipsRef = useRef<HTMLDivElement>(null);
 
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
@@ -178,19 +186,74 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     );
   }, [profile, branchCode]);
 
-  const menuQuery = useQuery({
-    queryKey: ["public", "menu", slug, branch?.code ?? null],
-    queryFn: () => getMenu(slug, branch?.code ?? null),
-    enabled: !!profile && profile.digitalMenuEnabled,
-  });
-  const menu = menuQuery.data;
+  /* Order-type choice: remembered per store+branch on this device. */
+  const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
+  const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState<boolean | null>(null); // null = auto
+  useEffect(() => {
+    if (!branch) return;
+    setStoredChoice(loadChoice(slug, branch.code));
+    setChoiceLoadedFor(branch.code);
+    setSheetOpen(null);
+  }, [slug, branch?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const choice: OrderChoice | null = choiceStillValid(storedChoice, branch)
+    ? storedChoice
+    : null;
+  const options = useMemo(() => orderOptions(branch), [branch]);
+  const closed = isBranchClosed(branch);
+  const choiceReady = !!branch && choiceLoadedFor === branch.code;
+  const autoOpenSheet =
+    choiceReady &&
+    !!profile?.digitalMenuEnabled &&
+    !choice &&
+    options.length > 0;
+  const showSheet = sheetOpen ?? autoOpenSheet;
+
+  const choose = (next: OrderChoice) => {
+    setStoredChoice(next);
+    if (branch) saveChoice(slug, branch.code, next);
+    setSheetOpen(false);
+  };
+
+  /* Menu: channel-agnostic projection (the orderCodes placement resolves)
+   * plus, once a type is chosen, the `?channel=` projection for that type
+   * with its codes reconciled to the agnostic ones — see orderType.ts. */
+  const menuEnabled = !!profile && profile.digitalMenuEnabled;
+  const baseMenuQuery = useQuery({
+    queryKey: ["public", "menu", slug, branch?.code ?? null, null],
+    queryFn: () => getMenu(slug, branch?.code ?? null),
+    enabled: menuEnabled,
+  });
+  const channelMenuQuery = useQuery({
+    queryKey: ["public", "menu", slug, branch?.code ?? null, choice ? channelName(choice) : null],
+    queryFn: () => getMenu(slug, branch?.code ?? null, choice ? channelName(choice) : null),
+    enabled: menuEnabled && !!choice,
+    placeholderData: (prev) => prev,
+  });
+  const menu = useMemo(() => {
+    if (!choice) return baseMenuQuery.data;
+    if (!baseMenuQuery.data || !channelMenuQuery.data) return undefined;
+    return reconcileMenuCodes(channelMenuQuery.data, baseMenuQuery.data);
+  }, [choice, baseMenuQuery.data, channelMenuQuery.data]);
+  const menuLoading =
+    menuEnabled && (baseMenuQuery.isLoading || (!!choice && channelMenuQuery.isLoading));
+  const menuError = baseMenuQuery.isError || (!!choice && channelMenuQuery.isError);
+  const menuMissing =
+    menuError &&
+    [baseMenuQuery.error, channelMenuQuery.error].some(
+      (e) => e instanceof ApiProblem && e.isNotFound,
+    );
+
+  const totalItems = useMemo(
+    () => menu?.sections.reduce((sum, s) => sum + s.items.length, 0) ?? 0,
+    [menu],
+  );
   const filteredSections = useMemo(() => {
     if (!menu) return [];
     const q = search.trim().toLowerCase();
     return menu.sections
-      .map((s, idx) => ({ section: s, idx }))
-      .map(({ section, idx }) => ({
+      .map((section, idx) => ({
         idx,
         section: q
           ? {
@@ -198,7 +261,6 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
               items: section.items.filter(
                 (item) =>
                   item.name.toLowerCase().includes(q) ||
-                  (item.nameUrdu ?? "").includes(search.trim()) ||
                   (item.description ?? "").toLowerCase().includes(q),
               ),
             }
@@ -206,6 +268,35 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
       }))
       .filter(({ section }) => section.items.length > 0);
   }, [menu, search]);
+
+  /* Scrollspy for the sticky chips / desktop rail. */
+  const sectionIds = filteredSections.map(({ idx }) => idx).join(",");
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined" || !sectionIds) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setActiveSection(Number(entry.target.id.replace("menu-section-", "")));
+          }
+        }
+      },
+      { rootMargin: "-96px 0px -65% 0px" },
+    );
+    for (const id of sectionIds.split(",")) {
+      const el = document.getElementById(`menu-section-${id}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [sectionIds]);
+
+  useEffect(() => {
+    const container = chipsRef.current;
+    const chip = container?.querySelector<HTMLElement>(`[data-chip="${activeSection}"]`);
+    if (container && chip) {
+      container.scrollTo({ left: Math.max(0, chip.offsetLeft - 16), behavior: "smooth" });
+    }
+  }, [activeSection]);
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
@@ -220,193 +311,272 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   }
 
   const availability = branch?.availability;
-  const menuMissing =
-    menuQuery.isError && menuQuery.error instanceof ApiProblem && menuQuery.error.isNotFound;
+  const whatsAppHref = branch?.channels?.whatsAppOrdering
+    ? whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber)
+    : null;
+  const noOnlineOrdering = !closed && options.length === 0;
 
-  const scrollToSection = (idx: number) => {
-    document
-      .getElementById(`menu-section-${idx}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const unavailable =
+    choice && menu && !channelMenuQuery.isPlaceholderData
+      ? unavailableLines(cart.lines, menu)
+      : [];
+  const unavailableKeys = new Set(unavailable.map((l) => l.key));
+  const checkoutBlockedReason = closed
+    ? `${closedReason(branch)}. You cannot place an order yet.`
+    : noOnlineOrdering
+      ? "This shop does not take online orders for delivery or pickup. Please call the shop."
+      : unavailable.length > 0 && choice
+        ? `Remove the ${unavailable.length === 1 ? "item" : "items"} not available for ${choiceLabel(choice)}, or switch the order type.`
+        : null;
+  const addDisabledReason = closed
+    ? "Closed now"
+    : noOnlineOrdering
+      ? whatsAppHref
+        ? "Order on WhatsApp"
+        : "Call the shop to order"
+      : null;
+
+  const plainQtyByCode = new Map<string, number>();
+  for (const line of cart.lines) {
+    if (!line.variantOrderCode && line.modifiers.length === 0 && !line.notes) {
+      plainQtyByCode.set(line.orderCode, (plainQtyByCode.get(line.orderCode) ?? 0) + line.quantity);
+    }
+  }
+  const setPlainQty = (item: PublicMenuItem, qty: number) => {
+    const line = cart.lines.find(
+      (l) =>
+        l.orderCode === item.orderCode &&
+        !l.variantOrderCode &&
+        l.modifiers.length === 0 &&
+        !l.notes,
+    );
+    if (line) cart.setQty(line.key, qty);
   };
 
-  // ---- Theme (Phase 8) -------------------------------------------------
-  // Null theme = today's exact appearance: default tokens ARE the brand
-  // tokens, and the legacy block order below is the original page order.
+  const goCheckout = () => {
+    setDrawerOpen(false);
+    const params = new URLSearchParams();
+    if (branch?.code) params.set("branch", branch.code);
+    if (choice) params.set("type", choice);
+    const qs = params.toString();
+    navigate(`/s/${slug}/checkout${qs ? `?${qs}` : ""}`);
+  };
+
+  const scrollToSection = (idx: number) => {
+    setActiveSection(idx);
+    document
+      .getElementById(`menu-section-${idx}`)
+      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
+  /* Theme (Phase 8): colours, template and show* switches are honoured;
+   * the page anatomy itself is the fixed research layout. */
   const theme: StorefrontConfig | null = profile.theme ? sanitizeConfig(profile.theme) : null;
   const tokens = themeTokens(theme ?? DEFAULT_STOREFRONT_CONFIG);
   const modern = theme?.template === "modern";
   const showCover = theme ? theme.showCover : true;
-  const sectionOrder: StorefrontSectionKey[] = theme
+  const visibleInfo = theme
     ? orderedSections(theme)
-    : ["hours", "contact", "branches", "menu"];
+    : (["hours", "contact", "branches", "about"] as const);
 
-  const hoursBlock = branch ? (
-    <div className="px-4">
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {availability ? (
-          <Badge tone={availability.isOpen ? "success" : "danger"}>
-            <Clock className="h-3.5 w-3.5" aria-hidden />
-            {availability.isOpen ? "Open now" : "Closed right now"}
-          </Badge>
-        ) : null}
-        {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
-          <span className="text-sm text-muted">
-            {"Today"}:{" "}
-            {availability.todayIntervals
-              .map((i) => `${formatTime(i.opensAt)} – ${formatTime(i.closesAt)}`)
-              .join(", ")}
-          </span>
-        ) : null}
-      </div>
-    </div>
+  const statusLine = availability ? (
+    availability.isOpen ? (
+      <>
+        Open now
+        {availability.nextClosingUtc
+          ? ` · till ${formatClock(availability.nextClosingUtc)}`
+          : ""}
+      </>
+    ) : (
+      closedReason(branch)
+    )
   ) : null;
 
-  const contactBlock = (
-    <div className="px-4">
-      {branch?.address?.city ? (
-        <p className="mt-2 flex items-center gap-1 text-sm text-muted">
-          <MapPin className="h-4 w-4" aria-hidden />
-          {[branch.address.locality, branch.address.city].filter(Boolean).join(", ")}
-        </p>
+  const facts: string[] = [];
+  const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
+  if (area) facts.push(area);
+  const phone = branch?.phone ?? profile.phone;
+  if (phone) facts.push(phone);
+  if (branch?.channels?.delivery && branch.deliveryFeeAmount != null) {
+    facts.push(
+      branch.deliveryFeeAmount === 0
+        ? "Free delivery"
+        : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`,
+    );
+  }
+
+  const branchesBlock =
+    profile.branches.length > 1 && visibleInfo.includes("branches") ? (
+      <nav aria-label="Branches" className="px-4 pt-4">
+        <p className="mb-2 text-sm font-medium text-ink">Pick your nearest branch</p>
+        <div className="flex flex-wrap gap-2">
+          {profile.branches.map((b) => (
+            <Link
+              key={b.code}
+              to={`/s/${slug}/b/${b.code}`}
+              className={cn(
+                "flex min-h-touch items-center rounded-lg border px-3 text-sm font-semibold",
+                b.code === branch?.code
+                  ? "border-brand bg-brand-soft text-brand-deep"
+                  : "border-strong bg-surface text-ink",
+              )}
+            >
+              {branchLabel(b)}
+            </Link>
+          ))}
+        </div>
+      </nav>
+    ) : null;
+
+  const infoBlock = (
+    <section aria-label="Shop information" className="space-y-6 pt-8">
+      {visibleInfo.includes("hours") && branch ? (
+        <div>
+          <h2 className="mb-2 text-lg font-bold text-ink">Opening hours</h2>
+          {statusLine ? (
+            <p className="flex items-center gap-2 text-base text-ink">
+              <Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}
+            </p>
+          ) : null}
+          {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
+            <p className="mt-1 text-base text-muted">
+              Today:{" "}
+              {availability.todayIntervals
+                .map(
+                  (i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`,
+                )
+                .join(", ")}
+            </p>
+          ) : null}
+          {branch.channels?.dineIn ? (
+            <p className="mt-2 flex items-center gap-2 text-base text-ink">
+              <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+              Eating here? Scan the QR code on your table to order.
+            </p>
+          ) : null}
+        </div>
       ) : null}
+
+      {visibleInfo.includes("contact") ? (
+        <div>
+          <h2 className="mb-2 text-lg font-bold text-ink">Find us</h2>
+          {fullAddress(branch) ? (
+            <p className="flex items-start gap-2 text-base text-ink">
+              <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
+              <span>
+                {fullAddress(branch)}
+                {branch?.address?.landmark ? (
+                  <span className="block text-sm text-muted">
+                    Near {branch.address.landmark}
+                  </span>
+                ) : null}
+              </span>
+            </p>
+          ) : null}
+          {branch?.channels?.delivery ? (
+            <p className="mt-2 text-base text-muted">
+              {branch.deliveryFeeAmount != null
+                ? branch.deliveryFeeAmount === 0
+                  ? "Delivery is free."
+                  : `Delivery fee ${pkr(branch.deliveryFeeAmount)}.`
+                : null}
+              {branch.deliveryRadiusKm != null
+                ? ` We deliver within ${branch.deliveryRadiusKm} km.`
+                : null}
+            </p>
+          ) : null}
+          <div className="mt-4">
+            <ContactButtons profile={profile} branch={branch} />
+          </div>
+        </div>
+      ) : null}
+
+      {visibleInfo.includes("about") && profile.descriptionFull ? (
+        <div>
+          <h2 className="mb-2 text-lg font-bold text-ink">About us</h2>
+          <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+
+  const menuBlock = !profile.digitalMenuEnabled ? (
+    <div className="rounded-xl border border-line bg-surface p-5 text-center">
+      <p className="text-base text-ink">
+        This shop takes orders by phone or WhatsApp. Please call or message us.
+      </p>
       <div className="mt-4">
         <ContactButtons profile={profile} branch={branch} />
       </div>
     </div>
-  );
-
-  const branchesBlock =
-    profile.branches.length > 1 ? (
-      <div className="px-4">
-        <nav aria-label="Branches" className="mt-4">
-          <p className="mb-2 text-sm font-medium text-ink">
-            {"Pick your nearest branch"}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {profile.branches.map((b) => (
-              <Link
-                key={b.code}
-                to={`/s/${slug}/b/${b.code}`}
-                className={cn(
-                  "flex min-h-touch items-center rounded-lg border px-3 text-sm font-semibold",
-                  b.code === branch?.code
-                    ? "border-brand bg-brand-soft text-brand-deep"
-                    : "border-strong bg-surface text-ink",
-                )}
-              >
-                {branchLabel(b)}
-              </Link>
-            ))}
-          </div>
-        </nav>
+  ) : menuLoading && !menu ? (
+    <div role="status" aria-label="Loading…">
+      <MenuSkeleton />
+    </div>
+  ) : menuMissing || (menuError && !menu) ? (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-line bg-surface p-5 text-center">
+        <p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p>
       </div>
-    ) : null;
-
-  const aboutBlock = profile.descriptionFull ? (
-    <section className="px-4 pt-6" aria-label="About us">
-      <h2 className="mb-2 text-lg font-bold text-ink">About us</h2>
-      <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
-    </section>
-  ) : null;
-
-  const menuBlock = (
-    <section className="px-4 pt-6">
-      {!profile.digitalMenuEnabled ? (
-        <div className="rounded-xl border border-line bg-surface p-5 text-center">
-          <p className="text-base text-ink">
-            {"This shop takes orders by phone or WhatsApp. Please call or message us."}
-          </p>
+      <ContactButtons profile={profile} branch={branch} />
+    </div>
+  ) : menu ? (
+    <>
+      {totalItems > 15 ? (
+        <div className="relative mb-1">
+          <Search
+            className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
+            aria-hidden
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search food…"
+            className="ps-10"
+            aria-label="Search food…"
+          />
         </div>
-      ) : menuQuery.isLoading ? (
-        <div role="status" aria-label="Loading…">
-          <MenuSkeleton />
-        </div>
-      ) : menuMissing || (menuQuery.isError && !menu) ? (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-line bg-surface p-5 text-center">
-            <p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p>
-          </div>
-          <ContactButtons profile={profile} branch={branch} />
-        </div>
-      ) : menu ? (
-        <>
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
-              aria-hidden
-            />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search food…"
-              className="ps-10"
-              aria-label="Search food…"
-            />
-          </div>
+      ) : null}
 
-          <div className="sticky top-0 z-30 -mx-4 mt-3 overflow-x-auto bg-warm px-4 py-2">
-            <div className="flex gap-2">
-              {menu.sections.map((s, idx) => (
-                <button
-                  key={`${s.name}-${idx}`}
-                  type="button"
-                  onClick={() => scrollToSection(idx)}
-                  className="min-h-touch shrink-0 rounded-full border border-strong bg-surface px-4 text-sm font-semibold text-ink"
-                >
-                  {s.name}
-                  {s.nameUrdu ? (
-                    <span className="ms-1 font-urdu font-normal text-muted">
-                      <bdi>{s.nameUrdu}</bdi>
-                    </span>
-                  ) : null}
-                </button>
+      {filteredSections.length === 0 ? (
+        <p className="py-8 text-center text-base text-muted">
+          {search ? "No food found. Try another word." : "No food on the menu yet."}
+        </p>
+      ) : (
+        filteredSections.map(({ section, idx }) => (
+          <section
+            key={`${section.name ?? "menu"}-${idx}`}
+            id={`menu-section-${idx}`}
+            className="scroll-mt-24 pt-5"
+          >
+            <h2 className="mb-3 text-lg font-bold text-ink">{section.name ?? "Menu"}</h2>
+            <div className="space-y-3">
+              {section.items.map((item) => (
+                <ItemCard
+                  key={item.orderCode}
+                  item={item}
+                  plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
+                  disabledReason={addDisabledReason}
+                  onSelect={setSelectedItem}
+                  onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))}
+                  onPlainQty={setPlainQty}
+                />
               ))}
             </div>
-          </div>
+          </section>
+        ))
+      )}
+    </>
+  ) : null;
 
-          {filteredSections.length === 0 ? (
-            <p className="py-8 text-center text-base text-muted">
-              {"No food found. Try another word."}
-            </p>
-          ) : (
-            filteredSections.map(({ section, idx }) => (
-                <section
-                  key={`${section.name}-${idx}`}
-                  id={`menu-section-${idx}`}
-                  className="scroll-mt-20 pt-5"
-                >
-                  <h2 className="mb-3 text-lg font-bold text-ink">
-                    {section.name}
-                    {section.nameUrdu ? (
-                      <span className="ms-2 font-urdu text-base font-normal text-muted">
-                        <bdi>{section.nameUrdu}</bdi>
-                      </span>
-                    ) : null}
-                  </h2>
-                  <div className="space-y-3">
-                    {section.items.map((item) => (
-                      <ItemCard key={item.orderCode} item={item} onSelect={setSelectedItem} />
-                    ))}
-                  </div>
-                </section>
-            ))
-          )}
-        </>
-      ) : null}
-    </section>
-  );
-
-  const blocks: Record<StorefrontSectionKey, React.ReactNode> = {
-    menu: menuBlock,
-    about: aboutBlock,
-    hours: hoursBlock,
-    branches: branchesBlock,
-    contact: contactBlock,
-  };
+  const groupNav = (menu?.sections ?? []).map((s, idx) => ({
+    idx,
+    name: s.name ?? "Menu",
+  }));
 
   return (
     <main
-      className="sf-root mx-auto max-w-3xl pb-28"
+      className="sf-root mx-auto w-full max-w-3xl pb-28 lg:max-w-6xl lg:pb-16"
       style={
         {
           "--sf-primary": tokens.primary,
@@ -417,79 +587,256 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
         } as CSSProperties
       }
     >
-      {/* Header */}
+      {/* Cover → name, status, key facts */}
       <header>
-        {showCover && profile.coverUrl ? (
-          <img
-            src={profile.coverUrl}
-            alt=""
-            width={1200}
-            height={400}
-            loading="lazy"
-            className="aspect-[3/1] w-full object-cover"
-          />
+        {showCover ? (
+          profile.coverUrl ? (
+            <img
+              src={profile.coverUrl}
+              alt=""
+              width={1200}
+              height={400}
+              className="h-40 w-full object-cover"
+            />
+          ) : (
+            <div
+              aria-hidden
+              className="flex h-40 w-full items-center justify-center border-b-4"
+              style={{ backgroundColor: tokens.primary, borderColor: tokens.accent }}
+            >
+              <span className="text-6xl font-bold text-white/90">
+                {profile.name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+            </div>
+          )
         ) : null}
         <div
-          className={modern ? "px-4 py-4 text-white" : "px-4 pt-4"}
+          className={cn("px-4", modern && "py-4 text-white")}
           style={modern ? { backgroundColor: tokens.primary } : undefined}
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              {profile.logoUrl ? (
-                <img
-                  src={profile.logoUrl}
-                  alt=""
-                  width={64}
-                  height={64}
-                  loading="lazy"
-                  className={cn(
-                    "aspect-square h-16 w-16 rounded-xl border object-cover",
-                    modern ? "border-white/40" : "border-line",
-                  )}
-                />
-              ) : null}
-              <div>
-                <h1 className={cn("text-2xl font-bold", modern ? "text-white" : "text-ink")}>
-                  {profile.name}
-                </h1>
-                {profile.descriptionShort ? (
-                  <p className={modern ? "text-sm text-white/85" : "text-sm text-muted"}>
-                    {profile.descriptionShort}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+          {profile.logoUrl ? (
+            <img
+              src={profile.logoUrl}
+              alt=""
+              width={64}
+              height={64}
+              className={cn(
+                "aspect-square h-16 w-16 rounded-xl border-2 object-cover",
+                showCover && !modern && "-mt-8",
+                modern ? "border-white/40" : "border-surface",
+              )}
+            />
+          ) : null}
+          <h1 className={cn("mt-2 text-2xl font-bold", modern ? "text-white" : "text-ink")}>
+            {profile.name}
+          </h1>
+          {profile.descriptionShort ? (
+            <p className={modern ? "text-sm text-white/85" : "text-sm text-muted"}>
+              {profile.descriptionShort}
+            </p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {availability ? (
+              <Badge tone={availability.isOpen ? "success" : "danger"}>
+                <Clock className="h-3.5 w-3.5" aria-hidden />
+                {statusLine}
+              </Badge>
+            ) : null}
+            {facts.length > 0 ? (
+              <span className={cn("text-sm", modern ? "text-white/85" : "text-muted")}>
+                {facts.join(" · ")}
+              </span>
+            ) : null}
           </div>
         </div>
       </header>
 
-      {/* Themed sections in the owner's order (legacy order when unthemed) */}
-      {sectionOrder.map((key) => (
-        <Fragment key={key}>{blocks[key]}</Fragment>
-      ))}
+      {branchesBlock}
 
+      <div className="px-4 pt-2 lg:grid lg:grid-cols-[180px_minmax(0,1fr)_320px] lg:items-start lg:gap-6">
+        {/* Desktop group rail */}
+        <nav aria-label="Food groups" className="sticky top-24 hidden lg:block">
+          <ul className="space-y-1">
+            {groupNav.map(({ idx, name }) => (
+              <li key={idx}>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection(idx)}
+                  aria-current={activeSection === idx ? "true" : undefined}
+                  className={cn(
+                    "min-h-touch w-full rounded-lg px-3 text-start text-base font-semibold",
+                    activeSection === idx
+                      ? "bg-brand text-white"
+                      : "text-ink hover:bg-brand-soft",
+                  )}
+                >
+                  {name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        {/* Centre: sticky pill + chips, banners, menu, info */}
+        <div className="min-w-0">
+          <div className="sticky top-0 z-30 -mx-4 bg-warm/95 px-4 py-2 backdrop-blur lg:mx-0 lg:px-0">
+            <div className="flex items-center gap-2">
+              <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
+              <div
+                ref={chipsRef}
+                className="flex gap-2 overflow-x-auto lg:hidden"
+                aria-label="Food groups"
+              >
+                {groupNav.map(({ idx, name }) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    data-chip={idx}
+                    onClick={() => scrollToSection(idx)}
+                    aria-current={activeSection === idx ? "true" : undefined}
+                    className={cn(
+                      "min-h-touch shrink-0 rounded-full border px-4 text-sm font-semibold",
+                      activeSection === idx
+                        ? "border-brand bg-brand text-white"
+                        : "border-strong bg-surface text-ink",
+                    )}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {closed ? (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-line bg-surface px-4 py-3 text-base font-medium text-ink"
+            >
+              {closedReason(branch)}. You can see the menu now and order when we open.
+            </p>
+          ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-line bg-surface px-4 py-3 text-base font-medium text-ink"
+            >
+              This shop does not take online orders for delivery or pickup. Please call the shop
+              {whatsAppHref ? " or message on WhatsApp" : ""}.
+            </p>
+          ) : null}
+
+          {unavailable.length > 0 && choice ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-danger/40 bg-danger/5 px-4 py-3"
+            >
+              <p className="text-base font-medium text-ink">
+                {unavailable.length === 1 ? "1 item" : `${unavailable.length} items`} in your
+                order {unavailable.length === 1 ? "is" : "are"} not available for{" "}
+                {choiceLabel(choice)}: {unavailable.map((l) => l.name).join(", ")}.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => setDrawerOpen(true)}>
+                  View order
+                </Button>
+                <Button variant="outline" onClick={() => setSheetOpen(true)}>
+                  Switch order type
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {channelMenuQuery.isFetching && choice ? (
+            <p role="status" className="mt-2 text-sm text-muted">
+              Updating menu for {choiceLabel(choice)}…
+            </p>
+          ) : null}
+
+          <div className="pt-2">{menuBlock}</div>
+          {infoBlock}
+        </div>
+
+        {/* Desktop order panel — same components as the mobile drawer */}
+        <aside
+          aria-label="Your order"
+          className="sticky top-24 hidden rounded-xl border border-line bg-surface p-4 lg:block"
+        >
+          <h2 className="text-lg font-bold text-ink">Your order</h2>
+          <p className="mt-1 text-sm text-muted">
+            {choice
+              ? choice === "delivery"
+                ? "Delivery — we bring it to your home"
+                : "Pickup — you come and take it"
+              : "Choose delivery or pickup to order"}
+          </p>
+          {cart.lines.length === 0 ? (
+            <p className="py-4 text-base text-muted">
+              Your order is empty. Tap Add on any food you like.
+            </p>
+          ) : (
+            <>
+              <CartLinesList
+                lines={cart.lines}
+                unavailableKeys={unavailableKeys}
+                onSetQty={cart.setQty}
+                onRemove={cart.remove}
+              />
+              <div className="flex items-center justify-between border-t border-line pt-3">
+                <span className="text-base font-semibold text-ink">Total</span>
+                <span className="text-lg font-bold text-ink">{pkr(cart.displayTotal)}</span>
+              </div>
+              <p className="mt-1 text-sm text-muted">
+                The shop checks the prices and confirms your final total.
+              </p>
+            </>
+          )}
+          {checkoutBlockedReason && cart.lines.length > 0 ? (
+            <p role="alert" className="mt-2 text-sm font-medium text-danger">
+              {checkoutBlockedReason}
+            </p>
+          ) : null}
+          <Button
+            size="lg"
+            className="mt-4 w-full"
+            disabled={cart.lines.length === 0 || !!checkoutBlockedReason}
+            onClick={goCheckout}
+          >
+            Place order
+          </Button>
+        </aside>
+      </div>
+
+      <OrderTypeSheet
+        open={showSheet}
+        shopName={profile.name}
+        options={options}
+        current={choice}
+        deliveryFee={branch?.deliveryFeeAmount}
+        dineInHint={!!branch?.channels?.dineIn}
+        whatsAppHref={whatsAppHref}
+        onChoose={choose}
+        onJustBrowse={() => setSheetOpen(false)}
+        onClose={() => setSheetOpen(false)}
+      />
       <ItemSheet
         item={selectedItem}
         open={selectedItem !== null}
         onClose={() => setSelectedItem(null)}
         onAdd={(line) => cart.add(line)}
       />
-      <CartBar count={cart.count} total={cart.displayTotal} onView={() => setDrawerOpen(true)} />
+      <div className="lg:hidden">
+        <CartBar count={cart.count} total={cart.displayTotal} onView={() => setDrawerOpen(true)} />
+      </div>
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         lines={cart.lines}
+        unavailableKeys={unavailableKeys}
+        checkoutBlockedReason={checkoutBlockedReason}
         onSetQty={cart.setQty}
         onRemove={cart.remove}
         checkoutLabel="Place order"
-        onCheckout={() => {
-          setDrawerOpen(false);
-          navigate(
-            branch?.code
-              ? `/s/${slug}/checkout?branch=${encodeURIComponent(branch.code)}`
-              : `/s/${slug}/checkout`,
-          );
-        }}
+        onCheckout={goCheckout}
       />
     </main>
   );

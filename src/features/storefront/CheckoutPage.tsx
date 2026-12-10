@@ -12,8 +12,19 @@ import { ApiProblem } from "@/lib/api/problem";
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
+import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
 import { CartProvider, useCart, lineDisplayPrice } from "./cart";
+import {
+  channelName,
+  closedReason,
+  isBranchClosed,
+  loadChoice,
+  orderTypeNumber,
+  reconcileMenuCodes,
+  saveChoice,
+  unavailableLines,
+  type OrderChoice,
+} from "./orderType";
 import type { PublicBranch, PublicOrderRequest, StoreProfile } from "./types";
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
@@ -34,10 +45,12 @@ function CheckoutForm({
   slug,
   profile,
   branch,
+  initialChoice,
 }: {
   slug: string;
   profile: StoreProfile;
   branch?: PublicBranch;
+  initialChoice: OrderChoice | null;
 }) {
   const cart = useCart();
   const queryClient = useQueryClient();
@@ -54,7 +67,18 @@ function CheckoutForm({
   const channels = branch?.channels;
   const canTakeaway = channels?.takeaway ?? false;
   const canDelivery = channels?.delivery ?? false;
-  const defaultType = canTakeaway ? ORDER_TYPE_TAKEAWAY : ORDER_TYPE_DELIVERY;
+  const closed = isBranchClosed(branch);
+  // The type chosen on the storefront (popup/pill) carries through; the
+  // customer can still change it here, and the change is remembered.
+  const preferredType = initialChoice ? orderTypeNumber(initialChoice) : null;
+  const defaultType =
+    preferredType === ORDER_TYPE_DELIVERY && canDelivery
+      ? ORDER_TYPE_DELIVERY
+      : preferredType === ORDER_TYPE_TAKEAWAY && canTakeaway
+        ? ORDER_TYPE_TAKEAWAY
+        : canTakeaway
+          ? ORDER_TYPE_TAKEAWAY
+          : ORDER_TYPE_DELIVERY;
 
   const schema = useMemo(
     () =>
@@ -106,6 +130,28 @@ function CheckoutForm({
 
   const orderType = watch("orderType");
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
+  const currentChoice: OrderChoice = isDelivery ? "delivery" : "pickup";
+
+  // Revalidate the cart against the chosen type's channel menu (same query
+  // keys as the storefront, so this is usually already cached). Codes are
+  // reconciled to the channel-agnostic projection placement resolves.
+  const baseMenuQuery = useQuery({
+    queryKey: ["public", "menu", slug, branch?.code ?? null, null],
+    queryFn: () => getMenu(slug, branch?.code ?? null),
+    enabled: !!branch,
+  });
+  const channelMenuQuery = useQuery({
+    queryKey: ["public", "menu", slug, branch?.code ?? null, channelName(currentChoice)],
+    queryFn: () => getMenu(slug, branch?.code ?? null, channelName(currentChoice)),
+    enabled: !!branch && (isDelivery ? canDelivery : canTakeaway),
+  });
+  const unavailable =
+    baseMenuQuery.data && channelMenuQuery.data
+      ? unavailableLines(
+          cart.lines,
+          reconcileMenuCodes(channelMenuQuery.data, baseMenuQuery.data),
+        )
+      : [];
 
   const subtotal = cart.displayTotal;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
@@ -266,16 +312,25 @@ function CheckoutForm({
     );
   }
 
-  const fulfilmentOptions: { value: number; label: string }[] = [];
-  if (canTakeaway)
-    fulfilmentOptions.push({
-      value: ORDER_TYPE_TAKEAWAY,
-      label: "I will collect it from the shop",
-    });
+  const fulfilmentOptions: { value: number; label: string; hint?: string }[] = [];
   if (canDelivery)
     fulfilmentOptions.push({
       value: ORDER_TYPE_DELIVERY,
-      label: "Deliver it to me",
+      label: "Delivery — deliver it to me",
+      hint:
+        branch?.deliveryFeeAmount != null
+          ? branch.deliveryFeeAmount === 0
+            ? "Free delivery"
+            : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
+          : undefined,
+    });
+  if (canTakeaway)
+    fulfilmentOptions.push({
+      value: ORDER_TYPE_TAKEAWAY,
+      label: "Pickup — I will collect it from the shop",
+      hint: [profile.name, branch?.address?.locality, branch?.address?.city]
+        .filter(Boolean)
+        .join(", "),
     });
 
   const paymentOptions: { value: number; label: string }[] = [
@@ -291,9 +346,15 @@ function CheckoutForm({
         <legend className="mb-2 text-lg font-semibold text-ink">
           {"How will you get your order?"}
         </legend>
-        {fulfilmentOptions.length === 0 ? (
+        {closed ? (
+          <p role="alert" className="text-base font-medium text-danger">
+            {closedReason(branch)}. You cannot place an order yet — please come back when we
+            open, or call the shop.
+          </p>
+        ) : fulfilmentOptions.length === 0 ? (
           <p className="text-base text-muted">
-            {"Please call the shop or message on WhatsApp to order."}
+            This shop does not take online orders for delivery or pickup. Please call the shop
+            or message on WhatsApp to order.
           </p>
         ) : (
           <div className="space-y-2">
@@ -308,10 +369,25 @@ function CheckoutForm({
                 <input
                   type="radio"
                   value={opt.value}
-                  className="h-5 w-5 accent-[#145A46]"
-                  {...register("orderType", { valueAsNumber: true })}
+                  className="h-5 w-5 accent-brand"
+                  {...register("orderType", {
+                    valueAsNumber: true,
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                      saveChoice(
+                        slug,
+                        branch?.code,
+                        Number(e.target.value) === ORDER_TYPE_DELIVERY
+                          ? "delivery"
+                          : "pickup",
+                      ),
+                  })}
                 />
-                <span className="text-base text-ink">{opt.label}</span>
+                <span>
+                  <span className="block text-base text-ink">{opt.label}</span>
+                  {opt.hint ? (
+                    <span className="block text-sm text-muted">{opt.hint}</span>
+                  ) : null}
+                </span>
               </label>
             ))}
           </div>
@@ -360,7 +436,11 @@ function CheckoutForm({
             htmlFor="co-address"
             error={errors.deliveryAddress?.message}
           >
-            <Textarea id="co-address" {...register("deliveryAddress")} />
+            <Textarea
+              id="co-address"
+              placeholder="House, street, area — and a nearby landmark, for example: near Jamia Masjid"
+              {...register("deliveryAddress")}
+            />
           </Field>
           <Button type="button" variant="outline" className="mb-4 w-full" onClick={useMyLocation}>
             <MapPin className="h-5 w-5" aria-hidden />{" "}
@@ -372,7 +452,7 @@ function CheckoutForm({
             </p>
           ) : null}
           <Field
-            label="Anything to help the rider?"
+            label="Landmark or anything to help the rider?"
             htmlFor="co-delivery-notes"
             optional
           >
@@ -393,7 +473,7 @@ function CheckoutForm({
               <input
                 type="radio"
                 value={opt.value}
-                className="h-5 w-5 accent-[#145A46]"
+                className="h-5 w-5 accent-brand"
                 {...register("paymentIntent", { valueAsNumber: true })}
               />
               <span className="text-base text-ink">{opt.label}</span>
@@ -409,6 +489,18 @@ function CheckoutForm({
       {/* Summary — DISPLAY estimate only; the shop confirms the final total. */}
       <section className="rounded-xl border border-line bg-surface p-4" aria-label="Your order">
         <h2 className="mb-2 text-base font-semibold text-ink">Your order</h2>
+        <p className="mb-2 text-base font-semibold text-brand-deep">
+          {isDelivery
+            ? "Delivery to your address"
+            : `Pickup from ${profile.name}${branch ? ` (${branch.name})` : ""}`}
+        </p>
+        {unavailable.length > 0 ? (
+          <p role="alert" className="mb-2 text-sm font-medium text-danger">
+            Not available for {isDelivery ? "delivery" : "pickup"}:{" "}
+            {unavailable.map((l) => l.name).join(", ")}. Please go back to the menu and remove
+            {unavailable.length === 1 ? " it" : " them"}, or choose the other order type.
+          </p>
+        ) : null}
         <ul className="space-y-1 text-sm text-muted">
           {cart.lines.map((line) => (
             <li key={line.key} className="flex justify-between gap-3">
@@ -459,7 +551,7 @@ function CheckoutForm({
         type="submit"
         size="lg"
         className="w-full"
-        disabled={mutation.isPending || fulfilmentOptions.length === 0}
+        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0}
       >
         {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
       </Button>
@@ -467,7 +559,15 @@ function CheckoutForm({
   );
 }
 
-function CheckoutInner({ slug, branchCode }: { slug: string; branchCode?: string | null }) {
+function CheckoutInner({
+  slug,
+  branchCode,
+  typeParam,
+}: {
+  slug: string;
+  branchCode?: string | null;
+  typeParam?: string | null;
+}) {
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug),
@@ -491,7 +591,16 @@ function CheckoutInner({ slug, branchCode }: { slug: string; branchCode?: string
           {"We could not find this shop."}
         </p>
       ) : (
-        <CheckoutForm slug={slug} profile={profile} branch={branch} />
+        <CheckoutForm
+          slug={slug}
+          profile={profile}
+          branch={branch}
+          initialChoice={
+            typeParam === "delivery" || typeParam === "pickup"
+              ? typeParam
+              : loadChoice(slug, branch?.code)
+          }
+        />
       )}
     </main>
   );
@@ -503,7 +612,7 @@ export default function CheckoutPage() {
   const branchCode = searchParams.get("branch");
   return (
     <CartProvider slug={slug} branchCode={branchCode}>
-      <CheckoutInner slug={slug} branchCode={branchCode} />
+      <CheckoutInner slug={slug} branchCode={branchCode} typeParam={searchParams.get("type")} />
     </CartProvider>
   );
 }

@@ -104,10 +104,15 @@ export interface PublicMenuItem {
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];
   orderCode: string;
+  /** Defensive only: today's backend omits sold-out items from the public
+   *  menu entirely (no such field). If it ever sends them, `false` renders
+   *  the row greyed as "Finished" instead of hiding it. */
+  isAvailable?: boolean;
 }
 
 export interface PublicMenuSection {
-  name: string;
+  /** Null for the leading unsectioned-items group (backend contract). */
+  name: string | null;
   nameUrdu?: string | null;
   items: PublicMenuItem[];
 }

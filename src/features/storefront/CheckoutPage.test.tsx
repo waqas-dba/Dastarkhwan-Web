@@ -18,6 +18,10 @@ vi.mock("@/lib/api/client", () => ({
         theme: null,
       };
     }
+    if (path.includes("/menu")) {
+      return { storeName: "Shop", branchCode: "main", sections: [{ name: "Food", items: [
+        { name: "Item", price: 100, orderCode: "1-0.0", variants: [], modifierGroups: [] }] }] };
+    }
     if (path.includes("/orders")) { calls.placed.push(opts?.body); return { orderNumber: "DK-main-1", status: 0 }; }
     throw new Error(`unexpected ${path}`);
   }),
@@ -48,8 +52,9 @@ describe("checkout place-order flow", () => {
     // radio's STRING value (valueAsNumber is not applied to radios).
     const radios = document.querySelectorAll('input[name="paymentIntent"]');
     fireEvent.click(radios[2] as Element);
-    const ot = document.querySelectorAll('input[name="orderType"]');
-    fireEvent.click(ot[0] as Element);
+    // Delivery is listed first; this order is pickup (value 0).
+    const ot = document.querySelector('input[name="orderType"][value="0"]');
+    fireEvent.click(ot as Element);
     const btn = screen.getByRole("button", { name: /Place order/i });
     fireEvent.click(btn);
     await waitFor(() => expect(calls.placed.length).toBe(1), { timeout: 3000 }).catch(async () => {
