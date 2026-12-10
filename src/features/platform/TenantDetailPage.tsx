@@ -270,9 +270,9 @@ export default function TenantDetailPage() {
             <Field label="Plan version" htmlFor="td-version" optional>
               <Select id="td-version" value={versionId} onChange={(e) => setVersionId(e.target.value)} disabled={!planId}>
                 <option value="">Latest published</option>
-                {(versions.data?.items ?? []).map((v) => (
+                {(versions.data ?? []).map((v) => (
                   <option key={v.id} value={v.id}>
-                    v{str(pick(v, "version"))} — {pkr(num(pick(v, "price", "amount")))}
+                    v{v.versionNumber} — {pkr(v.monthlyPrice)} / month
                   </option>
                 ))}
               </Select>

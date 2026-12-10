@@ -9,6 +9,14 @@
  */
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
+import {
+  createFeatureBody,
+  createPlanBody,
+  updateDraftBody,
+  type FeatureDto,
+  type PlanDto,
+  type PlanVersionDto,
+} from "./planContract";
 
 export type Dict = Record<string, unknown>;
 
@@ -30,37 +38,7 @@ export interface TenantDto {
   [key: string]: unknown;
 }
 
-export interface PlanDto {
-  id: string;
-  name?: string;
-  code?: string;
-  status?: unknown;
-  currency?: string;
-  [key: string]: unknown;
-}
-
-export interface PlanVersionDto {
-  id: string;
-  planId?: string;
-  version?: number;
-  price?: number;
-  currency?: string;
-  billingPeriod?: unknown;
-  gracePeriodDays?: number;
-  isPublished?: boolean;
-  status?: unknown;
-  [key: string]: unknown;
-}
-
-export interface FeatureDto {
-  key: string;
-  name?: string;
-  description?: string;
-  valueKind?: unknown;
-  isActive?: boolean;
-  active?: boolean;
-  [key: string]: unknown;
-}
+export type { FeatureDto, PlanDto, PlanVersionDto } from "./planContract";
 
 export interface TenantSubscriptionDto {
   tenantId?: string;
@@ -216,43 +194,54 @@ export function tenantLifecycle(id: string, action: TenantLifecycleAction) {
 }
 
 // ---------------------------------------------------------------------------
-// Subscription plans
+// Subscription plans — bodies mirror the backend contract (planContract.ts)
 // ---------------------------------------------------------------------------
 
 export async function listPlans(): Promise<Page<PlanDto>> {
-  return list<PlanDto>(await apiRequest<unknown>("/platform/subscriptions/plans", { auth: "platform" }));
-}
-
-export async function listPlanVersions(planId: string): Promise<Page<PlanVersionDto>> {
-  return list<PlanVersionDto>(
-    await apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/versions`, { auth: "platform" }),
+  return list<PlanDto>(
+    await apiRequest<unknown>("/platform/subscriptions/plans?page=1&pageSize=100", { auth: "platform" }),
   );
 }
 
-export function createPlan(body: Dict) {
+export async function listPlanVersions(planId: string): Promise<PlanVersionDto[]> {
+  const raw = await apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/versions`, {
+    auth: "platform",
+  });
+  return Array.isArray(raw) ? (raw as PlanVersionDto[]) : list<PlanVersionDto>(raw).items;
+}
+
+export function createPlan(body: ReturnType<typeof createPlanBody>) {
   return apiRequest<PlanDto>("/platform/subscriptions/plans", { auth: "platform", body });
 }
 
-/** POST creates a new draft version for the plan. */
-export function createPlanDraft(planId: string, body: Dict) {
-  return apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/draft`, { auth: "platform", body });
+/** POST with no body: copies the newest version into a new draft. */
+export function createPlanDraft(planId: string) {
+  return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/draft`, {
+    auth: "platform",
+    body: {},
+  });
 }
 
-/** PUT updates the plan's existing draft. */
-export function updatePlanDraft(planId: string, body: Dict) {
-  return apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/draft`, {
+/** PUT replaces the plan's existing draft wholesale (entitlements included). */
+export function updatePlanDraft(planId: string, body: ReturnType<typeof updateDraftBody>) {
+  return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/draft`, {
     auth: "platform",
     method: "PUT",
     body,
   });
 }
 
-export function publishPlan(planId: string) {
-  return apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/publish`, { auth: "platform", body: {} });
+/** Publish requires an effective date (not in the past) — never an empty body. */
+export function publishPlan(planId: string, effectiveAtUtc: string) {
+  return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/publish`, {
+    auth: "platform",
+    body: { effectiveAtUtc },
+  });
 }
 
-export function setPlanStatus(planId: string, status: string | number) {
-  return apiRequest<unknown>(`/platform/subscriptions/plans/${planId}/status/${status}`, {
+/** Backend accepts only Inactive / Archived here. */
+export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
+  return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/status/${status}`, {
     auth: "platform",
     method: "PUT",
     body: {},
@@ -264,19 +253,21 @@ export function setPlanStatus(planId: string, status: string | number) {
 // ---------------------------------------------------------------------------
 
 export async function listFeatures(): Promise<Page<FeatureDto>> {
-  return list<FeatureDto>(await apiRequest<unknown>("/platform/subscriptions/features", { auth: "platform" }));
+  return list<FeatureDto>(
+    await apiRequest<unknown>("/platform/subscriptions/features?page=1&pageSize=100", { auth: "platform" }),
+  );
 }
 
-export function createFeature(body: Dict) {
+export function createFeature(body: ReturnType<typeof createFeatureBody>) {
   return apiRequest<FeatureDto>("/platform/subscriptions/features", { auth: "platform", body });
 }
 
+/** `active` binds from the query string on the backend — not the body. */
 export function setFeatureActive(key: string, active: boolean) {
-  return apiRequest<unknown>(`/platform/subscriptions/features/${encodeURIComponent(key)}/active`, {
-    auth: "platform",
-    method: "PUT",
-    body: { active },
-  });
+  return apiRequest<FeatureDto>(
+    `/platform/subscriptions/features/${encodeURIComponent(key)}/active?active=${active}`,
+    { auth: "platform", method: "PUT", body: {} },
+  );
 }
 
 // ---------------------------------------------------------------------------

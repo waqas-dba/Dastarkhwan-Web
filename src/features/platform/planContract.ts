@@ -1,0 +1,344 @@
+/**
+ * Subscription plan contract — mirrors the backend exactly
+ * (CoreKit.Subscription.Contracts + CreatePlanRequestValidator /
+ * UpdateDraftPlanRequestValidator / FeatureInputValidator +
+ * SubscriptionPlanOperations business rules).
+ *
+ * Backend truth:
+ * - CreatePlanRequest: code (required, ≤80, unique, stored upper-case),
+ *   name (required, ≤160), description (optional), category (required, ≤40),
+ *   visibility Public|Private, displayOrder (clamped ≥0), recommended,
+ *   monthlyPrice + annualPrice (both required, ≥0, at most 2 decimals),
+ *   currency (3-letter code), trialDays 0–365, gracePeriodDays 0–90,
+ *   entitlements (list, may be empty; each feature must exist and be active,
+ *   no duplicates, max 100; Boolean features take only a boolean value,
+ *   Numeric features take a non-negative number or Unlimited when the
+ *   feature allows it). Creating makes plan + version 1, both Draft.
+ * - UpdateDraftPlanRequest: same fields minus code (code never changes);
+ *   replaces the draft wholesale, entitlements included. Needs a draft.
+ * - CreateNextDraft: no body; copies the newest version into a new draft.
+ *   Refused while a draft already exists.
+ * - Publish: { effectiveAtUtc } required, not in the past; draft must not
+ *   reference an inactive feature. Published versions are immutable —
+ *   changes go through a new draft version.
+ * - SetPlanStatus: only Inactive or Archived (Draft/Published are refused;
+ *   use draft editing + publish). Archive is refused while current
+ *   subscriptions use the plan.
+ * - Feature: { feature: { key (required, ≤100, unique, stored lower-case),
+ *   name (required, ≤160), description?, type Boolean|Numeric, unit?,
+ *   publiclyDisplayed (default true), unlimitedAllowed (Numeric only) } }.
+ * Enums travel as numbers (no string-enum converter on the API).
+ */
+
+export type PlanVisibility = "Public" | "Private";
+export type PlanStatus = "Draft" | "Published" | "Inactive" | "Archived";
+export type FeatureType = "Boolean" | "Numeric";
+
+export interface EntitlementInput {
+  featureKey: string;
+  booleanValue?: boolean | null;
+  numericValue?: number | null;
+  unlimited: boolean;
+}
+
+export interface PlanVersionDto {
+  id: string;
+  versionNumber: number;
+  name: string;
+  status: number | string;
+  monthlyPrice: number;
+  annualPrice: number;
+  currency: string;
+  trialDays: number;
+  gracePeriodDays: number;
+  effectiveAtUtc?: string | null;
+  entitlements: EntitlementInput[];
+  [key: string]: unknown;
+}
+
+export interface PlanDto {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  category: string;
+  visibility: number | string;
+  status: number | string;
+  displayOrder: number;
+  recommended: boolean;
+  publishedVersionId?: string | null;
+  publishedVersionNumber?: number | null;
+  monthlyPrice?: number | null;
+  annualPrice?: number | null;
+  currency?: string | null;
+  trialDays?: number | null;
+  gracePeriodDays?: number | null;
+  entitlements: EntitlementInput[];
+  draftVersion?: PlanVersionDto | null;
+  [key: string]: unknown;
+}
+
+export interface FeatureDto {
+  key: string;
+  name: string;
+  description?: string | null;
+  type: number | string;
+  unit?: string | null;
+  publiclyDisplayed: boolean;
+  unlimitedAllowed: boolean;
+  active: boolean;
+  [key: string]: unknown;
+}
+
+const VISIBILITY_NAMES: PlanVisibility[] = ["Public", "Private"];
+const STATUS_NAMES: PlanStatus[] = ["Draft", "Published", "Inactive", "Archived"];
+const TYPE_NAMES: FeatureType[] = ["Boolean", "Numeric"];
+
+function enumName<T extends string>(value: unknown, names: T[], fallback: T): T {
+  if (typeof value === "number") return names[value] ?? fallback;
+  if (typeof value === "string" && (names as string[]).includes(value)) return value as T;
+  return fallback;
+}
+
+export const planVisibilityName = (v: unknown): PlanVisibility => enumName(v, VISIBILITY_NAMES, "Public");
+export const planStatusName = (v: unknown): PlanStatus => enumName(v, STATUS_NAMES, "Draft");
+export const featureTypeName = (v: unknown): FeatureType => enumName(v, TYPE_NAMES, "Boolean");
+
+export const visibilityValue = (v: PlanVisibility): number => VISIBILITY_NAMES.indexOf(v);
+export const featureTypeValue = (v: FeatureType): number => TYPE_NAMES.indexOf(v);
+
+/** One feature's setting inside the plan form. */
+export interface EntitlementChoice {
+  /** Boolean feature switched on. */
+  included: boolean;
+  /** Numeric limit as typed; empty = not included in this plan. */
+  limit: string;
+  unlimited: boolean;
+}
+
+export interface PlanForm {
+  name: string;
+  code: string;
+  description: string;
+  category: string;
+  visibility: PlanVisibility;
+  displayOrder: string;
+  recommended: boolean;
+  monthlyPrice: string;
+  annualPrice: string;
+  currency: string;
+  trialDays: string;
+  gracePeriodDays: string;
+  choices: Record<string, EntitlementChoice>;
+}
+
+export const emptyPlanForm = (): PlanForm => ({
+  name: "",
+  code: "",
+  description: "",
+  category: "",
+  visibility: "Public",
+  displayOrder: "0",
+  recommended: false,
+  monthlyPrice: "",
+  annualPrice: "",
+  currency: "PKR",
+  trialDays: "14",
+  gracePeriodDays: "7",
+  choices: {},
+});
+
+export function suggestCode(name: string): string {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 80);
+}
+
+export type PlanFormErrors = Partial<Record<Exclude<keyof PlanForm, "choices">, string>> & {
+  choices?: Record<string, string>;
+};
+
+function moneyError(value: string, label: string): string | undefined {
+  const v = value.trim();
+  if (!v) return `${label} is needed. Put 0 for a free plan.`;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return `${label} must be 0 or more.`;
+  if (Math.round(n * 100) !== n * 100 && !/^\d+(\.\d{1,2})?$/.test(v))
+    return `${label} can have at most two decimal places.`;
+  return undefined;
+}
+
+function daysError(value: string, label: string, max: number): string | undefined {
+  const v = value.trim();
+  if (!v) return `${label} is needed. Put 0 for none.`;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > max) return `${label} must be a whole number from 0 to ${max}.`;
+  return undefined;
+}
+
+/** Step 1 (basics) validation — mirrors the backend shape rules. */
+export function validatePlanBasics(form: PlanForm, codeRequired: boolean): PlanFormErrors {
+  const errors: PlanFormErrors = {};
+  if (!form.name.trim()) errors.name = "Plan name is needed.";
+  else if (form.name.trim().length > 160) errors.name = "Plan name is too long (160 characters at most).";
+  if (codeRequired) {
+    if (!form.code.trim()) errors.code = "Plan code is needed. It is the plan's permanent short name.";
+    else if (form.code.trim().length > 80) errors.code = "Plan code is too long (80 characters at most).";
+  }
+  if (!form.category.trim()) errors.category = "Category is needed, for example Restaurant.";
+  else if (form.category.trim().length > 40) errors.category = "Category is too long (40 characters at most).";
+  const order = form.displayOrder.trim();
+  if (order && (!Number.isInteger(Number(order)) || Number(order) < 0))
+    errors.displayOrder = "Show order must be 0 or more. Smaller numbers show first.";
+  return errors;
+}
+
+/** Step 2 (price & trial) validation. */
+export function validatePlanPricing(form: PlanForm): PlanFormErrors {
+  const errors: PlanFormErrors = {};
+  errors.monthlyPrice = moneyError(form.monthlyPrice, "Monthly price");
+  errors.annualPrice = moneyError(form.annualPrice, "Yearly price");
+  if (!/^[A-Za-z]{3}$/.test(form.currency.trim()))
+    errors.currency = "Currency must be a three-letter code, for example PKR.";
+  errors.trialDays = daysError(form.trialDays, "Free trial days", 365);
+  errors.gracePeriodDays = daysError(form.gracePeriodDays, "Grace days", 90);
+  for (const k of Object.keys(errors) as (keyof PlanFormErrors)[])
+    if (!errors[k]) delete errors[k];
+  return errors;
+}
+
+/** Step 3 (features & limits) validation against the catalogue. */
+export function validatePlanChoices(form: PlanForm, features: FeatureDto[]): PlanFormErrors {
+  const choiceErrors: Record<string, string> = {};
+  for (const f of features) {
+    if (!f.active) continue;
+    const choice = form.choices[f.key];
+    if (!choice || featureTypeName(f.type) !== "Numeric") continue;
+    if (choice.unlimited) {
+      if (!f.unlimitedAllowed) choiceErrors[f.key] = "This limit cannot be unlimited.";
+      continue;
+    }
+    const v = choice.limit.trim();
+    if (!v) continue; // empty = not included in this plan
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) choiceErrors[f.key] = "Limit must be 0 or more, or left empty.";
+  }
+  return Object.keys(choiceErrors).length ? { choices: choiceErrors } : {};
+}
+
+export function hasErrors(errors: PlanFormErrors): boolean {
+  return Object.keys(errors).length > 0;
+}
+
+/** Form choices → backend entitlement list (only what the plan includes). */
+export function choicesToEntitlements(form: PlanForm, features: FeatureDto[]): EntitlementInput[] {
+  const out: EntitlementInput[] = [];
+  for (const f of features) {
+    if (!f.active) continue;
+    const choice = form.choices[f.key];
+    if (!choice) continue;
+    if (featureTypeName(f.type) === "Boolean") {
+      if (choice.included) out.push({ featureKey: f.key, booleanValue: true, unlimited: false });
+    } else if (choice.unlimited && f.unlimitedAllowed) {
+      out.push({ featureKey: f.key, unlimited: true });
+    } else if (choice.limit.trim()) {
+      out.push({ featureKey: f.key, numericValue: Number(choice.limit), unlimited: false });
+    }
+  }
+  return out;
+}
+
+/** Backend entitlements → form choices (for editing a draft). */
+export function entitlementsToChoices(entitlements: EntitlementInput[]): Record<string, EntitlementChoice> {
+  const choices: Record<string, EntitlementChoice> = {};
+  for (const e of entitlements ?? []) {
+    choices[e.featureKey] = {
+      included: e.booleanValue === true,
+      limit: e.numericValue != null ? String(e.numericValue) : "",
+      unlimited: e.unlimited === true,
+    };
+  }
+  return choices;
+}
+
+function sharedBody(form: PlanForm, features: FeatureDto[]) {
+  return {
+    name: form.name.trim(),
+    description: form.description.trim() || null,
+    category: form.category.trim(),
+    visibility: visibilityValue(form.visibility),
+    displayOrder: Math.max(0, Number(form.displayOrder) || 0),
+    recommended: form.recommended,
+    monthlyPrice: Number(form.monthlyPrice),
+    annualPrice: Number(form.annualPrice),
+    currency: form.currency.trim().toUpperCase(),
+    trialDays: Number(form.trialDays),
+    gracePeriodDays: Number(form.gracePeriodDays),
+    entitlements: choicesToEntitlements(form, features),
+  };
+}
+
+export function createPlanBody(form: PlanForm, features: FeatureDto[]) {
+  return { code: form.code.trim().toUpperCase(), ...sharedBody(form, features) };
+}
+
+export function updateDraftBody(form: PlanForm, features: FeatureDto[]) {
+  return sharedBody(form, features);
+}
+
+/** Prefill the form from a plan + its draft version (edit-draft flow). */
+export function formFromPlan(plan: PlanDto): PlanForm {
+  const draft = plan.draftVersion ?? null;
+  return {
+    name: plan.name ?? "",
+    code: plan.code ?? "",
+    description: plan.description ?? "",
+    category: plan.category ?? "",
+    visibility: planVisibilityName(plan.visibility),
+    displayOrder: String(plan.displayOrder ?? 0),
+    recommended: plan.recommended === true,
+    monthlyPrice: draft ? String(draft.monthlyPrice) : plan.monthlyPrice != null ? String(plan.monthlyPrice) : "",
+    annualPrice: draft ? String(draft.annualPrice) : plan.annualPrice != null ? String(plan.annualPrice) : "",
+    currency: draft?.currency ?? plan.currency ?? "PKR",
+    trialDays: draft ? String(draft.trialDays) : plan.trialDays != null ? String(plan.trialDays) : "14",
+    gracePeriodDays:
+      draft ? String(draft.gracePeriodDays) : plan.gracePeriodDays != null ? String(plan.gracePeriodDays) : "7",
+    choices: entitlementsToChoices(draft?.entitlements ?? plan.entitlements ?? []),
+  };
+}
+
+export interface FeatureForm {
+  key: string;
+  name: string;
+  description: string;
+  type: FeatureType;
+  unit: string;
+  publiclyDisplayed: boolean;
+  unlimitedAllowed: boolean;
+}
+
+export function validateFeatureForm(form: FeatureForm): Partial<Record<keyof FeatureForm, string>> {
+  const errors: Partial<Record<keyof FeatureForm, string>> = {};
+  if (!form.key.trim()) errors.key = "Feature key is needed, for example ordering.delivery.";
+  else if (form.key.trim().length > 100) errors.key = "Feature key is too long (100 characters at most).";
+  if (!form.name.trim()) errors.name = "Name is needed. This is what people read.";
+  else if (form.name.trim().length > 160) errors.name = "Name is too long (160 characters at most).";
+  return errors;
+}
+
+export function createFeatureBody(form: FeatureForm) {
+  return {
+    feature: {
+      key: form.key.trim().toLowerCase(),
+      name: form.name.trim(),
+      description: form.description.trim() || null,
+      type: featureTypeValue(form.type),
+      unit: form.type === "Numeric" ? form.unit.trim() || null : null,
+      publiclyDisplayed: form.publiclyDisplayed,
+      unlimitedAllowed: form.type === "Numeric" && form.unlimitedAllowed,
+    },
+  };
+}
