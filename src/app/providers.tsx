@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { refreshTenantSession } from "@/lib/api/client";
 import { getTenantSession } from "@/lib/auth/session";
-import { applyLanguage, initialLanguage } from "@/lib/i18n";
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
@@ -21,7 +20,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
   const [booted, setBooted] = useState(false);
 
   useEffect(() => {
-    applyLanguage(initialLanguage());
     // Silent refresh attempt on load: the HttpOnly dk_refresh cookie (if the
     // user is still signed in) is exchanged for a fresh in-memory access
     // token before rendering guards. No token is ever read from storage.

@@ -43,7 +43,7 @@ export function HomePage() {
       <section className="rounded-xl bg-brand-soft p-6 text-center">
         <h2 className="mb-2 text-xl font-semibold">Made for Pakistan &amp; AJK</h2>
         <p className="mx-auto max-w-xl text-muted">
-          Works in English and Urdu, on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.
+          Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.
         </p>
       </section>
     </div>
@@ -57,7 +57,7 @@ export function FeaturesPage() {
     { icon: QrCode, title: "Table QR codes", body: "One QR code per table. Guests order from their seat; the bill collects everything they ordered." },
     { icon: Bike, title: "Delivery with your fee and area", body: "Choose your delivery charge and how far you go. Assign orders to your riders." },
     { icon: Store, title: "More than one branch", body: "Run all your branches from one account, each with its own hours, menu prices and delivery area." },
-    { icon: MessageCircle, title: "Simple for everyone", body: "Big buttons, plain words, Urdu included. If you can use WhatsApp, you can use Dastarkhwan." },
+    { icon: MessageCircle, title: "Simple for everyone", body: "Big buttons and plain words. If you can use WhatsApp, you can use Dastarkhwan." },
   ];
   return (
     <div>
@@ -156,7 +156,7 @@ export function FaqPage() {
     ["Do you take a percentage of my sales?", "Never. You pay one monthly price only."],
     ["How do I pay?", "Bank transfer, JazzCash or Easypaisa from your account page — or cash by arrangement."],
     ["What if I have more than one branch?", "You can run many branches from one account. Each branch has its own hours and delivery area."],
-    ["I cannot read English well. Can I still use it?", "Yes. The customer menu and main screens work in Urdu, with big buttons and plain words."],
+    ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
     ["What happens when my free trial ends?", "Your shop pauses until you choose a plan. Your menu and data stay safe."],
   ];
   return (
@@ -242,11 +242,8 @@ export function DesignSystemPage() {
       </section>
       <section>
         <h2 className="mb-3 font-semibold">Type</h2>
-        <p className="text-2xl font-semibold">Heading — Inter / اردو کے لیے Noto Nastaliq</p>
+        <p className="text-2xl font-semibold">Heading — Inter</p>
         <p>Body text is 16px minimum so it stays readable on small phones.</p>
-        <p lang="ur" dir="rtl" className="font-urdu text-lg leading-loose">
-          یہ ایک نمونہ جملہ ہے — اردو متن دائیں سے بائیں صحیح دکھائی دیتا ہے۔
-        </p>
       </section>
     </div>
   );

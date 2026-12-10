@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -17,7 +16,6 @@ import { ordersApi } from "./api";
  *  waiting for an answer, whether the shop is open, whether the menu is live,
  *  and billing alerts — before any numbers. */
 export default function DashboardPage() {
-  const { t } = useTranslation();
   const { can, access } = usePermissions();
   const today = new Date();
   const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
@@ -73,7 +71,7 @@ export default function DashboardPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">{t("nav.dashboard")}</h1>
+      <h1 className="mb-1 text-2xl font-semibold">Home</h1>
       <p className="mb-5 text-muted">Here is what needs your attention today.</p>
 
       {onboardingIncomplete ? (

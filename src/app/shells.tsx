@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import {
   Bell,
   BookOpen,
@@ -27,7 +26,7 @@ import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
 import { SkeletonPage } from "@/components/ui/misc";
 
-/** Marketing/public shell — header, footer, language toggle. */
+/** Marketing/public shell — header and footer. */
 export function PublicShell() {
   return (
     <div className="flex min-h-screen flex-col bg-warm">
@@ -114,35 +113,33 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
 
 interface NavItem {
   to: string;
-  labelKey: string;
-  fallback: string;
+  label: string;
   icon: LucideIcon;
   permission?: string | string[];
 }
 
 const NAV: NavItem[] = [
-  { to: "/app", labelKey: "nav.dashboard", fallback: "Home", icon: Home },
-  { to: "/app/orders", labelKey: "nav.orders", fallback: "Orders", icon: ClipboardList, permission: "orders.view" },
-  { to: "/app/orders/new", labelKey: "nav.newOrder", fallback: "New order", icon: Plus, permission: ["orders.create", "sales.create"] },
-  { to: "/app/kitchen", labelKey: "nav.kitchen", fallback: "Kitchen", icon: ClipboardList, permission: "kitchen.view" },
-  { to: "/app/tables", labelKey: "nav.tables", fallback: "Tables", icon: LayoutGrid, permission: "tables.view" },
-  { to: "/app/menu/products", labelKey: "nav.products", fallback: "Menu items", icon: BookOpen, permission: ["catalog.view", "products.view"] },
-  { to: "/app/menu/builder", labelKey: "nav.menuBuilder", fallback: "Menu builder", icon: MenuIcon, permission: ["catalog.view", "products.view"] },
-  { to: "/app/customers", labelKey: "nav.customers", fallback: "Customers", icon: Users, permission: "orders.view" },
-  { to: "/app/reports", labelKey: "nav.reports", fallback: "Reports", icon: TrendingUp, permission: "orders.view" },
-  { to: "/app/store", labelKey: "nav.store", fallback: "My shop", icon: StoreIcon, permission: "store.view" },
-  { to: "/app/store/branches", labelKey: "nav.branches", fallback: "Branches", icon: LayoutGrid, permission: "store.view" },
-  { to: "/app/store/storefront", labelKey: "nav.storefrontLook", fallback: "Shop look", icon: Palette, permission: "store.view" },
-  { to: "/app/store/domains", labelKey: "nav.webAddress", fallback: "Web address", icon: Globe, permission: "store.view" },
-  { to: "/app/team", labelKey: "nav.team", fallback: "Team", icon: Users, permission: ["tenants.members.read", "access.roles.read"] },
-  { to: "/app/subscription", labelKey: "nav.subscription", fallback: "Plan & bills", icon: CreditCard, permission: "subscription.view" },
-  { to: "/app/settings", labelKey: "nav.settings", fallback: "Settings", icon: SettingsIcon },
+  { to: "/app", label: "Home", icon: Home },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, permission: "orders.view" },
+  { to: "/app/orders/new", label: "New order", icon: Plus, permission: ["orders.create", "sales.create"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, permission: "kitchen.view" },
+  { to: "/app/tables", label: "Tables", icon: LayoutGrid, permission: "tables.view" },
+  { to: "/app/menu/products", label: "Menu items", icon: BookOpen, permission: ["catalog.view", "products.view"] },
+  { to: "/app/menu/builder", label: "Menu builder", icon: MenuIcon, permission: ["catalog.view", "products.view"] },
+  { to: "/app/customers", label: "Customers", icon: Users, permission: "orders.view" },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, permission: "orders.view" },
+  { to: "/app/store", label: "My shop", icon: StoreIcon, permission: "store.view" },
+  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, permission: "store.view" },
+  { to: "/app/store/storefront", label: "Shop look", icon: Palette, permission: "store.view" },
+  { to: "/app/store/domains", label: "Web address", icon: Globe, permission: "store.view" },
+  { to: "/app/team", label: "Team", icon: Users, permission: ["tenants.members.read", "access.roles.read"] },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, permission: "subscription.view" },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon },
 ];
 
 /** Permission-aware tenant shell: the navigation renders only what
  *  GET /access/me allows (owner sees everything). */
 export function TenantShell() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, isLoading } = usePermissions();
@@ -212,7 +209,7 @@ export function TenantShell() {
                 }
               >
                 <item.icon className="h-5 w-5" aria-hidden />
-                {t(item.labelKey, item.fallback)}
+                {item.label}
                 {item.to === "/app/orders" && (unread.data ?? 0) > 0 ? (
                   <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-white">{unread.data}</span>
                 ) : null}
@@ -225,7 +222,7 @@ export function TenantShell() {
           onClick={() => void signOut()}
           className="m-2 flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-start hover:bg-brand-soft/60"
         >
-          <LogOut className="h-5 w-5" aria-hidden /> {t("nav.signOut", "Sign out")}
+          <LogOut className="h-5 w-5" aria-hidden /> {"Sign out"}
         </button>
       </aside>
 
@@ -256,7 +253,7 @@ export function TenantShell() {
                 }
               >
                 <item.icon className="h-5 w-5" aria-hidden />
-                {t(item.labelKey, item.fallback)}
+                {item.label}
               </NavLink>
             ))}
           </div>

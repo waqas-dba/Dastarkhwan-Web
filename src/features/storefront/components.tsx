@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
 import { Minus, Plus, ShoppingBasket, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -61,7 +60,6 @@ export function ItemCard({
   item: PublicMenuItem;
   onSelect: (item: PublicMenuItem) => void;
 }) {
-  const { t } = useTranslation();
   const hasVariants = item.variants.length > 0;
   return (
     <article className="flex gap-3 rounded-xl border border-line bg-surface p-3">
@@ -96,11 +94,11 @@ export function ItemCard({
         </button>
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="text-base font-bold text-brand-deep">
-            {hasVariants ? `${t("storefront.from", "From")} ` : ""}
+            {hasVariants ? `${"From"} ` : ""}
             {pkr(fromPrice(item))}
           </span>
           <Button size="default" onClick={() => onSelect(item)} className="px-4">
-            <Plus className="h-5 w-5" aria-hidden /> {t("storefront.addToCart")}
+            <Plus className="h-5 w-5" aria-hidden /> {"Add"}
           </Button>
         </div>
       </div>
@@ -145,7 +143,6 @@ export function ItemSheet({
   onClose: () => void;
   onAdd: (line: CartLine) => void;
 }) {
-  const { t } = useTranslation();
   const [sel, setSel] = useState<SheetSelection | null>(null);
   const [showError, setShowError] = useState(false);
 
@@ -233,7 +230,7 @@ export function ItemSheet({
         {item.variants.length > 0 ? (
           <fieldset>
             <legend className="mb-2 text-base font-semibold text-ink">
-              {t("storefront.chooseSize", "Choose one")}
+              {"Choose one"}
             </legend>
             <div className="space-y-2">
               {item.variants.map((v) => (
@@ -284,12 +281,12 @@ export function ItemSheet({
               </legend>
               <p className="mb-2 text-sm text-muted">
                 {single
-                  ? t("storefront.chooseOne", "Choose one")
+                  ? "Choose one"
                   : min > 0
-                    ? t("storefront.chooseAtLeast", "Choose at least {{count}}", { count: min })
-                    : t("storefront.chooseAny", "Choose any you like")}
+                    ? `Choose at least ${min}`
+                    : "Choose any you like"}
                 {g.maxSelections > 1
-                  ? ` · ${t("storefront.upTo", "up to {{count}}", { count: g.maxSelections })}`
+                  ? ` · ${`up to ${g.maxSelections}`}`
                   : ""}
               </p>
               <div className="space-y-2">
@@ -322,7 +319,7 @@ export function ItemSheet({
                         ) : null}
                       </span>
                       <span className="font-semibold text-ink">
-                        {m.priceDelta === 0 ? t("common.free") : `+ ${pkr(m.priceDelta)}`}
+                        {m.priceDelta === 0 ? "Free" : `+ ${pkr(m.priceDelta)}`}
                       </span>
                     </label>
                   );
@@ -334,21 +331,19 @@ export function ItemSheet({
 
         <div>
           <label htmlFor="line-note" className="mb-1 block text-sm font-medium text-ink">
-            {t("storefront.notes")}
+            {"Anything we should know? (optional)"}
           </label>
           <Textarea
             id="line-note"
             value={sel.notes}
             onChange={(e) => setSel({ ...sel, notes: e.target.value })}
-            placeholder={t("storefront.noteExample", "For example: less spicy")}
+            placeholder="For example: less spicy"
           />
         </div>
 
         {showError && invalidGroup >= 0 ? (
           <p role="alert" className="text-sm font-medium text-danger">
-            {t("storefront.pickRequired", "Please choose from: {{name}}", {
-              name: item.modifierGroups[invalidGroup]?.name ?? "",
-            })}
+            {`Please choose from: ${item.modifierGroups[invalidGroup]?.name ?? ""}`}
           </p>
         ) : null}
 
@@ -361,7 +356,7 @@ export function ItemSheet({
           <span className="text-lg font-bold text-ink">{pkr(lineDisplayPrice(draft))}</span>
         </div>
         <Button size="lg" className="w-full" onClick={handleAdd}>
-          <Plus className="h-5 w-5" aria-hidden /> {t("storefront.addToCart")} ·{" "}
+          <Plus className="h-5 w-5" aria-hidden /> {"Add"} ·{" "}
           {pkr(lineDisplayPrice(draft))}
         </Button>
       </div>
@@ -378,18 +373,17 @@ export function CartBar({
   total: number;
   onView: () => void;
 }) {
-  const { t } = useTranslation();
   if (count === 0) return null;
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-2px_10px_rgba(0,0,0,0.08)] backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-base font-semibold text-ink">
           <ShoppingBasket className="h-5 w-5 text-brand" aria-hidden />
-          {count} {count === 1 ? t("storefront.item", "item") : t("storefront.items", "items")}
+          {count} {count === 1 ? "item" : "items"}
           <span className="text-muted">·</span> {pkr(total)}
         </span>
         <Button size="lg" onClick={onView}>
-          {t("storefront.viewOrder")}
+          {"View order"}
         </Button>
       </div>
     </div>
@@ -413,12 +407,11 @@ export function CartDrawer({
   onCheckout: () => void;
   checkoutLabel: string;
 }) {
-  const { t } = useTranslation();
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   return (
-    <Dialog open={open} onClose={onClose} title={t("storefront.yourOrder")} wide>
+    <Dialog open={open} onClose={onClose} title="Your order" wide>
       {lines.length === 0 ? (
-        <p className="py-4 text-base text-muted">{t("storefront.emptyCart")}</p>
+        <p className="py-4 text-base text-muted">Your order is empty. Tap Add on any food you like.</p>
       ) : (
         <div className="space-y-4">
           <ul className="divide-y divide-line">
@@ -437,14 +430,14 @@ export function CartDrawer({
                     ) : null}
                     {line.notes ? <p className="text-sm text-muted">“{line.notes}”</p> : null}
                     <p className="mt-1 text-sm font-semibold text-brand-deep">
-                      {pkr(lineUnitDisplayPrice(line))} × {line.quantity} ={" "}
+                      {pkr(lineUnitDisplayPrice(line))} × {line.quantity} =" "
                       {pkr(lineDisplayPrice(line))}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onRemove(line.key)}
-                    aria-label={`${t("common.remove")} ${line.name}`}
+                    aria-label={`${"Remove"} ${line.name}`}
                     className="flex min-h-touch min-w-touch items-center justify-center rounded-lg text-danger hover:bg-danger/10"
                   >
                     <Trash2 className="h-5 w-5" aria-hidden />
@@ -461,14 +454,11 @@ export function CartDrawer({
             ))}
           </ul>
           <div className="flex items-center justify-between border-t border-line pt-3">
-            <span className="text-base font-semibold text-ink">{t("storefront.total")}</span>
+            <span className="text-base font-semibold text-ink">Total</span>
             <span className="text-lg font-bold text-ink">{pkr(total)}</span>
           </div>
           <p className="text-sm text-muted">
-            {t(
-              "storefront.shopConfirmsTotal",
-              "The shop checks the prices and confirms your final total.",
-            )}
+            {"The shop checks the prices and confirms your final total."}
           </p>
           <Button size="lg" className="w-full" onClick={onCheckout}>
             {checkoutLabel}

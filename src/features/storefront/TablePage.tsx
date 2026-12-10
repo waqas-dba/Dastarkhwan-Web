@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorState, SuccessNote } from "@/components/shared";
@@ -37,17 +36,16 @@ function toOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
 }
 
 function BillView({ bill }: { bill: TableBill }) {
-  const { t } = useTranslation();
   const grand =
     bill.grandTotal ??
     bill.total ??
     bill.orders.reduce((sum, o) => sum + (o.total ?? 0), 0);
   return (
-    <section className="rounded-xl border border-line bg-surface p-4" aria-label={t("storefront.myBill", "My bill")}>
-      <h2 className="mb-3 text-lg font-bold text-ink">{t("storefront.myBill", "My bill")}</h2>
+    <section className="rounded-xl border border-line bg-surface p-4" aria-label="My bill">
+      <h2 className="mb-3 text-lg font-bold text-ink">My bill</h2>
       {bill.orders.length === 0 ? (
         <p className="text-base text-muted">
-          {t("storefront.noTableOrders", "You have not ordered anything yet.")}
+          {"You have not ordered anything yet."}
         </p>
       ) : (
         <>
@@ -65,11 +63,11 @@ function BillView({ bill }: { bill: TableBill }) {
             ))}
           </ul>
           <div className="mt-3 flex justify-between border-t border-line pt-3 text-lg font-bold text-ink">
-            <span>{t("storefront.total")}</span>
+            <span>Total</span>
             <span>{pkr(grand)}</span>
           </div>
           <p className="mt-2 text-sm text-muted">
-            {t("storefront.payAtCounter", "Please pay at the counter when you are ready.")}
+            {"Please pay at the counter when you are ready."}
           </p>
         </>
       )}
@@ -83,7 +81,6 @@ function BillView({ bill }: { bill: TableBill }) {
  *  session, not to a takeaway/delivery checkout. */
 export default function TablePage() {
   const { token = "" } = useParams<{ token: string }>();
-  const { t } = useTranslation();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -113,13 +110,11 @@ export default function TablePage() {
       setDrawerOpen(false);
       setSendError(null);
       setSentNote(
-        t("storefront.tableOrderSent", "Sent! Your order number is {{number}}. The kitchen is making it.", {
-          number: res.orderNumber,
-        }),
+        `Sent! Your order number is ${res.orderNumber}. The kitchen is making it.`,
       );
     },
     onError: () =>
-      setSendError(t("storefront.tableOrderFailed", "We could not send your order. Please ask your waiter for help.")),
+      setSendError("We could not send your order. Please ask your waiter for help."),
   });
 
   const billMutation = useMutation({
@@ -128,7 +123,7 @@ export default function TablePage() {
       setBill(res);
       setBillError(null);
     },
-    onError: () => setBillError(t("storefront.askWaiter")),
+    onError: () => setBillError("Please ask your waiter to open your table first."),
   });
 
   const count = cartCount(lines);
@@ -139,7 +134,7 @@ export default function TablePage() {
   if (tableQuery.isError || !ctx) {
     return (
       <main className="mx-auto max-w-3xl p-4">
-        <ErrorState message={t("storefront.askWaiter")} />
+        <ErrorState message="Please ask your waiter to open your table first." />
       </main>
     );
   }
@@ -156,7 +151,7 @@ export default function TablePage() {
             to={`/s/${slug}`}
             className="mt-1 inline-block text-base font-semibold text-brand underline"
           >
-            {t("storefront.seeFullMenu", "See the shop page")}
+            {"See the shop page"}
           </Link>
         ) : null}
       </header>
@@ -178,7 +173,7 @@ export default function TablePage() {
         onClick={() => billMutation.mutate()}
         disabled={billMutation.isPending}
       >
-        <ReceiptText className="h-5 w-5" aria-hidden /> {t("storefront.seeMyBill", "See my bill")}
+        <ReceiptText className="h-5 w-5" aria-hidden /> {"See my bill"}
       </Button>
       {billError ? (
         <p role="alert" className="mb-4 text-sm font-medium text-danger">
@@ -193,11 +188,11 @@ export default function TablePage() {
 
       {menuQuery.isLoading ? (
         <p role="status" className="text-base text-muted">
-          {t("common.loading")}
+          {"Loading…"}
         </p>
       ) : menuQuery.isError ? (
         <ErrorState
-          message={t("storefront.menuNotReady")}
+          message="The menu is not ready yet. Please call the restaurant."
           onRetry={() => void menuQuery.refetch()}
         />
       ) : (
@@ -235,8 +230,8 @@ export default function TablePage() {
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
         checkoutLabel={
           orderMutation.isPending
-            ? t("common.loading")
-            : t("storefront.sendToKitchen", "Send to the kitchen")
+            ? "Loading…"
+            : "Send to the kitchen"
         }
         onCheckout={() => {
           if (lines.length > 0) orderMutation.mutate();

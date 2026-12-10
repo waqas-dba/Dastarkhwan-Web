@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe, KeyRound, LogOut, Trash2 } from "lucide-react";
+import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
-import { applyLanguage, initialLanguage, type AppLanguage } from "@/lib/i18n";
 import { getTenantSession } from "@/lib/auth/session";
 import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { changePassword, logout, requestAccountDeletion, switchTenant } from "@/features/auth/api";
@@ -18,7 +17,6 @@ export default function SettingsPage() {
   const { user } = useTenantSession();
   const tenants = useMyTenants();
   const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
-  const [lang, setLang] = useState<AppLanguage>(initialLanguage());
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -45,7 +43,7 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Your account, language and safety." />
+      <PageHeader title="Settings" subtitle="Your account and safety." />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
@@ -83,29 +81,6 @@ export default function SettingsPage() {
         <Button variant="outline" className="mt-2" onClick={() => void doLogout()}>
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
-      </section>
-
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Language">
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
-          <Globe className="h-5 w-5 text-brand" aria-hidden /> Language / زبان
-        </h2>
-        <div className="max-w-sm">
-          <Field label="Choose your language" htmlFor="lang">
-            <Select
-              id="lang"
-              value={lang}
-              onChange={(e) => {
-                const next = e.target.value as AppLanguage;
-                setLang(next);
-                applyLanguage(next);
-              }}
-            >
-              <option value="en">English</option>
-              <option value="ur">اردو (Urdu)</option>
-            </Select>
-          </Field>
-        </div>
-        <p className="text-sm text-muted">Urdu covers the customer menu and the main screens first; the rest is being translated step by step.</p>
       </section>
 
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Password">

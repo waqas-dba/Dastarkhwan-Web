@@ -34,9 +34,10 @@ body {
   }
 }
 
-/* Urdu prose: Nastaliq needs generous line height and no letter-spacing. */
-[lang="ur"] .urdu-prose {
-  font-family: "Noto Nastaliq Urdu", "Noto Sans Arabic", serif;
+/* Tenant-entered Urdu product names: Nastaliq needs generous line height
+ * and no letter-spacing. (The product UI itself is English only.) */
+.urdu-prose {
+  font-family: "Noto Nastaliq Urdu", serif;
   line-height: 2;
   letter-spacing: 0;
 }

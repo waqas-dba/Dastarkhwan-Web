@@ -39,7 +39,7 @@ describe("checkout place-order flow", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await screen.findByRole("button", { name: /storefront.checkout/i });
+    await screen.findByRole("button", { name: /Place order/i });
     const name = document.querySelector("#co-name") as HTMLElement; expect(name).toBeTruthy();
     fireEvent.change(name, { target: { value: "Browser Guest" } });
     const phone = document.querySelector("#co-phone") as HTMLElement;
@@ -50,7 +50,7 @@ describe("checkout place-order flow", () => {
     fireEvent.click(radios[2] as Element);
     const ot = document.querySelectorAll('input[name="orderType"]');
     fireEvent.click(ot[0] as Element);
-    const btn = screen.getByRole("button", { name: /storefront.checkout/i });
+    const btn = screen.getByRole("button", { name: /Place order/i });
     fireEvent.click(btn);
     await waitFor(() => expect(calls.placed.length).toBe(1), { timeout: 3000 }).catch(async () => {
       console.log("BODY AFTER FAILED SUBMIT:", document.body.innerHTML.slice(0, 2000));

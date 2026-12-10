@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useTranslation } from "react-i18next";
 import { CheckCircle2, MapPin, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -40,7 +39,6 @@ function CheckoutForm({
   profile: StoreProfile;
   branch?: PublicBranch;
 }) {
-  const { t } = useTranslation();
   const cart = useCart();
   const queryClient = useQueryClient();
   const [placedNumber, setPlacedNumber] = useState<string | null>(null);
@@ -62,11 +60,11 @@ function CheckoutForm({
     () =>
       z
         .object({
-          customerName: z.string().trim().min(2, t("storefront.nameRequired", "Please write your name")),
+          customerName: z.string().trim().min(2, "Please write your name"),
           customerPhone: z
             .string()
             .trim()
-            .min(10, t("storefront.phoneRequired", "Please write your mobile number")),
+            .min(10, "Please write your mobile number"),
           // Radio groups: react-hook-form's valueAsNumber is NOT applied
           // to radio inputs, so a customer who taps a fulfilment/payment
           // option submits the string "0"/"2" — z.number() then failed
@@ -84,11 +82,11 @@ function CheckoutForm({
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               path: ["deliveryAddress"],
-              message: t("storefront.addressRequired", "Please write where we should deliver"),
+              message: "Please write where we should deliver",
             });
           }
         }),
-    [t],
+    [],
   );
 
   const {
@@ -131,27 +129,21 @@ function CheckoutForm({
         switch (err.code) {
           case "orders.price_changed":
             idemRef.current = newIdempotencyKey();
-            setServerError(t("storefront.pricesChanged"));
+            setServerError("Prices changed. Please check the new total and place your order again.");
             void queryClient.invalidateQueries({ queryKey: ["public", "menu", slug] });
             void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
             return;
           case "orders.delivery_out_of_area":
-            setServerError(t("storefront.outOfArea"));
+            setServerError("Sorry, we cannot deliver to this area. You can collect your order from the shop instead.");
             return;
           case "orders.payment_method_not_eligible":
             setServerError(
-              t(
-                "storefront.paymentNotAllowed",
-                "This way of paying is not allowed for this order. Please pick another way to pay.",
-              ),
+              "This way of paying is not allowed for this order. Please pick another way to pay.",
             );
             return;
           case "orders.channel_not_eligible":
             setServerError(
-              t(
-                "storefront.channelNotAllowed",
-                "The shop cannot take this kind of order right now. Please pick another way, or call the shop.",
-              ),
+              "The shop cannot take this kind of order right now. Please pick another way, or call the shop.",
             );
             return;
           default:
@@ -165,18 +157,18 @@ function CheckoutForm({
   const useMyLocation = () => {
     setLocNote(null);
     if (!("geolocation" in navigator)) {
-      setLocNote(t("storefront.noLocation", "Your phone cannot share your location. Please write your address."));
+      setLocNote("Your phone cannot share your location. Please write your address.");
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         // Both coordinates or neither — a half location is never sent.
         setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocNote(t("storefront.locationAdded", "Location added. It helps the rider find you."));
+        setLocNote("Location added. It helps the rider find you.");
       },
       () => {
         setCoords(null);
-        setLocNote(t("storefront.noLocation", "Your phone cannot share your location. Please write your address."));
+        setLocNote("Your phone cannot share your location. Please write your address.");
       },
       { timeout: 10_000 },
     );
@@ -217,16 +209,16 @@ function CheckoutForm({
     return (
       <div className="rounded-xl border border-line bg-surface p-6 text-center">
         <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-        <h1 className="text-2xl font-bold text-ink">{t("storefront.orderPlaced")}</h1>
-        <p className="mt-3 text-sm text-muted">{t("storefront.orderNumber")}</p>
+        <h1 className="text-2xl font-bold text-ink">Your order is placed!</h1>
+        <p className="mt-3 text-sm text-muted">Your order number</p>
         <p className="text-4xl font-bold tracking-wide text-brand-deep">
           <bdi>{placedNumber}</bdi>
         </p>
-        <p className="mx-auto mt-3 max-w-sm text-base text-ink">{t("storefront.saveNumber")}</p>
+        <p className="mx-auto mt-3 max-w-sm text-base text-ink">Save this number. You can check your order with this number and your mobile number.</p>
         <div className="mt-5 flex flex-col gap-2">
           <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`}>
             <Button size="lg" className="w-full">
-              {t("storefront.checkOrder")}
+              {"Check my order"}
             </Button>
           </Link>
           <Button
@@ -248,11 +240,11 @@ function CheckoutForm({
             }}
           >
             <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-            {waBusy ? t("common.loading") : t("storefront.sendOnWhatsApp", "Send order on WhatsApp")}
+            {waBusy ? "Loading…" : "Send order on WhatsApp"}
           </Button>
           <Link to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}>
             <Button variant="outline" className="w-full">
-              {t("storefront.backToMenu", "Back to the menu")}
+              {"Back to the menu"}
             </Button>
           </Link>
         </div>
@@ -263,12 +255,12 @@ function CheckoutForm({
   if (cart.lines.length === 0) {
     return (
       <div className="rounded-xl border border-line bg-surface p-6 text-center">
-        <p className="text-base text-ink">{t("storefront.emptyCart")}</p>
+        <p className="text-base text-ink">Your order is empty. Tap Add on any food you like.</p>
         <Link
           to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
           className="mt-4 inline-block"
         >
-          <Button>{t("storefront.backToMenu", "Back to the menu")}</Button>
+          <Button>Back to the menu</Button>
         </Link>
       </div>
     );
@@ -278,18 +270,18 @@ function CheckoutForm({
   if (canTakeaway)
     fulfilmentOptions.push({
       value: ORDER_TYPE_TAKEAWAY,
-      label: t("storefront.collectFromShop", "I will collect it from the shop"),
+      label: "I will collect it from the shop",
     });
   if (canDelivery)
     fulfilmentOptions.push({
       value: ORDER_TYPE_DELIVERY,
-      label: t("storefront.deliverToMe", "Deliver it to me"),
+      label: "Deliver it to me",
     });
 
   const paymentOptions: { value: number; label: string }[] = [
-    { value: 0, label: t("storefront.cashAtCounter") },
-    { value: 1, label: t("storefront.cashOnDelivery") },
-    { value: 2, label: t("storefront.bankTransfer") },
+    { value: 0, label: "Cash at the counter" },
+    { value: 1, label: "Cash when my order arrives" },
+    { value: 2, label: "Bank transfer" },
   ];
 
   return (
@@ -297,11 +289,11 @@ function CheckoutForm({
       {/* Fulfilment */}
       <fieldset>
         <legend className="mb-2 text-lg font-semibold text-ink">
-          {t("storefront.howGetOrder", "How will you get your order?")}
+          {"How will you get your order?"}
         </legend>
         {fulfilmentOptions.length === 0 ? (
           <p className="text-base text-muted">
-            {t("storefront.noFulfilment", "Please call the shop or message on WhatsApp to order.")}
+            {"Please call the shop or message on WhatsApp to order."}
           </p>
         ) : (
           <div className="space-y-2">
@@ -331,7 +323,7 @@ function CheckoutForm({
                 <a href={wa} target="_blank" rel="noreferrer" className="mt-3 block">
                   <Button variant="accent" className="w-full">
                     <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-                    {t("storefront.orderOnWhatsApp", "Order on WhatsApp instead")}
+                    {"Order on WhatsApp instead"}
                   </Button>
                 </a>
               ) : null;
@@ -341,11 +333,11 @@ function CheckoutForm({
 
       {/* Contact */}
       <div>
-        <Field label={t("storefront.yourName")} htmlFor="co-name" error={errors.customerName?.message}>
+        <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
           <Input id="co-name" autoComplete="name" {...register("customerName")} />
         </Field>
         <Field
-          label={t("storefront.yourPhone")}
+          label="Your mobile number"
           htmlFor="co-phone"
           error={errors.customerPhone?.message}
         >
@@ -364,7 +356,7 @@ function CheckoutForm({
       {isDelivery ? (
         <div>
           <Field
-            label={t("storefront.deliveryAddress")}
+            label="Where should we deliver?"
             htmlFor="co-address"
             error={errors.deliveryAddress?.message}
           >
@@ -372,7 +364,7 @@ function CheckoutForm({
           </Field>
           <Button type="button" variant="outline" className="mb-4 w-full" onClick={useMyLocation}>
             <MapPin className="h-5 w-5" aria-hidden />{" "}
-            {t("storefront.useMyLocation", "Use my location")}
+            {"Use my location"}
           </Button>
           {locNote ? (
             <p role="status" className="mb-4 text-sm text-muted">
@@ -380,7 +372,7 @@ function CheckoutForm({
             </p>
           ) : null}
           <Field
-            label={t("storefront.deliveryHelp", "Anything to help the rider?")}
+            label="Anything to help the rider?"
             htmlFor="co-delivery-notes"
             optional
           >
@@ -391,7 +383,7 @@ function CheckoutForm({
 
       {/* Payment */}
       <fieldset>
-        <legend className="mb-2 text-lg font-semibold text-ink">{t("storefront.howToPay")}</legend>
+        <legend className="mb-2 text-lg font-semibold text-ink">How will you pay?</legend>
         <div className="space-y-2">
           {paymentOptions.map((opt) => (
             <label
@@ -410,13 +402,13 @@ function CheckoutForm({
         </div>
       </fieldset>
 
-      <Field label={t("storefront.notes")} htmlFor="co-notes" optional>
+      <Field label="Anything we should know? (optional)" htmlFor="co-notes" optional>
         <Textarea id="co-notes" {...register("notes")} />
       </Field>
 
       {/* Summary — DISPLAY estimate only; the shop confirms the final total. */}
-      <section className="rounded-xl border border-line bg-surface p-4" aria-label={t("storefront.yourOrder")}>
-        <h2 className="mb-2 text-base font-semibold text-ink">{t("storefront.yourOrder")}</h2>
+      <section className="rounded-xl border border-line bg-surface p-4" aria-label="Your order">
+        <h2 className="mb-2 text-base font-semibold text-ink">Your order</h2>
         <ul className="space-y-1 text-sm text-muted">
           {cart.lines.map((line) => (
             <li key={line.key} className="flex justify-between gap-3">
@@ -430,30 +422,30 @@ function CheckoutForm({
         </ul>
         <dl className="mt-3 space-y-1 border-t border-line pt-3 text-base">
           <div className="flex justify-between">
-            <dt className="text-muted">{t("storefront.subtotal", "Food total")}</dt>
+            <dt className="text-muted">Food total</dt>
             <dd>{pkr(subtotal)}</dd>
           </div>
           {isDelivery ? (
             <div className="flex justify-between">
-              <dt className="text-muted">{t("storefront.deliveryFee", "Delivery fee")}</dt>
-              <dd>{deliveryFee === 0 ? t("common.free") : pkr(deliveryFee)}</dd>
+              <dt className="text-muted">Delivery fee</dt>
+              <dd>{deliveryFee === 0 ? "Free" : pkr(deliveryFee)}</dd>
             </div>
           ) : null}
           {taxRate > 0 ? (
             <div className="flex justify-between">
               <dt className="text-muted">
-                {t("storefront.tax", "Tax")} ({taxRate}%)
+                {"Tax"} ({taxRate}%)
               </dt>
               <dd>{pkr(taxEstimate)}</dd>
             </div>
           ) : null}
           <div className="flex justify-between text-lg font-bold text-ink">
-            <dt>{t("storefront.total")}</dt>
+            <dt>Total</dt>
             <dd>{pkr(estimatedTotal)}</dd>
           </div>
         </dl>
         <p className="mt-2 text-sm text-muted">
-          {t("storefront.finalTotalNote", "This is an estimate. The shop confirms your final total.")}
+          {"This is an estimate. The shop confirms your final total."}
         </p>
       </section>
 
@@ -469,14 +461,13 @@ function CheckoutForm({
         className="w-full"
         disabled={mutation.isPending || fulfilmentOptions.length === 0}
       >
-        {mutation.isPending ? t("common.loading") : `${t("storefront.checkout")} · ${pkr(estimatedTotal)}`}
+        {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
       </Button>
     </form>
   );
 }
 
 function CheckoutInner({ slug, branchCode }: { slug: string; branchCode?: string | null }) {
-  const { t } = useTranslation();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug),
@@ -490,14 +481,14 @@ function CheckoutInner({ slug, branchCode }: { slug: string; branchCode?: string
 
   return (
     <main className="mx-auto max-w-3xl p-4 pb-10">
-      <h1 className="mb-4 text-2xl font-bold text-ink">{t("storefront.checkout")}</h1>
+      <h1 className="mb-4 text-2xl font-bold text-ink">Place order</h1>
       {profileQuery.isLoading ? (
         <p role="status" className="text-base text-muted">
-          {t("common.loading")}
+          {"Loading…"}
         </p>
       ) : profileQuery.isError || !profile ? (
         <p role="alert" className="text-base text-danger">
-          {t("storefront.shopNotFound", "We could not find this shop.")}
+          {"We could not find this shop."}
         </p>
       ) : (
         <CheckoutForm slug={slug} profile={profile} branch={branch} />

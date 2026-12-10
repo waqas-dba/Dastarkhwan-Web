@@ -84,8 +84,8 @@ npm run build      # all of typecheck + production build
 - **Mobile first.** Most users are on low-end Android phones over slow
   networks. Route-level code splitting keeps the storefront bundle small
   (budget: ≤120 KB gzip JS on the storefront route — see the build report).
-- **Urdu.** i18n from day one; English is complete, Urdu covers the storefront
-  and key flows (auth, onboarding, orders) with full RTL layout.
+- **English only.** No language toggle (owner directive 2026-12-10); plain,
+  simple English everywhere. Tenant-entered Urdu product names still display.
 - **Money is display-only in the browser.** Cart totals are estimates; the
   server is the pricing authority and the UI handles its `price_changed`
   answer gracefully.

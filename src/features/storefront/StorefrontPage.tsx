@@ -1,14 +1,12 @@
 import { Fragment, useMemo, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
-import { Clock, Globe, MapPin, MessageCircle, Phone, Search } from "lucide-react";
+import { Clock, MapPin, MessageCircle, Phone, Search } from "lucide-react";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { applyLanguage, type AppLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -136,7 +134,6 @@ function StorefrontSkeleton() {
 }
 
 function ContactButtons({ profile, branch }: { profile: StoreProfile; branch?: PublicBranch }) {
-  const { t } = useTranslation();
   const phone = branch?.phone ?? profile.phone;
   const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
   return (
@@ -144,7 +141,7 @@ function ContactButtons({ profile, branch }: { profile: StoreProfile; branch?: P
       {phone ? (
         <a href={`tel:${phone}`} className="flex-1">
           <Button variant="outline" className="w-full">
-            <Phone className="h-5 w-5" aria-hidden /> {t("storefront.callUs", "Call us")}
+            <Phone className="h-5 w-5" aria-hidden /> {"Call us"}
           </Button>
         </a>
       ) : null}
@@ -160,7 +157,6 @@ function ContactButtons({ profile, branch }: { profile: StoreProfile; branch?: P
 }
 
 function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: string }) {
-  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const cart = useCart();
   const [search, setSearch] = useState("");
@@ -211,15 +207,12 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
       .filter(({ section }) => section.items.length > 0);
   }, [menu, search]);
 
-  const lang: AppLanguage = i18n.language === "ur" ? "ur" : "en";
-  const toggleLanguage = () => applyLanguage(lang === "ur" ? "en" : "ur");
-
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
     return (
       <main className="mx-auto max-w-3xl p-4">
         <ErrorState
-          message={t("storefront.shopNotFound", "We could not find this shop.")}
+          message="We could not find this shop."
           onRetry={() => void profileQuery.refetch()}
         />
       </main>
@@ -253,12 +246,12 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
         {availability ? (
           <Badge tone={availability.isOpen ? "success" : "danger"}>
             <Clock className="h-3.5 w-3.5" aria-hidden />
-            {availability.isOpen ? t("common.open") : t("storefront.closedNow")}
+            {availability.isOpen ? "Open now" : "Closed right now"}
           </Badge>
         ) : null}
         {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
           <span className="text-sm text-muted">
-            {t("storefront.today", "Today")}:{" "}
+            {"Today"}:{" "}
             {availability.todayIntervals
               .map((i) => `${formatTime(i.opensAt)} – ${formatTime(i.closesAt)}`)
               .join(", ")}
@@ -285,9 +278,9 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   const branchesBlock =
     profile.branches.length > 1 ? (
       <div className="px-4">
-        <nav aria-label={t("storefront.branches", "Branches")} className="mt-4">
+        <nav aria-label="Branches" className="mt-4">
           <p className="mb-2 text-sm font-medium text-ink">
-            {t("storefront.pickBranch", "Pick your nearest branch")}
+            {"Pick your nearest branch"}
           </p>
           <div className="flex flex-wrap gap-2">
             {profile.branches.map((b) => (
@@ -310,8 +303,8 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     ) : null;
 
   const aboutBlock = profile.descriptionFull ? (
-    <section className="px-4 pt-6" aria-label={t("storefront.aboutUs", "About us")}>
-      <h2 className="mb-2 text-lg font-bold text-ink">{t("storefront.aboutUs", "About us")}</h2>
+    <section className="px-4 pt-6" aria-label="About us">
+      <h2 className="mb-2 text-lg font-bold text-ink">About us</h2>
       <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
     </section>
   ) : null;
@@ -321,20 +314,17 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
       {!profile.digitalMenuEnabled ? (
         <div className="rounded-xl border border-line bg-surface p-5 text-center">
           <p className="text-base text-ink">
-            {t(
-              "storefront.noDigitalMenu",
-              "This shop takes orders by phone or WhatsApp. Please call or message us.",
-            )}
+            {"This shop takes orders by phone or WhatsApp. Please call or message us."}
           </p>
         </div>
       ) : menuQuery.isLoading ? (
-        <div role="status" aria-label={t("common.loading")}>
+        <div role="status" aria-label="Loading…">
           <MenuSkeleton />
         </div>
       ) : menuMissing || (menuQuery.isError && !menu) ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-line bg-surface p-5 text-center">
-            <p className="text-base text-ink">{t("storefront.menuNotReady")}</p>
+            <p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p>
           </div>
           <ContactButtons profile={profile} branch={branch} />
         </div>
@@ -348,9 +338,9 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("storefront.searchFood")}
+              placeholder="Search food…"
               className="ps-10"
-              aria-label={t("storefront.searchFood")}
+              aria-label="Search food…"
             />
           </div>
 
@@ -376,7 +366,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
 
           {filteredSections.length === 0 ? (
             <p className="py-8 text-center text-base text-muted">
-              {t("storefront.noFoodFound", "No food found. Try another word.")}
+              {"No food found. Try another word."}
             </p>
           ) : (
             filteredSections.map(({ section, idx }) => (
@@ -469,17 +459,6 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
                 ) : null}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={toggleLanguage}
-              className={cn(
-                "flex min-h-touch shrink-0 items-center gap-1 rounded-lg border px-3 text-sm font-semibold",
-                modern ? "border-white/60 text-white" : "border-strong text-ink",
-              )}
-            >
-              <Globe className="h-4 w-4" aria-hidden />
-              {lang === "ur" ? "English" : "اردو"}
-            </button>
           </div>
         </div>
       </header>
@@ -502,7 +481,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
         lines={cart.lines}
         onSetQty={cart.setQty}
         onRemove={cart.remove}
-        checkoutLabel={t("storefront.checkout")}
+        checkoutLabel="Place order"
         onCheckout={() => {
           setDrawerOpen(false);
           navigate(

@@ -23,8 +23,7 @@ export default {
       },
       fontFamily: {
         sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
-        urdu: ['"Noto Nastaliq Urdu"', '"Noto Sans Arabic"', "serif"],
-        "urdu-ui": ['"Noto Sans Arabic"', "Inter", "sans-serif"],
+        urdu: ['"Noto Nastaliq Urdu"', "serif"],
       },
       minHeight: { touch: "44px", touchlg: "48px" },
       minWidth: { touch: "44px" },

@@ -4,7 +4,6 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { VerifyEmailPage } from "./pages";
 import { verifyEmail } from "./api";
-import "@/lib/i18n";
 
 // Regression test for the single-use verification token: React StrictMode
 // (dev) invokes effects twice, and the second verify call fails because
