@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { formatDate, pkr } from "@/lib/format";
 import { listDues } from "./api";
+import { duesWhatsAppUrl } from "./dues";
 import { TableShell, num, pick, str, tdCls, thCls } from "./shared";
 
 /** Outstanding dues. When the backend supplies a WhatsApp share link, the
@@ -40,7 +41,7 @@ export default function DuesPage() {
           </thead>
           <tbody>
             {items.map((d, i) => {
-              const wa = pick(d, "whatsAppUrl", "whatsappUrl", "shareUrl", "waUrl");
+              const wa = duesWhatsAppUrl(d as Record<string, unknown>);
               return (
                 <tr key={`${str(pick(d, "tenantId", "invoiceId"))}-${i}`} className="border-b border-line/60 last:border-0">
                   <td className={`${tdCls} font-medium`}>{str(pick(d, "tenantName", "tenant", "name"))}</td>
@@ -50,7 +51,7 @@ export default function DuesPage() {
                   </td>
                   <td className={tdCls}>{str(pick(d, "daysOverdue", "overdueDays"))}</td>
                   <td className={tdCls}>
-                    {typeof wa === "string" && wa ? (
+                    {wa ? (
                       <Button
                         size="sm"
                         variant="accent"

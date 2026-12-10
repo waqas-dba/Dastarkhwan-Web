@@ -87,9 +87,14 @@ export default function DomainsPage() {
   return (
     <div>
       <PageHeader
-        title="Your own web address"
-        subtitle="Use your own address, like www.myrestaurant.pk, for your online shop. Your free /s/ address keeps working too."
+        title="Connect your own web address"
+        subtitle="Register an address you own, like www.myrestaurant.pk, and prove it is yours."
       />
+      <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        Please read: pointing your own address at your shop is not live yet. You can register and prove your address
+        now, and choose it as your main address, but customers cannot open your shop at it yet — they keep using
+        your free /s/ address, which keeps working. We will tell you when your own address starts opening your shop.
+      </p>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
@@ -109,7 +114,7 @@ export default function DomainsPage() {
           {
             icon: SearchCheck,
             title: "3. Press Check now",
-            body: "We look for the line. When we find it, your address is ready.",
+            body: "We look for the line. When we find it, your address is proved as yours.",
           },
         ].map(({ icon: Icon, title, body }) => (
           <li key={title} className="rounded-xl border border-line bg-surface p-4">
@@ -170,7 +175,7 @@ export default function DomainsPage() {
                 void run(async () => {
                   await domainsApi.verifyDomain(d.id);
                   setCheckedId(d.id);
-                }, "Checked. If your address is not ready yet, the proof line may need a little more time.")
+                }, "Checked. If your address is not proved yet, the proof line may need a little more time.")
               }
               onPrimary={() => setConfirm({ kind: "primary", domain: d })}
               onDelete={() => setConfirm({ kind: "delete", domain: d })}
@@ -181,18 +186,22 @@ export default function DomainsPage() {
 
       <ConfirmDialog
         open={confirm?.kind === "primary"}
-        title="Make this your main address?"
+        title="Choose this as your main address?"
         body={
           confirm?.kind === "primary"
-            ? `Customers who open ${confirm.domain.host} will reach your shop, and this becomes the address we show for your shop. Your other addresses and your free /s/ address keep working.`
+            ? `${confirm.domain.host} becomes the main address you have chosen for your shop. Pointing it at your shop is not live yet, so customers still reach your shop at your free /s/ address, which keeps working.`
             : ""
         }
-        confirmLabel="Yes, make it main"
+        confirmLabel="Yes, choose it"
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           const d = confirm?.kind === "primary" ? confirm.domain : null;
           setConfirm(null);
-          if (d) void run(() => domainsApi.setPrimaryDomain(d.id), "Done — this is now your main address.");
+          if (d)
+            void run(
+              () => domainsApi.setPrimaryDomain(d.id),
+              "Done — this is now your chosen main address. Your /s/ address keeps working.",
+            );
         }}
       />
       <ConfirmDialog
@@ -200,7 +209,7 @@ export default function DomainsPage() {
         title="Remove this address?"
         body={
           confirm?.kind === "delete"
-            ? `Your shop will stop opening at ${confirm.domain.host}. Customers using that address will see an error page. Your free /s/ address keeps working, and you can add this address again later.`
+            ? `${confirm.domain.host} will be removed from your shop. Your free /s/ address keeps working, and you can add this address again later.`
             : ""
         }
         confirmLabel="Yes, remove it"
@@ -244,7 +253,7 @@ function DomainCard({
         <span className="flex flex-wrap items-center gap-2">
           {d.isPrimary ? (
             <Badge tone="brand">
-              <Star className="h-3.5 w-3.5" aria-hidden /> Main address
+              <Star className="h-3.5 w-3.5" aria-hidden /> Chosen main address
             </Badge>
           ) : null}
           <DomainStatusBadge status={d.status} />
@@ -284,7 +293,7 @@ function DomainCard({
           ) : null}
           {(view.key === "ready" || view.key === "live") && !d.isPrimary ? (
             <Button variant="outline" disabled={busy} onClick={onPrimary}>
-              <Star className="h-5 w-5" aria-hidden /> Make main address
+              <Star className="h-5 w-5" aria-hidden /> Choose as main address
             </Button>
           ) : null}
           <Button variant="ghost" disabled={busy} onClick={onDelete}>

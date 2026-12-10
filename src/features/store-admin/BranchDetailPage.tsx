@@ -261,6 +261,17 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
     }
   }, [hours.data]);
   if (hours.isLoading) return <SkeletonPage />;
+  // Never open a blank editor on a failed read: Save full-replaces the week,
+  // so editing from blank would wipe the branch's real hours.
+  if (hours.isError)
+    return (
+      <section className="rounded-xl border border-line bg-surface p-5">
+        <ErrorState
+          message={`Your opening hours could not be loaded, so they are not shown for editing. ${problemMessage(hours.error)}`}
+          onRetry={() => void hours.refetch()}
+        />
+      </section>
+    );
   const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) =>
     setDays((ds) => ds.map((d, i) => (i === dayIdx ? { ...d, intervals: d.intervals.map((iv, j) => (j === ivIdx ? { ...iv, [key]: value } : iv)) } : d)));
   return (
@@ -365,7 +376,12 @@ function ChannelsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
   return (
     <section className="rounded-xl border border-line bg-surface p-5">
       <p className="mb-3 text-sm text-muted">
-        Choose how customers can order from this branch. If a way of ordering is not in your plan, the shop will tell you when you try to turn it on.
+        Choose how customers can order from this branch. If a way of ordering is not in your plan, it cannot be
+        turned on — you can see what your plan includes, and change plan, under{" "}
+        <Link className="font-semibold text-brand" to="/app/subscription">
+          Plan &amp; bills
+        </Link>
+        .
       </p>
       <Switch checked={ch.takeaway} onChange={(v) => setCh((c) => ({ ...c, takeaway: v }))} label="Takeaway — customers order and collect" />
       <Switch checked={ch.delivery} onChange={(v) => setCh((c) => ({ ...c, delivery: v }))} label="Delivery — you deliver to the customer" />

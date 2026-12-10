@@ -1,10 +1,13 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
 import { formatDate, pkr } from "@/lib/format";
-import { storeApi } from "@/features/store-admin/api";
+import { usePermissions } from "@/lib/auth/useSession";
+import { downloadCsv, storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "@/features/orders/api";
 
 const Charts = lazy(() => import("./ReportCharts"));
@@ -27,6 +30,8 @@ interface DailyRow {
 }
 
 export default function ReportsPage() {
+  const { can } = usePermissions();
+  const [downloadErr, setDownloadErr] = useState<string | null>(null);
   const [preset, setPreset] = useState("week");
   const [branchId, setBranchId] = useState("");
   const { from, to } = useMemo(() => rangeFor(preset), [preset]);
@@ -77,7 +82,32 @@ export default function ReportsPage() {
 
   return (
     <div>
-      <PageHeader title="Reports" subtitle="How your shop is doing. All numbers come from your real orders." />
+      <PageHeader
+        title="Reports"
+        subtitle="How your shop is doing. All numbers come from your real orders."
+        action={
+          can("orders.view") ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDownloadErr(null);
+                const params = new URLSearchParams({ fromUtc: from, toUtc: to });
+                if (branch) params.set("branchId", branch);
+                void downloadCsv(`/orders/export.csv?${params.toString()}`, "dastarkhwan-orders.csv").catch(
+                  (e: unknown) => setDownloadErr(problemMessage(e)),
+                );
+              }}
+            >
+              <Download className="h-5 w-5" aria-hidden /> Download orders (CSV)
+            </Button>
+          ) : undefined
+        }
+      />
+      {downloadErr ? <div className="mb-4"><ErrorState message={downloadErr} /></div> : null}
+      <p className="mb-4 text-sm text-muted">
+        The download holds the orders in the time period and branch chosen below, as a spreadsheet file for Excel or
+        Google Sheets.
+      </p>
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-44">
           <Field label="Time period" htmlFor="preset">

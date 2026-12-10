@@ -1,5 +1,8 @@
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
+import type { Entitlement } from "./entitlements";
+
+export type { Entitlement };
 
 export interface PlanDto {
   id: string;
@@ -12,6 +15,10 @@ export interface PlanDto {
   trialDays?: number | null;
   gracePeriodDays?: number | null;
   recommended?: boolean;
+  /** The plan's published-version entitlements — the public plans endpoint
+   *  (GET /subscription/plans) includes them, so pricing can show exactly
+   *  what each plan includes without hard-coding features. */
+  entitlements?: Entitlement[];
   [key: string]: unknown;
 }
 export interface CurrentSubscription {
@@ -29,7 +36,7 @@ export interface CurrentSubscription {
   graceEndsAtUtc?: string | null;
   graceExtensionDays: number;
   cancelAtUtc?: string | null;
-  entitlements?: { featureKey: string; booleanValue?: boolean | null; numericValue?: number | null; unlimited?: boolean }[];
+  entitlements?: Entitlement[];
   [key: string]: unknown;
 }
 export interface InvoiceDto {

@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bike, ClipboardList, MessageCircle, QrCode, Store, UtensilsCrossed } from "lucide-react";
+import { Bike, CheckCircle2, ClipboardList, MessageCircle, QrCode, Store, UtensilsCrossed, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { pkr } from "@/lib/format";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
+import { entitlementView } from "@/features/subscription/entitlements";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 
 export function HomePage() {
@@ -52,11 +53,11 @@ export function HomePage() {
 
 export function FeaturesPage() {
   const features = [
-    { icon: UtensilsCrossed, title: "Your own online menu", body: "Add your food with prices and photos. Change anything any time — the menu updates at once." },
-    { icon: ClipboardList, title: "Orders in one place", body: "Website, table QR and counter orders together. A sound and a red badge tell you when a new order comes." },
+    { icon: UtensilsCrossed, title: "Your own online menu", body: "Add your food with prices and photos. Change anything any time — press Publish and customers see the new menu." },
+    { icon: ClipboardList, title: "Orders in one place", body: "Website, table QR and counter orders together. A red badge on your screen tells you when a new order comes." },
     { icon: QrCode, title: "Table QR codes", body: "One QR code per table. Guests order from their seat; the bill collects everything they ordered." },
     { icon: Bike, title: "Delivery with your fee and area", body: "Choose your delivery charge and how far you go. Assign orders to your riders." },
-    { icon: Store, title: "More than one branch", body: "Run all your branches from one account, each with its own hours, menu prices and delivery area." },
+    { icon: Store, title: "More than one branch", body: "Run all your branches from one account. One shared menu for every branch — and a branch can have its own price for an item, or not sell it, when you need that. Each branch has its own hours and delivery area." },
     { icon: MessageCircle, title: "Simple for everyone", body: "Big buttons and plain words. If you can use WhatsApp, you can use Dastarkhwan." },
   ];
   return (
@@ -80,7 +81,7 @@ export function HowItWorksPage() {
     { n: 1, title: "Create your free account", body: "Your name, email and mobile number. It takes two minutes." },
     { n: 2, title: "Add your restaurant and menu", body: "We guide you step by step. Add your first food item and your menu is live." },
     { n: 3, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
-    { n: 4, title: "Take orders", body: "New orders appear on your phone with a sound. Accept, cook, hand over — done." },
+    { n: 4, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
   ];
   return (
     <div>
@@ -119,6 +120,29 @@ function PlanCard({ plan }: { plan: PlanDto }) {
         <Skeleton className="mb-3 h-8 w-32" />
       )}
       {plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days</p> : null}
+      {(plan.entitlements ?? []).length > 0 ? (
+        <ul className="mb-4 space-y-1.5 text-sm">
+          {(plan.entitlements ?? []).map((e) => {
+            const view = entitlementView(e);
+            const included = view.state === "included" || view.state === "unlimited" || view.state === "limit";
+            return (
+              <li key={e.featureKey} className="flex items-start gap-2">
+                {included ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+                ) : (
+                  <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden />
+                )}
+                <span className={included ? "text-ink" : "text-muted"}>
+                  {view.label}
+                  {view.state === "limit" || view.state === "unlimited" ? `: ${view.text.toLowerCase()}` : ""}
+                  {view.state === "not-included" ? " — not included" : ""}
+                  {view.state === "unset" ? " — not set up yet" : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       <Link to="/register" className="mt-auto">
         <Button className="w-full">Start free trial</Button>
       </Link>
@@ -126,8 +150,10 @@ function PlanCard({ plan }: { plan: PlanDto }) {
   );
 }
 
-/** Prices come from the live plans API (GET /subscription/plans) — never
- *  hard-coded, so the page can never disagree with what tenants are charged. */
+/** Prices AND per-plan features come from the live plans API
+ *  (GET /subscription/plans carries each plan's entitlements) — never
+ *  hard-coded, so the page can never disagree with what tenants are charged
+ *  or what their plan actually includes. */
 export function PricingPage() {
   const plans = useQuery({ queryKey: ["public", "plans"], queryFn: subscriptionApi.plans });
   return (
@@ -155,7 +181,7 @@ export function FaqPage() {
     ["Do customers need an app?", "No. They open your link or scan a QR code in their phone's browser."],
     ["Do you take a percentage of my sales?", "Never. You pay one monthly price only."],
     ["How do I pay?", "Bank transfer, JazzCash or Easypaisa from your account page — or cash by arrangement."],
-    ["What if I have more than one branch?", "You can run many branches from one account. Each branch has its own hours and delivery area."],
+    ["What if I have more than one branch?", "You can run many branches from one account, with one shared menu. A branch can have its own price for an item, and each branch has its own hours and delivery area. How many branches you can add depends on your plan — see the prices above."],
     ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
     ["What happens when my free trial ends?", "Your shop pauses until you choose a plan. Your menu and data stay safe."],
   ];

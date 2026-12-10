@@ -6,9 +6,11 @@ describe("domainStatusView", () => {
     expect(domainStatusView("Pending").key).toBe("waiting");
     expect(domainStatusView("pending_verification").key).toBe("waiting");
     expect(domainStatusView("Verified").key).toBe("ready");
-    expect(domainStatusView("ready").label).toBe("Ready");
+    expect(domainStatusView("ready").label).toBe("Proved");
     expect(domainStatusView("Active").key).toBe("live");
-    expect(domainStatusView("LIVE").label).toBe("Live");
+    // Never "Live": a proved/chosen domain does not serve the shop yet.
+    expect(domainStatusView("LIVE").label).toBe("Chosen as main");
+    expect(domainStatusView("Active").hint).toContain("not live yet");
   });
 
   it("unknown or missing statuses fall back to Waiting, failures to Not working", () => {

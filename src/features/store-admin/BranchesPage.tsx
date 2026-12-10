@@ -48,7 +48,19 @@ export default function BranchesPage() {
       />
       {data.isOverLimit ? (
         <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
-          Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but you cannot add more until you upgrade.
+          Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
+          you cannot add more until you upgrade.{" "}
+          <Link className="font-semibold underline" to="/app/subscription">
+            See plans
+          </Link>
+        </div>
+      ) : !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
+        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          You have used all {data.branchLimit} branch{data.branchLimit === 1 ? "" : "es"} in your plan. To add
+          another branch, move to a bigger plan.{" "}
+          <Link className="font-semibold underline" to="/app/subscription">
+            See plans
+          </Link>
         </div>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}

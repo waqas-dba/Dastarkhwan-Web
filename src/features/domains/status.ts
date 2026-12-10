@@ -2,6 +2,10 @@
  * Custom-domain status + host helpers (Phase 8). Pure and shared by the
  * tenant settings page and the platform oversight page. Statuses are always
  * shown as icon + words — never colour alone.
+ *
+ * Honesty rule: registering + proving a domain does NOT make it serve the
+ * shop (no DNS pointing step, no host routing yet). Status words must say
+ * "proved / chosen", never "live" — customers reach the shop at /s/{slug}.
  */
 
 export type DomainStatusKey = "waiting" | "ready" | "live" | "problem";
@@ -20,13 +24,13 @@ const VIEWS: Record<DomainStatusKey, DomainStatusView> = {
   },
   ready: {
     key: "ready",
-    label: "Ready",
-    hint: "Your address is proved and ready. Make it your main address when you are ready.",
+    label: "Proved",
+    hint: "We found the proof line — this address is yours. Pointing it at your shop is not live yet, so customers still use your /s/ address for now.",
   },
   live: {
     key: "live",
-    label: "Live",
-    hint: "Customers can open your shop at this address now.",
+    label: "Chosen as main",
+    hint: "You chose this as your main address. Pointing it at your shop is not live yet — customers still reach your shop at your /s/ address, which keeps working.",
   },
   problem: {
     key: "problem",

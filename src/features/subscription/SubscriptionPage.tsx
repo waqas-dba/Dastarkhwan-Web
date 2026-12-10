@@ -11,33 +11,27 @@ import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { subscriptionApi } from "./api";
+import { entitlementView, type Entitlement } from "./entitlements";
 
 const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
 const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired"] as const;
-const FEATURE_LABELS: Record<string, string> = {
-  "store.max_branches": "Branches",
-  "ordering.dine_in": "Dine-in ordering",
-  "ordering.takeaway": "Takeaway ordering",
-  "ordering.whatsapp": "WhatsApp ordering",
-  "ordering.delivery": "Delivery ordering",
-  "store.digital_menu": "Online menu for customers",
-};
 
-function EntitlementState({ e }: { e: { featureKey: string; booleanValue?: boolean | null; numericValue?: number | null; unlimited?: boolean } }) {
-  let state: React.ReactNode;
-  if (e.unlimited) state = <Badge tone="success">Unlimited</Badge>;
-  else if (e.booleanValue != null)
-    state = e.booleanValue ? (
-      <Badge tone="success"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Included</Badge>
+function EntitlementState({ e }: { e: Entitlement }) {
+  const view = entitlementView(e);
+  const state =
+    view.state === "unlimited" || view.state === "included" ? (
+      <Badge tone="success"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {view.text}</Badge>
+    ) : view.state === "not-included" ? (
+      <Badge tone="neutral"><XCircle className="h-3.5 w-3.5" aria-hidden /> {view.text}</Badge>
+    ) : view.state === "limit" ? (
+      <Badge tone="info">{view.text}</Badge>
     ) : (
-      <Badge tone="neutral"><XCircle className="h-3.5 w-3.5" aria-hidden /> Not included</Badge>
+      <Badge tone="warning">{view.text}</Badge>
     );
-  else if (e.numericValue != null) state = <Badge tone="info">Up to {e.numericValue}</Badge>;
-  else state = <Badge tone="warning">Not set up yet</Badge>;
   return (
     <li className="flex items-center justify-between gap-2 py-1.5">
-      <span>{FEATURE_LABELS[e.featureKey] ?? e.featureKey}</span>
+      <span>{view.label}</span>
       {state}
     </li>
   );

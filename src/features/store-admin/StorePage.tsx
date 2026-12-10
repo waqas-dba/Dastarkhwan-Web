@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Store as StoreIcon } from "lucide-react";
+import { Check, Copy, ExternalLink, MessageCircle, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/input";
@@ -14,6 +14,8 @@ import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "./api";
+import { BusinessSettings } from "./BusinessSettings";
+import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
@@ -39,6 +41,8 @@ export default function StorePage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"suspend" | "close" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   useEffect(() => {
     if (store.data) {
@@ -109,7 +113,11 @@ export default function StorePage() {
         <Field label="Shop name" htmlFor="name">
           <Input id="name" value={form.name ?? ""} onChange={set("name")} disabled={!canManage} />
         </Field>
-        <Field label="Kind of business" htmlFor="businessType" optional>
+        <Field
+          label="Kind of business"
+          htmlFor="businessType"
+          helper="Needed before your shop can open for orders."
+        >
           <Select id="businessType" value={businessType} onChange={(e) => setBusinessType(e.target.value)} disabled={!canManage}>
             <option value="">Choose…</option>
             {BUSINESS_TYPES.map((b) => (
@@ -143,7 +151,14 @@ export default function StorePage() {
         {canManage ? (
           <Button
             className="mt-3"
-            onClick={() =>
+            onClick={() => {
+              // Validate first: the backend will not open a shop with no
+              // business type, and will not let an open shop clear it.
+              if (!businessType) {
+                setMsg(null);
+                setErr("Please choose the kind of business above — your shop cannot open for orders without it.");
+                return;
+              }
               void run(
                 () =>
                   storeApi.updateProfile({
@@ -160,8 +175,8 @@ export default function StorePage() {
                     businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
                   }),
                 "Shop details saved.",
-              )
-            }
+              );
+            }}
           >
             Save shop details
           </Button>
@@ -240,11 +255,55 @@ export default function StorePage() {
         ) : null}
       </section>
 
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Online menu address">
-        <h2 className="mb-2 text-lg font-semibold">Your restaurant&apos;s online menu address</h2>
+      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your shop's web address">
+        <h2 className="mb-2 text-lg font-semibold">Your shop&apos;s web address</h2>
+        <p className="mb-3 text-sm text-muted">
+          Your shop has one web address. This is the address you print on tables and share with customers:
+        </p>
+        <p className="mb-3 break-all rounded-lg bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
+          <bdi>{shopUrl(window.location.origin, s.slug)}</bdi>
+        </p>
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() =>
+              void navigator.clipboard
+                .writeText(shopUrl(window.location.origin, s.slug))
+                .then(() => {
+                  setCopied(true);
+                  setCopyFailed(false);
+                  window.setTimeout(() => setCopied(false), 2000);
+                })
+                .catch(() => setCopyFailed(true))
+            }
+          >
+            {copied ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden /> Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" aria-hidden /> Copy address
+              </>
+            )}
+          </Button>
+          <a href={whatsAppShareUrl(window.location.origin, s.slug, s.name)} target="_blank" rel="noreferrer">
+            <Button variant="outline">
+              <MessageCircle className="h-4 w-4" aria-hidden /> Share on WhatsApp
+            </Button>
+          </a>
+          <a href={shopPath(s.slug)} target="_blank" rel="noreferrer">
+            <Button variant="outline">
+              <ExternalLink className="h-4 w-4" aria-hidden /> Open my shop page
+            </Button>
+          </a>
+        </div>
+        {copyFailed ? (
+          <p className="mb-3 text-sm text-warning">Copying did not work on this device — please copy the address by hand.</p>
+        ) : null}
         <p className="mb-4 text-sm text-muted">
-          This is the address you print on tables and share with customers: <bdi className="font-semibold text-ink">/s/{s.slug}</bdi>.
-          If you change it, the old address keeps working — printed links never break.
+          You can change the last part of the address below. If you change it, your old address keeps working too —
+          printed links and QR codes never break, and nobody else can take your old address.
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[220px] flex-1">
@@ -262,8 +321,14 @@ export default function StorePage() {
           <Link className="font-semibold text-brand" to="/app/branches">
             Go to branches to print QR codes
           </Link>
+          {" · "}
+          <Link className="font-semibold text-brand" to="/app/store/domains">
+            Connect your own web address
+          </Link>
         </p>
       </section>
+
+      <BusinessSettings />
 
       {canManage ? (
         <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Shop status">
@@ -271,7 +336,18 @@ export default function StorePage() {
           <p className="mb-4 text-sm text-muted">Closing the shop is final. Pausing hides your shop from customers until you start it again.</p>
           <div className="flex flex-wrap gap-2">
             {statusName !== "Active" && statusName !== "Closed" ? (
-              <Button onClick={() => void run(() => storeApi.lifecycle("activate"), "Your shop is now open for customers.")}>Start shop</Button>
+              <Button
+                onClick={() => {
+                  if (!businessType) {
+                    setMsg(null);
+                    setErr("Choose the kind of business in Shop details above first — your shop cannot open for orders without it.");
+                    return;
+                  }
+                  void run(() => storeApi.lifecycle("activate"), "Your shop is now open for customers.");
+                }}
+              >
+                Start shop
+              </Button>
             ) : null}
             {statusName === "Suspended" ? (
               <Button onClick={() => void run(() => storeApi.lifecycle("reactivate"), "Your shop is open again.")}>Re-open shop</Button>

@@ -157,7 +157,9 @@ export const storeApi = {
   setMain: (id: string) => apiRequest<BranchDto>(`${base}/branches/${id}/set-main`, { method: "POST", body: {} }),
   branchLifecycle: (id: string, action: "activate" | "suspend" | "reactivate" | "close") =>
     apiRequest<BranchDto>(`${base}/branches/${id}/${action}`, { method: "POST", body: {} }),
-  getHours: (id: string) => apiRequest<BranchHours>(`${base}/branches/${id}/hours`).catch(() => null),
+  /** GET hours exists on the backend — errors must surface. Swallowing them
+   *  opened the editor blank and one Save full-replaced (wiped) real hours. */
+  getHours: (id: string) => apiRequest<BranchHours>(`${base}/branches/${id}/hours`),
   updateHours: (id: string, days: DayHours[]) =>
     apiRequest(`${base}/branches/${id}/hours`, { method: "PUT", body: { days } }),
   addSpecialDate: (id: string, body: Record<string, unknown>) =>
@@ -248,3 +250,78 @@ export async function downloadQrPng(kind: "store" | "branch", branchId?: string)
 }
 
 export type { Page };
+
+/** Store/catalog audit rows (StoreAuditDto / CatalogAuditDto — same shape). */
+export interface AuditEntry {
+  id: string;
+  operation: string;
+  entityType: string;
+  entityId: string;
+  actorId?: string | null;
+  reason?: string | null;
+  occurredAtUtc: string;
+}
+
+export const auditApi = {
+  /** GET /store/audit (store.view) */
+  storeAudit: (): Promise<Page<AuditEntry>> =>
+    apiRequest(`${base}/audit?page=1&pageSize=50`).then(toPage<AuditEntry>),
+  /** GET /catalog/audit (catalog.view) */
+  catalogAudit: (): Promise<Page<AuditEntry>> =>
+    apiRequest(`/catalog/audit?page=1&pageSize=50`).then(toPage<AuditEntry>),
+};
+
+/** Tenant (business) profile + settings. TenantDto { id, name, status, … };
+ *  update is PUT /tenants/{id} { name } (tenants.update). Settings are
+ *  key/value rows under /tenants/{id}/settings (tenants.settings.read/update). */
+export interface TenantProfile {
+  id: string;
+  name: string;
+  status?: string;
+  createdAt?: string;
+}
+export interface TenantSetting {
+  key: string;
+  value: string;
+  updatedAt?: string;
+}
+
+export const tenantApi = {
+  getTenant: (tenantId: string) => apiRequest<TenantProfile>(`/tenants/${tenantId}`),
+  updateTenant: (tenantId: string, name: string) =>
+    apiRequest<TenantProfile>(`/tenants/${tenantId}`, { method: "PUT", body: { name } }),
+  listSettings: async (tenantId: string): Promise<TenantSetting[]> => {
+    const raw = await apiRequest<unknown>(`/tenants/${tenantId}/settings`);
+    if (Array.isArray(raw)) return raw as TenantSetting[];
+    return toPage<TenantSetting>((raw ?? {}) as Record<string, unknown>).items;
+  },
+  setSetting: (tenantId: string, key: string, value: string) =>
+    apiRequest<TenantSetting>(`/tenants/${tenantId}/settings/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      body: { value },
+    }),
+  deleteSetting: (tenantId: string, key: string) =>
+    apiRequest(`/tenants/${tenantId}/settings/${encodeURIComponent(key)}`, { method: "DELETE" }),
+};
+
+/** Authenticated CSV download (GET /catalog/export.csv needs catalog.manage;
+ *  GET /orders/export.csv needs orders.view). Same fetch-blob pattern as the
+ *  QR PNG download — a plain link could not carry the bearer token. */
+export async function downloadCsv(path: string, filename: string): Promise<void> {
+  const token = getTenantSession()?.accessToken;
+  const res = await fetch(`${env.apiBaseUrl}${path}`, {
+    headers: {
+      "X-Requested-With": "DastarkhwanWeb",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("The download did not work. Please try again.");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

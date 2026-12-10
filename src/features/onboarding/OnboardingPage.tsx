@@ -275,8 +275,20 @@ export default function OnboardingPage() {
               placeholder="e.g. Ahmed's Kitchen"
             />
           </Field>
-          <Field label="Kind of business" htmlFor="obType" optional>
-            <Select id="obType" value={businessType} onChange={(e) => setBusinessType(e.target.value)}>
+          <Field
+            label="Kind of business"
+            htmlFor="obType"
+            helper="Needed before your shop can open for orders."
+            error={errors.obType}
+          >
+            <Select
+              id="obType"
+              value={businessType}
+              onChange={(e) => {
+                setBusinessType(e.target.value);
+                clearError("obType");
+              }}
+            >
               <option value="">Choose…</option>
               {BUSINESS_TYPES.map((b) => (
                 <option key={b} value={b}>{BUSINESS_LABELS[b]}</option>
@@ -308,6 +320,10 @@ export default function OnboardingPage() {
                 const wantedSlug = slugify(slug || name);
                 const errs: Record<string, string> = {};
                 if (!name) errs.obStore = "Please write your restaurant's name.";
+                // The backend refuses to open (activate) a shop with no
+                // business type, so it is required HERE, at its own step —
+                // not discovered later as a mystery failure.
+                if (!businessType) errs.obType = "Please choose the kind of business. Your shop cannot open for orders without it.";
                 if (wantedSlug.length < 3) {
                   errs.obSlug = "Your menu address needs at least 3 letters or numbers.";
                 }

@@ -106,9 +106,9 @@ export interface DueDto {
   currency?: string;
   dueAtUtc?: string;
   daysOverdue?: number;
-  /** Backend-provided wa.me share link when available — the admin presses send personally. */
-  whatsAppUrl?: string;
-  shareUrl?: string;
+  /** Backend-provided wa.me link to the owner's mobile (DuePaymentDto.
+   *  OwnerWhatsAppUrl) — the admin presses send personally. */
+  ownerWhatsAppUrl?: string | null;
   [key: string]: unknown;
 }
 
