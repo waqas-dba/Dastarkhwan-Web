@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { pkr } from "@/lib/format";
+import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_STOREFRONT_CONFIG,
@@ -175,6 +176,20 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     queryFn: () => getProfile(slug),
   });
   const profile = profileQuery.data;
+
+  /* Tab title + share meta follow the loaded store (D-144; crawlers get
+   * the server-injected equivalent). */
+  useEffect(() => {
+    if (!profile) return;
+    return applyShareMeta({
+      title: `${profile.name} — order online`,
+      description:
+        profile.descriptionShort?.trim() ||
+        profile.descriptionFull?.trim() ||
+        `See the menu and order from ${profile.name}.`,
+      imageUrl: profile.coverUrl || profile.logoUrl,
+    });
+  }, [profile]);
 
   const branch = useMemo<PublicBranch | undefined>(() => {
     if (!profile) return undefined;
