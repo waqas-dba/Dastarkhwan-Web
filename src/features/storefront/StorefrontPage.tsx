@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Clock, Globe, MapPin, MessageCircle, Phone, Search } from "lucide-react";
-import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
+import { Badge, Skeleton } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
@@ -38,6 +38,101 @@ function formatTime(raw: string | null | undefined): string {
 function branchLabel(branch: PublicBranch): string {
   const parts = [branch.address?.locality, branch.address?.city].filter(Boolean);
   return parts.length > 0 ? `${branch.name} · ${parts.join(", ")}` : branch.name;
+}
+
+/* ---- Loading skeletons -------------------------------------------------
+ * These reserve the SAME space as the real storefront layout, block for
+ * block, so arriving data causes ~zero layout shift (the completion
+ * program's Lighthouse run measured CLS 0.579 desktop / 0.17 mobile from
+ * the old generic placeholders, which reserved a fraction of the real
+ * height). Dimensions are mirrored from the real components:
+ * header logo h-16 (64px) + text-2xl title (32px line), hours Badge (24px),
+ * contact Buttons min-h-touch (44px), search Input min-h-touch (44px),
+ * category chips min-h-touch (44px) inside the sticky row's py-2,
+ * section headings text-lg (28px line) with mb-3, and ItemCard rows
+ * (p-3, h-24 image, name/description lines, 44px price/Add row). */
+
+function ItemCardSkeleton() {
+  return (
+    <div aria-hidden className="flex gap-3 rounded-xl border border-line bg-surface p-3">
+      <Skeleton className="h-24 w-24 shrink-0 rounded-lg" />
+      <div className="min-w-0 flex-1">
+        <Skeleton className="h-6 w-3/5" />
+        <Skeleton className="mt-1 h-5 w-full" />
+        <Skeleton className="mt-1 h-5 w-4/5" />
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Skeleton className="h-6 w-20" />
+          <Skeleton className="h-11 w-24 rounded-lg" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MenuSkeleton() {
+  return (
+    <div aria-hidden>
+      {/* Search — real Input is min-h-touch (44px) */}
+      <Skeleton className="h-11 w-full rounded-lg" />
+      {/* Category chips — real sticky row: mt-3, py-2, chips min-h-touch */}
+      <div className="-mx-4 mt-3 flex gap-2 px-4 py-2">
+        <Skeleton className="h-11 w-24 shrink-0 rounded-full" />
+        <Skeleton className="h-11 w-28 shrink-0 rounded-full" />
+        <Skeleton className="h-11 w-20 shrink-0 rounded-full" />
+        <Skeleton className="h-11 w-24 shrink-0 rounded-full" />
+      </div>
+      {/* Two menu sections at real spacing: pt-5, heading h-7 + mb-3,
+          item rows space-y-3 — enough to fill the first viewport on
+          desktop as well as mobile. */}
+      {[0, 1].map((section) => (
+        <div key={section} className="pt-5">
+          <Skeleton className="mb-3 h-7 w-40" />
+          <div className="space-y-3">
+            {[0, 1, 2].map((item) => (
+              <ItemCardSkeleton key={item} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Whole-page placeholder while the profile loads: mirrors the real page
+ *  shell (max-w-3xl, header, hours, contact, menu) instead of the generic
+ *  SkeletonPage, whose four short blocks under-reserved the real height. */
+function StorefrontSkeleton() {
+  return (
+    <main className="mx-auto max-w-3xl pb-28" role="status" aria-label="Loading">
+      <div className="px-4 pt-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-16 w-16 shrink-0 rounded-xl" />
+            <div>
+              <Skeleton className="h-8 w-44" />
+              <Skeleton className="mt-1 h-5 w-28" />
+            </div>
+          </div>
+          <Skeleton className="h-11 w-20 shrink-0 rounded-lg" />
+        </div>
+      </div>
+      {/* Hours row — real block: mt-3 Badge (24px) */}
+      <div className="px-4">
+        <Skeleton className="mt-3 h-6 w-44 rounded-full" />
+      </div>
+      {/* Contact — real block: address line mt-2, buttons mt-4 at 44px */}
+      <div className="px-4">
+        <Skeleton className="mt-2 h-5 w-40" />
+        <div className="mt-4 flex gap-2">
+          <Skeleton className="h-11 flex-1 rounded-lg" />
+          <Skeleton className="h-11 flex-1 rounded-lg" />
+        </div>
+      </div>
+      <section className="px-4 pt-6">
+        <MenuSkeleton />
+      </section>
+    </main>
+  );
 }
 
 function ContactButtons({ profile, branch }: { profile: StoreProfile; branch?: PublicBranch }) {
@@ -119,7 +214,7 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
   const lang: AppLanguage = i18n.language === "ur" ? "ur" : "en";
   const toggleLanguage = () => applyLanguage(lang === "ur" ? "en" : "ur");
 
-  if (profileQuery.isLoading) return <SkeletonPage />;
+  if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
     return (
       <main className="mx-auto max-w-3xl p-4">
@@ -233,10 +328,8 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
           </p>
         </div>
       ) : menuQuery.isLoading ? (
-        <div className="space-y-4" role="status" aria-label={t("common.loading")}>
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
+        <div role="status" aria-label={t("common.loading")}>
+          <MenuSkeleton />
         </div>
       ) : menuMissing || (menuQuery.isError && !menu) ? (
         <div className="space-y-4">
