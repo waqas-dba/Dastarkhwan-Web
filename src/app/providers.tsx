@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { refreshTenantSession } from "@/lib/api/client";
 import { getTenantSession } from "@/lib/auth/session";
+import { ThemeProvider } from "@/lib/theme/theme";
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
@@ -32,12 +33,18 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
   if (!booted) {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
-        <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
-      </div>
+      <ThemeProvider>
+        <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+          <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+        </div>
+      </ThemeProvider>
     );
   }
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <ThemeProvider>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </ThemeProvider>
+  );
 }
 
 /** Switching tenant or signing out must clear ALL cached server state so no

@@ -41,7 +41,7 @@ export default function KitchenPage() {
   };
 
   return (
-    <div className="-m-4 min-h-screen bg-brand-deep p-4 text-white sm:-m-6 sm:p-6">
+    <div className="-m-4 min-h-screen bg-brand-fixed p-4 text-white sm:-m-6 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
@@ -50,7 +50,7 @@ export default function KitchenPage() {
           aria-label="Branch"
           value={activeBranch}
           onChange={(e) => setBranchId(e.target.value)}
-          className="max-w-[240px] border-white/40 bg-brand-deep text-white"
+          className="max-w-[240px] border-white/40 bg-brand-fixed text-white"
         >
           {(branches.data?.items ?? []).map((b) => (
             <option key={b.id} value={b.id}>{b.name}</option>

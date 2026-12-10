@@ -10,6 +10,7 @@ import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { changePassword, logout, requestAccountDeletion, switchTenant } from "@/features/auth/api";
 import { PasswordInput } from "@/features/auth/pages";
 import { storeApi } from "@/features/store-admin/api";
+import { AppearanceSection } from "./AppearanceSection";
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -82,6 +83,8 @@ export default function SettingsPage() {
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
       </section>
+
+      <AppearanceSection />
 
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Password">
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">

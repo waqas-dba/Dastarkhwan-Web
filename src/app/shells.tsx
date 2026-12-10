@@ -1,30 +1,15 @@
 import { useEffect, useRef } from "react";
-import { Link, NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Bell,
-  BookOpen,
-  ClipboardList,
-  CreditCard,
-  Globe,
-  Home,
-  LayoutGrid,
-  LogOut,
-  Menu as MenuIcon,
-  Palette,
-  Plus,
-  Settings as SettingsIcon,
-  Store as StoreIcon,
-  TrendingUp,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { Bell, LogOut, Store as StoreIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId, getTenantSession } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
 import { SkeletonPage } from "@/components/ui/misc";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
+import { meetsRequirement, mobileNav, routeRequirement, visibleNav } from "./nav";
 
 /** Marketing/public shell — header and footer. */
 export function PublicShell() {
@@ -43,10 +28,11 @@ export function PublicShell() {
             <Link to="/contact" className="hover:text-brand">Contact</Link>
           </nav>
           <div className="flex items-center gap-2">
+            <ThemeToggle />
             <Link to="/login" className="rounded-lg px-3 py-2 font-semibold text-brand">
               Sign in
             </Link>
-            <Link to="/register" className="rounded-lg bg-brand px-4 py-2 font-semibold text-white">
+            <Link to="/register" className="rounded-lg bg-brand px-4 py-2 font-semibold text-on-brand">
               Start free
             </Link>
           </div>
@@ -79,8 +65,11 @@ export function AuthShell() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-warm px-4 py-10">
       <div className="w-full max-w-md">
+        <div className="mb-2 flex justify-end">
+          <ThemeToggle />
+        </div>
         <div className="mb-5 flex items-center justify-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-white">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-on-brand">
             <StoreIcon className="h-6 w-6" aria-hidden />
           </span>
           <span className="text-xl font-bold text-brand-deep">Dastarkhwan</span>
@@ -94,10 +83,13 @@ export function AuthShell() {
 }
 
 /** Storefront shell — the pages render their own shop header; this only
- *  provides the page frame so the storefront bundle stays self-contained. */
+ *  provides the page frame so the storefront bundle stays self-contained.
+ *  `sf-light` pins the subtree to light tokens: the shop's backend theme
+ *  colours are dark primaries designed for light surfaces (see index.css),
+ *  so the visitor's dark mode / app colour does not apply here. */
 export function StorefrontShell() {
   return (
-    <div className="min-h-screen bg-warm">
+    <div className="sf-light min-h-screen bg-warm text-ink">
       <Outlet />
     </div>
   );
@@ -111,38 +103,14 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-interface NavItem {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  permission?: string | string[];
-}
-
-const NAV: NavItem[] = [
-  { to: "/app", label: "Home", icon: Home },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, permission: "orders.view" },
-  { to: "/app/orders/new", label: "New order", icon: Plus, permission: ["orders.create", "sales.create"] },
-  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, permission: "kitchen.view" },
-  { to: "/app/tables", label: "Tables", icon: LayoutGrid, permission: "tables.view" },
-  { to: "/app/menu/products", label: "Menu items", icon: BookOpen, permission: ["catalog.view", "products.view"] },
-  { to: "/app/menu/builder", label: "Menu builder", icon: MenuIcon, permission: ["catalog.view", "products.view"] },
-  { to: "/app/customers", label: "Customers", icon: Users, permission: "orders.view" },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, permission: "orders.view" },
-  { to: "/app/store", label: "My shop", icon: StoreIcon, permission: "store.view" },
-  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, permission: "store.view" },
-  { to: "/app/store/storefront", label: "Shop look", icon: Palette, permission: "store.view" },
-  { to: "/app/store/domains", label: "Web address", icon: Globe, permission: "store.view" },
-  { to: "/app/team", label: "Team", icon: Users, permission: ["tenants.members.read", "access.roles.read"] },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, permission: "subscription.view" },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon },
-];
 
 /** Permission-aware tenant shell: the navigation renders only what
  *  GET /access/me allows (owner sees everything). */
 export function TenantShell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { can, isLoading } = usePermissions();
+  const { can, isLoading, access } = usePermissions();
+  const location = useLocation();
 
   // Session bootstrap: sign-in and silent refresh issue UNSCOPED tokens (no
   // tenant claim) by design, and every workspace API needs a tenant scope —
@@ -172,14 +140,13 @@ export function TenantShell() {
     enabled: can("orders.view"),
     refetchInterval: 30_000,
   });
-  const visible = NAV.filter((item) => {
-    if (!item.permission) return true;
-    const perms = Array.isArray(item.permission) ? item.permission : [item.permission];
-    return perms.some((p) => can(p));
-  });
-  const mobileItems = visible.filter((i) =>
-    ["/app", "/app/orders", "/app/orders/new", "/app/menu/products", "/app/settings"].includes(i.to),
-  );
+  const visible = visibleNav(can);
+  const mobileItems = mobileNav(can);
+  // Direct-URL guard: an unassigned screen shows a plain refusal, never a
+  // broken screen or raw server error. Only enforced once /access/me has
+  // answered — pre-setup owners (no tenant yet) are not locked out.
+  const requirement = routeRequirement(location.pathname);
+  const refused = !!access && !!requirement && !meetsRequirement(can, requirement);
 
   const signOut = async () => {
     await logout();
@@ -211,12 +178,13 @@ export function TenantShell() {
                 <item.icon className="h-5 w-5" aria-hidden />
                 {item.label}
                 {item.to === "/app/orders" && (unread.data ?? 0) > 0 ? (
-                  <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-white">{unread.data}</span>
+                  <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unread.data}</span>
                 ) : null}
               </NavLink>
             ))
           )}
         </nav>
+        <ThemeToggle className="m-2 justify-start px-3 text-base" />
         <button
           type="button"
           onClick={() => void signOut()}
@@ -231,15 +199,33 @@ export function TenantShell() {
           <span className="flex items-center gap-2 font-bold text-brand-deep">
             <StoreIcon className="h-5 w-5" aria-hidden /> Dastarkhwan
           </span>
-          <Link to="/app/notifications" className="relative rounded-lg p-2" aria-label="New order alerts">
-            <Bell className="h-6 w-6" aria-hidden />
-            {(unread.data ?? 0) > 0 ? (
-              <span className="absolute -end-0.5 -top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-white">{unread.data}</span>
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            {can("orders.view") ? (
+              <Link to="/app/notifications" className="relative rounded-lg p-2" aria-label="New order alerts">
+                <Bell className="h-6 w-6" aria-hidden />
+                {(unread.data ?? 0) > 0 ? (
+                  <span className="absolute -end-0.5 -top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unread.data}</span>
+                ) : null}
+              </Link>
             ) : null}
-          </Link>
+          </div>
         </header>
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 md:pb-8">
-          <Outlet />
+          {refused ? (
+            <div className="mx-auto max-w-md px-4 py-16 text-center">
+              <h1 className="mb-2 text-2xl font-semibold">You don&apos;t have access to this</h1>
+              <p className="mb-5 text-muted">
+                This part of the shop is not part of your job. If you need it, ask the owner to
+                change your job on the Your team page.
+              </p>
+              <Link to="/app" className="font-semibold text-brand">
+                Go to Home
+              </Link>
+            </div>
+          ) : (
+            <Outlet />
+          )}
         </main>
         <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden" aria-label="Quick menu">
           <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(mobileItems.length, 1)}, 1fr)` }}>
@@ -282,7 +268,7 @@ export function RouteErrorPage() {
       </p>
       <button
         type="button"
-        className="min-h-touch rounded-lg bg-brand px-5 font-semibold text-white"
+        className="min-h-touch rounded-lg bg-brand px-5 font-semibold text-on-brand"
         onClick={() => window.location.reload()}
       >
         Reload the page

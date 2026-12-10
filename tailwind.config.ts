@@ -1,25 +1,49 @@
 import type { Config } from "tailwindcss";
 
-/** Design tokens from the planning package §13. Saffron is NEVER small text on white
- *  (2.44:1 fails AA) — decoration / large / dark-text-on-saffron only.
- *  Input borders use --border-strong #6B7280-class measured ≥3:1 on white (Phase-1 fix). */
+/** Design tokens (planning package §13 + dark/light + custom app colour,
+ *  owner directive 2026-12-10). Every colour is a CSS variable holding an
+ *  "R G B" triplet (see src/index.css), so:
+ *   - dark mode = the `.dark` class re-pointing the variables,
+ *   - the user's custom app colour = the theme provider re-pointing the
+ *     --color-brand* variables (derived in src/lib/theme/color.ts),
+ *   - opacity modifiers (bg-brand-soft/60) keep working via <alpha-value>.
+ *  Saffron is NEVER small text on white (2.44:1 fails AA) — decoration /
+ *  large / dark-text-on-saffron only; on dark surfaces it passes as text
+ *  (6.73:1) but the rule stays for consistency.
+ *  Input borders use the `strong` token, measured ≥3:1 in both modes. */
+const token = (name: string) => `rgb(var(--color-${name}) / <alpha-value>)`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        brand: { DEFAULT: "#145A46", deep: "#0F3D32", soft: "#E8F3EE" },
-        accent: { DEFAULT: "#D99A2B", foreground: "#1F2933" },
-        warm: "#F7F6F2",
-        surface: "#FFFFFF",
-        ink: "#1F2933",
-        muted: "#5B6B84",
-        line: "#E4E7EC",
-        strong: "#6B7280",
-        success: "#0E6E4C",
-        warning: "#A15C00",
-        danger: "#B42318",
-        info: "#175CD3",
+        brand: {
+          DEFAULT: token("brand"),
+          deep: token("brand-deep"),
+          soft: token("brand-soft"),
+          // Always-dark bar/screen version (kitchen, platform header).
+          fixed: token("brand-fixed"),
+        },
+        // Text that sits ON a filled brand/danger colour. Auto-chosen
+        // black/white by contrast — never hard-code text-white on bg-brand,
+        // it breaks in dark mode and with light custom colours.
+        "on-brand": token("on-brand"),
+        "on-brand-deep": token("on-brand-deep"),
+        "on-danger": token("on-danger"),
+        accent: { DEFAULT: token("accent"), foreground: token("accent-foreground") },
+        warm: token("bg"),
+        page: token("bg"),
+        surface: token("surface"),
+        ink: token("ink"),
+        muted: token("muted"),
+        line: token("line"),
+        strong: token("strong"),
+        success: token("success"),
+        warning: token("warning"),
+        danger: token("danger"),
+        info: token("info"),
       },
       fontFamily: {
         sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],

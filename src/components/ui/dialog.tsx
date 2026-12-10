@@ -37,7 +37,7 @@ export function Dialog({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="presentation">
-      <button aria-label="Close" className="absolute inset-0 bg-ink/50" onClick={onClose} />
+      <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={ref}
         role="dialog"

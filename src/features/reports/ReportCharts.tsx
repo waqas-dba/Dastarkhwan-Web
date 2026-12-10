@@ -12,11 +12,11 @@ export default function ReportCharts({
     <div style={{ width: "100%", height: 240 }} aria-hidden>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EC" />
-          <XAxis dataKey="day" tick={{ fontSize: 12 }} />
-          <YAxis tick={{ fontSize: 12 }} width={56} />
+          <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--color-line))" />
+          <XAxis dataKey="day" tick={{ fontSize: 12, fill: "rgb(var(--color-muted))" }} />
+          <YAxis tick={{ fontSize: 12, fill: "rgb(var(--color-muted))" }} width={56} />
           <Tooltip formatter={(v: unknown) => [`Rs ${Number(v).toLocaleString("en-PK")}`, "Sales"]} />
-          <Bar dataKey="sales" fill="#145A46" radius={[4, 4, 0, 0]} />
+          <Bar dataKey="sales" fill="rgb(var(--color-brand))" radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

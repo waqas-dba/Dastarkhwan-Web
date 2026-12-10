@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 import { platformLogout } from "./api";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 
 const NAV = [
   { to: "/platform", label: "Overview", icon: Gauge, end: true },
@@ -41,7 +42,7 @@ const NAV = [
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
     "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
-    isActive ? "bg-brand text-white" : "text-ink hover:bg-brand-soft",
+    isActive ? "bg-brand text-on-brand" : "text-ink hover:bg-brand-soft",
   );
 }
 
@@ -76,21 +77,24 @@ export default function PlatformShell() {
 
   return (
     <div className="min-h-screen bg-page">
-      <header className="bg-brand-deep text-white">
+      <header className="bg-brand-fixed text-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/platform" className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-accent" aria-hidden />
             <span className="text-base font-semibold">Dastarkhwan Platform — staff only</span>
           </Link>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-white hover:bg-white/10"
-            onClick={signOut}
-            disabled={signingOut}
-          >
-            <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
-          </Button>
+          <div className="flex items-center gap-1">
+            <ThemeToggle onDarkBar />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-white hover:bg-white/10"
+              onClick={signOut}
+              disabled={signingOut}
+            >
+              <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
+            </Button>
+          </div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-4 pb-3 lg:hidden" aria-label="Platform">
           {NAV.map(({ to, label, icon: Icon, ...rest }) => (

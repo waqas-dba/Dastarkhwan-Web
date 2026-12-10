@@ -3,7 +3,96 @@
 @tailwind utilities;
 
 /* Self-hosted subset fonts (fontsource) are imported in main.tsx. */
+
+/* Design tokens as "R G B" triplets (tailwind.config.ts wraps them in
+ * rgb(var(--color-*) / <alpha-value>)). Light values are the planning
+ * package §13 palette; brand defaults here must equal
+ * deriveBrandTokens("#145A46", mode) in src/lib/theme/color.ts so the
+ * first paint (before the theme provider runs) matches what it applies.
+ * The provider overrides the --color-brand* variables inline on <html>
+ * for the user's custom app colour; everything else flips with .dark.
+ * Contrast (WCAG): ink/bg 13.64 light, 16.59 dark; muted/surface 5.41 /
+ * 7.72; brand/surface 8.14 / 4.61; on-brand/brand 8.14 / 5.14. */
 :root {
+  color-scheme: light;
+  --color-bg: 247 246 242; /* #F7F6F2 warm */
+  --color-surface: 255 255 255; /* #FFFFFF */
+  --color-ink: 31 41 51; /* #1F2933 */
+  --color-muted: 91 107 132; /* #5B6B84 */
+  --color-line: 228 231 236; /* #E4E7EC decorative divider */
+  --color-strong: 107 114 128; /* #6B7280 input border, 4.83:1 on surface */
+  --color-brand: 20 90 70; /* #145A46 */
+  --color-brand-deep: 15 68 53; /* #0F4435 */
+  --color-brand-soft: 232 239 237; /* #E8EFED */
+  --color-brand-fixed: 15 68 53; /* always-dark bar/screen */
+  --color-on-brand: 255 255 255;
+  --color-on-brand-deep: 255 255 255;
+  --color-accent: 217 154 43; /* #D99A2B saffron */
+  --color-accent-foreground: 31 41 51; /* dark text on saffron, 6.05:1 */
+  --color-success: 14 110 76; /* #0E6E4C, 6.26:1 on surface */
+  --color-warning: 161 92 0; /* #A15C00, 5.19:1 */
+  --color-danger: 180 35 24; /* #B42318, 6.57:1 */
+  --color-on-danger: 255 255 255;
+  --color-info: 23 92 211; /* #175CD3, 5.99:1 */
+  --focus-ring: #175cd3;
+}
+
+.dark {
+  color-scheme: dark;
+  --color-bg: 16 22 19; /* #101613 */
+  --color-surface: 26 33 29; /* #1A211D */
+  --color-ink: 242 244 243; /* #F2F4F3, 14.86:1 on surface */
+  --color-muted: 168 181 173; /* #A8B5AD, 7.72:1 on surface */
+  --color-line: 46 59 52; /* #2E3B34 decorative divider */
+  --color-strong: 138 154 145; /* #8A9A91 input border, 5.56:1 on surface */
+  /* Brand lightened from #145A46 (2.02:1 on dark surface — unreadable as
+   * text) to #229977 (4.61:1); on-brand flips to near-black (5.14:1). */
+  --color-brand: 34 153 119; /* #229977 */
+  --color-brand-deep: 74 171 143; /* #4AAB8F, 4.61:1 on brand-soft */
+  --color-brand-soft: 27 55 45; /* #1B372D */
+  --color-brand-fixed: 15 68 53; /* unchanged: always-dark bar/screen */
+  --color-on-brand: 16 22 19;
+  --color-on-brand-deep: 16 22 19;
+  --color-accent: 217 154 43; /* saffron unchanged: 6.73:1 on dark surface */
+  --color-accent-foreground: 31 41 51;
+  --color-success: 76 195 138; /* #4CC38A, 7.41:1 on surface */
+  --color-warning: 232 179 75; /* #E8B34B, 8.58:1 */
+  --color-danger: 249 112 102; /* #F97066, 5.89:1 */
+  --color-on-danger: 16 22 19; /* 6.58:1 on dark danger */
+  --color-info: 132 173 255; /* #84ADFF, 7.35:1 */
+  --focus-ring: #84adff;
+}
+
+/* Public storefront stays LIGHT in both modes (decision 2026-12-10): the
+ * shop's colours come from the backend theme allow-list — dark primaries
+ * (green/maroon/charcoal…) designed as text and fills on light surfaces.
+ * On dark surfaces they fail contrast as text (brand green 2.02:1), and
+ * lightening them would misrepresent the shop's chosen colour. So the
+ * storefront subtree re-points every token at the light values, including
+ * resetting the visitor's custom app colour back to Dastarkhwan green
+ * (the shop's own --sf-* theme then overrides brand inside .sf-root).
+ * Checkout / order-status / table pages are inside this shell too. */
+.sf-light {
+  color-scheme: light;
+  --color-bg: 247 246 242;
+  --color-surface: 255 255 255;
+  --color-ink: 31 41 51;
+  --color-muted: 91 107 132;
+  --color-line: 228 231 236;
+  --color-strong: 107 114 128;
+  --color-brand: 20 90 70;
+  --color-brand-deep: 15 68 53;
+  --color-brand-soft: 232 239 237;
+  --color-brand-fixed: 15 68 53;
+  --color-on-brand: 255 255 255;
+  --color-on-brand-deep: 255 255 255;
+  --color-accent: 217 154 43;
+  --color-accent-foreground: 31 41 51;
+  --color-success: 14 110 76;
+  --color-warning: 161 92 0;
+  --color-danger: 180 35 24;
+  --color-on-danger: 255 255 255;
+  --color-info: 23 92 211;
   --focus-ring: #175cd3;
 }
 
@@ -70,6 +159,33 @@ body {
   color: var(--sf-accent-fg);
 }
 
+/* Safety net for any remaining hard-coded `text-white` on a filled brand /
+ * danger colour (older screens, concurrent lanes): the on-* token is the
+ * readable foreground in both modes and for any custom app colour, so it
+ * wins over the utility. New code should use text-on-brand directly.
+ * Inside .sf-root the shop's dark primary keeps white text. */
+.bg-brand.text-white {
+  color: rgb(var(--color-on-brand));
+}
+.bg-brand-deep.text-white {
+  color: rgb(var(--color-on-brand-deep));
+}
+.bg-danger.text-white {
+  color: rgb(var(--color-on-danger));
+}
+.sf-root .bg-brand.text-white,
+.sf-root .bg-brand-deep.text-white {
+  color: #fff;
+}
+
+/* A hard-coded white surface (e.g. the printable QR card, which must stay
+ * white for scanners) is a light surface in both modes, so text tokens
+ * inside it stay at their light values instead of flipping near-white. */
+.bg-white {
+  --color-ink: 31 41 51;
+  --color-muted: 91 107 132;
+}
+
 /* Leaflet map container must have an explicit height wherever used. */
 .dk-map {
   height: 320px;
@@ -78,10 +194,24 @@ body {
   z-index: 0;
 }
 
-/* Print: the receipt view prints cleanly on its own. */
+/* Print: the receipt view prints cleanly on its own, always on light
+ * tokens — a dark-mode user must not print near-white text on white paper.
+ * !important beats the theme provider's inline brand variables. */
 @media print {
   .no-print {
     display: none !important;
+  }
+  :root {
+    --color-bg: 255 255 255 !important;
+    --color-surface: 255 255 255 !important;
+    --color-ink: 31 41 51 !important;
+    --color-muted: 91 107 132 !important;
+    --color-line: 228 231 236 !important;
+    --color-brand: 20 90 70 !important;
+    --color-brand-deep: 15 68 53 !important;
+    --color-brand-soft: 232 239 237 !important;
+    --color-on-brand: 255 255 255 !important;
+    --color-on-brand-deep: 255 255 255 !important;
   }
   body {
     background: #fff;
