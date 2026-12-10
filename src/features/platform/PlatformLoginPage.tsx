@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -175,9 +175,16 @@ export default function PlatformLoginPage() {
               {busy ? "Please wait…" : view === "enroll" ? "Start MFA setup" : "Sign in"}
             </Button>
             {view === "login" ? (
-              <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("enroll")}>
-                Set up MFA for this account
-              </Button>
+              <>
+                <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("enroll")}>
+                  Set up MFA for this account
+                </Button>
+                <p className="mt-2 text-center text-sm">
+                  <Link to="/forgot-password" className="font-medium text-primary underline-offset-4 hover:underline">
+                    Forgot your password?
+                  </Link>
+                </p>
+              </>
             ) : (
               <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("login")}>
                 Back to sign in
