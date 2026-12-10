@@ -144,6 +144,7 @@ export const router = createBrowserRouter([
       { path: "kitchen", element: wrap(<KitchenPage />) },
       { path: "notifications", element: wrap(<NotificationsPage />) },
       { path: "tables", element: wrap(<TablesPage />) },
+      { path: "tables/sessions/:sessionId", element: wrap(<SessionDetailPage />) },
       { path: "tables/:sessionId", element: wrap(<SessionDetailPage />) },
       { path: "menu/products", element: wrap(<ProductsPage />) },
       { path: "menu/products/new", element: wrap(<ProductEditorPage />) },

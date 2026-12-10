@@ -93,13 +93,31 @@ export function validateTable(token: string): Promise<TableContext> {
   return apiRequest<TableContext>(`/qr/table/validate`, { auth: "none", body: { token } });
 }
 
+export interface TableGuestDetails {
+  customerName: string;
+  customerPhone: string;
+  /** One key per logical send; reused across that send's retries. */
+  idempotencyKey: string;
+}
+
+/** POST /qr/table/orders — adds an order to the table session staff already
+ *  opened. The backend contract (PublicDineInOrderRequest) REQUIRES
+ *  customerName, customerPhone and idempotencyKey; omitting any of them
+ *  fails the order (audit D gap 1). */
 export function placeTableOrder(
   token: string,
   lines: PublicOrderRequest["lines"],
+  guest: TableGuestDetails,
 ): Promise<PublicOrderPlaced> {
   return apiRequest<PublicOrderPlaced>(`/qr/table/orders`, {
     auth: "none",
-    body: { token, lines },
+    body: {
+      token,
+      lines,
+      customerName: guest.customerName,
+      customerPhone: guest.customerPhone,
+      idempotencyKey: guest.idempotencyKey,
+    },
   });
 }
 

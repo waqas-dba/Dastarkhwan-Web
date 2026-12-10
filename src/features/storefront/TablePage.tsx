@@ -1,13 +1,16 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ErrorState, SuccessNote } from "@/components/shared";
+import { Input } from "@/components/ui/input";
+import { Dialog } from "@/components/ui/dialog";
+import { ErrorState, Field, SuccessNote } from "@/components/shared";
 import { SkeletonPage } from "@/components/ui/misc";
-import { ORDER_STATUS } from "@/lib/enums";
+import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
+import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getTableBill, placeTableOrder, validateTable } from "./api";
 import {
   addLine,
@@ -37,16 +40,24 @@ function toOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
 
 function BillView({ bill }: { bill: TableBill }) {
   const grand =
-    bill.grandTotal ??
     bill.total ??
+    bill.grandTotal ??
     bill.orders.reduce((sum, o) => sum + (o.total ?? 0), 0);
+  const rows: { label: string; value: number; strong?: boolean }[] = [];
+  if (bill.subtotal != null) rows.push({ label: "Items total", value: bill.subtotal });
+  if (bill.discountAmount) rows.push({ label: "Discount", value: -bill.discountAmount });
+  if (bill.taxAmount) rows.push({ label: "Tax", value: bill.taxAmount });
+  if (bill.serviceChargeAmount)
+    rows.push({ label: "Service charge", value: bill.serviceChargeAmount });
+  rows.push({ label: "Total", value: grand, strong: true });
+  if (bill.amountPaid) rows.push({ label: "Paid", value: bill.amountPaid });
+  if (bill.outstandingAmount != null && bill.outstandingAmount > 0)
+    rows.push({ label: "Still to pay", value: bill.outstandingAmount, strong: true });
   return (
     <section className="rounded-xl border border-line bg-surface p-4" aria-label="My bill">
       <h2 className="mb-3 text-lg font-bold text-ink">My bill</h2>
       {bill.orders.length === 0 ? (
-        <p className="text-base text-muted">
-          {"You have not ordered anything yet."}
-        </p>
+        <p className="text-base text-muted">You have not ordered anything yet.</p>
       ) : (
         <>
           <ul className="divide-y divide-line">
@@ -62,12 +73,19 @@ function BillView({ bill }: { bill: TableBill }) {
               </li>
             ))}
           </ul>
-          <div className="mt-3 flex justify-between border-t border-line pt-3 text-lg font-bold text-ink">
-            <span>Total</span>
-            <span>{pkr(grand)}</span>
-          </div>
+          <dl className="mt-3 space-y-1 border-t border-line pt-3">
+            {rows.map((row) => (
+              <div
+                key={row.label}
+                className={`flex justify-between ${row.strong ? "text-lg font-bold text-ink" : ""}`}
+              >
+                <dt>{row.label}</dt>
+                <dd>{row.value < 0 ? `−${pkr(-row.value)}` : pkr(row.value)}</dd>
+              </div>
+            ))}
+          </dl>
           <p className="mt-2 text-sm text-muted">
-            {"Please pay at the counter when you are ready."}
+            Please pay your waiter or at the counter when you are ready.
           </p>
         </>
       )}
@@ -75,10 +93,15 @@ function BillView({ bill }: { bill: TableBill }) {
   );
 }
 
-/** Dine-in table page (QR on the table). Self-contained: it keeps its own cart
- *  in memory and sends lines to /qr/table/orders — it does NOT reuse the
- *  storefront session cart, because a table order belongs to the table
- *  session, not to a takeaway/delivery checkout. */
+/**
+ * Dine-in table page (QR on the table). Dine-in and the table are locked by
+ * the QR code — no order-type choice, no account. The guest can browse the
+ * menu straight away; ordering joins the table session staff opened
+ * (backend rule: a guest can never open a session, call a waiter, ask for
+ * the bill, or pay from here — those have no backend endpoint, so this page
+ * does not pretend otherwise). Name + mobile are asked once, at the first
+ * send, because the order contract requires them.
+ */
 export default function TablePage() {
   const { token = "" } = useParams<{ token: string }>();
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -88,6 +111,11 @@ export default function TablePage() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [bill, setBill] = useState<TableBill | null>(null);
   const [billError, setBillError] = useState<string | null>(null);
+  const [guestOpen, setGuestOpen] = useState(false);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [guestError, setGuestError] = useState<string | null>(null);
+  const idem = useRef<string>(newIdempotencyKey());
 
   const tableQuery = useQuery({
     queryKey: ["public", "table", token],
@@ -97,24 +125,56 @@ export default function TablePage() {
   const ctx = tableQuery.data;
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
 
+  // Dine-in menu for this table's branch: validate returns branchCode
+  // (backend 5fe034e), so branch assignment, branch price/availability
+  // overrides and dine-in item legs all apply to what the guest sees.
+  // Store-menu fallback only if an older backend omits branchCode.
   const menuQuery = useQuery({
-    queryKey: ["public", "menu", slug, ctx?.branchCode ?? null],
-    queryFn: () => getMenu(slug ?? "", ctx?.branchCode ?? null),
+    queryKey: ["public", "menu", slug, ctx?.branchCode ?? null, "DineIn"],
+    queryFn: () => getMenu(slug ?? "", ctx?.branchCode ?? null, "DineIn"),
     enabled: !!slug,
   });
 
+  // Probe for a live session: the bill read succeeds only while staff have
+  // the table open. Failure = "not opened yet" (or bill already asked for
+  // and settled) — shown as a plain instruction, never a dead error.
+  const sessionProbe = useQuery({
+    queryKey: ["public", "table", token, "bill-probe"],
+    queryFn: () => getTableBill(token),
+    enabled: !!ctx,
+    retry: 0,
+    refetchInterval: 30_000,
+  });
+  const sessionOpen = sessionProbe.isSuccess;
+  const billAsked =
+    sessionProbe.data != null &&
+    enumName(sessionProbe.data.status, SESSION_STATUS) === "BillRequested";
+
   const orderMutation = useMutation({
-    mutationFn: () => placeTableOrder(token, toOrderLines(lines)),
+    mutationFn: () =>
+      placeTableOrder(token, toOrderLines(lines), {
+        customerName: guestName.trim(),
+        customerPhone: guestPhone.trim(),
+        idempotencyKey: idem.current,
+      }),
     onSuccess: (res) => {
+      idem.current = newIdempotencyKey();
       setLines([]);
       setDrawerOpen(false);
+      setGuestOpen(false);
       setSendError(null);
       setSentNote(
-        `Sent! Your order number is ${res.orderNumber}. The kitchen is making it.`,
+        `Sent! Your order number is ${res.orderNumber}. The kitchen is making it. You can order more any time — it all goes on your table's bill.`,
       );
+      void sessionProbe.refetch();
     },
-    onError: () =>
-      setSendError("We could not send your order. Please ask your waiter for help."),
+    onError: () => {
+      setGuestOpen(false);
+      setSendError(
+        "We could not send your order. Please ask our staff to open your table, then try again.",
+      );
+      void sessionProbe.refetch();
+    },
   });
 
   const billMutation = useMutation({
@@ -123,38 +183,106 @@ export default function TablePage() {
       setBill(res);
       setBillError(null);
     },
-    onError: () => setBillError("Please ask your waiter to open your table first."),
+    onError: () =>
+      setBillError("There is no open bill for this table yet. Please ask our staff to open your table."),
   });
 
   const count = cartCount(lines);
   const total = cartDisplayTotal(lines);
   const sections = useMemo(() => menuQuery.data?.sections ?? [], [menuQuery.data]);
 
+  const startSend = () => {
+    if (lines.length === 0) return;
+    setSendError(null);
+    if (guestName.trim() && guestPhone.trim()) {
+      orderMutation.mutate();
+    } else {
+      setDrawerOpen(false);
+      setGuestError(null);
+      setGuestOpen(true);
+    }
+  };
+
+  const confirmGuestAndSend = () => {
+    const digits = guestPhone.replace(/\D/g, "");
+    if (!guestName.trim()) {
+      setGuestError("Please write your name.");
+      return;
+    }
+    if (digits.length < 10) {
+      setGuestError("Please write your mobile number, for example 0300 1234567.");
+      return;
+    }
+    setGuestError(null);
+    orderMutation.mutate();
+  };
+
   if (tableQuery.isLoading) return <SkeletonPage />;
   if (tableQuery.isError || !ctx) {
     return (
       <main className="mx-auto max-w-3xl p-4">
-        <ErrorState message="Please ask your waiter to open your table first." />
+        <div className="rounded-xl border border-line bg-surface p-6 text-center">
+          <h1 className="mb-2 text-xl font-bold text-ink">Please ask our staff for help</h1>
+          <p className="text-base text-muted">
+            This table code is not working right now. Please ask our staff — they
+            will open your table and help you order.
+          </p>
+        </div>
       </main>
     );
   }
+
+  const tableLabel = [ctx.sectionName, ctx.tableName].filter(Boolean).join(" · ");
 
   return (
     <main className="mx-auto max-w-3xl p-4 pb-28">
       <header className="mb-4">
         <h1 className="text-2xl font-bold text-ink">{ctx.storeName ?? ""}</h1>
         <p className="text-base text-muted">
-          {[ctx.branchName, ctx.tableName].filter(Boolean).join(" · ")}
+          {[ctx.branchName, tableLabel].filter(Boolean).join(" · ")}
+        </p>
+        <p className="mt-1 text-base font-semibold text-brand">
+          You are ordering for {ctx.tableName ?? "your table"} — eating here.
         </p>
         {slug ? (
           <Link
             to={`/s/${slug}`}
             className="mt-1 inline-block text-base font-semibold text-brand underline"
           >
-            {"See the shop page"}
+            See the shop page
           </Link>
         ) : null}
       </header>
+
+      {!sessionProbe.isLoading && !sessionOpen ? (
+        <div className="mb-5 rounded-xl border border-warning/60 bg-warning/10 p-4" role="status">
+          <p className="text-base font-semibold text-ink">
+            Please ask our staff to open your table.
+          </p>
+          <p className="mt-1 text-base text-muted">
+            You can look at the menu now. Once our staff open{" "}
+            {ctx.tableName ?? "your table"}, you can send your order from here and
+            it will go on your table&apos;s bill.
+          </p>
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => void sessionProbe.refetch()}
+            disabled={sessionProbe.isFetching}
+          >
+            {sessionProbe.isFetching ? "Checking…" : "Check again"}
+          </Button>
+        </div>
+      ) : null}
+      {billAsked ? (
+        <div className="mb-5 rounded-xl border border-line bg-surface p-4" role="status">
+          <p className="text-base font-semibold text-ink">Your bill has been asked for.</p>
+          <p className="mt-1 text-base text-muted">
+            Please pay your waiter or at the counter. If you want to order more,
+            please tell our staff.
+          </p>
+        </div>
+      ) : null}
 
       {sentNote ? (
         <div className="mb-4">
@@ -173,7 +301,7 @@ export default function TablePage() {
         onClick={() => billMutation.mutate()}
         disabled={billMutation.isPending}
       >
-        <ReceiptText className="h-5 w-5" aria-hidden /> {"See my bill"}
+        <ReceiptText className="h-5 w-5" aria-hidden /> See my bill
       </Button>
       {billError ? (
         <p role="alert" className="mb-4 text-sm font-medium text-danger">
@@ -187,25 +315,20 @@ export default function TablePage() {
       ) : null}
 
       {menuQuery.isLoading ? (
-        <p role="status" className="text-base text-muted">
-          {"Loading…"}
-        </p>
+        <p role="status" className="text-base text-muted">Loading…</p>
       ) : menuQuery.isError ? (
         <ErrorState
-          message="The menu is not ready yet. Please call the restaurant."
+          message="The menu is not ready yet. Please ask our staff."
           onRetry={() => void menuQuery.refetch()}
         />
+      ) : sections.length === 0 ? (
+        <p className="text-base text-muted">
+          The menu is empty right now. Please ask our staff what is available today.
+        </p>
       ) : (
         sections.map((section, idx) => (
-          <section key={`${section.name}-${idx}`} className="pt-4">
-            <h2 className="mb-3 text-lg font-bold text-ink">
-              {section.name}
-              {section.nameUrdu ? (
-                <span className="ms-2 font-urdu text-base font-normal text-muted">
-                  <bdi>{section.nameUrdu}</bdi>
-                </span>
-              ) : null}
-            </h2>
+          <section key={`${section.name ?? "menu"}-${idx}`} className="pt-4">
+            <h2 className="mb-3 text-lg font-bold text-ink">{section.name ?? "Menu"}</h2>
             <div className="space-y-3">
               {section.items.map((item) => (
                 <ItemCard key={item.orderCode} item={item} onSelect={setSelectedItem} />
@@ -228,15 +351,47 @@ export default function TablePage() {
         lines={lines}
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
-        checkoutLabel={
-          orderMutation.isPending
-            ? "Loading…"
-            : "Send to the kitchen"
-        }
-        onCheckout={() => {
-          if (lines.length > 0) orderMutation.mutate();
-        }}
+        checkoutLabel={orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+        onCheckout={startSend}
       />
+
+      <Dialog open={guestOpen} onClose={() => setGuestOpen(false)} title="Your name and mobile">
+        <p className="mb-4 text-sm text-muted">
+          We need these once so the kitchen knows whose order this is. No account,
+          no password.
+        </p>
+        {guestError ? (
+          <p role="alert" className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-base font-medium text-danger">
+            {guestError}
+          </p>
+        ) : null}
+        <Field label="Your name" htmlFor="guestName">
+          <Input
+            id="guestName"
+            autoComplete="name"
+            value={guestName}
+            onChange={(e) => setGuestName(e.target.value)}
+          />
+        </Field>
+        <Field label="Your mobile number" htmlFor="guestPhone">
+          <Input
+            id="guestPhone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0300 1234567"
+            value={guestPhone}
+            onChange={(e) => setGuestPhone(e.target.value)}
+          />
+        </Field>
+        <Button
+          className="w-full"
+          disabled={orderMutation.isPending}
+          onClick={confirmGuestAndSend}
+        >
+          {orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+        </Button>
+      </Dialog>
     </main>
   );
 }

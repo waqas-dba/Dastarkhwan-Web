@@ -219,13 +219,31 @@ export interface TableContext {
 export interface TableBillOrder {
   orderNumber: string;
   status: number | string;
+  paymentStatus?: number | string | null;
+  subtotal?: number | null;
+  discountAmount?: number | null;
+  taxAmount?: number | null;
+  serviceChargeAmount?: number | null;
   total: number;
+  amountPaid?: number | null;
+  amountRefunded?: number | null;
 }
 
+/** Public running bill for the table's live session
+ *  (PublicTableSessionBillDto). Money breakouts mirror the staff bill so
+ *  the guest total foots, service charge included. */
 export interface TableBill {
   status?: number | string | null;
   orders: TableBillOrder[];
+  subtotal?: number | null;
+  discountAmount?: number | null;
+  taxAmount?: number | null;
+  serviceChargeAmount?: number | null;
+  deliveryCharge?: number | null;
   grandTotal?: number | null;
   total?: number | null;
+  amountPaid?: number | null;
+  amountRefunded?: number | null;
+  outstandingAmount?: number | null;
   currency?: string | null;
 }
