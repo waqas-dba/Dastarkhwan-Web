@@ -4,9 +4,6 @@ import react from "@vitejs/plugin-react";
 import { visualizer } from "rollup-plugin-visualizer";
 import path from "node:path";
 
-// Dev proxy target: the API's plain-HTTP listener (see server.proxy below).
-const apiTarget = process.env.DEV_API_PROXY_TARGET ?? "http://localhost:5001";
-
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
@@ -32,24 +29,59 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       // Dev only: the backend API is root-level (no /api prefix). Same-origin in production.
-      // Target the API's HTTP listener: launchSettings has HTTPS on 5000 and
-      // HTTP on 5001. Proxying plain HTTP to the HTTPS port fails instantly
-      // ("socket hang up" -> the app's generic "Something went wrong.").
-      // Override with DEV_API_PROXY_TARGET if your API listens elsewhere.
-      "/identity": apiTarget,
-      "/tenants": apiTarget,
-      "/access": apiTarget,
-      "/subscription": apiTarget,
-      "/store": apiTarget,
-      "/catalog": apiTarget,
-      "/orders": apiTarget,
-      "/onboarding": apiTarget,
-      // "/s/" with a trailing slash (not "/s") so Vite's own /src/* module
-      // requests are served by the dev server instead of being proxied.
-      "/s/": apiTarget,
-      "/qr": apiTarget,
-      "/platform": apiTarget,
-      "/health": apiTarget,
+      //
+      // Target the backend's HTTPS dev port (5000) THROUGH this proxy, with
+      // secure:false so Node accepts the ASP.NET dev certificate. The browser
+      // only ever talks to http://localhost:5173, so there is no CORS, no
+      // mixed content and the refresh cookie stays same-origin.
+      //
+      // Why not the alternatives (both were live bugs):
+      //  - plain http://localhost:5000 — 5000 is the HTTPS port; plain HTTP to
+      //    it gets no HTTP response at all, so every API call failed at the
+      //    network level ("Something went wrong. Please try again.").
+      //  - http://localhost:5001 — the backend's HTTP port answers every
+      //    request with a 307 redirect to https://localhost:5000 (HTTPS
+      //    redirection middleware). The browser would follow it cross-origin
+      //    to a self-signed dev cert and fail the same way.
+      ...Object.fromEntries(
+        [
+          "/identity",
+          "/tenants",
+          "/access",
+          "/subscription",
+          "/store",
+          "/catalog",
+          "/orders",
+          "/qr",
+          "/health",
+        ].map((prefix) => [prefix, { target: "https://localhost:5000", secure: false }]),
+      ),
+      // Three API prefixes share their path with an SPA page route, so a
+      // plain proxy would swallow the page itself: /s/{slug} (storefront
+      // page vs public API — and a bare "/s" prefix would also swallow
+      // Vite's own /src/* modules), /platform/* (portal pages vs platform
+      // API) and /onboarding (wizard page vs onboarding API). For these,
+      // proxy API calls but let browser navigations (Accept: text/html)
+      // fall through to the SPA. The /s entry is additionally regex-scoped
+      // to /s/<segment> so /src/* is never matched.
+      "^/s/[^/]": {
+        target: "https://localhost:5000",
+        secure: false,
+        bypass: (req) =>
+          req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
+      },
+      "/platform": {
+        target: "https://localhost:5000",
+        secure: false,
+        bypass: (req) =>
+          req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
+      },
+      "/onboarding": {
+        target: "https://localhost:5000",
+        secure: false,
+        bypass: (req) =>
+          req.headers.accept?.includes("text/html") ? "/index.html" : undefined,
+      },
     },
   },
   test: {

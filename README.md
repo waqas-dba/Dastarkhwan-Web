@@ -24,9 +24,25 @@ npm run dev        # http://localhost:5173
 
 In dev, `/identity`, `/tenants`, `/access`, `/subscription`, `/store`,
 `/catalog`, `/orders`, `/onboarding`, `/s`, `/qr` and `/platform` are proxied
-to the API at `http://localhost:5001` (the API's HTTP listener — HTTPS is on
-5000; see `vite.config.ts`, override with `DEV_API_PROXY_TARGET`). Start the
-API first, or set `VITE_API_BASE_URL` (below) to a running API.
+to the API (see `vite.config.ts`). Start the API first (its normal dev
+profile, `dotnet run` in `Dastarkhwan.Web`), then `npm run dev` here.
+
+**Port note (read this before changing ports):** the backend's dev profile
+(`Dastarkhwan.Web/Properties/launchSettings.json`) serves **HTTPS on 5000**
+and **plain HTTP on 5001**, and its HTTPS-redirection middleware answers
+every plain-HTTP request on 5001 with a 307 redirect to the HTTPS port.
+The Vite proxy therefore targets **`https://localhost:5000` with
+`secure: false`** (Node accepts the ASP.NET dev certificate; the browser
+only ever talks to the Vite server on 5173, so calls stay same-origin and
+the refresh cookie works). The two obvious alternatives are both broken:
+
+- `http://localhost:5000` — plain HTTP to an HTTPS port gets *no HTTP
+  response at all*; every API call fails at the network level, which the UI
+  shows as a generic "Something went wrong. Please try again." on
+  signup/login.
+- `http://localhost:5001` — the browser receives the backend's 307 and
+  follows it cross-origin to `https://localhost:5000`, where the self-signed
+  dev certificate fails the request the same way.
 
 ## Configuration
 
