@@ -19,9 +19,9 @@ import { catalogApi, type ImportSessionDetail } from "./api";
 type RawRow = Record<string, string>;
 
 const FIELDS = [
-  { key: "productName", label: "Item name" },
+  { key: "productName", label: "Food name" },
   { key: "price", label: "Price" },
-  { key: "sectionName", label: "Group (section)" },
+  { key: "sectionName", label: "Group" },
   { key: "description", label: "Description" },
   { key: "nameUrdu", label: "Name in Urdu" },
   { key: "imageUrl", label: "Picture web address" },
@@ -270,7 +270,7 @@ export default function ImportPage() {
               <li key={r.id} className="rounded-lg border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
-                    aria-label="Item name"
+                    aria-label="Food name"
                     defaultValue={r.productName}
                     className="max-w-[240px]"
                     onBlur={(e) => {
@@ -338,7 +338,7 @@ export default function ImportPage() {
       )}
       <ConfirmDialog
         open={confirmOpen}
-        title="Add these items to your menu?"
+        title="Add these foods to your menu?"
         body="They will be added to a draft of your menu. Customers will not see them until you put the menu live."
         confirmLabel="Yes, add them"
         onClose={() => setConfirmOpen(false)}

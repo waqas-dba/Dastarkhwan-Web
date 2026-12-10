@@ -10,12 +10,14 @@ import { env } from "@/lib/env";
 import { getTenantSession } from "@/lib/auth/session";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { catalogApi } from "./api";
+import { catalogApi, publishDefaultMenuBestEffort } from "./api";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canManage = can("catalog.manage") || can("products.manage");
+  // Backend catalog writes require catalog.manage; anything else
+  // must not render actions the server would refuse.
+  const canManage = can("catalog.manage");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
@@ -31,7 +33,8 @@ export default function ProductsPage() {
     setMsg(null);
     try {
       await fn();
-      setMsg(ok);
+      const live = await publishDefaultMenuBestEffort();
+      setMsg(live ? `${ok} Customers see it now.` : ok);
       await queryClient.invalidateQueries({ queryKey: ["catalog", "products"] });
     } catch (e) {
       setErr(problemMessage(e));
@@ -60,22 +63,26 @@ export default function ProductsPage() {
   return (
     <div>
       <PageHeader
-        title="Menu items"
-        subtitle="Everything you sell. Add items here, then put them on your menu."
+        title="Your foods"
+        subtitle="Everything you sell. Your menu screen is the easy way to add and arrange foods."
         action={
           <div className="flex flex-wrap gap-2">
-            <Link to="/app/menu/import">
-              <Button variant="outline">
-                <Upload className="h-5 w-5" aria-hidden /> Bring in a list
-              </Button>
-            </Link>
-            <Button variant="outline" onClick={() => void exportCsv()}>
-              <Download className="h-5 w-5" aria-hidden /> Save a copy
-            </Button>
+            {canManage ? (
+              <>
+                <Link to="/app/menu/import">
+                  <Button variant="outline">
+                    <Upload className="h-5 w-5" aria-hidden /> Bring in a list
+                  </Button>
+                </Link>
+                <Button variant="outline" onClick={() => void exportCsv()}>
+                  <Download className="h-5 w-5" aria-hidden /> Save a copy
+                </Button>
+              </>
+            ) : null}
             {canManage ? (
               <Link to="/app/menu/products/new">
                 <Button>
-                  <Plus className="h-5 w-5" aria-hidden /> Add your first menu item
+                  <Plus className="h-5 w-5" aria-hidden /> Add food
                 </Button>
               </Link>
             ) : null}
@@ -85,8 +92,8 @@ export default function ProductsPage() {
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
-          aria-label="Search items"
-          placeholder="Search items…"
+          aria-label="Find a food"
+          placeholder="Find a food…"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -101,13 +108,13 @@ export default function ProductsPage() {
       {products.isError ? <ErrorState message={problemMessage(products.error)} onRetry={() => void products.refetch()} /> : null}
       {products.data && products.data.items.length === 0 ? (
         <EmptyState
-          title="No items yet"
-          body="Add your first item — its name and price are enough to start."
+          title="No foods yet"
+          body="Add your first food — its name and price are enough to start."
           action={
             canManage ? (
               <Link to="/app/menu/products/new">
                 <Button>
-                  <Plus className="h-5 w-5" aria-hidden /> Add your first menu item
+                  <Plus className="h-5 w-5" aria-hidden /> Add food
                 </Button>
               </Link>
             ) : undefined
@@ -119,13 +126,16 @@ export default function ProductsPage() {
           <li key={p.id} className="flex gap-3 rounded-xl border border-line bg-surface p-3">
             {p.imageUrl ? (
               <img src={p.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover" loading="lazy" width={64} height={64} />
-            ) : null}
+            ) : (
+              <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-xl font-bold text-brand-deep">
+                {p.name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Link to={`/app/menu/products/${p.id}`} className="font-semibold text-ink">
                   {p.name}
                 </Link>
-                {p.nameUrdu ? <span className="urdu-prose text-muted" lang="ur">{p.nameUrdu}</span> : null}
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
               </div>
               <p className="text-sm text-muted">{p.basePrice != null ? pkr(p.basePrice) : "Price set on the menu"}</p>
@@ -138,11 +148,11 @@ export default function ProductsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => void run(() => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)), p.isActive ? "Item stopped selling." : "Item is selling again.")}
+                      onClick={() => void run(() => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)), p.isActive ? "Food stopped selling." : "Food is selling again.")}
                     >
                       {p.isActive ? "Stop selling" : "Start selling"}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => void run(() => catalogApi.copyProduct(p.id), "Item copied. The copy is not selling yet.")}>
+                    <Button size="sm" variant="ghost" onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied. The copy is not selling yet.")}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setDeleteId(p.id)}>
@@ -170,15 +180,15 @@ export default function ProductsPage() {
       ) : null}
       <ConfirmDialog
         open={deleteId !== null}
-        title="Delete this item?"
-        body="You can only delete an item that was never ordered. If it was ordered before, stop selling it instead."
-        confirmLabel="Delete item"
+        title="Delete this food?"
+        body="You can only delete a food that was never ordered. If it was ordered before, stop selling it instead."
+        confirmLabel="Delete food"
         destructive
         onClose={() => setDeleteId(null)}
         onConfirm={() => {
           const id = deleteId;
           setDeleteId(null);
-          if (id) void run(() => catalogApi.deleteProduct(id), "Item deleted.");
+          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.");
         }}
       />
     </div>

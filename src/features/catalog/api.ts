@@ -87,6 +87,14 @@ export interface MenuItemDto {
   whatsAppOrdering: boolean;
   delivery: boolean;
 }
+export interface BranchOverrideDto {
+  id: string;
+  menuItemId: string;
+  branchId: string;
+  /** Null = no branch price; the usual menu price applies. */
+  price?: number | null;
+  isAvailable: boolean;
+}
 export interface MenuDetail {
   menu: MenuDto;
   sections: MenuSectionDto[];
@@ -153,6 +161,8 @@ export const catalogApi = {
   listMenus: (): Promise<Page<MenuDto>> => apiRequest(`${base}/menus?page=1&pageSize=50`).then(toPage<MenuDto>),
   getMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}`),
   createMenu: (body: Record<string, unknown>) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
+  updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number }) =>
+    apiRequest<MenuDto>(`${base}/menus/${id}`, { method: "PUT", body }),
   copyMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}/copy`, { method: "POST", body: {} }),
   archiveMenu: (id: string) => apiRequest(`${base}/menus/${id}/archive`, { method: "POST", body: {} }),
   publishMenu: (id: string) => apiRequest<MenuDto>(`${base}/menus/${id}/publish`, { method: "POST", body: {} }),
@@ -171,7 +181,7 @@ export const catalogApi = {
   removeItem: (menuId: string, itemId: string) =>
     apiRequest(`${base}/menus/${menuId}/items/${itemId}`, { method: "DELETE" }),
   listBranchOverrides: (menuId: string, itemId: string) =>
-    apiRequest<Record<string, unknown>[]>(`${base}/menus/${menuId}/items/${itemId}/branch-overrides`),
+    apiRequest<BranchOverrideDto[]>(`${base}/menus/${menuId}/items/${itemId}/branch-overrides`),
   setBranchOverride: (menuId: string, itemId: string, branchId: string, body: { price: number | null; isAvailable: boolean }) =>
     apiRequest(`${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}`, { method: "PUT", body }),
   clearBranchOverride: (menuId: string, itemId: string, branchId: string) =>
@@ -193,3 +203,19 @@ export const catalogApi = {
     apiRequest(`${base}/import/${sessionId}/confirm`, { method: "POST", body: { targetMenuId } }),
   discardImport: (sessionId: string) => apiRequest(`${base}/import/${sessionId}`, { method: "DELETE" }),
 };
+
+/**
+ * Edits reach customers only through a publish snapshot, so the simplified
+ * builder publishes after every change instead of asking the owner to.
+ * Best-effort variant for food-level edits made outside the builder:
+ * returns false (never throws) when the publish could not happen.
+ */
+export async function publishDefaultMenuBestEffort(): Promise<boolean> {
+  try {
+    const menu = await catalogApi.getDefaultMenu();
+    await catalogApi.publishMenu(menu.id);
+    return true;
+  } catch {
+    return false;
+  }
+}

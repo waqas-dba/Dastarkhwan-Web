@@ -657,13 +657,18 @@ export default function OnboardingPage() {
                 const menu = await catalogApi.getDefaultMenu();
                 const detail = await catalogApi.getMenu(menu.id);
                 if (!detail.items.some((i) => i.productId === productId)) {
+                  // Append after the foods already on the menu. A hard-coded
+                  // 0 for every item is what broke up/down reordering.
+                  const ungrouped = detail.items.filter((i) => (i.sectionId ?? null) === null);
+                  const displayOrder =
+                    ungrouped.length === 0 ? 0 : Math.max(...ungrouped.map((i) => i.displayOrder)) + 1;
                   await catalogApi.addItem(menu.id, {
                     productId,
                     sectionId: null,
                     price: null,
                     description: null,
                     descriptionUrdu: null,
-                    displayOrder: 0,
+                    displayOrder,
                     isAvailable: true,
                     dineIn: true,
                     takeaway: true,

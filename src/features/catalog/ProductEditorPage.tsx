@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -9,7 +9,7 @@ import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/co
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { catalogApi, type ModifierGroupDto, type VariantDto } from "./api";
+import { catalogApi, publishDefaultMenuBestEffort, type ModifierGroupDto, type VariantDto } from "./api";
 
 export default function ProductEditorPage() {
   const { id } = useParams();
@@ -17,7 +17,9 @@ export default function ProductEditorPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canManage = can("catalog.manage") || can("products.manage");
+  // Backend catalog writes require catalog.manage; anything else
+  // must not render actions the server would refuse.
+  const canManage = can("catalog.manage");
   const detail = useQuery({
     queryKey: ["catalog", "product-detail", id],
     queryFn: () => catalogApi.getProductDetail(id as string),
@@ -26,6 +28,7 @@ export default function ProductEditorPage() {
   const [form, setForm] = useState({ name: "", nameUrdu: "", description: "", descriptionUrdu: "", imageUrl: "", basePrice: "", prepNotes: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => {
     if (detail.data) {
@@ -48,11 +51,12 @@ export default function ProductEditorPage() {
   const save = async () => {
     setErr(null);
     setMsg(null);
+    const existing = detail.data?.product;
     const body = {
       name: form.name.trim(),
-      nameUrdu: form.nameUrdu || null,
+      nameUrdu: existing?.nameUrdu ?? null,
       description: form.description || null,
-      descriptionUrdu: form.descriptionUrdu || null,
+      descriptionUrdu: existing?.descriptionUrdu ?? null,
       imageUrl: form.imageUrl || null,
       basePrice: form.basePrice === "" ? null : Number(form.basePrice),
       currency: "PKR",
@@ -61,11 +65,12 @@ export default function ProductEditorPage() {
     try {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
-        setMsg("Item saved. Now add sizes or extras below, or put it on your menu.");
+        setMsg("Food saved. Now add sizes or extras below, or put it on your menu.");
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
         await catalogApi.updateProduct(id as string, body);
-        setMsg("Item saved.");
+        const live = await publishDefaultMenuBestEffort();
+        setMsg(live ? "Food saved. Customers see it now." : "Food saved.");
         await queryClient.invalidateQueries({ queryKey: ["catalog", "product-detail", id] });
       }
     } catch (e) {
@@ -79,24 +84,21 @@ export default function ProductEditorPage() {
   return (
     <div>
       <Link to="/app/menu" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
-        <ArrowLeft className="h-5 w-5" aria-hidden /> All menu items
+        <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
       </Link>
-      <PageHeader title={isNew ? "Add a menu item" : "Change menu item"} subtitle="Name and price are enough. Everything else is optional." />
+      <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Photo, name and price are enough. Everything else is under More options." />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <section className="mb-6 rounded-xl border border-line bg-surface p-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Item name" htmlFor="pname">
+          <Field label="Food name" htmlFor="pname">
             <Input id="pname" value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" />
           </Field>
-          <Field label="Name in Urdu" htmlFor="pnameUrdu" optional>
-            <Input id="pnameUrdu" value={form.nameUrdu} onChange={set("nameUrdu")} disabled={!canManage} lang="ur" dir="auto" />
-          </Field>
-          <Field label="Price (Rs)" htmlFor="pprice" helper="You can also set the price on the menu instead.">
+          <Field label="Price (Rs)" htmlFor="pprice" helper="You can also tap the price on your menu screen to change it.">
             <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} />
           </Field>
           <div className="mb-4">
-            <p className="mb-1 text-sm font-medium text-ink">Picture <span className="font-normal text-muted">(optional)</span></p>
+            <p className="mb-1 text-sm font-medium text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
             <ImageUpload
               id="pimage"
               purpose="menu-item"
@@ -106,18 +108,27 @@ export default function ProductEditorPage() {
             />
           </div>
         </div>
-        <Field label="Description" htmlFor="pdesc" optional>
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          className="mb-3 flex min-h-touch items-center gap-1 font-semibold text-brand"
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          More options <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+        {moreOpen ? (
+          <>
+        <Field label="About this food" htmlFor="pdesc" optional>
           <Textarea id="pdesc" value={form.description} onChange={set("description")} disabled={!canManage} />
-        </Field>
-        <Field label="Description in Urdu" htmlFor="pdescUrdu" optional>
-          <Textarea id="pdescUrdu" value={form.descriptionUrdu} onChange={set("descriptionUrdu")} disabled={!canManage} lang="ur" dir="auto" />
         </Field>
         <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Only your staff see this. Customers never see it.">
           <Input id="pprep" value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" />
         </Field>
+          </>
+        ) : null}
         {canManage ? (
           <Button size="lg" onClick={() => void save()} disabled={!form.name.trim()}>
-            Save item
+            Save food
           </Button>
         ) : null}
       </section>
