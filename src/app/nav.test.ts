@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { meetsRequirement, mobileNav, routeRequirement, visibleNav } from "./nav";
+
+/**
+ * Permission fixtures are the backend role templates verbatim
+ * (Dastarkhwan.Web ServiceComposition, overhaul 2026-12-10). Owner passes
+ * everything via isOwner in usePermissions().can(), modelled here as can=()=>true.
+ */
+const MANAGER = [
+  "sales.create", "sales.refund", "products.view", "products.manage",
+  "orders.view", "orders.create", "orders.update", "orders.discount",
+  "payments.confirm", "tables.view", "tables.manage", "discounts.approve",
+  "store.view", "catalog.view", "catalog.manage",
+  "tenants.members.read", "tenants.settings.read",
+  "access.roles.read", "access.assignments.read", "access.assignments.manage",
+];
+const CASHIER = ["sales.create", "products.view", "billing.view", "payments.confirm", "orders.view"];
+const WAITER = [
+  "orders.view", "orders.create", "orders.update", "tables.view", "products.view",
+  "store.view", "catalog.view", "payments.confirm",
+];
+const KITCHEN = ["kitchen.view", "kitchen.update", "orders.view", "products.view"];
+
+const canFor = (perms: string[]) => (p: string) => perms.includes(p);
+const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label);
+
+describe("permission-true nav", () => {
+  it("owner sees everything", () => {
+    expect(visibleNav(() => true)).toHaveLength(16);
+  });
+
+  it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
+    expect(labels(MANAGER)).toEqual([
+      "Home", "Orders", "New order", "Tables", "Menu items", "Menu builder",
+      "Customers", "Reports", "Your team", "Settings",
+    ]);
+  });
+
+  it("waiter sees only orders and tables work", () => {
+    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Tables", "Settings"]);
+  });
+
+  it("kitchen sees only kitchen and orders", () => {
+    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Settings"]);
+  });
+
+  it("cashier sees sales, orders, customers and reports — no menu, tables or team", () => {
+    expect(labels(CASHIER)).toEqual([
+      "Home", "Orders", "New order", "Customers", "Reports", "Settings",
+    ]);
+  });
+
+  it("a person with no job yet sees only Home and Settings", () => {
+    expect(labels([])).toEqual(["Home", "Settings"]);
+  });
+
+  it("mobile quick menu stays within what the role may open", () => {
+    expect(mobileNav(canFor(WAITER)).map((i) => i.label)).toEqual([
+      "Home", "Orders", "New order", "Tables", "Settings",
+    ]);
+    expect(mobileNav(canFor(KITCHEN)).map((i) => i.label)).toEqual([
+      "Home", "Orders", "Kitchen", "Settings",
+    ]);
+  });
+});
+
+describe("route guards", () => {
+  it("waiter direct URLs to unassigned screens are refused", () => {
+    const can = canFor(WAITER);
+    for (const path of [
+      "/app/reports", "/app/customers", "/app/menu/builder", "/app/menu/products",
+      "/app/store", "/app/store/branches/abc", "/app/store/domains",
+      "/app/team", "/app/subscription", "/app/kitchen",
+    ]) {
+      const req = routeRequirement(path);
+      expect(req, path).not.toBeNull();
+      expect(meetsRequirement(can, req ?? undefined), path).toBe(false);
+    }
+    for (const path of ["/app", "/app/orders", "/app/orders/new", "/app/tables", "/app/tables/sessions/x", "/app/settings"]) {
+      expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
+    }
+  });
+
+  it("kitchen cannot open new-order or tables by URL", () => {
+    const can = canFor(KITCHEN);
+    expect(meetsRequirement(can, routeRequirement("/app/orders/new") ?? undefined)).toBe(false);
+    expect(meetsRequirement(can, routeRequirement("/app/tables") ?? undefined)).toBe(false);
+    expect(meetsRequirement(can, routeRequirement("/app/kitchen") ?? undefined)).toBe(true);
+    // Order detail under /app/orders stays open (orders.view), new does not.
+    expect(meetsRequirement(can, routeRequirement("/app/orders/some-id") ?? undefined)).toBe(true);
+  });
+
+  it("manager opens team and menu by URL, not shop settings or plan", () => {
+    const can = canFor(MANAGER);
+    expect(meetsRequirement(can, routeRequirement("/app/team") ?? undefined)).toBe(true);
+    expect(meetsRequirement(can, routeRequirement("/app/menu/import") ?? undefined)).toBe(true);
+    expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(false);
+    expect(meetsRequirement(can, routeRequirement("/app/subscription") ?? undefined)).toBe(false);
+  });
+});

@@ -21,9 +21,29 @@ export default function DashboardPage() {
   const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
   const to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1)).toISOString();
 
-  const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
-  const menu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
+  // Permission-true cards (owner directive 2026-12-10): shop/menu state is
+  // for people who run the shop or menu; sales totals are for billing /
+  // manager eyes, not every orders.view holder (waiter, kitchen). Queries
+  // are gated the same way so unassigned roles never fire calls that 403.
+  // Pre-setup (no access answer yet) the store probe still runs — its
+  // scope/not-found answer is what drives the "finish setup" card.
+  const canSeeShopCard = can("store.manage") || can("catalog.manage");
+  const canSeeSales = can("orders.view") && (can("billing.view") || can("tenants.members.read"));
+  const store = useQuery({
+    queryKey: ["store"],
+    queryFn: storeApi.getStore,
+    enabled: !access || can("store.view") || can("store.manage"),
+  });
+  const branches = useQuery({
+    queryKey: ["store", "branches"],
+    queryFn: storeApi.listBranches,
+    enabled: canSeeShopCard,
+  });
+  const menu = useQuery({
+    queryKey: ["catalog", "menus", "default"],
+    queryFn: catalogApi.getDefaultMenu,
+    enabled: canSeeShopCard,
+  });
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
@@ -44,7 +64,7 @@ export default function DashboardPage() {
   const summary = useQuery({
     queryKey: ["orders", "reports", "summary", "today"],
     queryFn: () => ordersApi.summary(from, to),
-    enabled: can("orders.view"),
+    enabled: canSeeSales,
   });
   const subAlerts = useQuery({
     queryKey: ["subscription", "alerts", "unread"],
@@ -106,6 +126,7 @@ export default function DashboardPage() {
             <p className="text-muted">orders being worked on</p>
           </Link>
         ) : null}
+        {canSeeShopCard || !access ? (
         <div className="rounded-xl border border-line bg-surface p-5">
           <StoreIcon className="mb-2 h-7 w-7 text-brand" aria-hidden />
           {storeNotSetUp ? (
@@ -138,6 +159,7 @@ export default function DashboardPage() {
             </>
           )}
         </div>
+        ) : null}
         {can("subscription.view") ? (
           <Link to="/app/subscription" className="rounded-xl border border-line bg-surface p-5">
             <CreditCard className="mb-2 h-7 w-7 text-brand" aria-hidden />
@@ -145,7 +167,7 @@ export default function DashboardPage() {
             <p className="text-muted">billing messages not read</p>
           </Link>
         ) : null}
-        {can("orders.view") && summary.data ? (
+        {canSeeSales && summary.data ? (
           <div className="rounded-xl border border-line bg-surface p-5">
             <p className="text-sm text-muted">Today so far</p>
             <p className="text-3xl font-bold">{pkr(Number(s.salesTotal ?? 0))}</p>

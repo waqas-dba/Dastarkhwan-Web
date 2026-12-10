@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
+import { setUserRolesPayload } from "./model";
 
 export interface MemberDto {
   tenantId: string;
@@ -44,6 +45,6 @@ export const teamApi = {
   permissions: () => apiRequest<PermissionDto[]>("/access/permissions"),
   userRoles: (userId: string) => apiRequest<{ roleIds?: string[]; roles?: RoleDto[] }>(`/access/users/${userId}/roles`),
   setUserRoles: (userId: string, roleIds: string[]) =>
-    apiRequest(`/access/users/${userId}/roles`, { method: "PUT", body: { roleIds } }),
+    apiRequest(`/access/users/${userId}/roles`, { method: "PUT", body: setUserRolesPayload(roleIds) }),
   accessAudit: () => apiRequest("/access/audit?page=1&pageSize=50").then(toPage),
 };

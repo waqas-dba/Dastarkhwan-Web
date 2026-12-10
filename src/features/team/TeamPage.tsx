@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,8 +7,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { PERMISSIONS } from "@/lib/permissions";
-import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
+import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { teamApi, type RoleDto } from "./api";
+import { normalizeAccountNumber, personLabel, roleIdsFromResponse, toggleRoleId } from "./model";
 
 export default function TeamPage() {
   const tenant = useCurrentTenant();
@@ -28,10 +29,26 @@ export default function TeamPage() {
   const [editingRole, setEditingRole] = useState<RoleDto | null>(null);
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [removeMemberId, setRemoveMemberId] = useState<string | null>(null);
+  const [ownerToggle, setOwnerToggle] = useState<{ userId: string; makeOwner: boolean } | null>(null);
+  const [deleteRole, setDeleteRole] = useState<RoleDto | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
+  const { user: me } = useTenantSession();
+  // Each person's jobs, joined from the per-user roles endpoint. Only asked
+  // for when this user may read assignments (owner + manager).
+  const memberList = members.data?.items ?? [];
+  const memberRoles = useQueries({
+    queries: memberList.map((m) => ({
+      queryKey: ["access", "user-roles", m.userId],
+      queryFn: () => teamApi.userRoles(m.userId),
+      enabled: can("access.assignments.read"),
+    })),
+  });
+  const roleName = (id: string) => (roles.data ?? []).find((r) => r.id === id)?.name;
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "members"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "roles"] });
+    await queryClient.invalidateQueries({ queryKey: ["access", "user-roles"] });
   };
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setErr(null);
@@ -49,7 +66,10 @@ export default function TeamPage() {
 
   return (
     <div>
-      <PageHeader title="Team" subtitle="The people who work in your restaurant, and what each person is allowed to do." />
+      <PageHeader
+        title="Your team"
+        subtitle="The people who work in your shop, and what each person is allowed to do. Everyone here works for the whole shop — a job (role) says what they may do. Managers can run the menu and daily work for the whole shop."
+      />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
@@ -65,31 +85,71 @@ export default function TeamPage() {
           ) : null}
         </div>
         <p className="mb-3 text-sm text-muted">
-          A person must first create their own free account with their email and mobile. Then add them here using their account number (they can see it in their account settings) and give them a job below.
+          To add someone: ask them to sign up first with their email and mobile, then paste their
+          account number here (they see it in their Settings, under &quot;Your account number&quot;)
+          and give them a job. There is no invite message yet, so please tell them yourself.
         </p>
+        {!can("tenants.members.manage") && can("access.assignments.manage") ? (
+          <p className="mb-3 text-sm text-muted">
+            Only the owner can add or remove people. You can give jobs to people already on the team.
+          </p>
+        ) : null}
         {members.isLoading ? <SkeletonPage /> : null}
         {members.isError ? <ErrorState message={problemMessage(members.error)} onRetry={() => void members.refetch()} /> : null}
         <ul className="divide-y divide-line">
-          {(members.data?.items ?? []).map((m) => (
-            <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-              <span>
-                <bdi className="font-mono text-sm">{m.userId}</bdi>{" "}
-                {m.isOwner ? <Badge tone="brand">Owner</Badge> : null}
-              </span>
-              <span className="flex gap-2">
-                {can("access.assignments.manage") ? (
-                  <Button size="sm" variant="outline" onClick={() => setAssignFor(m.userId)}>
-                    Give a job (role)
-                  </Button>
-                ) : null}
-                {can("tenants.members.manage") && !m.isOwner ? (
-                  <Button size="sm" variant="ghost" onClick={() => setRemoveMemberId(m.userId)}>
-                    Remove
-                  </Button>
-                ) : null}
-              </span>
-            </li>
-          ))}
+          {memberList.map((m, i) => {
+            const isMe = !!me && me.id === m.userId;
+            const jobIds = can("access.assignments.read") ? roleIdsFromResponse(memberRoles[i]?.data) : null;
+            return (
+              <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <span>
+                  <span className="font-semibold">
+                    {isMe && me?.displayName ? me.displayName : personLabel(m.userId)}
+                  </span>{" "}
+                  {isMe ? <Badge tone="info">You</Badge> : null}{" "}
+                  {m.isOwner ? <Badge tone="brand">Owner</Badge> : null}
+                  <span className="block text-sm text-muted">
+                    Joined {new Date(m.joinedAt).toLocaleDateString("en-PK")} ·{" "}
+                    <bdi className="font-mono text-xs">{m.userId}</bdi>
+                  </span>
+                  {jobIds !== null ? (
+                    jobIds.length > 0 ? (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        {jobIds.map((id) => (
+                          <Badge key={id}>{roleName(id) ?? "Job"}</Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="mt-1 block text-sm text-warning">
+                        No job yet — they cannot do anything until you give them a job.
+                      </span>
+                    )
+                  ) : null}
+                </span>
+                <span className="flex flex-wrap gap-2">
+                  {can("access.assignments.manage") ? (
+                    <Button size="sm" variant="outline" onClick={() => setAssignFor(m.userId)}>
+                      Give a job (role)
+                    </Button>
+                  ) : null}
+                  {can("tenants.members.manage") && !isMe ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setOwnerToggle({ userId: m.userId, makeOwner: !m.isOwner })}
+                    >
+                      {m.isOwner ? "Remove owner" : "Make owner"}
+                    </Button>
+                  ) : null}
+                  {can("tenants.members.manage") && !m.isOwner && !isMe ? (
+                    <Button size="sm" variant="ghost" onClick={() => setRemoveMemberId(m.userId)}>
+                      Remove
+                    </Button>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
         </ul>
         {members.data && members.data.items.length === 0 ? <EmptyState title="Only you so far" body="Add your team so they can help with orders." /> : null}
       </section>
@@ -118,9 +178,14 @@ export default function TeamPage() {
                 {r.description ? <span className="block text-sm text-muted">{r.description}</span> : null}
               </span>
               {can("access.roles.manage") ? (
-                <Button size="sm" variant="outline" onClick={() => setEditingRole(r)}>
-                  Change
-                </Button>
+                <span className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setEditingRole(r)}>
+                    Change
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setDeleteRole(r)}>
+                    Delete
+                  </Button>
+                </span>
               ) : null}
             </li>
           ))}
@@ -132,19 +197,49 @@ export default function TeamPage() {
       ) : null}
 
       <Dialog open={addOpen} onClose={() => setAddOpen(false)} title="Add a person">
-        <Field label="Their account number" htmlFor="newUserId" helper="They find it in their own account settings after signing up.">
-          <Input id="newUserId" value={newUserId} onChange={(e) => setNewUserId(e.target.value)} placeholder="e.g. 3fa85f64-…" />
+        <ol className="mb-4 list-decimal space-y-1 ps-5 text-sm text-muted">
+          <li>Ask them to sign up first with their email and mobile, and confirm their email.</li>
+          <li>Ask them for their account number — it is in their Settings.</li>
+          <li>Paste it here, then give them a job so they can start work.</li>
+        </ol>
+        <Field
+          label="Their account number"
+          htmlFor="newUserId"
+          helper="It looks like 3fa85f64-5717-4562-b3fc-2c963f66afa6. An email or mobile number will not work here."
+          error={addError ?? undefined}
+        >
+          <Input
+            id="newUserId"
+            value={newUserId}
+            onChange={(e) => {
+              setNewUserId(e.target.value);
+              setAddError(null);
+            }}
+            placeholder="Paste their account number"
+          />
         </Field>
         <Button
           className="w-full"
           disabled={!newUserId.trim()}
-          onClick={() =>
+          onClick={() => {
+            const userId = normalizeAccountNumber(newUserId);
+            if (!userId) {
+              setAddError(
+                "That does not look like an account number. Please copy the full number from their Settings — it has letters, numbers and dashes.",
+              );
+              return;
+            }
+            if (memberList.some((m) => m.userId.toLowerCase() === userId)) {
+              setAddError("This person is already on your team.");
+              return;
+            }
             void run(async () => {
-              await teamApi.addMember(tenantId, newUserId.trim(), false);
+              await teamApi.addMember(tenantId, userId, false);
               setAddOpen(false);
               setNewUserId("");
-            }, "Person added. Now give them a job (role) so they can work.")
-          }
+              if (can("access.assignments.manage")) setAssignFor(userId);
+            }, "Person added. Now give them a job (role) so they can work.");
+          }}
         >
           Add person
         </Button>
@@ -187,6 +282,44 @@ export default function TeamPage() {
           const uid = removeMemberId;
           setRemoveMemberId(null);
           if (uid) void run(() => teamApi.removeMember(tenantId, uid), "Person removed.");
+        }}
+      />
+      <ConfirmDialog
+        open={ownerToggle !== null}
+        title={ownerToggle?.makeOwner ? "Make this person an owner?" : "Remove owner from this person?"}
+        body={
+          ownerToggle?.makeOwner
+            ? "An owner can do everything in the shop, including adding and removing people and changing the plan and bills. Only do this for someone you fully trust."
+            : "They will stay on the team with their jobs, but they will no longer have owner powers."
+        }
+        confirmLabel={ownerToggle?.makeOwner ? "Make owner" : "Remove owner"}
+        destructive={!ownerToggle?.makeOwner}
+        onClose={() => setOwnerToggle(null)}
+        onConfirm={() => {
+          const t = ownerToggle;
+          setOwnerToggle(null);
+          if (t)
+            void run(
+              () => teamApi.setOwner(tenantId, t.userId, t.makeOwner),
+              t.makeOwner ? "They are now an owner." : "Owner removed.",
+            );
+        }}
+      />
+      <ConfirmDialog
+        open={deleteRole !== null}
+        title={`Delete the job "${deleteRole?.name ?? ""}"?`}
+        body={
+          deleteRole && deleteRole.memberCount > 0
+            ? `${deleteRole.memberCount} people have this job. Deleting it takes those permissions away from them.`
+            : "Nobody has this job. Deleting it cannot be undone."
+        }
+        confirmLabel="Delete job"
+        destructive
+        onClose={() => setDeleteRole(null)}
+        onConfirm={() => {
+          const r = deleteRole;
+          setDeleteRole(null);
+          if (r) void run(() => teamApi.deleteRole(r.id), "Job deleted.");
         }}
       />
     </div>
@@ -360,17 +493,13 @@ function AssignRoles({
 }) {
   const current = useQuery({ queryKey: ["access", "user-roles", userId], queryFn: () => teamApi.userRoles(userId) });
   const [selected, setSelected] = useState<string[] | null>(null);
-  const initial = useMemo(() => {
-    const data = current.data;
-    if (!data) return [];
-    if (data.roleIds) return data.roleIds;
-    return (data.roles ?? []).map((r) => r.id);
-  }, [current.data]);
+  const initial = useMemo(() => roleIdsFromResponse(current.data), [current.data]);
   const value = selected ?? initial;
   return (
     <Dialog open onClose={onClose} title="Give jobs to this person">
       <p className="mb-3 text-sm text-muted">
-        Person <bdi className="font-mono">{userId}</bdi>
+        {personLabel(userId)} · <bdi className="font-mono text-xs">{userId}</bdi>
+        <span className="block">Tick every job this person should have. Jobs work for the whole shop.</span>
       </p>
       {roles.map((r) => (
         <label key={r.id} className="flex min-h-touch items-center gap-2">
@@ -378,9 +507,12 @@ function AssignRoles({
             type="checkbox"
             className="h-5 w-5"
             checked={value.includes(r.id)}
-            onChange={(e) => setSelected(e.target.checked ? [...value, r.id] : value.filter((x) => x !== r.id))}
+            onChange={(e) => setSelected(toggleRoleId(value, r.id, e.target.checked))}
           />
-          {r.name}
+          <span>
+            {r.name}
+            {r.description ? <span className="block text-sm text-muted">{r.description}</span> : null}
+          </span>
         </label>
       ))}
       <Button
