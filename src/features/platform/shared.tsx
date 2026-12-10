@@ -22,14 +22,14 @@ export function errText(err: unknown): string {
   return problemMessage(err);
 }
 
-export const thCls = "px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide text-muted";
-export const tdCls = "px-3 py-2 align-top text-sm text-ink";
+export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";
+export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
 
 /** Desktop table with horizontal scroll on small screens (platform-only pattern). */
 export function TableShell({ children }: { children: ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-      <table className="w-full min-w-[560px] border-collapse">{children}</table>
+      <table className="w-full min-w-[400px] border-collapse sm:min-w-[560px]">{children}</table>
     </div>
   );
 }

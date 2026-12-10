@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Check, Pencil, Plus, Rocket, Settings2 } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -97,8 +98,8 @@ export default function PlansPage() {
         title="Plans"
         subtitle="Subscription plans and their published versions."
         action={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            New plan
+          <Button className="w-full sm:w-auto" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> New plan
           </Button>
         }
       />
@@ -130,7 +131,7 @@ export default function PlansPage() {
                 </td>
                 <td className={tdCls}>
                   <Button size="sm" variant={selected === p.id ? "primary" : "outline"} onClick={() => setSelected(p.id)}>
-                    {selected === p.id ? "Selected" : "Manage"}
+                    <Settings2 className="h-4 w-4" aria-hidden /> {selected === p.id ? "Selected" : "Manage"}
                   </Button>
                 </td>
               </tr>
@@ -141,7 +142,7 @@ export default function PlansPage() {
 
       {selectedPlan ? (
         <Card title={`Manage: ${str(pick(selectedPlan, "name"))}`}>
-          <div className="mb-4 flex flex-wrap items-end gap-2">
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
             <div className="min-w-40 flex-1">
               <Field label="Set plan status" htmlFor="pl-status">
                 <Select
@@ -162,10 +163,11 @@ export default function PlansPage() {
                 </Select>
               </Field>
             </div>
-            <Button variant="outline" onClick={() => setDraftOpen(true)}>
-              Edit draft
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => setDraftOpen(true)}>
+              <Pencil className="h-4 w-4" aria-hidden /> Edit price &amp; trial
             </Button>
             <Button
+              className="w-full sm:w-auto"
               onClick={() =>
                 setConfirm({
                   title: "Publish this plan?",
@@ -175,7 +177,7 @@ export default function PlansPage() {
                 })
               }
             >
-              Publish
+              <Rocket className="h-4 w-4" aria-hidden /> Publish
             </Button>
           </div>
 
@@ -227,27 +229,29 @@ export default function PlansPage() {
             <Input id="pl-code-f" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
           <Field label="Description" htmlFor="pl-desc" optional>
-            <Textarea id="pl-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Textarea id="pl-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
           <Button type="submit" className="w-full" disabled={createMut.isPending || !name.trim()}>
-            {createMut.isPending ? "Creating…" : "Create plan"}
+            <Plus className="h-4 w-4" aria-hidden /> {createMut.isPending ? "Creating…" : "Create plan"}
           </Button>
         </form>
       </Dialog>
 
-      <Dialog open={draftOpen} onClose={() => setDraftOpen(false)} title="Plan draft">
+      <Dialog open={draftOpen} onClose={() => setDraftOpen(false)} title="Price, grace & trial">
         <form
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             saveDraftMut.mutate();
           }}
         >
-          <Field label="Price" htmlFor="pl-price">
-            <Input id="pl-price" type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </Field>
-          <Field label="Currency" htmlFor="pl-currency">
-            <Input id="pl-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} />
-          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Price" htmlFor="pl-price">
+              <Input id="pl-price" type="number" min="0" step="0.01" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+            </Field>
+            <Field label="Currency" htmlFor="pl-currency">
+              <Input id="pl-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} />
+            </Field>
+          </div>
           <div className="grid gap-2 sm:grid-cols-2">
             <Field label="Grace days" htmlFor="pl-grace" optional>
               <Input id="pl-grace" type="number" min="0" value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
@@ -256,12 +260,12 @@ export default function PlansPage() {
               <Input id="pl-trial" type="number" min="0" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
             </Field>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
             <Button type="submit" className="flex-1" disabled={saveDraftMut.isPending}>
-              Save draft
+              <Check className="h-4 w-4" aria-hidden /> Save draft
             </Button>
             <Button type="button" variant="outline" className="flex-1" disabled={newDraftMut.isPending} onClick={() => newDraftMut.mutate()}>
-              New draft version
+              <Plus className="h-4 w-4" aria-hidden /> New draft version
             </Button>
           </div>
         </form>

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -47,8 +48,8 @@ export default function FeaturesPage() {
         title="Features"
         subtitle="The entitlement catalogue plans draw from (for example ordering.delivery, store.max_branches)."
         action={
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            New feature
+          <Button className="w-full sm:w-auto" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> New feature
           </Button>
         }
       />
@@ -75,7 +76,7 @@ export default function FeaturesPage() {
               const active = pick(f, "isActive", "active") === true;
               return (
                 <tr key={f.key} className="border-b border-line/60 last:border-0">
-                  <td className={`${tdCls} font-mono text-xs`}>{f.key}</td>
+                  <td className={`${tdCls} break-all font-mono text-xs`}>{f.key}</td>
                   <td className={tdCls}>{str(pick(f, "name", "displayName"))}</td>
                   <td className={tdCls}>{str(pick(f, "valueKind", "kind", "type"))}</td>
                   <td className={tdCls}>
@@ -114,10 +115,10 @@ export default function FeaturesPage() {
             </Select>
           </Field>
           <Field label="Description" htmlFor="ft-desc" optional>
-            <Textarea id="ft-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Textarea id="ft-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
           <Button type="submit" className="w-full" disabled={createMut.isPending || !key.trim()}>
-            {createMut.isPending ? "Creating…" : "Create feature"}
+            <Plus className="h-4 w-4" aria-hidden /> {createMut.isPending ? "Creating…" : "Create feature"}
           </Button>
         </form>
       </Dialog>

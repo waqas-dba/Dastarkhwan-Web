@@ -36,7 +36,7 @@ export function Field({
       } as Record<string, unknown>)
     : children;
   return (
-    <div className="mb-4">
+    <div className="mb-3">
       <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
