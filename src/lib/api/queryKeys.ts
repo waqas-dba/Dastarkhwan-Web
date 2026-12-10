@@ -1,0 +1,35 @@
+/** Typed query-key factory. Every tenant-scoped key carries the tenant id so
+ *  cached data can never bleed across tenants; switching tenant or signing out
+ *  clears the whole cache (providers.tsx / session flows). */
+export const qk = {
+  accessMe: (tenantId: string | null) => ["access", "me", tenantId] as const,
+  tenantsMe: ["tenants", "me"] as const,
+  onboardingStatus: ["onboarding", "status"] as const,
+  store: ["store"] as const,
+  branches: ["store", "branches"] as const,
+  branch: (id: string) => ["store", "branches", id] as const,
+  products: (search: string, page: number) => ["catalog", "products", search, page] as const,
+  productDetail: (id: string) => ["catalog", "products", id, "detail"] as const,
+  menus: ["catalog", "menus"] as const,
+  menu: (id: string) => ["catalog", "menus", id] as const,
+  defaultMenu: ["catalog", "menus", "default"] as const,
+  orders: (filters: string) => ["orders", "list", filters] as const,
+  order: (id: string) => ["orders", id] as const,
+  kitchenQueue: (branchId: string) => ["orders", "kitchen", branchId] as const,
+  notifications: ["orders", "notifications"] as const,
+  unreadCount: ["orders", "notifications", "unread"] as const,
+  sessions: (branchId: string) => ["orders", "table-sessions", branchId] as const,
+  session: (id: string) => ["orders", "table-sessions", id] as const,
+  customers: (search: string, page: number) => ["orders", "customers", search, page] as const,
+  customer: (id: string) => ["orders", "customers", id] as const,
+  reports: (kind: string, qs: string) => ["orders", "reports", kind, qs] as const,
+  subscriptionCurrent: ["subscription", "current"] as const,
+  subscriptionInvoices: ["subscription", "invoices"] as const,
+  subscriptionPayments: ["subscription", "payments"] as const,
+  subscriptionInstructions: ["subscription", "payment-instructions"] as const,
+  subscriptionAlerts: ["subscription", "alerts"] as const,
+  plans: ["subscription", "plans"] as const,
+  publicProfile: (slug: string) => ["public", "profile", slug] as const,
+  publicMenu: (slug: string, branchCode: string | null, channel: string | null) =>
+    ["public", "menu", slug, branchCode, channel] as const,
+};

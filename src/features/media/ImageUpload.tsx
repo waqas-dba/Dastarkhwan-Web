@@ -1,0 +1,147 @@
+import { useRef, useState } from "react";
+import { Camera, FileText, Link2, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { problemMessage } from "@/components/shared";
+import { uploadMedia, type UploadResult } from "./api";
+import { acceptAttribute, isImageUpload, validateUploadFile, type UploadPurpose } from "./validate";
+
+/**
+ * Pick a picture (or payment-proof PDF) from the phone or computer, with a
+ * preview and remove/replace. The file is checked on the phone first — wrong
+ * kind or too big gets a plain-words message and is never sent. Pasting a web
+ * link stays available under "or paste a link instead" for anyone who
+ * already hosts their pictures somewhere.
+ *
+ * Tenant-workspace only: this component must never be imported from the
+ * storefront bundle (it would break the storefront size budget).
+ */
+export function ImageUpload({
+  id,
+  purpose,
+  value,
+  onChange,
+  disabled,
+  previewClassName,
+}: {
+  id: string;
+  purpose: UploadPurpose;
+  value: string | null;
+  onChange: (url: string | null, meta?: UploadResult) => void;
+  disabled?: boolean;
+  /** Tailwind sizing for the preview picture (logo square, cover wide…). */
+  previewClassName?: string;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showLink, setShowLink] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    const problem = validateUploadFile(file, purpose);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await uploadMedia(file, purpose);
+      setFileName(result.fileName);
+      onChange(result.url, result);
+    } catch (e) {
+      setError(problemMessage(e));
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const isImage = isImageUpload(null, value);
+  const isProof = purpose === "payment-proof";
+
+  return (
+    <div>
+      {value ? (
+        <div className="mb-3">
+          {isImage ? (
+            <img
+              src={value}
+              alt=""
+              loading="lazy"
+              className={previewClassName ?? "h-24 w-24 rounded-lg object-cover"}
+            />
+          ) : (
+            <p className="flex items-center gap-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
+              <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+              <span className="break-all">{fileName ?? "File added"}</span>
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      <input
+        ref={fileRef}
+        id={id}
+        type="file"
+        accept={acceptAttribute(purpose)}
+        className="sr-only"
+        disabled={disabled || busy}
+        onChange={(e) => void pick(e.target.files?.[0])}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled || busy}
+          onClick={() => fileRef.current?.click()}
+        >
+          <Camera className="h-5 w-5" aria-hidden />
+          {busy ? "Sending…" : value ? (isProof ? "Choose a different file" : "Choose a different picture") : isProof ? "Choose the receipt file" : "Choose a picture"}
+        </Button>
+        {value && !disabled ? (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setFileName(null);
+              onChange(null);
+            }}
+          >
+            <Trash2 className="h-5 w-5" aria-hidden /> Remove
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" onClick={() => setShowLink((s) => !s)} aria-expanded={showLink}>
+          <Link2 className="h-5 w-5" aria-hidden /> or paste a link instead
+        </Button>
+      </div>
+
+      {showLink ? (
+        <div className="mt-3">
+          <label htmlFor={`${id}-url`} className="mb-1 block text-sm font-medium text-ink">
+            Paste the web address of the {isProof ? "file" : "picture"}
+          </label>
+          <Input
+            id={`${id}-url`}
+            type="url"
+            placeholder="https://…"
+            value={value ?? ""}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value || null)}
+          />
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="mt-2 text-sm font-medium text-danger">
+          {error}
+        </p>
+      ) : null}
+      <p className="mt-1 text-sm text-muted">
+        {isProof ? "JPG, PNG, WebP or PDF, up to 5 MB." : "JPG, PNG or WebP, up to 5 MB."}
+      </p>
+    </div>
+  );
+}

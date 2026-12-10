@@ -1,0 +1,207 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import { Switch, SkeletonPage } from "@/components/ui/misc";
+import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { formatDate, formatDateTime, pkr } from "@/lib/format";
+import { enumName } from "@/lib/utils";
+import { ORDER_STATUS } from "@/lib/enums";
+import { usePermissions } from "@/lib/auth/useSession";
+import { customersApi } from "./api";
+import type { OrderSummary } from "@/features/orders/api";
+
+export function CustomersPage() {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const customers = useQuery({
+    queryKey: ["orders", "customers", search, page],
+    queryFn: () => customersApi.list(search, page),
+  });
+  return (
+    <div>
+      <PageHeader title="Customers" subtitle="People who have ordered from you. Only your team can see this." />
+      <div className="relative mb-4">
+        <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+        <Input
+          aria-label="Search customers"
+          placeholder="Search by name or phone…"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+          className="ps-10"
+        />
+      </div>
+      {customers.isLoading ? <SkeletonPage /> : null}
+      {customers.isError ? <ErrorState message={problemMessage(customers.error)} onRetry={() => void customers.refetch()} /> : null}
+      {customers.data && customers.data.items.length === 0 ? (
+        <EmptyState title="No customers yet" body="Customers appear here after their first order." />
+      ) : null}
+      <ul className="space-y-2">
+        {(customers.data?.items ?? []).map((c) => (
+          <li key={c.id}>
+            <Link to={`/app/customers/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-4">
+              <span>
+                <span className="font-semibold">{c.displayName}</span>{" "}
+                <bdi className="text-sm text-muted">{c.normalizedPhone}</bdi>
+                {c.hasNotes ? <span className="ms-2 text-sm text-warning">Has notes</span> : null}
+              </span>
+              <span className="text-sm text-muted">
+                {c.orderCount} orders · last {formatDate(c.lastOrderAtUtc)}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {customers.data && customers.data.totalCount > 30 ? (
+        <div className="mt-4 flex items-center justify-between">
+          <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <span className="text-sm text-muted">Page {page}</span>
+          <Button variant="outline" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function CustomerDetailPage() {
+  const { id = "" } = useParams();
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canEdit = can("orders.update");
+  const customer = useQuery({ queryKey: ["orders", "customers", id], queryFn: () => customersApi.get(id) });
+  const orders = useQuery({ queryKey: ["orders", "customers", id, "orders"], queryFn: () => customersApi.orders(id, 1) });
+  const [notes, setNotes] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [newAddress, setNewAddress] = useState("");
+  const [newInstructions, setNewInstructions] = useState("");
+  const [newDefault, setNewDefault] = useState(false);
+
+  if (customer.isLoading) return <SkeletonPage />;
+  if (customer.isError || !customer.data)
+    return <ErrorState message={problemMessage(customer.error)} onRetry={() => void customer.refetch()} />;
+  const c = customer.data;
+  const notesVal = notes ?? c.notes ?? "";
+  const prefsVal = prefs ?? c.preferences ?? "";
+
+  const save = async () => {
+    setErr(null);
+    setMsg(null);
+    try {
+      await customersApi.update(id, {
+        notes: notesVal || null,
+        preferences: prefsVal || null,
+        expectedConcurrencyStamp: c.concurrencyStamp,
+      });
+      setMsg("Saved.");
+      await queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] });
+    } catch (e) {
+      setErr(problemMessage(e));
+    }
+  };
+
+  return (
+    <div>
+      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+        <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
+      </Link>
+      <PageHeader
+        title={c.displayName}
+        subtitle={`${c.normalizedPhone} · ${c.orderCount} orders · first order ${formatDate(c.firstOrderAtUtc)} · last order ${formatDate(c.lastOrderAtUtc)}`}
+      />
+      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Notes">
+          <h2 className="mb-3 text-lg font-semibold">Notes for your team</h2>
+          <Field label="Notes" htmlFor="cNotes" optional helper="Only your team sees these.">
+            <Textarea id="cNotes" value={notesVal} onChange={(e) => setNotes(e.target.value)} disabled={!canEdit} />
+          </Field>
+          <Field label="What they like" htmlFor="cPrefs" optional helper="For example: less spicy, extra raita.">
+            <Textarea id="cPrefs" value={prefsVal} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
+          </Field>
+          {canEdit ? <Button onClick={() => void save()}>Save notes</Button> : null}
+
+          <h3 className="mb-2 mt-6 font-semibold">Saved addresses</h3>
+          <ul className="space-y-2">
+            {c.addresses.map((a) => (
+              <li key={a.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+                {a.addressText}
+                {a.isDefault ? <span className="ms-2 font-semibold text-brand">Usual address</span> : null}
+                {a.deliveryInstructions ? <span className="block text-muted">{a.deliveryInstructions}</span> : null}
+                {canEdit ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void customersApi
+                        .deleteAddress(id, a.id)
+                        .then(() => queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] }))
+                        .catch((e: unknown) => setErr(problemMessage(e)))
+                    }
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {canEdit ? (
+            <div className="mt-3">
+              <Field label="New address" htmlFor="cAddr">
+                <Textarea id="cAddr" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
+              </Field>
+              <Field label="Delivery instructions" htmlFor="cInstr" optional>
+                <Input id="cInstr" value={newInstructions} onChange={(e) => setNewInstructions(e.target.value)} />
+              </Field>
+              <Switch checked={newDefault} onChange={setNewDefault} label="This is their usual address" />
+              <Button
+                className="mt-2"
+                variant="outline"
+                disabled={!newAddress.trim()}
+                onClick={() =>
+                  void customersApi
+                    .addAddress(id, { addressText: newAddress.trim(), deliveryInstructions: newInstructions || null, isDefault: newDefault })
+                    .then(async () => {
+                      setNewAddress("");
+                      setNewInstructions("");
+                      await queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] });
+                    })
+                    .catch((e: unknown) => setErr(problemMessage(e)))
+                }
+              >
+                Add address
+              </Button>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order history">
+          <h2 className="mb-3 text-lg font-semibold">Their orders</h2>
+          <ul className="space-y-2">
+            {((orders.data?.items ?? []) as OrderSummary[]).map((o) => (
+              <li key={o.id}>
+                <Link to={`/app/orders/${o.id}`} className="flex items-center justify-between rounded-lg border border-line px-3 py-2">
+                  <span>
+                    Order <bdi className="font-semibold">{o.orderNumber}</bdi>{" "}
+                    <span className="text-sm text-muted">{enumName(o.status, ORDER_STATUS)} · {formatDateTime(o.createdAtUtc)}</span>
+                  </span>
+                  <bdi className="font-semibold">{pkr(o.total)}</bdi>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {orders.data && orders.data.items.length === 0 ? <p className="text-sm text-muted">No orders found.</p> : null}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export default CustomersPage;

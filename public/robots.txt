@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /s/
+Disallow: /app
+Disallow: /platform
+Disallow: /login
+Disallow: /register

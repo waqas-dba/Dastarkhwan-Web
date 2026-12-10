@@ -1,0 +1,90 @@
+import { apiRequest } from "@/lib/api/client";
+import { setTenantSession, type SessionUser } from "@/lib/auth/session";
+
+export interface LoginResponse {
+  accessToken: string;
+  accessTokenExpiresAt?: string;
+  /** The refresh token itself travels ONLY in the HttpOnly `dk_refresh`
+   *  cookie — it is never in this body and never stored by the client. */
+  user: SessionUser;
+}
+
+function adoptSession(res: LoginResponse): LoginResponse {
+  setTenantSession({
+    accessToken: res.accessToken,
+    accessTokenExpiresAt: res.accessTokenExpiresAt,
+    user: res.user,
+  });
+  return res;
+}
+
+/** POST /identity/auth/login — identifier is email OR Pakistani mobile (D-044).
+ *  Every failure returns the same generic auth.invalid_credentials. */
+export async function login(identifier: string, password: string): Promise<LoginResponse> {
+  const res = await apiRequest<LoginResponse>("/identity/auth/login", {
+    auth: "none",
+    noRefreshRetry: true,
+    body: { email: identifier, password },
+  });
+  return adoptSession(res);
+}
+
+export async function register(input: {
+  displayName: string;
+  email: string;
+  mobile: string;
+  password: string;
+}): Promise<{ message: string }> {
+  return apiRequest("/identity/auth/register", { auth: "none", body: input });
+}
+
+export async function verifyEmail(token: string): Promise<void> {
+  await apiRequest("/identity/auth/verify-email", { auth: "none", body: { token } });
+}
+
+export async function resendVerification(email: string): Promise<void> {
+  await apiRequest("/identity/auth/resend-verification", { auth: "none", body: { email } });
+}
+
+export async function sendVerification(): Promise<void> {
+  await apiRequest("/identity/auth/send-verification", { body: {} });
+}
+
+export async function forgotPassword(email: string): Promise<void> {
+  await apiRequest("/identity/auth/forgot-password", { auth: "none", body: { email } });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await apiRequest("/identity/auth/reset-password", { auth: "none", body: { token, newPassword } });
+}
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await apiRequest("/identity/auth/change-password", { body: { currentPassword, newPassword } });
+}
+
+/** Logout relies on the `dk_refresh` cookie (sent automatically with
+ *  credentials: include) — the server clears the cookie. No body token. */
+export async function logout(): Promise<void> {
+  try {
+    await apiRequest("/identity/auth/logout", {
+      noRefreshRetry: true,
+      body: {},
+    });
+  } catch {
+    /* signing out locally must always succeed */
+  }
+  setTenantSession(null);
+}
+
+/** POST /identity/auth/switch-tenant — the server re-issues tokens for the
+ *  chosen tenant; the caller must clear the query cache afterwards. */
+export async function switchTenant(tenantId: string): Promise<LoginResponse> {
+  const res = await apiRequest<LoginResponse>("/identity/auth/switch-tenant", {
+    body: { tenantId },
+  });
+  return adoptSession(res);
+}
+
+export async function requestAccountDeletion(): Promise<void> {
+  await apiRequest("/identity/auth/account-deletion-request", { body: {} });
+}

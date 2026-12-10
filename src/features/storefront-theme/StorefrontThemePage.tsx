@@ -1,0 +1,461 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  FileText,
+  Image as ImageIcon,
+  LayoutTemplate,
+  Lock,
+  MapPin,
+  Palette,
+  Rows3,
+  Save,
+  Send,
+  SlidersHorizontal,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
+import { ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
+import { usePermissions } from "@/lib/auth/useSession";
+import { storeApi } from "@/features/store-admin/api";
+import {
+  getStorefrontConfig,
+  isNotEntitled,
+  publishStorefront,
+  saveStorefrontDraft,
+  storefrontConfigSchema,
+} from "./api";
+import {
+  DEFAULT_STOREFRONT_CONFIG,
+  SECTION_LABELS,
+  THEME_COLOR_LABELS,
+  THEME_COLOR_NAMES,
+  colorSwatch,
+  moveSection,
+  themeTokens,
+  type StorefrontConfig,
+  type ThemeColorName,
+} from "./theme";
+import { ThemePreview } from "./ThemePreview";
+
+const CONFIG_KEY = ["store", "storefront-config"] as const;
+
+function sameConfig(a: StorefrontConfig | null, b: StorefrontConfig | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export default function StorefrontThemePage() {
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canManage = can("store.manage");
+  const configQuery = useQuery({ queryKey: CONFIG_KEY, queryFn: getStorefrontConfig });
+  const storeQuery = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
+
+  const [draft, setDraft] = useState<StorefrontConfig | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+
+  // Start editing from the saved draft, else what is live, else the default.
+  useEffect(() => {
+    if (configQuery.data && draft === null) {
+      setDraft(
+        configQuery.data.draft ?? configQuery.data.published ?? { ...DEFAULT_STOREFRONT_CONFIG },
+      );
+    }
+  }, [configQuery.data, draft]);
+
+  if (configQuery.isLoading || draft === null) {
+    if (configQuery.isError) {
+      if (isNotEntitled(configQuery.error) || blocked) return <NotInPlan />;
+      return (
+        <ErrorState
+          message={problemMessage(configQuery.error)}
+          onRetry={() => void configQuery.refetch()}
+        />
+      );
+    }
+    return <SkeletonPage />;
+  }
+
+  if (blocked) return <NotInPlan />;
+
+  const published = configQuery.data?.published ?? null;
+  const unsaved = !sameConfig(draft, configQuery.data?.draft ?? published);
+  const unpublished = !sameConfig(draft, published);
+
+  const patch = (p: Partial<StorefrontConfig>) => {
+    setMsg(null);
+    setErr(null);
+    setDraft((d) => (d ? { ...d, ...p } : d));
+  };
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setErr(null);
+    setMsg(null);
+    setBusy(true);
+    try {
+      await fn();
+      setMsg(ok);
+      await queryClient.invalidateQueries({ queryKey: CONFIG_KEY });
+    } catch (e) {
+      if (isNotEntitled(e)) {
+        setBlocked(true);
+        return;
+      }
+      setErr(
+        e instanceof ApiProblem && e.isForbidden
+          ? "You do not have permission to change the shop look."
+          : problemMessage(e),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validate = (): boolean => {
+    if (storefrontConfigSchema.safeParse(draft).success) return true;
+    setErr("Some choices are not right. Please check them and try again.");
+    return false;
+  };
+
+  const saveDraft = () => {
+    if (!validate()) return;
+    void run(() => saveStorefrontDraft(draft), "Draft saved. Customers still see the old look until you publish.");
+  };
+
+  const publish = () => {
+    if (!validate()) return;
+    // Save first, then publish — what the owner sees in the preview is
+    // exactly what goes live.
+    void run(async () => {
+      await saveStorefrontDraft(draft);
+      await publishStorefront();
+    }, "Published! Customers now see the new look.");
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Shop look"
+        subtitle="Choose how your online shop looks to customers."
+        action={
+          published ? (
+            <Badge tone="success">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Live now
+            </Badge>
+          ) : (
+            <Badge tone="neutral">Standard look is live</Badge>
+          )
+        }
+      />
+      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {!canManage ? (
+        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          You can look at these settings, but only someone with permission to manage the shop can change them.
+        </p>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="space-y-6">
+          {/* 1 — Template */}
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Shop style">
+            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+              <LayoutTemplate className="h-5 w-5 text-brand" aria-hidden /> Shop style
+            </h2>
+            <p className="mb-3 text-sm text-muted">Pick the style you like. Tap one.</p>
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Shop style">
+              <TemplateCard
+                selected={draft.template === "classic"}
+                disabled={!canManage}
+                name="Classic"
+                blurb="Big photo on top, your shop name under it. Simple and clear."
+                tokens={themeTokens(draft)}
+                modern={false}
+                onSelect={() => patch({ template: "classic" })}
+              />
+              <TemplateCard
+                selected={draft.template === "modern"}
+                disabled={!canManage}
+                name="Modern"
+                blurb="A coloured band with your shop name in big letters."
+                tokens={themeTokens(draft)}
+                modern
+                onSelect={() => patch({ template: "modern" })}
+              />
+            </div>
+          </section>
+
+          {/* 2 — Colours */}
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Colours">
+            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+              <Palette className="h-5 w-5 text-brand" aria-hidden /> Colours
+            </h2>
+            <p className="mb-3 text-sm text-muted">Tap a colour to try it. Watch the picture change.</p>
+            <ColorPicker
+              legend="Main colour — headings and buttons"
+              value={draft.primaryColor}
+              disabled={!canManage}
+              onChange={(c) => patch({ primaryColor: c })}
+            />
+            <ColorPicker
+              legend="Highlight colour — the WhatsApp button and small touches"
+              value={draft.accentColor}
+              disabled={!canManage}
+              onChange={(c) => patch({ accentColor: c })}
+            />
+          </section>
+
+          {/* 3 — Show / hide */}
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="What customers see">
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+              <SlidersHorizontal className="h-5 w-5 text-brand" aria-hidden /> What customers see
+            </h2>
+            <div className={canManage ? "" : "pointer-events-none opacity-60"}>
+              <SwitchRow
+                icon={<ImageIcon className="h-5 w-5 text-brand" aria-hidden />}
+                label="Cover photo at the top"
+                checked={draft.showCover}
+                onChange={(v) => patch({ showCover: v })}
+              />
+              <SwitchRow
+                icon={<FileText className="h-5 w-5 text-brand" aria-hidden />}
+                label="About — the story of your shop"
+                checked={draft.showAbout}
+                onChange={(v) => patch({ showAbout: v })}
+              />
+              <SwitchRow
+                icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
+                label="Opening hours"
+                checked={draft.showHours}
+                onChange={(v) => patch({ showHours: v })}
+              />
+              <SwitchRow
+                icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />}
+                label="Branch list — customers pick their branch"
+                checked={draft.showBranches}
+                onChange={(v) => patch({ showBranches: v })}
+              />
+            </div>
+          </section>
+
+          {/* 4 — Section order */}
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order of parts">
+            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+              <Rows3 className="h-5 w-5 text-brand" aria-hidden /> Order of parts
+            </h2>
+            <p className="mb-3 text-sm text-muted">
+              Use the up and down arrows to choose what customers see first.
+            </p>
+            <ul className="space-y-2">
+              {draft.sectionOrder.map((key, idx) => (
+                <li
+                  key={key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5"
+                >
+                  <span className="text-base font-medium text-ink">{SECTION_LABELS[key]}</span>
+                  <span className="flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage || idx === 0}
+                      aria-label={`Move ${SECTION_LABELS[key]} up`}
+                      onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "up") })}
+                    >
+                      <ArrowUp className="h-4 w-4" aria-hidden /> Up
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!canManage || idx === draft.sectionOrder.length - 1}
+                      aria-label={`Move ${SECTION_LABELS[key]} down`}
+                      onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "down") })}
+                    >
+                      <ArrowDown className="h-4 w-4" aria-hidden /> Down
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Actions */}
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Save and publish">
+            <p className="mb-3 text-sm text-muted" role="status">
+              {published
+                ? unpublished
+                  ? "You have changes that customers cannot see yet. Publish to make them live."
+                  : "Customers see exactly this look right now."
+                : "Nothing published yet — customers see the standard look. Publish to use your look."}
+              {unsaved && !unpublished ? " Your draft is not saved yet." : ""}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={!canManage || busy} onClick={saveDraft}>
+                <Save className="h-5 w-5" aria-hidden /> Save draft
+              </Button>
+              <Button disabled={!canManage || busy} onClick={publish}>
+                <Send className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Publish — make it live"}
+              </Button>
+            </div>
+          </section>
+        </div>
+
+        {/* Live preview — sticky on desktop, stacked on mobile */}
+        <div className="lg:sticky lg:top-5 lg:self-start">
+          <ThemePreview config={draft} storeName={storeQuery.data?.name ?? "Your shop"} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NotInPlan() {
+  return (
+    <div className="mx-auto max-w-md py-10 text-center">
+      <Lock className="mx-auto mb-3 h-10 w-10 text-muted" aria-hidden />
+      <h1 className="mb-2 text-xl font-semibold text-ink">This feature is not in your plan</h1>
+      <p className="mb-5 text-base text-muted">
+        Changing how your shop looks is part of a bigger plan. Your shop keeps its standard look —
+        nothing is broken.
+      </p>
+      <Link to="/app/subscription">
+        <Button>
+          <CreditCard className="h-5 w-5" aria-hidden /> See plans
+        </Button>
+      </Link>
+    </div>
+  );
+}
+
+function TemplateCard({
+  selected,
+  disabled,
+  name,
+  blurb,
+  tokens,
+  modern,
+  onSelect,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  name: string;
+  blurb: string;
+  tokens: ReturnType<typeof themeTokens>;
+  modern: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      disabled={disabled}
+      onClick={onSelect}
+      className={`min-h-touch rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
+        selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
+      }`}
+    >
+      <span className="mb-2 block overflow-hidden rounded-lg border border-line" aria-hidden>
+        {modern ? (
+          <>
+            <span className="block px-2 py-1.5 text-[11px] font-bold text-white" style={{ backgroundColor: tokens.primary }}>
+              Your shop
+            </span>
+            <span className="block space-y-1 px-2 py-1.5">
+              <span className="block h-1.5 w-3/4 rounded bg-line" />
+              <span className="block h-1.5 w-1/2 rounded bg-line" />
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="block h-6" style={{ backgroundColor: tokens.soft }} />
+            <span className="block px-2 py-1.5">
+              <span className="block text-[11px] font-bold" style={{ color: tokens.deep }}>
+                Your shop
+              </span>
+              <span className="mt-1 block h-1.5 w-1/2 rounded bg-line" />
+            </span>
+          </>
+        )}
+      </span>
+      <span className="flex items-center gap-2 text-base font-semibold text-ink">
+        {name}
+        {selected ? <CheckCircle2 className="h-4 w-4 text-brand" aria-hidden /> : null}
+      </span>
+      <span className="mt-0.5 block text-sm text-muted">{blurb}</span>
+    </button>
+  );
+}
+
+function ColorPicker({
+  legend,
+  value,
+  disabled,
+  onChange,
+}: {
+  legend: string;
+  value: ThemeColorName;
+  disabled?: boolean;
+  onChange: (c: ThemeColorName) => void;
+}) {
+  return (
+    <fieldset className="mb-4">
+      <legend className="mb-2 text-sm font-medium text-ink">{legend}</legend>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={legend}>
+        {THEME_COLOR_NAMES.map((name) => {
+          const selected = value === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={disabled}
+              onClick={() => onChange(name)}
+              className={`flex min-h-touch items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
+                selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
+              }`}
+            >
+              <span
+                className="h-8 w-8 shrink-0 rounded-full border border-line"
+                style={{ backgroundColor: colorSwatch(name) }}
+                aria-hidden
+              />
+              <span className="text-sm font-semibold text-ink">{THEME_COLOR_LABELS[name]}</span>
+              {selected ? <CheckCircle2 className="h-4 w-4 text-brand" aria-hidden /> : null}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function SwitchRow({
+  icon,
+  label,
+  checked,
+  onChange,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="shrink-0">{icon}</span>
+      <div className="flex-1">
+        <Switch checked={checked} onChange={onChange} label={label} />
+      </div>
+    </div>
+  );
+}

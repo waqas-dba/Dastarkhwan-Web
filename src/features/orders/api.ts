@@ -1,0 +1,190 @@
+import { apiRequest } from "@/lib/api/client";
+import { toPage, type Page } from "@/lib/utils";
+
+export interface OrderSummary {
+  id: string;
+  orderNumber: string;
+  branchId: string;
+  channel: string | number;
+  orderType: string | number;
+  status: string | number;
+  paymentStatus: string | number;
+  fulfillmentStatus: string | number;
+  customerName: string;
+  total: number;
+  currency: string;
+  amountPaid: number;
+  createdAtUtc: string;
+  assignedRiderUserId?: string | null;
+  isPossibleDuplicate?: boolean;
+}
+export interface OrderItem {
+  id: string;
+  menuItemId: string;
+  variantId?: string | null;
+  productName: string;
+  productNameUrdu?: string | null;
+  variantName?: string | null;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+  notes?: string | null;
+  modifiers: { modifierId: string; modifierName: string; priceDelta: number }[];
+  prepNotes?: string | null;
+}
+export interface OrderDetail extends OrderSummary {
+  tenantId: string;
+  storeId: string;
+  customerPhone: string;
+  deliveryAddress?: string | null;
+  deliveryInstructions?: string | null;
+  notes?: string | null;
+  subtotal: number;
+  deliveryCharge: number;
+  discountType: string | number;
+  discountValue: number;
+  discountAmount: number;
+  discountReason?: string | null;
+  taxRatePercent: number;
+  taxAmount: number;
+  serviceChargeRatePercent: number;
+  serviceChargeAmount: number;
+  amountRefunded: number;
+  concurrencyStamp: string;
+  items: OrderItem[];
+  history: {
+    id: string;
+    fromStatus?: string | number | null;
+    toStatus: string | number;
+    reason?: string | null;
+    createdAtUtc: string;
+    kind?: string | number;
+    toFulfillmentStatus?: string | number | null;
+  }[];
+  payments: {
+    id: string;
+    method: string | number;
+    amount: number;
+    status: string | number;
+    reference?: string | null;
+    createdAtUtc: string;
+  }[];
+  assignedRiderAtUtc?: string | null;
+  tableSessionId?: string | null;
+  tableId?: string | null;
+  paymentIntent?: string | number | null;
+  customerWhatsAppUrl?: string | null;
+  discountRequiresApproval?: boolean;
+}
+export interface KitchenOrder {
+  id: string;
+  orderNumber: string;
+  orderType: string | number;
+  status: string | number;
+  customerName: string;
+  notes?: string | null;
+  createdAtUtc: string;
+  items: OrderItem[];
+}
+export interface OrderNotification {
+  id: string;
+  kind: string | number;
+  orderId: string;
+  orderNumber: string;
+  branchId: string;
+  total: number;
+  currency: string;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+export interface ReceiptDto {
+  orderNumber: string;
+  storeName?: string;
+  branchName?: string;
+  items: OrderItem[];
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  serviceChargeAmount: number;
+  deliveryCharge: number;
+  total: number;
+  amountPaid: number;
+  currency: string;
+  [key: string]: unknown;
+}
+
+const base = "/orders";
+
+export interface OrderFilters {
+  status?: string;
+  channel?: string;
+  orderType?: string;
+  paymentStatus?: string;
+  branchId?: string;
+  search?: string;
+  fromUtc?: string;
+  toUtc?: string;
+  page?: number;
+}
+
+export const ordersApi = {
+  list: (f: OrderFilters): Promise<Page<OrderSummary>> => {
+    const qs = new URLSearchParams();
+    qs.set("page", String(f.page ?? 1));
+    qs.set("pageSize", "30");
+    if (f.status) qs.set("status", f.status);
+    if (f.channel) qs.set("channel", f.channel);
+    if (f.orderType) qs.set("orderType", f.orderType);
+    if (f.paymentStatus) qs.set("paymentStatus", f.paymentStatus);
+    if (f.branchId) qs.set("branchId", f.branchId);
+    if (f.search) qs.set("search", f.search);
+    if (f.fromUtc) qs.set("fromUtc", f.fromUtc);
+    if (f.toUtc) qs.set("toUtc", f.toUtc);
+    return apiRequest(`${base}?${qs.toString()}`).then(toPage<OrderSummary>);
+  },
+  get: (id: string) => apiRequest<OrderDetail>(`${base}/${id}`),
+  receipt: (id: string) => apiRequest<ReceiptDto>(`${base}/${id}/receipt`),
+  create: (body: Record<string, unknown>) => apiRequest<OrderDetail>(base, { method: "POST", body }),
+  transition: (id: string, targetStatus: number, reason: string | null, stamp?: string) =>
+    apiRequest<OrderDetail>(`${base}/${id}/transition`, {
+      method: "POST",
+      body: { targetStatus, reason, expectedConcurrencyStamp: stamp ?? null },
+    }),
+  kitchenTransition: (id: string, targetStatus: number, reason: string | null) =>
+    apiRequest(`${base}/kitchen/${id}/transition`, {
+      method: "POST",
+      body: { targetStatus, reason, expectedConcurrencyStamp: null },
+    }),
+  fulfillment: (id: string, targetStatus: number, reason?: string | null) =>
+    apiRequest<OrderDetail>(`${base}/${id}/fulfillment`, {
+      method: "POST",
+      body: { targetStatus, expectedConcurrencyStamp: null, reason: reason ?? null },
+    }),
+  /** GET /orders/{id}/whatsapp-link — server-composed wa.me link with the
+   *  order written out. Staff press it and send the message themselves in
+   *  WhatsApp; nothing is sent automatically. */
+  whatsAppLink: (id: string) => apiRequest<{ url: string }>(`${base}/${id}/whatsapp-link`),
+  assignRider: (id: string, riderUserId: string | null) =>
+    apiRequest<OrderDetail>(`${base}/${id}/delivery/assign`, { method: "POST", body: { riderUserId } }),
+  recordPayment: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
+    apiRequest<OrderDetail>(`${base}/${id}/payments`, { method: "POST", body }),
+  refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
+    apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
+  kitchenQueue: (branchId: string) => apiRequest<KitchenOrder[]>(`${base}/kitchen/queue?branchId=${branchId}`),
+  notifications: (): Promise<Page<OrderNotification>> =>
+    apiRequest(`${base}/notifications?page=1&pageSize=50`).then(toPage<OrderNotification>),
+  unreadCount: async (): Promise<number> => {
+    const raw = (await apiRequest<unknown>(`${base}/notifications/unread-count`)) as Record<string, unknown> | number;
+    if (typeof raw === "number") return raw;
+    return Number(raw?.count ?? raw?.unreadCount ?? 0);
+  },
+  markRead: (id: string) => apiRequest(`${base}/notifications/${id}/read`, { method: "POST", body: {} }),
+  summary: (fromUtc: string, toUtc: string, branchId?: string) =>
+    apiRequest<Record<string, unknown>>(
+      `${base}/summary?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,
+    ),
+  report: (kind: string, fromUtc: string, toUtc: string, branchId?: string) =>
+    apiRequest<unknown>(
+      `${base}/reports/${kind}?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,
+    ),
+};

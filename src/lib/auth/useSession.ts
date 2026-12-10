@@ -1,0 +1,85 @@
+import { useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "../api/client";
+import { qk } from "../api/queryKeys";
+import {
+  getTenantSession,
+  subscribeSession,
+  type SessionUser,
+} from "./session";
+
+export function useTenantSession(): { user: SessionUser | null; isSignedIn: boolean } {
+  const session = useSyncExternalStore(subscribeSession, getTenantSession);
+  return { user: session?.user ?? null, isSignedIn: !!session?.accessToken };
+}
+
+export interface TenantMembership {
+  tenantId: string;
+  tenantName?: string;
+  isOwner?: boolean;
+  isDefault?: boolean;
+  [key: string]: unknown;
+}
+
+/** The user's businesses (GET /tenants/me). The current tenant is the default
+ *  one, else the first — the backend resolves tenant context server-side from
+ *  the token; the client never invents a tenant id. */
+export function useMyTenants() {
+  const { isSignedIn } = useTenantSession();
+  return useQuery({
+    queryKey: qk.tenantsMe,
+    enabled: isSignedIn,
+    queryFn: async () => {
+      const raw = await apiRequest<unknown>("/tenants/me");
+      const list = (Array.isArray(raw) ? raw : ((raw as { items?: unknown[] })?.items ?? [])) as Array<
+        Record<string, unknown>
+      >;
+      return list.map((t) => ({
+        tenantId: String(t.tenantId ?? t.id ?? t.TenantId ?? ""),
+        tenantName: (t.tenantName ?? t.name ?? t.TenantName) as string | undefined,
+        isOwner: Boolean(t.isOwner ?? t.IsOwner),
+        isDefault: Boolean(t.isDefault ?? t.IsDefault),
+      })) as TenantMembership[];
+    },
+  });
+}
+
+export function useCurrentTenant(): TenantMembership | null {
+  const { data } = useMyTenants();
+  if (!data || data.length === 0) return null;
+  return data.find((t) => t.isDefault) ?? data[0] ?? null;
+}
+
+export interface EffectiveAccess {
+  isMember: boolean;
+  isOwner: boolean;
+  permissions: string[];
+  roles: string[];
+}
+
+/** Effective permissions from GET /access/me — navigation and buttons render
+ *  from THIS, never from a role-template name. Route guards are UX only; the
+ *  server re-checks every permission on every call. */
+export function usePermissions() {
+  const tenant = useCurrentTenant();
+  const { isSignedIn } = useTenantSession();
+  const query = useQuery({
+    queryKey: qk.accessMe(tenant?.tenantId ?? null),
+    enabled: isSignedIn && !!tenant,
+    queryFn: async () => {
+      const raw = (await apiRequest<Record<string, unknown>>("/access/me")) ?? {};
+      const perms = (raw.permissions ?? raw.Permissions ?? []) as unknown[];
+      const roles = (raw.roles ?? raw.Roles ?? []) as unknown[];
+      return {
+        isMember: Boolean(raw.isMember ?? raw.IsMember ?? true),
+        isOwner: Boolean(raw.isOwner ?? raw.IsOwner),
+        permissions: perms.map(String),
+        roles: roles.map(String),
+      } as EffectiveAccess;
+    },
+  });
+  const access = query.data;
+  const can = (permission: string): boolean =>
+    !!access && (access.isOwner || access.permissions.includes(permission));
+  return { access, can, isLoading: query.isLoading };
+}

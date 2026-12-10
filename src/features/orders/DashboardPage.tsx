@@ -1,0 +1,169 @@
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { ErrorState, problemMessage } from "@/components/shared";
+import { pkr } from "@/lib/format";
+import { usePermissions } from "@/lib/auth/useSession";
+import { storeApi } from "@/features/store-admin/api";
+import { catalogApi } from "@/features/catalog/api";
+import { subscriptionApi } from "@/features/subscription/api";
+import { ordersApi } from "./api";
+
+/** The dashboard answers "what needs attention?" first — new orders, orders
+ *  waiting for an answer, whether the shop is open, whether the menu is live,
+ *  and billing alerts — before any numbers. */
+export default function DashboardPage() {
+  const { t } = useTranslation();
+  const { can, access } = usePermissions();
+  const today = new Date();
+  const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
+  const to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1)).toISOString();
+
+  const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
+  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  const menu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
+  const unread = useQuery({
+    queryKey: ["orders", "notifications", "unread"],
+    queryFn: ordersApi.unreadCount,
+    enabled: can("orders.view"),
+    refetchInterval: 30_000,
+  });
+  const newOrders = useQuery({
+    queryKey: ["orders", "list", "dashboard-new"],
+    queryFn: () => ordersApi.list({ status: "0", page: 1 }),
+    enabled: can("orders.view"),
+    refetchInterval: 30_000,
+  });
+  const activeOrders = useQuery({
+    queryKey: ["orders", "list", "dashboard-active"],
+    queryFn: () => ordersApi.list({ page: 1 }),
+    enabled: can("orders.view"),
+  });
+  const summary = useQuery({
+    queryKey: ["orders", "reports", "summary", "today"],
+    queryFn: () => ordersApi.summary(from, to),
+    enabled: can("orders.view"),
+  });
+  const subAlerts = useQuery({
+    queryKey: ["subscription", "alerts", "unread"],
+    queryFn: subscriptionApi.alertsUnread,
+    enabled: can("subscription.view"),
+  });
+  const onboardingIncomplete = store.isError || (store.data && !store.data.slug);
+
+  if (store.isLoading && !access) return <SkeletonPage />;
+
+  const activeCount = (activeOrders.data?.items ?? []).filter((o) =>
+    ["PendingConfirmation", "Confirmed", "Preparing", "Ready", 0, 1, 2, 3].includes(o.status as never),
+  ).length;
+  const s = (summary.data ?? {}) as Record<string, unknown>;
+
+  return (
+    <div>
+      <h1 className="mb-1 text-2xl font-semibold">{t("nav.dashboard")}</h1>
+      <p className="mb-5 text-muted">Here is what needs your attention today.</p>
+
+      {onboardingIncomplete ? (
+        <div className="mb-5 rounded-xl border border-warning/50 bg-warning/10 p-5">
+          <h2 className="mb-1 font-semibold">Finish setting up your restaurant</h2>
+          <p className="mb-3 text-sm">A few steps are left before customers can order.</p>
+          <Link to="/onboarding">
+            <Button>Continue setup</Button>
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {can("orders.view") ? (
+          <Link to="/app/notifications" className="rounded-xl border border-line bg-surface p-5">
+            <BellRing className="mb-2 h-7 w-7 text-brand" aria-hidden />
+            <p className="text-3xl font-bold">{unread.data ?? 0}</p>
+            <p className="text-muted">new orders not seen yet</p>
+          </Link>
+        ) : null}
+        {can("orders.view") ? (
+          <Link to="/app/orders?status=0" className="rounded-xl border border-line bg-surface p-5">
+            <ClipboardList className="mb-2 h-7 w-7 text-warning" aria-hidden />
+            <p className="text-3xl font-bold">{newOrders.data?.totalCount ?? 0}</p>
+            <p className="text-muted">orders waiting for your answer</p>
+          </Link>
+        ) : null}
+        {can("orders.view") ? (
+          <Link to="/app/orders" className="rounded-xl border border-line bg-surface p-5">
+            <ClipboardList className="mb-2 h-7 w-7 text-info" aria-hidden />
+            <p className="text-3xl font-bold">{activeCount}</p>
+            <p className="text-muted">orders being worked on</p>
+          </Link>
+        ) : null}
+        <div className="rounded-xl border border-line bg-surface p-5">
+          <StoreIcon className="mb-2 h-7 w-7 text-brand" aria-hidden />
+          {store.isError ? (
+            <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
+          ) : (
+            <>
+              <p className="text-lg font-bold">{store.data?.name ?? "…"}</p>
+              <p className="text-muted">
+                {(branches.data?.items ?? []).length} branch{(branches.data?.items ?? []).length === 1 ? "" : "es"} ·{" "}
+                {menu.data ? (
+                  menu.data.isPublished ? (
+                    <Badge tone="success">Menu is live</Badge>
+                  ) : (
+                    <Badge tone="warning">Menu not live yet</Badge>
+                  )
+                ) : (
+                  "Menu…"
+                )}
+              </p>
+              {store.data ? (
+                <a href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer" className="mt-1 inline-block font-semibold text-brand">
+                  See my shop as customers see it
+                </a>
+              ) : null}
+            </>
+          )}
+        </div>
+        {can("subscription.view") ? (
+          <Link to="/app/subscription" className="rounded-xl border border-line bg-surface p-5">
+            <CreditCard className="mb-2 h-7 w-7 text-brand" aria-hidden />
+            <p className="text-3xl font-bold">{subAlerts.data ?? 0}</p>
+            <p className="text-muted">billing messages not read</p>
+          </Link>
+        ) : null}
+        {can("orders.view") && summary.data ? (
+          <div className="rounded-xl border border-line bg-surface p-5">
+            <p className="text-sm text-muted">Today so far</p>
+            <p className="text-3xl font-bold">{pkr(Number(s.salesTotal ?? 0))}</p>
+            <p className="text-muted">
+              {String(s.totalOrders ?? 0)} orders · {pkr(Number(s.outstandingAmount ?? s.outstanding ?? 0))} still to collect
+            </p>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        {can("orders.create") || can("sales.create") ? (
+          <Link to="/app/orders/new">
+            <Button size="lg">
+              <Plus className="h-5 w-5" aria-hidden /> New order
+            </Button>
+          </Link>
+        ) : null}
+        {can("catalog.manage") || can("products.manage") ? (
+          <Link to="/app/menu/products/new">
+            <Button size="lg" variant="outline">
+              <Plus className="h-5 w-5" aria-hidden /> Add a menu item
+            </Button>
+          </Link>
+        ) : null}
+        {can("kitchen.view") ? (
+          <Link to="/app/kitchen">
+            <Button size="lg" variant="outline">Open kitchen screen</Button>
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+}

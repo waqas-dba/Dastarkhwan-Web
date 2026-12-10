@@ -1,0 +1,53 @@
+/** Permission names verified in backend code at acc5d24 (ServiceComposition /
+ *  module contract files). Plain-language labels are for the role editor —
+ *  owners should never have to read raw permission codes. */
+export interface PermissionInfo {
+  name: string;
+  label: string;
+  group: string;
+}
+
+export const PERMISSIONS: PermissionInfo[] = [
+  { name: "access.roles.read", label: "See staff roles", group: "Team & roles" },
+  { name: "access.roles.manage", label: "Create and change roles", group: "Team & roles" },
+  { name: "access.assignments.read", label: "See who has which role", group: "Team & roles" },
+  { name: "access.assignments.manage", label: "Give or remove roles", group: "Team & roles" },
+  { name: "access.audit.read", label: "See the activity record (roles)", group: "Team & roles" },
+  { name: "tenants.read", label: "See business details", group: "Business" },
+  { name: "tenants.update", label: "Change business details", group: "Business" },
+  { name: "tenants.settings.read", label: "See business settings", group: "Business" },
+  { name: "tenants.settings.update", label: "Change business settings", group: "Business" },
+  { name: "tenants.members.read", label: "See team members", group: "Team & roles" },
+  { name: "tenants.members.manage", label: "Add or remove team members", group: "Team & roles" },
+  { name: "tenants.audit.read", label: "See the activity record (business)", group: "Business" },
+  { name: "subscription.view", label: "See plan and bills", group: "Plan & billing" },
+  { name: "subscription.manage", label: "Change plan, renew or cancel", group: "Plan & billing" },
+  { name: "subscription.payments.submit", label: "Tell us about a payment", group: "Plan & billing" },
+  { name: "store.view", label: "See shop and branches", group: "Shop" },
+  { name: "store.manage", label: "Change shop, branches, hours and tables", group: "Shop" },
+  { name: "catalog.view", label: "See the menu", group: "Menu" },
+  { name: "catalog.manage", label: "Change and publish the menu", group: "Menu" },
+  { name: "orders.view", label: "See orders", group: "Orders" },
+  { name: "orders.create", label: "Take new orders", group: "Orders" },
+  { name: "orders.update", label: "Update orders and customers", group: "Orders" },
+  { name: "orders.discount", label: "Give a discount", group: "Orders" },
+  { name: "discounts.approve", label: "Approve large discounts", group: "Orders" },
+  { name: "kitchen.view", label: "See the kitchen screen", group: "Kitchen" },
+  { name: "kitchen.update", label: "Start cooking / mark ready", group: "Kitchen" },
+  { name: "tables.view", label: "See tables", group: "Tables" },
+  { name: "tables.manage", label: "Manage tables", group: "Tables" },
+  { name: "payments.confirm", label: "Take payment for orders", group: "Orders" },
+  { name: "billing.view", label: "See bills and totals", group: "Orders" },
+  { name: "sales.create", label: "Make a counter sale", group: "Orders" },
+  { name: "sales.refund", label: "Give a refund", group: "Orders" },
+  { name: "products.view", label: "See menu items", group: "Menu" },
+  { name: "products.manage", label: "Change menu items", group: "Menu" },
+];
+
+export const PLATFORM_PERMISSIONS = {
+  subscriptionsManage: "platform.subscriptions.manage",
+  subscriptionsAudit: "platform.subscriptions.audit",
+  ordersDataErasure: "platform.orders.data_erasure",
+  membersManage: "platform.members.manage",
+  supportRead: "platform.support.read",
+} as const;

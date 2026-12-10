@@ -1,0 +1,98 @@
+import type { ReactNode } from "react";
+import { AlertTriangle } from "lucide-react";
+import { SuccessNote, problemMessage } from "@/components/shared";
+import type { Dict } from "./api";
+
+/** Inline success/error feedback for platform pages (plain language only). */
+export function Feedback({ success, error }: { success?: string | null; error?: string | null }) {
+  return (
+    <div className="space-y-2">
+      {success ? <SuccessNote>{success}</SuccessNote> : null}
+      {error ? (
+        <div className="flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="alert">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>{error}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function errText(err: unknown): string {
+  return problemMessage(err);
+}
+
+export const thCls = "px-3 py-2 text-start text-xs font-semibold uppercase tracking-wide text-muted";
+export const tdCls = "px-3 py-2 align-top text-sm text-ink";
+
+/** Desktop table with horizontal scroll on small screens (platform-only pattern). */
+export function TableShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+      <table className="w-full min-w-[560px] border-collapse">{children}</table>
+    </div>
+  );
+}
+
+/** Defensive scalar display: strings/numbers/booleans render, anything else becomes "—". */
+export function str(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "—";
+}
+
+export function num(value: unknown): number {
+  const n = typeof value === "string" ? Number(value) : (value as number);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** First present key wins — for DTOs whose exact field names vary. */
+export function pick(obj: Dict | null | undefined, ...keys: string[]): unknown {
+  if (!obj) return undefined;
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null) return obj[k];
+  }
+  return undefined;
+}
+
+function humanize(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/Utc$/, "")
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** Renders the scalar fields of an unknown-shaped object as a definition list.
+ *  Nested objects/arrays are summarized, never dumped raw. */
+export function KeyValueGrid({ data, exclude = [] }: { data: Dict | null | undefined; exclude?: string[] }) {
+  if (!data) return null;
+  const entries = Object.entries(data).filter(([k, v]) => !exclude.includes(k) && v !== null && v !== undefined);
+  if (entries.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
+          <dt className="text-sm text-muted">{humanize(k)}</dt>
+          <dd className="text-end text-sm font-medium text-ink">
+            {Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : typeof v === "object" ? "—" : str(v)}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function Card({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-line bg-surface p-4">
+      {title ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
+          {action}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}

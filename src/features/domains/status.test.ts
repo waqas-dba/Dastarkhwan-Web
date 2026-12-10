@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { domainStatusView, normalizeHost } from "./status";
+
+describe("domainStatusView", () => {
+  it("maps server statuses to the three plain states", () => {
+    expect(domainStatusView("Pending").key).toBe("waiting");
+    expect(domainStatusView("pending_verification").key).toBe("waiting");
+    expect(domainStatusView("Verified").key).toBe("ready");
+    expect(domainStatusView("ready").label).toBe("Ready");
+    expect(domainStatusView("Active").key).toBe("live");
+    expect(domainStatusView("LIVE").label).toBe("Live");
+  });
+
+  it("unknown or missing statuses fall back to Waiting, failures to Not working", () => {
+    expect(domainStatusView(undefined).key).toBe("waiting");
+    expect(domainStatusView("").key).toBe("waiting");
+    expect(domainStatusView("failed").key).toBe("problem");
+  });
+});
+
+describe("normalizeHost", () => {
+  it("accepts a plain host and cleans up pasted URLs", () => {
+    expect(normalizeHost("www.myrestaurant.pk")).toBe("www.myrestaurant.pk");
+    expect(normalizeHost("  HTTPS://www.MyRestaurant.pk/ ")).toBe("www.myrestaurant.pk");
+    expect(normalizeHost("myrestaurant.pk/menu")).toBe("myrestaurant.pk");
+  });
+
+  it("rejects things that cannot be a web address", () => {
+    expect(normalizeHost("")).toBeNull();
+    expect(normalizeHost("myrestaurant")).toBeNull();
+    expect(normalizeHost("my restaurant.pk")).toBeNull();
+    expect(normalizeHost("www.my_restaurant.pk")).toBeNull();
+  });
+});

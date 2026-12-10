@@ -1,0 +1,88 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Self-hosted subset fonts (fontsource) are imported in main.tsx. */
+:root {
+  --focus-ring: #175cd3;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-warm text-ink font-sans antialiased;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+/* Visible focus everywhere (WCAG 2.2 AA): 2px ring, offset, never removed. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Urdu prose: Nastaliq needs generous line height and no letter-spacing. */
+[lang="ur"] .urdu-prose {
+  font-family: "Noto Nastaliq Urdu", "Noto Sans Arabic", serif;
+  line-height: 2;
+  letter-spacing: 0;
+}
+
+/* Storefront theming (Phase 8): the public storefront sets --sf-* custom
+ *  properties from the published theme config (defaults = the brand tokens,
+ *  so an unthemed shop renders exactly as before). These scoped overrides
+ *  re-point the brand/accent utility classes used across the storefront at
+ *  the theme tokens. */
+.sf-root .bg-brand {
+  background-color: var(--sf-primary);
+}
+.sf-root .bg-brand-deep {
+  background-color: var(--sf-deep);
+}
+.sf-root .bg-brand-soft {
+  background-color: var(--sf-soft);
+}
+.sf-root .text-brand {
+  color: var(--sf-primary);
+}
+.sf-root .text-brand-deep {
+  color: var(--sf-deep);
+}
+.sf-root .border-brand {
+  border-color: var(--sf-primary);
+}
+.sf-root .bg-accent {
+  background-color: var(--sf-accent);
+  color: var(--sf-accent-fg);
+}
+
+/* Leaflet map container must have an explicit height wherever used. */
+.dk-map {
+  height: 320px;
+  width: 100%;
+  border-radius: 12px;
+  z-index: 0;
+}
+
+/* Print: the receipt view prints cleanly on its own. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}

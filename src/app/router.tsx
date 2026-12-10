@@ -1,0 +1,187 @@
+import { lazy, Suspense } from "react";
+import { createBrowserRouter, Navigate } from "react-router-dom";
+import { LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
+
+const lazyDefault = <T extends Record<string, unknown>>(
+  loader: () => Promise<T>,
+  key: keyof T,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+) => lazy(() => loader().then((m) => ({ default: m[key] as React.ComponentType<any> })));
+
+const lazyNamed = lazyDefault;
+
+// Marketing (public shell)
+const HomePage = lazyNamed(() => import("@/features/marketing/pages"), "HomePage");
+const FeaturesPage = lazyNamed(() => import("@/features/marketing/pages"), "FeaturesPage");
+const HowItWorksPage = lazyNamed(() => import("@/features/marketing/pages"), "HowItWorksPage");
+const PricingPage = lazyNamed(() => import("@/features/marketing/pages"), "PricingPage");
+const FaqPage = lazyNamed(() => import("@/features/marketing/pages"), "FaqPage");
+const ContactPage = lazyNamed(() => import("@/features/marketing/pages"), "ContactPage");
+const LegalPage = lazyNamed(() => import("@/features/marketing/pages"), "LegalPage");
+const DesignSystemPage = lazyNamed(() => import("@/features/marketing/pages"), "DesignSystemPage");
+
+// Auth
+const LoginPage = lazyNamed(() => import("@/features/auth/pages"), "LoginPage");
+const RegisterPage = lazyNamed(() => import("@/features/auth/pages"), "RegisterPage");
+const VerifyEmailPage = lazyNamed(() => import("@/features/auth/pages"), "VerifyEmailPage");
+const ForgotPasswordPage = lazyNamed(() => import("@/features/auth/pages"), "ForgotPasswordPage");
+const ResetPasswordPage = lazyNamed(() => import("@/features/auth/pages"), "ResetPasswordPage");
+
+// Storefront (own bundle: no tenant/platform code may land here)
+const StorefrontPage = lazy(() => import("@/features/storefront/StorefrontPage"));
+const CheckoutPage = lazy(() => import("@/features/storefront/CheckoutPage"));
+const OrderStatusPage = lazy(() => import("@/features/storefront/OrderStatusPage"));
+const TablePage = lazy(() => import("@/features/storefront/TablePage"));
+
+// Tenant workspace
+const OnboardingPage = lazy(() => import("@/features/onboarding/OnboardingPage"));
+const DashboardPage = lazy(() => import("@/features/orders/DashboardPage"));
+const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
+const OrderDetailPage = lazy(() => import("@/features/orders/OrderDetailPage"));
+const NewOrderPage = lazy(() => import("@/features/orders/NewOrderPage"));
+const KitchenPage = lazy(() => import("@/features/orders/KitchenPage"));
+const NotificationsPage = lazy(() => import("@/features/orders/NotificationsPage"));
+const ReceiptPage = lazy(() => import("@/features/orders/ReceiptPage"));
+const TablesPage = lazy(() => import("@/features/tables/TablesPage"));
+const SessionDetailPage = lazyNamed(() => import("@/features/tables/TablesPage"), "SessionDetailPage");
+const ProductsPage = lazy(() => import("@/features/catalog/ProductsPage"));
+const ProductEditorPage = lazy(() => import("@/features/catalog/ProductEditorPage"));
+const MenuBuilderPage = lazy(() => import("@/features/catalog/MenuBuilderPage"));
+const ImportPage = lazy(() => import("@/features/catalog/ImportPage"));
+const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
+const CustomerDetailPage = lazyNamed(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
+const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
+const StorePage = lazy(() => import("@/features/store-admin/StorePage"));
+const StorefrontThemePage = lazy(() => import("@/features/storefront-theme/StorefrontThemePage"));
+const DomainsPage = lazy(() => import("@/features/domains/DomainsPage"));
+const BranchesPage = lazy(() => import("@/features/store-admin/BranchesPage"));
+const BranchDetailPage = lazy(() => import("@/features/store-admin/BranchDetailPage"));
+const TeamPage = lazy(() => import("@/features/team/TeamPage"));
+const SubscriptionPage = lazy(() => import("@/features/subscription/SubscriptionPage"));
+const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
+
+// Platform portal
+const PlatformLoginPage = lazy(() => import("@/features/platform/PlatformLoginPage"));
+const PlatformShell = lazy(() => import("@/features/platform/PlatformShell"));
+const PlatformOverview = lazy(() => import("@/features/platform/OverviewPage"));
+const PlatformTenants = lazy(() => import("@/features/platform/TenantsPage"));
+const PlatformTenantDetail = lazy(() => import("@/features/platform/TenantDetailPage"));
+const PlatformPlans = lazy(() => import("@/features/platform/PlansPage"));
+const PlatformFeatures = lazy(() => import("@/features/platform/FeaturesPage"));
+const PlatformSubscriptions = lazy(() => import("@/features/platform/SubscriptionsPage"));
+const PlatformPayments = lazy(() => import("@/features/platform/PaymentsPage"));
+const PlatformDues = lazy(() => import("@/features/platform/DuesPage"));
+const PlatformInstructions = lazy(() => import("@/features/platform/InstructionsPage"));
+const PlatformMembers = lazy(() => import("@/features/platform/MembersPage"));
+const PlatformUsers = lazy(() => import("@/features/platform/UsersPage"));
+const PlatformAudit = lazy(() => import("@/features/platform/AuditPage"));
+const PlatformOperations = lazy(() => import("@/features/platform/OperationsPage"));
+const PlatformErasure = lazy(() => import("@/features/platform/ErasurePage"));
+const PlatformDomains = lazy(() => import("@/features/platform/DomainsPage"));
+
+const wrap = (el: React.ReactNode) => <Suspense fallback={<LoadingFallback />}>{el}</Suspense>;
+
+export const router = createBrowserRouter([
+  {
+    element: <PublicShell />,
+    errorElement: <RouteErrorPage />,
+    children: [
+      { index: true, element: wrap(<HomePage />) },
+      { path: "features", element: wrap(<FeaturesPage />) },
+      { path: "how-it-works", element: wrap(<HowItWorksPage />) },
+      { path: "pricing", element: wrap(<PricingPage />) },
+      { path: "faq", element: wrap(<FaqPage />) },
+      { path: "contact", element: wrap(<ContactPage />) },
+      { path: "design-system", element: wrap(<DesignSystemPage />) },
+      { path: "privacy", element: wrap(<LegalPage kind="privacy" />) },
+      { path: "terms", element: wrap(<LegalPage kind="terms" />) },
+    ],
+  },
+  { path: "/register", element: wrap(<RegisterPage />) },
+  { path: "/login", element: wrap(<LoginPage />) },
+  { path: "/verify-email", element: wrap(<VerifyEmailPage />) },
+  { path: "/forgot-password", element: wrap(<ForgotPasswordPage />) },
+  { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
+  {
+    element: <StorefrontShell />,
+    errorElement: <RouteErrorPage />,
+    children: [
+      { path: "/s/:slug", element: wrap(<StorefrontPage />) },
+      { path: "/s/:slug/b/:branchCode", element: wrap(<StorefrontPage />) },
+      { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
+      { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
+      { path: "/t/:token", element: wrap(<TablePage />) },
+    ],
+  },
+  {
+    path: "/onboarding",
+    element: (
+      <RequireTenant>
+        <div className="min-h-screen bg-warm px-4 py-8">{wrap(<OnboardingPage />)}</div>
+      </RequireTenant>
+    ),
+  },
+  {
+    path: "/app",
+    errorElement: <RouteErrorPage />,
+    element: (
+      <RequireTenant>
+        <TenantShell />
+      </RequireTenant>
+    ),
+    children: [
+      { index: true, element: wrap(<DashboardPage />) },
+      { path: "orders", element: wrap(<OrdersPage />) },
+      { path: "orders/new", element: wrap(<NewOrderPage />) },
+      { path: "orders/:id", element: wrap(<OrderDetailPage />) },
+      { path: "orders/:id/receipt", element: wrap(<ReceiptPage />) },
+      { path: "kitchen", element: wrap(<KitchenPage />) },
+      { path: "notifications", element: wrap(<NotificationsPage />) },
+      { path: "tables", element: wrap(<TablesPage />) },
+      { path: "tables/:sessionId", element: wrap(<SessionDetailPage />) },
+      { path: "menu/products", element: wrap(<ProductsPage />) },
+      { path: "menu/products/new", element: wrap(<ProductEditorPage />) },
+      { path: "menu/products/:id", element: wrap(<ProductEditorPage />) },
+      { path: "menu/builder", element: wrap(<MenuBuilderPage />) },
+      { path: "menu/import", element: wrap(<ImportPage />) },
+      { path: "customers", element: wrap(<CustomersPage />) },
+      { path: "customers/:id", element: wrap(<CustomerDetailPage />) },
+      { path: "reports", element: wrap(<ReportsPage />) },
+      { path: "store", element: wrap(<StorePage />) },
+      { path: "store/storefront", element: wrap(<StorefrontThemePage />) },
+      { path: "store/domains", element: wrap(<DomainsPage />) },
+      { path: "store/branches", element: wrap(<BranchesPage />) },
+      { path: "store/branches/:branchId", element: wrap(<BranchDetailPage />) },
+      { path: "team", element: wrap(<TeamPage />) },
+      { path: "subscription", element: wrap(<SubscriptionPage />) },
+      { path: "settings", element: wrap(<SettingsPage />) },
+      { path: "*", element: <NotFoundPage home="/app" /> },
+    ],
+  },
+  { path: "/platform/login", element: wrap(<PlatformLoginPage />) },
+  {
+    path: "/platform",
+    errorElement: <RouteErrorPage />,
+    element: wrap(<PlatformShell />),
+    children: [
+      { index: true, element: wrap(<PlatformOverview />) },
+      { path: "tenants", element: wrap(<PlatformTenants />) },
+      { path: "domains", element: wrap(<PlatformDomains />) },
+      { path: "tenants/:id", element: wrap(<PlatformTenantDetail />) },
+      { path: "plans", element: wrap(<PlatformPlans />) },
+      { path: "features", element: wrap(<PlatformFeatures />) },
+      { path: "subscriptions", element: wrap(<PlatformSubscriptions />) },
+      { path: "payments", element: wrap(<PlatformPayments />) },
+      { path: "dues", element: wrap(<PlatformDues />) },
+      { path: "instructions", element: wrap(<PlatformInstructions />) },
+      { path: "members", element: wrap(<PlatformMembers />) },
+      { path: "users", element: wrap(<PlatformUsers />) },
+      { path: "audit", element: wrap(<PlatformAudit />) },
+      { path: "operations", element: wrap(<PlatformOperations />) },
+      { path: "erasure", element: wrap(<PlatformErasure />) },
+      { path: "*", element: <NotFoundPage home="/platform" /> },
+    ],
+  },
+  { path: "/home", element: <Navigate to="/" replace /> },
+  { path: "*", element: <NotFoundPage /> },
+]);

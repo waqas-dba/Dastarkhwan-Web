@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { MAX_UPLOAD_BYTES, validateUploadFile } from "./validate";
+
+const file = (name: string, type: string, size = 1024) => ({ name, type, size });
+
+describe("upload validation", () => {
+  it("accepts jpg/png/webp pictures for picture purposes", () => {
+    expect(validateUploadFile(file("logo.jpg", "image/jpeg"), "store-logo")).toBeNull();
+    expect(validateUploadFile(file("cover.png", "image/png"), "store-cover")).toBeNull();
+    expect(validateUploadFile(file("dish.webp", "image/webp"), "menu-item")).toBeNull();
+  });
+
+  it("accepts a PDF only for payment proof", () => {
+    expect(validateUploadFile(file("receipt.pdf", "application/pdf"), "payment-proof")).toBeNull();
+    expect(validateUploadFile(file("receipt.pdf", "application/pdf"), "menu-item")).not.toBeNull();
+  });
+
+  it("refuses other kinds with a plain message", () => {
+    expect(validateUploadFile(file("anim.gif", "image/gif"), "store-logo")).toMatch(/JPG, PNG or WebP/);
+    expect(validateUploadFile(file("notes.txt", "text/plain"), "payment-proof")).toMatch(/PDF/);
+  });
+
+  it("refuses files over 5 MB and empty files before sending", () => {
+    expect(validateUploadFile(file("big.jpg", "image/jpeg", MAX_UPLOAD_BYTES + 1), "store-logo")).toMatch(/too big/);
+    expect(validateUploadFile(file("big.jpg", "image/jpeg", MAX_UPLOAD_BYTES), "store-logo")).toBeNull();
+    expect(validateUploadFile(file("empty.jpg", "image/jpeg", 0), "store-logo")).toMatch(/empty/);
+  });
+
+  it("falls back to the file extension when the browser gives no type", () => {
+    expect(validateUploadFile(file("photo.JPG", ""), "menu-item")).toBeNull();
+    expect(validateUploadFile(file("photo.bmp", ""), "menu-item")).not.toBeNull();
+  });
+});

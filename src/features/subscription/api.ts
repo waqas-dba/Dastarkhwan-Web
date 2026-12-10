@@ -1,0 +1,139 @@
+import { apiRequest } from "@/lib/api/client";
+import { toPage, type Page } from "@/lib/utils";
+
+export interface PlanDto {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  monthlyPrice?: number | null;
+  annualPrice?: number | null;
+  currency?: string | null;
+  trialDays?: number | null;
+  gracePeriodDays?: number | null;
+  recommended?: boolean;
+  [key: string]: unknown;
+}
+export interface CurrentSubscription {
+  id: string;
+  planId: string;
+  planName: string;
+  planVersion: number;
+  status: string | number;
+  billingCycle: string | number;
+  agreedPrice: number;
+  currency: string;
+  startsAtUtc: string;
+  currentPeriodEndsAtUtc?: string | null;
+  trialEndsAtUtc?: string | null;
+  graceEndsAtUtc?: string | null;
+  graceExtensionDays: number;
+  cancelAtUtc?: string | null;
+  entitlements?: { featureKey: string; booleanValue?: boolean | null; numericValue?: number | null; unlimited?: boolean }[];
+  [key: string]: unknown;
+}
+export interface InvoiceDto {
+  id: string;
+  number: string;
+  issuedAtUtc: string;
+  dueAtUtc: string;
+  periodStartUtc: string;
+  periodEndUtc: string;
+  currency: string;
+  subtotal: number;
+  total: number;
+  paid: number;
+  outstanding: number;
+  status: string | number;
+  lines: { description?: string; amount?: number; [key: string]: unknown }[];
+}
+export interface ManualPayment {
+  id: string;
+  invoiceId: string;
+  amount: number;
+  currency: string;
+  method: string | number;
+  reference: string;
+  paidAtUtc: string;
+  status: string | number;
+  submittedAtUtc: string;
+  remarks?: string | null;
+}
+export interface PaymentInstruction {
+  id: string;
+  method: string;
+  accountTitle: string;
+  accountNumber: string;
+  instructions?: string | null;
+  active: boolean;
+}
+export interface TenantAlert {
+  id: string;
+  kind: string | number;
+  planName: string;
+  invoiceNumber?: string | null;
+  amountDue: number;
+  currency: string;
+  periodStartUtc: string;
+  periodEndUtc: string;
+  graceEndsAtUtc?: string | null;
+  daysRemaining?: number | null;
+  createdAtUtc: string;
+  isRead: boolean;
+}
+
+/** GET /subscription/audit — TenantSubscriptionAuditDto in the backend
+ *  contracts: { id, operation, entityType, entityId, reason, occurredAtUtc }. */
+export interface TenantAuditEntry {
+  id: string;
+  operation: string;
+  entityType: string;
+  entityId: string;
+  reason?: string | null;
+  occurredAtUtc: string;
+}
+
+const base = "/subscription";
+
+export const subscriptionApi = {
+  plans: () => apiRequest<PlanDto[]>(`${base}/plans`, { auth: "none" }),
+  current: () => apiRequest<CurrentSubscription>(`${base}/current`),
+  invoices: (): Promise<Page<InvoiceDto>> => apiRequest(`${base}/invoices?page=1&pageSize=50`).then(toPage<InvoiceDto>),
+  invoice: (id: string) => apiRequest<InvoiceDto>(`${base}/invoices/${id}`),
+  payments: (): Promise<Page<ManualPayment>> => apiRequest(`${base}/payments?page=1&pageSize=50`).then(toPage<ManualPayment>),
+  instructions: () => apiRequest<PaymentInstruction[]>(`${base}/payment-instructions`),
+  alerts: (): Promise<Page<TenantAlert>> => apiRequest(`${base}/alerts?page=1&pageSize=50`).then(toPage<TenantAlert>),
+  alertsUnread: async (): Promise<number> => {
+    const raw = (await apiRequest<unknown>(`${base}/alerts/unread-count`)) as Record<string, unknown> | number;
+    return typeof raw === "number" ? raw : Number(raw?.count ?? raw?.unreadCount ?? 0);
+  },
+  markAlertRead: (id: string) => apiRequest(`${base}/alerts/${id}/read`, { method: "POST", body: {} }),
+  audit: (): Promise<Page<TenantAuditEntry>> =>
+    apiRequest(`${base}/audit?page=1&pageSize=50`).then(toPage<TenantAuditEntry>),
+  history: () => apiRequest(`${base}/history?page=1&pageSize=50`).then(toPage),
+  submitPayment: (body: {
+    invoiceId: string;
+    method: string;
+    reference: string;
+    paidAtUtc: string;
+    amount: number;
+    remarks: string | null;
+    idempotencyKey: string;
+    /** URL of the uploaded payment proof (POST /media/upload, purpose
+     *  payment-proof) when the tenant attached one. */
+    proofUrl?: string | null;
+  }) => apiRequest(`${base}/payments`, { method: "POST", body }),
+  /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
+  choosePlan: (planVersionId: string, billingCycle: number, startTrial = true) =>
+    apiRequest(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
+  renew: (planVersionId: string, billingCycle: number) =>
+    apiRequest(`${base}/renewals`, { method: "POST", body: { planVersionId, billingCycle, startTrial: false } }),
+  /** ChangePlanRequest — changes apply at the next renewal, never mid-period. */
+  planChange: (planVersionId: string, billingCycle: number, reason: string | null) =>
+    apiRequest(`${base}/plan-change`, {
+      method: "POST",
+      body: { planVersionId, billingCycle, atNextRenewal: true, reason },
+    }),
+  cancel: (reason: string | null) =>
+    apiRequest(`${base}/cancellation`, { method: "POST", body: { atPeriodEnd: true, reason } }),
+};
