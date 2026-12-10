@@ -50,6 +50,13 @@ export default {
         urdu: ['"Noto Nastaliq Urdu"', "serif"],
       },
       minHeight: { touch: "44px", touchlg: "48px" },
+      // Lane J storefront depth scale (shared: tenant/platform cards may
+      // adopt the same two elevations instead of inventing their own).
+      boxShadow: {
+        card: "0 1px 2px rgb(31 41 51 / 0.05), 0 8px 24px -12px rgb(31 41 51 / 0.18)",
+        pop: "0 2px 6px rgb(31 41 51 / 0.08), 0 20px 40px -16px rgb(15 68 53 / 0.35)",
+        bar: "0 10px 30px -8px rgb(15 68 53 / 0.55)",
+      },
       minWidth: { touch: "44px" },
     },
   },

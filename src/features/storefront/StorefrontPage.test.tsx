@@ -156,6 +156,18 @@ describe("order-type popup", () => {
     expect(screen.getAllByText("Closed now").length).toBeGreaterThan(0);
   });
 
+  it("ordering card switches type in one tap without reopening the popup", async () => {
+    localStorage.setItem("dk.orderType.shop.main", "delivery");
+    renderShop();
+    const pickupCard = await screen.findByRole("button", { name: /Pickup Come and take it/ });
+    fireEvent.click(pickupCard);
+    await waitFor(() =>
+      expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
+    );
+    expect(screen.queryByText("How do you want your food?")).toBeNull();
+    expect(localStorage.getItem("dk.orderType.shop.main")).toBe("pickup");
+  });
+
   it("plain item adds in one tap and becomes a quantity stepper", async () => {
     localStorage.setItem("dk.orderType.shop.main", "pickup");
     renderShop();

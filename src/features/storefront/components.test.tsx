@@ -38,7 +38,8 @@ const sized: PublicMenuItem = {
 describe("variant/add-on storefront truth", () => {
   it("from-price is the cheapest size, not the unpayable base price", () => {
     render(<ItemCard item={sized} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(screen.getByText(/From/)).toHaveTextContent("500");
+    expect(screen.getByText("From")).toBeTruthy();
+    expect(screen.getByText(/500/)).toBeTruthy();
     expect(screen.queryByText(/300/)).toBeNull();
   });
 

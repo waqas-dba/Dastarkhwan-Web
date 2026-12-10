@@ -186,6 +186,43 @@ body {
   --color-muted: 91 107 132;
 }
 
+/* ---- Public storefront redesign (Lane J, 2026-12-10) -------------------
+ * Reference pattern (Burger Lab / Tasty Bites / Big Bash / OpenMenu):
+ * food-first, bold brand surfaces, photo-led cards. Pure CSS decoration —
+ * no image weight, no CLS: dotted "dastarkhwan cloth" texture on brand
+ * surfaces and a soft warm wash behind the menu. Colours come from the
+ * shop's --sf-* tokens (set inline on .sf-root), so custom store colours
+ * carry through hero, tiles and placeholders alike. */
+.sf-hero-pattern {
+  background-image:
+    radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px),
+    radial-gradient(circle at -10% 110%, rgb(255 255 255 / 0.14) 0 140px, transparent 141px),
+    radial-gradient(rgb(255 255 255 / 0.13) 1.5px, transparent 1.6px);
+  background-size: auto, auto, 22px 22px;
+}
+.sf-tile-pattern {
+  background-image:
+    radial-gradient(circle at 90% 0%, rgb(255 255 255 / 0.35) 0 34px, transparent 35px),
+    radial-gradient(rgb(255 255 255 / 0.18) 1.2px, transparent 1.3px);
+  background-size: auto, 16px 16px;
+}
+.sf-menu-wash {
+  background-image: radial-gradient(
+    ellipse 90% 420px at 50% -60px,
+    rgb(var(--color-brand) / 0.1),
+    transparent 70%
+  );
+}
+/* Horizontal chip/tile rails: scrollable, but no visible scrollbar
+ * (the grey bar under the chips in the old design read as a defect). */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Leaflet map container must have an explicit height wherever used. */
 .dk-map {
   height: 320px;

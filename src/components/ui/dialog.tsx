@@ -78,12 +78,12 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl sm:rounded-2xl sm:p-5",
+          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface p-5 shadow-pop sm:rounded-[24px] sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
       >
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-ink">{title}</h2>
+          <h2 className="text-xl font-extrabold tracking-tight text-ink">{title}</h2>
           <button
             type="button"
             onClick={onClose}

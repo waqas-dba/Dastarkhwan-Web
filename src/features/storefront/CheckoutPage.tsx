@@ -407,10 +407,10 @@ function CheckoutForm({
     });
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
       {/* Fulfilment */}
       <fieldset>
-        <legend className="mb-2 text-lg font-semibold text-ink">
+        <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">
           {"How will you get your order?"}
         </legend>
         {closed ? (
@@ -532,7 +532,7 @@ function CheckoutForm({
           public profile. No toggles / none enabled → no choice offered and
           no intent sent, exactly as before. */}
       <fieldset>
-        <legend className="mb-2 text-lg font-semibold text-ink">How will you pay?</legend>
+        <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">How will you pay?</legend>
         {paymentOptions.length === 0 ? (
           <p className="rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink">
             Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
@@ -575,7 +575,7 @@ function CheckoutForm({
       ) : null}
 
       {/* Summary — DISPLAY estimate only; the shop confirms the final total. */}
-      <section className="rounded-xl border border-line bg-surface p-4" aria-label="Your order">
+      <section className="rounded-[20px] bg-surface p-5 shadow-card ring-1 ring-black/5" aria-label="Your order">
         <h2 className="mb-2 text-base font-semibold text-ink">Your order</h2>
         <p className="mb-2 text-base font-semibold text-brand-deep">
           {isDelivery
@@ -646,7 +646,7 @@ function CheckoutForm({
       <Button
         type="submit"
         size="lg"
-        className="w-full"
+        className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
         disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0}
       >
         {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
@@ -674,8 +674,22 @@ function CheckoutInner({
     : { branch: undefined, unknownBranch: false };
 
   return (
-    <main className="mx-auto max-w-3xl p-4 pb-10">
-      <h1 className="mb-4 text-2xl font-bold text-ink">Place order</h1>
+    <main className="w-full pb-10">
+      <div className="bg-brand-deep text-white">
+        <div className="mx-auto w-full max-w-3xl px-4 py-6">
+          <Link
+            to={`/s/${slug}`}
+            className="inline-flex min-h-touch items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-extrabold transition hover:bg-white/20"
+          >
+            ← Back to menu
+          </Link>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight">Place order</h1>
+          {profile ? (
+            <p className="mt-1 text-[15px] font-medium text-white/85">from {profile.name}</p>
+          ) : null}
+        </div>
+      </div>
+      <div className="mx-auto w-full max-w-3xl px-4 pt-5">
       {profileQuery.isLoading ? (
         <p role="status" className="text-base text-muted">
           {"Loading…"}
@@ -703,6 +717,7 @@ function CheckoutInner({
           }
         />
       )}
+      </div>
     </main>
   );
 }

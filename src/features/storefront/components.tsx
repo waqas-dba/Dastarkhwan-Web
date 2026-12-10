@@ -10,6 +10,8 @@ import {
   ShoppingBag,
   ShoppingBasket,
   Trash2,
+  ArrowRight,
+  UtensilsCrossed,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -36,23 +38,26 @@ export function QtyStepper({
   label: string;
 }) {
   return (
-    <div className="inline-flex items-center gap-1" aria-label={label}>
+    <div
+      className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-white shadow-card"
+      aria-label={label}
+    >
       <button
         type="button"
         onClick={() => onChange(quantity - 1)}
         aria-label="Less"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-lg border border-strong bg-surface text-ink"
+        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
       >
         <Minus className="h-5 w-5" aria-hidden />
       </button>
-      <span className="min-w-8 text-center text-base font-semibold text-ink" aria-live="polite">
+      <span className="min-w-8 text-center text-base font-extrabold" aria-live="polite">
         {quantity}
       </span>
       <button
         type="button"
         onClick={() => onChange(quantity + 1)}
         aria-label="More"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-lg border border-strong bg-surface text-ink"
+        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
       >
         <Plus className="h-5 w-5" aria-hidden />
       </button>
@@ -96,87 +101,114 @@ export function ItemCard({
   const soldOut = item.isAvailable === false;
   const needsChoices = itemNeedsChoices(item);
   const addDisabled = soldOut || !!disabledReason;
+  /* Lane J card (reference pattern: Tasty Bites grid card + food-app list
+   * row): photo-led — a list row with a big photo on phones, an image-top
+   * grid card from sm up. Price and the one action share a footer row so
+   * the eye lands name -> price -> Add. No-photo items get a designed
+   * brand tile (pattern + utensils mark), never a bare letter box. */
   return (
     <article
       className={cn(
-        "flex gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md sm:p-4",
-        soldOut && "opacity-60",
+        "group flex gap-3 overflow-hidden rounded-[20px] bg-surface p-3 shadow-card ring-1 ring-black/5 transition duration-200 hover:-translate-y-0.5 hover:shadow-pop sm:flex-col sm:gap-0 sm:p-0",
+        soldOut && "opacity-60 hover:translate-y-0",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="relative order-2 h-[116px] w-[116px] shrink-0 self-start sm:order-none sm:h-auto sm:w-full">
+        {item.imageUrl ? (
+          <img
+            src={item.imageUrl}
+            alt=""
+            width={480}
+            height={300}
+            loading="lazy"
+            className="h-full w-full rounded-2xl object-cover sm:aspect-[16/10] sm:rounded-none"
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="sf-tile-pattern flex h-full w-full items-center justify-center rounded-2xl bg-brand text-white sm:aspect-[16/10] sm:rounded-none"
+            style={{
+              backgroundImage:
+                "radial-gradient(rgb(255 255 255 / 0.16) 1.2px, transparent 1.3px), linear-gradient(140deg, var(--sf-primary, #145a46), var(--sf-deep, #0f4435))",
+              backgroundSize: "16px 16px, auto",
+            }}
+          >
+            <span className="flex flex-col items-center gap-1">
+              <UtensilsCrossed className="h-9 w-9 text-white/85" aria-hidden />
+              <span className="text-2xl font-extrabold text-white/95">
+                {item.name.trim().charAt(0).toUpperCase() || "?"}
+              </span>
+            </span>
+          </div>
+        )}
+        {soldOut ? (
+          <span className="absolute start-2 top-2 rounded-full bg-ink/85 px-2.5 py-1 text-xs font-bold text-white">
+            Finished
+          </span>
+        ) : null}
+      </div>
+      <div className="order-1 flex min-w-0 flex-1 flex-col sm:order-none sm:p-4">
         <button
           type="button"
           onClick={() => onSelect(item)}
           disabled={addDisabled}
           className="block w-full text-start disabled:cursor-not-allowed"
         >
-          <span className="block text-base font-semibold text-ink">{item.name}</span>
+          <span className="block text-[17px] font-extrabold leading-snug tracking-tight text-ink">
+            {item.name}
+          </span>
           {item.description ? (
-            <span className="mt-0.5 line-clamp-2 block text-sm text-muted">
+            <span className="mt-1 line-clamp-2 block text-sm leading-relaxed text-muted">
               {item.description}
             </span>
           ) : null}
         </button>
-        <p className="mt-2 text-lg font-extrabold tracking-tight text-brand-deep">
-          {item.variants.length > 0 ? "From " : ""}
-          {pkr(fromPrice(item))}
-        </p>
         {needsChoices && !soldOut ? (
-          <p className="mt-1 flex flex-wrap gap-1.5 text-xs font-semibold text-muted">
+          <p className="mt-2 flex flex-wrap gap-1.5 text-xs font-bold text-brand-deep">
             {item.variants.length > 0 ? (
-              <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand-deep">
+              <span className="rounded-full bg-brand-soft px-2.5 py-1">
                 {item.variants.length} sizes
               </span>
             ) : null}
             {item.modifierGroups.length > 0 ? (
-              <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand-deep">
+              <span className="rounded-full bg-brand-soft px-2.5 py-1">
                 Extras you can add
               </span>
             ) : null}
           </p>
         ) : null}
-        {soldOut ? (
-          <p className="mt-1 inline-block rounded-full bg-line/70 px-2.5 py-1 text-xs font-semibold text-ink">
-            Finished
-          </p>
-        ) : disabledReason ? (
-          <p className="mt-1 text-sm font-medium text-muted">{disabledReason}</p>
+        {disabledReason && !soldOut ? (
+          <p className="mt-2 text-sm font-semibold text-muted">{disabledReason}</p>
         ) : null}
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-2">
-        {item.imageUrl ? (
-          <img
-            src={item.imageUrl}
-            alt=""
-            width={88}
-            height={88}
-            loading="lazy"
-            className="aspect-square h-24 w-24 rounded-xl object-cover"
-          />
-        ) : (
-          <div
-            aria-hidden
-            className="flex aspect-square h-24 w-24 items-center justify-center rounded-xl bg-brand-soft text-4xl font-bold text-brand-deep"
-          >
-            {item.name.trim().charAt(0).toUpperCase() || "?"}
-          </div>
-        )}
-        {soldOut ? null : plainQty > 0 && !needsChoices ? (
-          <QtyStepper
-            quantity={plainQty}
-            onChange={(q) => onPlainQty?.(item, q)}
-            label={item.name}
-          />
-        ) : (
-          <Button
-            onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
-            disabled={addDisabled}
-            className="min-w-24 px-4"
-            aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
-          >
-            <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
-          </Button>
-        )}
+        <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+          <p className="leading-none">
+            {item.variants.length > 0 ? (
+              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">
+                From
+              </span>
+            ) : null}
+            <span className="text-xl font-extrabold tracking-tight text-brand-deep">
+              {pkr(fromPrice(item))}
+            </span>
+          </p>
+          {soldOut ? null : plainQty > 0 && !needsChoices ? (
+            <QtyStepper
+              quantity={plainQty}
+              onChange={(q) => onPlainQty?.(item, q)}
+              label={item.name}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
+              disabled={addDisabled}
+              aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
+              className="inline-flex min-h-touch items-center gap-1 rounded-full bg-brand px-5 text-[15px] font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -296,7 +328,7 @@ export function ItemSheet({
             width={640}
             height={360}
             loading="lazy"
-            className="aspect-video w-full rounded-lg object-cover"
+            className="aspect-video w-full rounded-[20px] object-cover shadow-card"
           />
         ) : null}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
@@ -420,7 +452,7 @@ export function ItemSheet({
             />
             <span className="text-lg font-bold text-ink">{pkr(lineDisplayPrice(draft))}</span>
           </div>
-          <Button size="lg" className="w-full" onClick={handleAdd}>
+          <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd}>
             <Plus className="h-5 w-5" aria-hidden /> Add · {pkr(lineDisplayPrice(draft))}
           </Button>
         </div>
@@ -441,18 +473,24 @@ export function CartBar({
 }) {
   if (count === 0) return null;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2">
       <button
         type="button"
         onClick={onView}
-        className="mx-auto flex min-h-touchlg w-full max-w-3xl items-center justify-between gap-3 rounded-xl bg-brand px-4 py-3 text-white shadow-lg hover:bg-brand-deep"
+        className="mx-auto flex min-h-[60px] w-full max-w-3xl items-center justify-between gap-3 rounded-full bg-brand py-2 pe-2 ps-5 text-white shadow-bar transition hover:bg-brand-deep active:scale-[0.99]"
       >
-        <span className="flex items-center gap-2 text-base font-semibold">
-          <ShoppingBasket className="h-5 w-5" aria-hidden />
+        <span className="flex items-center gap-2.5 text-base font-bold">
+          <span className="relative">
+            <ShoppingBasket className="h-6 w-6" aria-hidden />
+            <span className="absolute -end-2.5 -top-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-extrabold text-accent-foreground">
+              {count}
+            </span>
+          </span>
           {count} {count === 1 ? "item" : "items"}
         </span>
-        <span className="text-base font-bold">
+        <span className="flex items-center gap-2 rounded-full bg-white/15 py-2.5 pe-4 ps-5 text-base font-extrabold">
           View order · {pkr(total)}
+          <ArrowRight className="h-5 w-5" aria-hidden />
         </span>
       </button>
     </div>
@@ -505,7 +543,7 @@ export function CartLinesList({
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
             </div>
-            <div className="mt-2">
+            <div className="mt-2 flex justify-end">
               <QtyStepper
                 quantity={line.quantity}
                 onChange={(q) => onSetQty(line.key, q)}
@@ -558,9 +596,11 @@ export function CartDrawer({
             onSetQty={onSetQty}
             onRemove={onRemove}
           />
-          <div className="flex items-center justify-between border-t border-line pt-3">
-            <span className="text-base font-semibold text-ink">Total</span>
-            <span className="text-lg font-bold text-ink">{pkr(total)}</span>
+          <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
+            <span className="text-base font-bold text-ink">Total</span>
+            <span className="text-2xl font-extrabold tracking-tight text-brand-deep">
+              {pkr(total)}
+            </span>
           </div>
           <p className="text-sm text-muted">
             {totalNote ?? "The shop checks the prices and confirms your final total."}
@@ -572,11 +612,11 @@ export function CartDrawer({
           ) : null}
           <Button
             size="lg"
-            className="w-full"
+            className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
           >
-            {checkoutLabel}
+            {checkoutLabel} <ArrowRight className="h-5 w-5" aria-hidden />
           </Button>
         </div>
       )}
@@ -618,7 +658,7 @@ export function OrderTypeSheet({
   return (
     <Dialog open={open} onClose={onClose} title={shopName}>
       <div className="space-y-3">
-        <p className="text-xl font-bold text-ink">How do you want your food?</p>
+        <p className="text-2xl font-extrabold tracking-tight text-ink">How do you want your food?</p>
         {options.length === 0 ? (
           <p className="text-base text-muted">
             This shop does not take online orders for delivery or pickup. Please call the shop or
@@ -637,12 +677,12 @@ export function OrderTypeSheet({
                 onClick={() => onChoose(opt.choice)}
                 aria-pressed={selected}
                 className={cn(
-                  "flex w-full items-center gap-4 rounded-xl border-2 p-4 text-start",
+                  "flex w-full items-center gap-4 rounded-[20px] border-2 p-4 text-start shadow-card transition hover:shadow-pop active:scale-[0.99]",
                   selected ? "border-brand bg-brand-soft" : "border-strong bg-surface",
                   !opt.available && "cursor-not-allowed opacity-50",
                 )}
               >
-                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+                <span className="sf-tile-pattern flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-brand text-white shadow-card">
                   <Icon className="h-7 w-7" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -705,7 +745,7 @@ export function OrderTypePill({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-bold",
+        "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-card transition active:scale-95",
         choice ? "bg-brand text-white" : "border-2 border-brand bg-surface text-brand-deep",
       )}
       aria-label={
