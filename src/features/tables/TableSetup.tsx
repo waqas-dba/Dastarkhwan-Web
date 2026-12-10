@@ -90,12 +90,15 @@ export function TableSetup({
   sections,
   tables,
   onChanged,
+  readOnly = false,
 }: {
   branchId: string;
   storeName: string;
   sections: BranchSectionDto[];
   tables: BranchTableDto[];
   onChanged: () => Promise<void>;
+  /** Closed branch / no store.manage: list only, no editors (audit M9). */
+  readOnly?: boolean;
 }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -127,7 +130,9 @@ export function TableSetup({
       setMsg(await fn());
       await onChanged();
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(
+        e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -137,6 +142,15 @@ export function TableSetup({
     const n = Number(value);
     return value.trim() && Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
   };
+  /** Seats are optional, but when written must be a whole number 1-100
+   *  (backend cap) - never silently dropped or floored past the cap. */
+  const seatsError = (value: string): string | null => {
+    if (!value.trim()) return null;
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 1 && n <= 100
+      ? null
+      : "Seats must be a whole number from 1 to 100, or leave it empty.";
+  };
 
   const createMissing = () => {
     const wanted = Math.floor(Number(howMany));
@@ -144,18 +158,34 @@ export function TableSetup({
       setErr("Please write how many tables you have, for example 10.");
       return Promise.resolve();
     }
+    const seatProblem = seatsError(bulkSeats);
+    if (seatProblem) {
+      setErr(seatProblem);
+      return Promise.resolve();
+    }
     return run(async () => {
       const names = missingTableNames(tables, wanted);
       if (names.length === 0) {
         return `You already have Table 1 to Table ${wanted}. Nothing was added.`;
       }
-      for (const name of names) {
-        await tablesApi.createTable(branchId, {
-          name,
-          sectionId: bulkSection || null,
-          capacity: seatsOrNull(bulkSeats),
-          notes: null,
-        });
+      let added = 0;
+      try {
+        for (const name of names) {
+          await tablesApi.createTable(branchId, {
+            name,
+            sectionId: bulkSection || null,
+            capacity: seatsOrNull(bulkSeats),
+            notes: null,
+          });
+          added++;
+        }
+      } catch (e) {
+        await onChanged();
+        throw new Error(
+          added > 0
+            ? `${added} of ${names.length} tables were added before it stopped: ${problemMessage(e)} Press "Make my tables" again to add the rest - tables you already have are not made twice.`
+            : problemMessage(e),
+        );
       }
       setHowMany("");
       return names.length === 1
@@ -179,17 +209,37 @@ export function TableSetup({
     a.name.localeCompare(b.name, undefined, { numeric: true }),
   );
 
+  /** Renumber every area 0..n-1 in the new order - swapping two equal
+   *  displayOrders (what the old branch tab created) changed nothing. */
+  const moveSection = async (idx: number, delta: -1 | 1): Promise<string> => {
+    const next = [...sortedSections];
+    const [moved] = next.splice(idx, 1);
+    next.splice(idx + delta, 0, moved!);
+    for (let i = 0; i < next.length; i++) {
+      if (next[i]!.displayOrder !== i) {
+        await tablesApi.updateSection(branchId, next[i]!.id, {
+          name: next[i]!.name,
+          displayOrder: i,
+        });
+      }
+    }
+    return "Area order saved.";
+  };
+
   return (
     <section aria-label="Set up tables" className="mt-8 rounded-xl border border-line bg-surface p-5">
       <h2 className="text-lg font-semibold text-ink">Set up tables</h2>
       <p className="mb-4 text-sm text-muted">
-        Add your tables once, print a QR code for each one, and put it on the table.
-        Guests scan it to see the menu and order after you open their table.
+        {readOnly
+          ? "Your tables and areas. They cannot be changed here."
+          : "Add your tables once, print a QR code for each one, and put it on the table. Guests scan it to see the menu and order after you open their table."}
       </p>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
-      <h3 className="mb-2 font-semibold text-ink">How many tables do you have?</h3>
+      {!readOnly ? (
+        <>
+<h3 className="mb-2 font-semibold text-ink">How many tables do you have?</h3>
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-32">
           <Field label="Number of tables" htmlFor="howMany">
@@ -222,6 +272,7 @@ export function TableSetup({
               type="number"
               inputMode="numeric"
               min={1}
+              max={100}
               placeholder="e.g. 4"
               value={bulkSeats}
               onChange={(e) => setBulkSeats(e.target.value)}
@@ -237,6 +288,9 @@ export function TableSetup({
         example “Family 1”.
       </p>
 
+              </>
+      ) : null}
+
       <h3 className="mb-2 font-semibold text-ink">Areas</h3>
       <p className="mb-2 text-sm text-muted">For example: Inside, Outside, Family hall.</p>
       <ul className="mb-3 space-y-2">
@@ -246,32 +300,29 @@ export function TableSetup({
               {s.name} {!s.isActive ? <Badge tone="neutral">Off</Badge> : null}
             </span>
             <span className="flex flex-wrap gap-1">
-              <Button
-                size="sm" variant="ghost" aria-label={`Move ${s.name} up`} disabled={busy || idx === 0}
-                onClick={() => void run(async () => {
-                  const other = sortedSections[idx - 1]!;
-                  await tablesApi.updateSection(branchId, s.id, { name: s.name, displayOrder: other.displayOrder });
-                  await tablesApi.updateSection(branchId, other.id, { name: other.name, displayOrder: s.displayOrder });
-                  return "Area order saved.";
-                })}
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                size="sm" variant="ghost" aria-label={`Move ${s.name} down`}
-                disabled={busy || idx === sortedSections.length - 1}
-                onClick={() => void run(async () => {
-                  const other = sortedSections[idx + 1]!;
-                  await tablesApi.updateSection(branchId, s.id, { name: s.name, displayOrder: other.displayOrder });
-                  await tablesApi.updateSection(branchId, other.id, { name: other.name, displayOrder: s.displayOrder });
-                  return "Area order saved.";
-                })}
-              >
-                <ArrowDown className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => { setRenaming(s); setRenameValue(s.name); }}>
-                Rename
-              </Button>
+              {!readOnly ? (
+                <>
+                  <Button
+                    size="sm" variant="ghost" aria-label={`Move ${s.name} up`} disabled={busy || idx === 0}
+                    onClick={() => void run(() => moveSection(idx, -1))}
+                  >
+                    <ArrowUp className="h-4 w-4" aria-hidden /> Up
+                  </Button>
+                  <Button
+                    size="sm" variant="ghost" aria-label={`Move ${s.name} down`}
+                    disabled={busy || idx === sortedSections.length - 1}
+                    onClick={() => void run(() => moveSection(idx, 1))}
+                  >
+                    <ArrowDown className="h-4 w-4" aria-hidden /> Down
+                  </Button>
+                </>
+              ) : null}
+              {!readOnly ? (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => { setRenaming(s); setRenameValue(s.name); }}>
+                  Rename
+                </Button>
+              ) : null}
+{!readOnly ? (
               <Button
                 size="sm" variant="outline" disabled={busy}
                 onClick={() => void run(async () => {
@@ -281,11 +332,14 @@ export function TableSetup({
               >
                 {s.isActive ? "Turn off" : "Turn on"}
               </Button>
+              ) : null}
             </span>
           </li>
         ))}
       </ul>
-      <div className="mb-6 flex flex-wrap gap-2">
+      {!readOnly ? (
+        <>
+<div className="mb-6 flex flex-wrap gap-2">
         <Input
           aria-label="New area name"
           placeholder="New area name"
@@ -296,22 +350,31 @@ export function TableSetup({
         <Button
           variant="outline"
           disabled={busy || !areaName.trim()}
-          onClick={() => void run(async () => {
+          onClick={() => {
+            if (areaName.trim().length > 160) {
+              setErr("The area name is too long - at most 160 letters.");
+              return;
+            }
+            void run(async () => {
             await tablesApi.createSection(branchId, {
               name: areaName.trim(),
               displayOrder: sortedSections.length,
             });
             setAreaName("");
             return "Area added.";
-          })}
+            });
+          }}
         >
           Add area
         </Button>
       </div>
 
+              </>
+      ) : null}
+
       <h3 className="mb-2 font-semibold text-ink">Your tables</h3>
       {sortedTables.length === 0 ? (
-        <p className="mb-4 text-sm text-muted">No tables yet. Use “How many tables?” above.</p>
+        <p className="mb-4 text-sm text-muted">{readOnly ? "No tables yet." : "No tables yet. Use \u201cHow many tables?\u201d above."}</p>
       ) : (
         <ul className="mb-4 space-y-2">
           {sortedTables.map((t) => (
@@ -327,14 +390,15 @@ export function TableSetup({
                   ) : (
                     <Badge tone="warning">No QR code</Badge>
                   )}
-                  {t.failedQrAttempts ? (
+                  {t.failedQrAttemptCount ? (
                     <span className="ms-2 text-sm text-warning">
-                      {t.failedQrAttempts} failed QR tries
+                      {t.failedQrAttemptCount} failed QR tries
                     </span>
                   ) : null}
                   {t.notes ? <span className="block text-sm font-normal text-muted">{t.notes}</span> : null}
                 </span>
-                <span className="flex flex-wrap gap-1">
+                {!readOnly ? (
+<span className="flex flex-wrap gap-1">
                   <Button
                     size="sm" variant="outline" disabled={busy}
                     onClick={() => {
@@ -370,6 +434,7 @@ export function TableSetup({
                     {t.isActive ? "Turn off" : "Turn on"}
                   </Button>
                 </span>
+                ) : null}
               </div>
             </li>
           ))}
@@ -409,14 +474,20 @@ export function TableSetup({
         </Field>
         <Button
           className="w-full" disabled={busy || !renameValue.trim()}
-          onClick={() => void run(async () => {
+          onClick={() => {
+            if (renameValue.trim().length > 160) {
+              setErr("The area name is too long - at most 160 letters.");
+              return;
+            }
+            void run(async () => {
             await tablesApi.updateSection(branchId, renaming!.id, {
               name: renameValue.trim(),
               displayOrder: renaming!.displayOrder,
             });
             setRenaming(null);
             return "Area renamed.";
-          })}
+            });
+          }}
         >
           Save name
         </Button>
@@ -435,14 +506,25 @@ export function TableSetup({
           </Select>
         </Field>
         <Field label="Seats" htmlFor="editTableSeats" optional>
-          <Input id="editTableSeats" type="number" inputMode="numeric" min={1} value={editSeats} onChange={(e) => setEditSeats(e.target.value)} />
+          <Input id="editTableSeats" type="number" inputMode="numeric" min={1} max={100} value={editSeats} onChange={(e) => setEditSeats(e.target.value)} />
         </Field>
         <Field label="Note" htmlFor="editTableNotes" optional helper="Only your team sees this. For example: near the window.">
           <Input id="editTableNotes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
         </Field>
         <Button
           className="w-full" disabled={busy || !editName.trim()}
-          onClick={() => void run(async () => {
+          onClick={() => {
+            const problem =
+              editName.trim().length > 160
+                ? "The table name is too long - at most 160 letters."
+                : editNotes.trim().length > 500
+                  ? "The note is too long - at most 500 letters."
+                  : seatsError(editSeats);
+            if (problem) {
+              setErr(problem);
+              return;
+            }
+            void run(async () => {
             await tablesApi.updateTable(branchId, editing!.id, {
               name: editName.trim(),
               sectionId: editSection || null,
@@ -451,7 +533,8 @@ export function TableSetup({
             });
             setEditing(null);
             return "Table saved.";
-          })}
+            });
+          }}
         >
           Save table
         </Button>

@@ -125,14 +125,61 @@ export function choiceStillValid(
  * cart survives the switch, and lines the new channel cannot sell are
  * flagged for the customer to decide on. */
 
-/** Cart lines the given (channel) menu cannot sell. The customer decides:
- *  remove them or switch type — nothing is silently dropped. */
-export function unavailableLines(lines: CartLine[], menu: PublicMenu): CartLine[] {
-  const sellable = new Set<string>();
-  for (const section of menu.sections) {
-    for (const item of section.items) {
-      if (item.isAvailable !== false) sellable.add(item.orderCode);
+/**
+ * S-7: mirror the backend OrdersPhone.Normalize rule — a Pakistani mobile
+ * as 03XXXXXXXXX (11 digits) or +92/92 3XXXXXXXXX, separators space/-/( )/. 
+ */
+export function isValidPkMobile(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50) return false;
+  let hasPlus = false;
+  let digitSeen = false;
+  let digits = "";
+  for (const c of trimmed) {
+    if (c >= "0" && c <= "9") { digits += c; digitSeen = true; continue; }
+    if (c === "+") {
+      if (hasPlus || digitSeen) return false;
+      hasPlus = true;
+      continue;
     }
+    if (c === " " || c === "-" || c === "(" || c === ")" || c === ".") continue;
+    return false;
   }
-  return lines.filter((line) => !sellable.has(line.orderCode));
+  let national: string | null = null;
+  if (digits.length === 12 && digits.startsWith("92")) national = digits.slice(2);
+  else if (!hasPlus && digits.length === 11 && digits[0] === "0") national = digits.slice(1);
+  return national !== null && national.length === 10 && national[0] === "3";
+}
+
+/** Cart lines the given (channel) menu cannot sell — item, variant AND
+ *  modifier combination checked (S-8). The customer decides: remove them
+ *  or switch type — nothing is silently dropped. */
+export function unavailableLines(lines: CartLine[], menu: PublicMenu): CartLine[] {
+  const items = new Map<string, PublicMenu["sections"][number]["items"][number]>();
+  for (const section of menu.sections)
+    for (const item of section.items)
+      if (item.isAvailable !== false) items.set(item.orderCode, item);
+  return lines.filter((line) => {
+    const item = items.get(line.orderCode);
+    if (!item) return true;
+    if (line.variantOrderCode && !item.variants.some((v) => v.orderCode === line.variantOrderCode))
+      return true;
+    const modifierCodes = new Set(
+      item.modifierGroups.flatMap((g) => g.modifiers.map((m) => m.orderCode)),
+    );
+    return line.modifiers.some((m) => !modifierCodes.has(m.orderCode));
+  });
+}
+
+/** S-4: a branch code in the URL that the profile does not have is a
+ *  not-found, never a silent fallback to the main branch. */
+export function resolveBranch(
+  branches: PublicBranch[],
+  branchCode: string | null | undefined,
+): { branch: PublicBranch | undefined; unknownBranch: boolean } {
+  if (branchCode) {
+    const found = branches.find((b) => b.code === branchCode);
+    return { branch: found, unknownBranch: !found };
+  }
+  return { branch: branches.find((b) => b.isMain) ?? branches[0], unknownBranch: false };
 }

@@ -39,8 +39,14 @@ const VIEWS: Record<DomainStatusKey, DomainStatusView> = {
   },
 };
 
-/** Map a server status (string, any casing; defensive) to the plain view. */
+/** Map a server status to the plain view. The backend enum
+ *  StoreDomainStatus { Pending, Verified, Active } serializes NUMERICALLY
+ *  (0|1|2 — no JsonStringEnumConverter), so numbers are the real wire shape;
+ *  string names are kept as a defensive fallback. */
 export function domainStatusView(raw: unknown): DomainStatusView {
+  if (raw === 0 || raw === "0") return VIEWS.waiting;
+  if (raw === 1 || raw === "1") return VIEWS.ready;
+  if (raw === 2 || raw === "2") return VIEWS.live;
   const s = String(raw ?? "").trim().toLowerCase();
   if (["live", "active", "primary", "isprimary"].includes(s)) return VIEWS.live;
   if (["ready", "verified", "confirmed", "ok"].includes(s)) return VIEWS.ready;

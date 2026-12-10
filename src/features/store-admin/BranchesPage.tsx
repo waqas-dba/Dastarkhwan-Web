@@ -11,6 +11,7 @@ import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "./api";
+import { branchCodeError, slugifyBranchCode } from "./validate";
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -21,6 +22,8 @@ export default function BranchesPage() {
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [codeTouched, setCodeTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -28,6 +31,12 @@ export default function BranchesPage() {
   if (branches.isError || !branches.data)
     return <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />;
   const data = branches.data;
+  // M5: at/over the plan limit adding is guaranteed to be refused — say so
+  // by disabling, not by letting the owner fill the form first.
+  const atLimit = !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit;
+  const suggestedCode = slugifyBranchCode(name);
+  const effectiveCode = codeTouched ? code.trim().toLowerCase() : suggestedCode;
+  const codeProblem = name.trim() ? branchCodeError(effectiveCode) : null;
 
   return (
     <div>
@@ -40,7 +49,7 @@ export default function BranchesPage() {
         }
         action={
           canManage ? (
-            <Button onClick={() => setOpen(true)}>
+            <Button onClick={() => setOpen(true)} disabled={atLimit}>
               <Plus className="h-5 w-5" aria-hidden /> Add a branch
             </Button>
           ) : undefined
@@ -70,7 +79,7 @@ export default function BranchesPage() {
           body="Add your first branch so customers can order."
           action={
             canManage ? (
-              <Button onClick={() => setOpen(true)}>
+              <Button onClick={() => setOpen(true)} disabled={atLimit}>
                 <Plus className="h-5 w-5" aria-hidden /> Add a branch
               </Button>
             ) : undefined
@@ -108,16 +117,41 @@ export default function BranchesPage() {
         <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch, or the area name.">
           <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" />
         </Field>
+        <Field
+          label="Branch code"
+          htmlFor="branchCode"
+          helper="Short code for this branch, like main-branch or dha-2. We fill it from the name — change it if you already have a branch with this code."
+          error={codeTouched && codeProblem ? codeProblem : undefined}
+        >
+          <Input
+            id="branchCode"
+            value={codeTouched ? code : suggestedCode}
+            onChange={(e) => {
+              setCodeTouched(true);
+              setCode(e.target.value);
+            }}
+            placeholder="main-branch"
+            autoComplete="off"
+          />
+        </Field>
+        {name.trim() && codeProblem && !codeTouched ? (
+          <p className="mb-3 text-sm font-medium text-warning" role="note">
+            This name is too short to make a branch code by itself — please write a code above, at
+            least 3 letters or numbers.
+          </p>
+        ) : null}
         <Button
           className="w-full"
-          disabled={!name.trim()}
+          disabled={!name.trim() || !!codeProblem}
           onClick={() =>
             void (async () => {
               setErr(null);
               try {
-                await storeApi.createBranch({ name: name.trim(), code: null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: null, longitude: null, timezone: "Asia/Karachi" });
+                await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: null, longitude: null, timezone: "Asia/Karachi" });
                 setOpen(false);
                 setName("");
+                setCode("");
+                setCodeTouched(false);
                 setMsg("Branch added. Open it to add the address, hours and more.");
                 await queryClient.invalidateQueries({ queryKey: qk.branches });
               } catch (e) {

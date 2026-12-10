@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, Printer } from "lucide-react";
@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE, PAYMENT_STATUS } from "@/lib/enums";
+import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
@@ -22,6 +22,8 @@ const NEXT: Record<string, { to: number; label: string; danger?: boolean; reason
   PendingConfirmation: [
     { to: 1, label: "Accept order" },
     { to: 5, label: "Refuse order", danger: true, reason: true },
+    // Cancel from Pending is legal and needs no reason (backend table).
+    { to: 6, label: "Cancel order", danger: true },
   ],
   Confirmed: [
     { to: 2, label: "Start preparing" },
@@ -31,7 +33,10 @@ const NEXT: Record<string, { to: number; label: string; danger?: boolean; reason
     { to: 3, label: "Food is ready" },
     { to: 6, label: "Cancel order", danger: true, reason: true },
   ],
-  Ready: [{ to: 4, label: "Complete order" }],
+  Ready: [
+    { to: 4, label: "Complete order" },
+    { to: 6, label: "Cancel order", danger: true, reason: true },
+  ],
   Completed: [],
   Rejected: [],
   Cancelled: [],
@@ -47,6 +52,8 @@ export default function OrderDetailPage() {
   const [pendingAction, setPendingAction] = useState<{ to: number; label: string; reason?: boolean } | null>(null);
   const [reason, setReason] = useState("");
   const [riderId, setRiderId] = useState<string | null>(null);
+  const [failOpen, setFailOpen] = useState(false);
+  const [failReason, setFailReason] = useState("");
   const [waBusy, setWaBusy] = useState(false);
   const paymentKey = useRef<string>(newIdempotencyKey());
   const refundKey = useRef<string>(newIdempotencyKey());
@@ -77,8 +84,17 @@ export default function OrderDetailPage() {
   const typeName = enumName(o.orderType, ORDER_TYPE);
   const outstanding = Math.max(0, o.total - o.amountPaid + o.amountRefunded);
   const canUpdate = can("orders.update");
-  const actions = NEXT[statusName] ?? [];
+  const canKitchen = can("kitchen.update");
   const fulfillmentName = enumName(o.fulfillmentStatus, FULFILLMENT_STATUS);
+  // Kitchen moves (Preparing/Ready) are open to kitchen.update via the
+  // kitchen route; every other transition needs orders.update (M15).
+  const actions = (NEXT[statusName] ?? []).filter(
+    (a) => canUpdate || (canKitchen && (a.to === 2 || a.to === 3)),
+  );
+  const terminal = ["Completed", "Rejected", "Cancelled"].includes(statusName);
+  const fulfillmentDone =
+    typeName === "Delivery" ? fulfillmentName === "Delivered" : fulfillmentName === "HandedOver";
+  const refundable = o.amountPaid - o.amountRefunded;
 
   return (
     <div>
@@ -100,7 +116,8 @@ export default function OrderDetailPage() {
         <OrderStatusBadge status={o.status} />
         <PaymentStatusBadge status={o.paymentStatus} />
         <FulfillmentBadge status={o.fulfillmentStatus} />
-        {o.discountRequiresApproval ? <span className="text-sm font-medium text-warning">Discount needs approval</span> : null}
+        {o.discountApprovalExercised ? <span className="text-sm font-medium text-warning">Large discount — approved at order time{o.discountApprovalThresholdPercent != null ? ` (over ${o.discountApprovalThresholdPercent}%)` : ""}</span> : null}
+        {o.isPossibleDuplicate ? <span className="text-sm font-medium text-warning">Maybe a repeat order — please check before cooking</span> : null}
       </div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -157,6 +174,23 @@ export default function OrderDetailPage() {
             </p>
           ) : null}
           {o.notes ? <p className="mt-2 text-sm"><span className="font-semibold">Note:</span> {o.notes}</p> : null}
+          {o.paymentIntent != null ? (
+            <p className="mt-2 text-sm">
+              <span className="font-semibold">To pay:</span>{" "}
+              {{ CashAtCounter: "cash at the counter", CashOnDelivery: "cash on delivery", ManualTransfer: "bank transfer" }[enumName(o.paymentIntent, PAYMENT_INTENT)] ?? enumName(o.paymentIntent, PAYMENT_INTENT)}
+            </p>
+          ) : null}
+          {o.deliveryDistanceKm != null ? (
+            <p className="mt-2 text-sm"><span className="font-semibold">Delivery distance:</span> {o.deliveryDistanceKm} km</p>
+          ) : null}
+          {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
+          {o.tableSessionId ? (
+            <p className="mt-2 text-sm">
+              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="font-semibold text-brand">
+                Open this table&apos;s bill
+              </Link>
+            </p>
+          ) : null}
           {o.customerWhatsAppUrl ? (
             <span className="mt-3 inline-block">
               <Button
@@ -183,35 +217,55 @@ export default function OrderDetailPage() {
         </section>
 
         <div className="space-y-4">
-          {canUpdate && actions.length > 0 ? (
+          {actions.length > 0 ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
               <h2 className="mb-3 text-lg font-semibold">What next?</h2>
               <div className="space-y-2">
-                {actions.map((a) => (
-                  <Button
-                    key={a.to}
-                    variant={a.danger ? "destructive" : "primary"}
-                    className="w-full"
-                    onClick={() => {
-                      if (a.reason) {
-                        setReason("");
-                        setPendingAction(a);
-                      } else {
-                        void run(() => ordersApi.transition(o.id, a.to, null, o.concurrencyStamp), "Done.");
-                      }
-                    }}
-                  >
-                    {a.label}
-                  </Button>
-                ))}
+                {actions.map((a) => {
+                  const completeBlocked = a.to === 4 && !fulfillmentDone;
+                  return (
+                    <Button
+                      key={a.to}
+                      variant={a.danger ? "destructive" : "primary"}
+                      className="w-full"
+                      disabled={completeBlocked}
+                      onClick={() => {
+                        if (a.reason) {
+                          setReason("");
+                          setPendingAction(a);
+                        } else if (!canUpdate && canKitchen && (a.to === 2 || a.to === 3)) {
+                          void run(() => ordersApi.kitchenTransition(o.id, a.to, null), "Done.");
+                        } else {
+                          void run(() => ordersApi.transition(o.id, a.to, null, o.concurrencyStamp), "Done.");
+                        }
+                      }}
+                    >
+                      {a.label}
+                    </Button>
+                  );
+                })}
+                {statusName === "Ready" && !fulfillmentDone && canUpdate ? (
+                  <p className="text-sm text-muted">
+                    {typeName === "Delivery"
+                      ? "Mark the order Delivered below first, then it can be completed."
+                      : "Hand the food to the customer below first, then the order can be completed."}
+                  </p>
+                ) : null}
+                {refundable > 0 && !terminal ? (
+                  <p className="text-sm text-muted">
+                    Money was taken for this order ({pkr(refundable)}). Give a refund below before
+                    refusing or cancelling — the system will not cancel a paid order.
+                  </p>
+                ) : null}
               </div>
             </section>
           ) : null}
 
-          {canUpdate && statusName === "Ready" ? (
+          {canUpdate && (statusName === "Ready" || (typeName === "Delivery" && !terminal && fulfillmentName !== "Delivered")) ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Hand over or deliver">
-              <h2 className="mb-3 text-lg font-semibold">Hand over / delivery</h2>
+              <h2 className="mb-3 text-lg font-semibold">{statusName === "Ready" ? "Hand over / delivery" : "Delivery rider"}</h2>
               <p className="mb-3 text-sm text-muted">Now: {fulfillmentName}</p>
+              {statusName === "Ready" ? (
               <div className="space-y-2">
                 {(typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") && fulfillmentName === "AwaitingPickup" ? (
                   <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
@@ -219,8 +273,18 @@ export default function OrderDetailPage() {
                   </Button>
                 ) : null}
                 {typeName === "Delivery" && fulfillmentName === "AwaitingDispatch" ? (
-                  <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 3), "Sent out for delivery.")}>
-                    Sent out for delivery
+                  <>
+                    <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 3), "Sent out for delivery.")}>
+                      Sent out for delivery
+                    </Button>
+                    <Button className="w-full" variant="ghost" onClick={() => { setFailReason(""); setFailOpen(true); }}>
+                      Delivery failed
+                    </Button>
+                  </>
+                ) : null}
+                {typeName === "Delivery" && fulfillmentName === "DeliveryFailed" ? (
+                  <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 3), "Sent out again.")}>
+                    Send again
                   </Button>
                 ) : null}
                 {typeName === "Delivery" && fulfillmentName === "Dispatched" ? (
@@ -228,15 +292,16 @@ export default function OrderDetailPage() {
                     <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 4), "Delivered.")}>
                       Delivered
                     </Button>
-                    <Button className="w-full" variant="ghost" onClick={() => void run(() => ordersApi.fulfillment(o.id, 5, "Could not deliver"), "Marked as delivery failed.")}>
+                    <Button className="w-full" variant="ghost" onClick={() => { setFailReason(""); setFailOpen(true); }}>
                       Delivery failed
                     </Button>
                   </>
                 ) : null}
               </div>
-              {typeName === "Delivery" ? (
+              ) : null}
+              {typeName === "Delivery" && !terminal && fulfillmentName !== "Delivered" ? (
                 <div className="mt-4">
-                  <Field label="Who will deliver?" htmlFor="rider" helper="Pick one of your team members, or choose “No rider” to remove the rider.">
+                  <Field label="Who will deliver?" htmlFor="rider" helper="Pick one of your team members, or choose “No rider” to remove the rider. The team list does not carry names yet, so members other than you show as account numbers.">
                     <TeamMemberPicker id="rider" value={riderValue} onChange={setRiderId} nobodyLabel="No rider" />
                   </Field>
                   <Button variant="outline" onClick={() => void run(() => ordersApi.assignRider(o.id, riderValue || null), "Rider updated.")}>
@@ -265,15 +330,19 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {can("sales.refund") && o.amountPaid > o.amountRefunded ? (
+          {can("payments.confirm") && refundable > 0 ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Refund">
               <h2 className="mb-2 text-lg font-semibold">Give a refund</h2>
+              <p className="mb-3 text-sm text-muted">
+                You can give back part or all of the {pkr(refundable)} taken.
+              </p>
               <PaymentForm
-                amount={o.amountPaid - o.amountRefunded}
+                amount={refundable}
+                editableAmount
                 submitLabel="Give refund"
-                onSubmit={(method, reference) =>
+                onSubmit={(method, reference, amount) =>
                   void run(async () => {
-                    await ordersApi.refund(o.id, { amount: o.amountPaid - o.amountRefunded, method, idempotencyKey: refundKey.current, reference });
+                    await ordersApi.refund(o.id, { amount, method, idempotencyKey: refundKey.current, reference });
                     refundKey.current = newIdempotencyKey();
                   }, "Refund recorded.")
                 }
@@ -324,7 +393,7 @@ export default function OrderDetailPage() {
             : "This order will be cancelled. Please write why."}
         </p>
         <Field label="Reason" htmlFor="actionReason">
-          <Input id="actionReason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Write the reason" />
+          <Input id="actionReason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Write the reason" />
         </Field>
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" onClick={() => setPendingAction(null)}>
@@ -344,6 +413,26 @@ export default function OrderDetailPage() {
           </Button>
         </div>
       </Dialog>
+
+      <Dialog open={failOpen} onClose={() => setFailOpen(false)} title="Delivery failed">
+        <p className="mb-3 text-base">Write what happened — it is kept in the order&apos;s history. You can send the order out again afterwards.</p>
+        <Field label="What happened?" htmlFor="failReason" optional>
+          <Input id="failReason" value={failReason} maxLength={500} onChange={(e) => setFailReason(e.target.value)} placeholder="For example: customer was not home" />
+        </Field>
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={() => setFailOpen(false)}>Go back</Button>
+          <Button
+            variant="destructive"
+            className="flex-1"
+            onClick={() => {
+              setFailOpen(false);
+              void run(() => ordersApi.fulfillment(o.id, 5, failReason.trim() || null), "Marked as delivery failed.");
+            }}
+          >
+            Delivery failed
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }
@@ -351,27 +440,47 @@ export default function OrderDetailPage() {
 function PaymentForm({
   amount,
   submitLabel = "Payment taken",
+  editableAmount = false,
   onSubmit,
 }: {
   amount: number;
   submitLabel?: string;
-  onSubmit: (method: number, reference: string | null) => void;
+  editableAmount?: boolean;
+  onSubmit: (method: number, reference: string | null, amount: number) => void;
 }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [method, setMethod] = useState("0");
   const [reference, setReference] = useState("");
+  const [amountText, setAmountText] = useState(String(amount));
+  const chosen = editableAmount ? Number(amountText) : amount;
+  const amountOk = Number.isFinite(chosen) && chosen > 0 && chosen <= amount;
   return (
     <div>
-      <p className="mb-2 text-lg font-bold">{pkr(amount)}</p>
-      <Field label="How did they pay?" htmlFor="payMethod">
-        <Select id="payMethod" value={method} onChange={(e) => setMethod(e.target.value)}>
+      {editableAmount ? (
+        <Field label="How much to give back?" htmlFor={`payAmount-${uid}`} helper={`At most ${pkr(amount)}.`}>
+          <Input
+            id={`payAmount-${uid}`}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max={amount}
+            value={amountText}
+            onChange={(e) => setAmountText(e.target.value)}
+          />
+        </Field>
+      ) : (
+        <p className="mb-2 text-lg font-bold">{pkr(amount)}</p>
+      )}
+      <Field label="How did they pay?" htmlFor={`payMethod-${uid}`}>
+        <Select id={`payMethod-${uid}`} value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="0">Cash</option>
           <option value="1">Bank transfer</option>
         </Select>
       </Field>
-      <Field label="Reference" htmlFor="payRef" optional helper="For bank transfers, the transaction reference.">
-        <Input id="payRef" value={reference} onChange={(e) => setReference(e.target.value)} />
+      <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="For bank transfers, the transaction reference.">
+        <Input id={`payRef-${uid}`} value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />
       </Field>
-      <Button className="w-full" onClick={() => onSubmit(Number(method), reference || null)}>
+      <Button className="w-full" disabled={!amountOk} onClick={() => onSubmit(Number(method), reference || null, chosen)}>
         {submitLabel}
       </Button>
     </div>

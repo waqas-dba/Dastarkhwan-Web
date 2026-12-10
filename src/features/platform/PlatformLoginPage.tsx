@@ -5,18 +5,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/shared";
 import { setPlatformToken } from "@/lib/auth/session";
+import { apiRequest } from "@/lib/api/client";
+import { ApiProblem } from "@/lib/api/problem";
+import { PasswordInput } from "@/features/auth/pages";
 import { platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
 import { Feedback } from "./shared";
 import { qrSvgPath } from "@/features/tables/qr";
 
-type View = "login" | "enroll" | "confirm";
+type View = "login" | "enroll" | "token" | "confirm";
 
 /**
  * Platform staff sign-in — staff only, never linked from public pages.
- * MFA is OPTIONAL (D-145): email + password sign in; the authenticator
- * code is needed only for accounts that set one up. Setup stays available
- * below for staff who want it. Failures show one plain message — never
- * which part failed.
+ * Whether an authenticator is required depends on server configuration
+ * (production sets RequireMfa), so the copy never promises password-only
+ * sign-in: staff who have set one up enter their code, first-time staff
+ * set one up, and a person handed an enrollment token by an admin redeems
+ * it here. Failures show one plain message — never which part failed.
  */
 export default function PlatformLoginPage() {
   const navigate = useNavigate();
@@ -24,12 +28,41 @@ export default function PlatformLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [enrollmentToken, setEnrollmentToken] = useState("");
   const [enrollmentUri, setEnrollmentUri] = useState("");
   const [busy, setBusy] = useState(false);
   const [keyCopied, setKeyCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
+
+  /** Validate first, at the field, before any request is sent. */
+  function validate(opts: { codeRequired?: boolean; tokenRequired?: boolean } = {}): boolean {
+    const errs: Record<string, string> = {};
+    if (!email.trim()) errs.email = "Please write your staff email.";
+    else if (!email.trim().includes("@")) errs.email = "That email does not look right.";
+    if (!password) errs.password = "Please write your password.";
+    const trimmedCode = code.trim();
+    if (opts.codeRequired && !trimmedCode) errs.code = "Please write the 6-digit code from the app.";
+    else if (trimmedCode && !/^\d{6}$/.test(trimmedCode))
+      errs.code = "The code is 6 digits, like 123456.";
+    if (opts.tokenRequired && !enrollmentToken.trim())
+      errs.token = "Please paste the enrollment token you were given.";
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
+  }
+
+  function failureMessage(e: unknown): string {
+    if (e instanceof ApiProblem && e.code.includes("captcha")) {
+      return "Sign-in needs an extra security check that is not available here yet. Please contact the platform owner.";
+    }
+    if (e instanceof ApiProblem && e.isRateLimited) {
+      return "Too many tries. Please wait a few minutes and try again.";
+    }
+    if (e instanceof ApiProblem && e.code.startsWith("network.")) return e.detail;
+    return genericError;
+  }
 
   function finish(result: PlatformLoginResult | null | undefined): boolean {
     if (result?.accessToken) {
@@ -47,13 +80,14 @@ export default function PlatformLoginPage() {
 
   async function onLogin(e: FormEvent) {
     e.preventDefault();
+    if (!validate()) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await platformLogin({ email, password, code: code.trim() || undefined });
+      const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined });
       if (!finish(result)) setError(genericError);
-    } catch {
-      setError(genericError);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setBusy(false);
     }
@@ -61,18 +95,56 @@ export default function PlatformLoginPage() {
 
   async function onStartSetup(e: FormEvent) {
     e.preventDefault();
+    if (!validate()) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await platformMfaSetup({ email, password });
+      const result = await platformMfaSetup({ email: email.trim(), password });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);
+        setCode("");
         setView("confirm");
       } else if (!finish(result)) {
         setError(genericError);
       }
-    } catch {
-      setError(genericError);
+    } catch (err) {
+      setError(failureMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Redeem an enrollment token an admin issued for this account
+   *  (POST /platform/auth/mfa/setup-with-token, wrapped body). Success
+   *  answers with the same enrollment URI as ordinary setup, so it flows
+   *  into the same QR + confirm screen. Called directly rather than via
+   *  ./api, which the platform area owns. */
+  async function onStartSetupWithToken(e: FormEvent) {
+    e.preventDefault();
+    if (!validate({ tokenRequired: true })) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup-with-token", {
+        auth: "platform",
+        body: {
+          auth: { email: email.trim(), password },
+          enrollmentToken: enrollmentToken.trim(),
+        },
+      });
+      if (result?.enrollmentUri) {
+        setEnrollmentUri(result.enrollmentUri);
+        setCode("");
+        setView("confirm");
+      } else if (!finish(result)) {
+        setError(genericError);
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited
+          ? "That did not work. Check your email, password and the enrollment token — the token may have expired. Ask the admin for a new one if needed."
+          : failureMessage(err),
+      );
     } finally {
       setBusy(false);
     }
@@ -80,17 +152,17 @@ export default function PlatformLoginPage() {
 
   async function onConfirm(e: FormEvent) {
     e.preventDefault();
+    if (!validate({ codeRequired: true })) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await platformMfaConfirm({ email, password, code: code.trim() });
-      if (!finish(result)) {
-        // Confirm may succeed without returning a token — sign in with the code.
-        const login = await platformLogin({ email, password, code: code.trim() });
-        if (!finish(login)) setError(genericError);
-      }
-    } catch {
-      setError(genericError);
+      // Confirm answers with a signed-in token directly. Never replay the
+      // same one-time code into a second login call — replay protection
+      // would refuse it.
+      const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim() });
+      if (!finish(result)) setError(genericError);
+    } catch (err) {
+      setError(failureMessage(err));
     } finally {
       setBusy(false);
     }
@@ -114,7 +186,7 @@ export default function PlatformLoginPage() {
         </div>
 
         {view === "confirm" ? (
-          <form onSubmit={onConfirm}>
+          <form noValidate onSubmit={onConfirm}>
             <div className="mb-4 rounded-lg bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
               <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-muted">
@@ -147,14 +219,13 @@ export default function PlatformLoginPage() {
                 {keyCopied ? "Setup key copied" : "Copy setup key"}
               </Button>
             </div>
-            <Field label="Code from the app" htmlFor="pl-code" helper="The 6-digit code your authenticator app is showing now.">
+            <Field label="Code from the app" htmlFor="pl-code" helper="The 6-digit code your authenticator app is showing now." error={fieldErrors.code}>
               <Input
                 id="pl-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                required
               />
             </Field>
             <Button type="submit" className="w-full" disabled={busy}>
@@ -165,29 +236,31 @@ export default function PlatformLoginPage() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={view === "enroll" ? onStartSetup : onLogin}>
-            <Field label="Email" htmlFor="pl-email">
+          <form
+            noValidate
+            onSubmit={view === "enroll" ? onStartSetup : view === "token" ? onStartSetupWithToken : onLogin}
+          >
+            <Field label="Email" htmlFor="pl-email" error={fieldErrors.email}>
               <Input
                 id="pl-email"
                 type="email"
+                inputMode="email"
                 autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required
               />
             </Field>
-            <Field label="Password" htmlFor="pl-password">
-              <Input
+            <Field label="Password" htmlFor="pl-password" error={fieldErrors.password}>
+              <PasswordInput
+                label="Password"
                 id="pl-password"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                required
               />
             </Field>
             {view === "login" ? (
-              <Field label="Authenticator code" htmlFor="pl-code" optional helper="Only if you set up an authenticator app. Leave empty if you have not.">
+              <Field label="Authenticator code" htmlFor="pl-code" optional helper="The 6-digit code from your authenticator app, if you set one up." error={fieldErrors.code}>
                 <Input
                   id="pl-code"
                   inputMode="numeric"
@@ -197,6 +270,27 @@ export default function PlatformLoginPage() {
                 />
               </Field>
             ) : null}
+            {view === "token" ? (
+              <>
+                <Field
+                  label="Enrollment token"
+                  htmlFor="pl-token"
+                  helper="The token an admin gave you for setting up your authenticator."
+                  error={fieldErrors.token}
+                >
+                  <Input
+                    id="pl-token"
+                    autoComplete="off"
+                    value={enrollmentToken}
+                    onChange={(e) => setEnrollmentToken(e.target.value)}
+                  />
+                </Field>
+                <p className="mb-3 text-sm text-muted">
+                  Enter your staff email, password and the token. We will show a QR code and setup key for your
+                  authenticator app; after you confirm the code it shows, you are signed in.
+                </p>
+              </>
+            ) : null}
             {view === "enroll" ? (
               <p className="mb-3 text-sm text-muted">
                 Enter your staff email and password. We will show a QR code and setup key for your
@@ -204,17 +298,24 @@ export default function PlatformLoginPage() {
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "Please wait…" : view === "enroll" ? "Start authenticator setup" : "Sign in"}
+              {busy
+                ? "Please wait…"
+                : view === "enroll" || view === "token"
+                  ? "Start authenticator setup"
+                  : "Sign in"}
             </Button>
             {view === "login" ? (
               <>
                 <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
-                    <span className="font-semibold">Want extra security?</span> An authenticator app is
-                    optional — email and password alone sign you in. Set one up any time:
+                    <span className="font-semibold">First time here?</span> Set up your authenticator first —
+                    staff sign-in requires it. If an admin gave you an enrollment token, use that instead:
                   </p>
                   <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
                     Set up my authenticator
+                  </Button>
+                  <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => setView("token")}>
+                    I have an enrollment token
                   </Button>
                 </div>
                 <p className="mt-3 text-center text-sm">

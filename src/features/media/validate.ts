@@ -27,7 +27,33 @@ export function acceptAttribute(purpose: UploadPurpose): string {
 export function isImageUpload(contentType: string | null | undefined, url: string | null | undefined): boolean {
   if (contentType) return contentType.startsWith("image/");
   if (!url) return false;
+  if (url.startsWith("/media/")) return true;
   return /\.(jpe?g|png|webp)(\?|#|$)/i.test(url);
+}
+
+/**
+ * A pasted picture/file address, checked before it is saved: a real web
+ * address (or one of our own uploaded files), short enough for the
+ * backend's 500-character limit. Returns a plain problem or null.
+ */
+export function validatePastedUrl(value: string, purpose: UploadPurpose): string | null {
+  const url = value.trim();
+  if (url === "") return null;
+  if (url.length > 500) return "That web address is too long. Please paste a shorter one, or choose a picture instead.";
+  if (/\s/.test(url)) return "That web address has spaces in it. Please paste the whole address without spaces.";
+  if (url.startsWith("/media/")) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return purpose === "payment-proof"
+      ? "That does not look like a web address. It should start with https://"
+      : "That does not look like a picture's web address. It should start with https://";
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return "That web address cannot be used here. It should start with https://";
+  }
+  return null;
 }
 
 /** Returns a plain-language problem, or null when the file can be sent. */
@@ -37,11 +63,21 @@ export function validateUploadFile(file: { name: string; type: string; size: num
   const types = acceptedTypes(purpose);
   const byMime = file.type ? types[file.type] : undefined;
   const lower = file.name.toLowerCase();
-  const byExt = Object.entries(types).some(([, label]) => {
-    if (label === "JPG") return lower.endsWith(".jpg") || lower.endsWith(".jpeg");
-    return lower.endsWith(`.${label.toLowerCase()}`);
-  });
-  if (!byMime && !byExt) {
+  const extLabel = lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+    ? "JPG"
+    : lower.endsWith(".png")
+      ? "PNG"
+      : lower.endsWith(".webp")
+        ? "WebP"
+        : lower.endsWith(".pdf")
+          ? "PDF"
+          : undefined;
+  const byExt = extLabel && Object.values(types).includes(extLabel) ? extLabel : undefined;
+  // The server checks the file's real contents against its claimed type,
+  // so name and type must agree here too — a renamed GIF/SVG is refused
+  // before it is sent, not after a wasted upload.
+  const mismatch = !!file.type && !!extLabel && byMime !== extLabel;
+  if (mismatch || (!byMime && !byExt) || (file.type && !byMime) || (extLabel && !byExt)) {
     return purpose === "payment-proof"
       ? "Please choose a JPG, PNG, WebP picture or a PDF file."
       : "Please choose a JPG, PNG or WebP picture.";

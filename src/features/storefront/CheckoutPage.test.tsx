@@ -48,16 +48,19 @@ describe("checkout place-order flow", () => {
     fireEvent.change(name, { target: { value: "Browser Guest" } });
     const phone = document.querySelector("#co-phone") as HTMLElement;
     fireEvent.change(phone, { target: { value: "03217778888" } });
-    // Tap a payment radio like a real customer: RHF hands the form the
-    // radio's STRING value (valueAsNumber is not applied to radios).
-    const radios = document.querySelectorAll('input[name="paymentIntent"]');
-    fireEvent.click(radios[2] as Element);
+    // No payment-method choice is offered (S-2): the profile does not
+    // publish accepted methods, so the order must send paymentIntent null.
+    expect(document.querySelectorAll('input[name="paymentIntent"]').length).toBe(0);
     // Delivery is listed first; this order is pickup (value 0).
     const ot = document.querySelector('input[name="orderType"][value="0"]');
     fireEvent.click(ot as Element);
     const btn = screen.getByRole("button", { name: /Place order/i });
     fireEvent.click(btn);
-    await waitFor(() => expect(calls.placed.length).toBe(1), { timeout: 3000 }).catch(async () => {
+    await waitFor(() => expect(calls.placed.length).toBe(1), { timeout: 3000 }).then(() => {
+      const body = calls.placed[0] as { paymentIntent: unknown; expectedTotal: number };
+      expect(body.paymentIntent).toBeNull();
+      expect(body.expectedTotal).toBe(100);
+    }).catch(async () => {
       console.log("BODY AFTER FAILED SUBMIT:", document.body.innerHTML.slice(0, 2000));
       throw new Error("order not placed");
     });

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../api/client";
 import { qk } from "../api/queryKeys";
 import {
+  getSessionTenantId,
   getTenantSession,
   subscribeSession,
   type SessionUser,
@@ -47,7 +48,15 @@ export function useMyTenants() {
 export function useCurrentTenant(): TenantMembership | null {
   const { data } = useMyTenants();
   if (!data || data.length === 0) return null;
-  return data.find((t) => t.isDefault) ?? data[0] ?? null;
+  // The token's tenant claim is the scope every API call actually runs in;
+  // the default tenant is only the fallback for an unscoped token.
+  const scopedId = getSessionTenantId();
+  return (
+    (scopedId ? data.find((t) => t.tenantId === scopedId) : undefined) ??
+    data.find((t) => t.isDefault) ??
+    data[0] ??
+    null
+  );
 }
 
 export interface EffectiveAccess {
@@ -55,6 +64,19 @@ export interface EffectiveAccess {
   isOwner: boolean;
   permissions: string[];
   roles: string[];
+}
+
+/** Permission-true check (T-3): the backend grants exactly the union of the
+ *  user's role permissions — `isOwner` is a separate flag that grants
+ *  nothing server-side (AccessService.ResolveAsync). An owner bypass here
+ *  showed every screen to an owner whose Owner-role assignment was removed
+ *  while every API call 403'd. The Owner template already carries every
+ *  tenant permission, so a correctly provisioned owner loses nothing. */
+export function canAccess(
+  access: EffectiveAccess | null | undefined,
+  permission: string,
+): boolean {
+  return !!access && access.permissions.includes(permission);
 }
 
 /** Effective permissions from GET /access/me — navigation and buttons render
@@ -79,7 +101,6 @@ export function usePermissions() {
     },
   });
   const access = query.data;
-  const can = (permission: string): boolean =>
-    !!access && (access.isOwner || access.permissions.includes(permission));
+  const can = (permission: string): boolean => canAccess(access, permission);
   return { access, can, isLoading: query.isLoading };
 }

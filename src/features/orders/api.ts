@@ -16,7 +16,6 @@ export interface OrderSummary {
   amountPaid: number;
   createdAtUtc: string;
   assignedRiderUserId?: string | null;
-  isPossibleDuplicate?: boolean;
 }
 export interface OrderItem {
   id: string;
@@ -74,7 +73,18 @@ export interface OrderDetail extends OrderSummary {
   tableId?: string | null;
   paymentIntent?: string | number | null;
   customerWhatsAppUrl?: string | null;
-  discountRequiresApproval?: boolean;
+  /** Detail-only soft duplicate flag (not on the list DTO). */
+  isPossibleDuplicate?: boolean;
+  /** Approval snapshot frozen at placement: threshold in effect (null = no
+   *  tier) and whether the discounts.approve tier was exercised. There is
+   *  no pending-approval state — approval is checked at placement. */
+  discountApprovalThresholdPercent?: number | null;
+  discountApprovalExercised?: boolean;
+  deliveryLatitude?: number | null;
+  deliveryLongitude?: number | null;
+  deliveryDistanceKm?: number | null;
+  dispatchedAtUtc?: string | null;
+  deliveredAtUtc?: string | null;
 }
 export interface KitchenOrder {
   id: string;
@@ -92,25 +102,51 @@ export interface OrderNotification {
   orderId: string;
   orderNumber: string;
   branchId: string;
+  channel?: string | number;
+  orderType?: string | number;
   total: number;
   currency: string;
   createdAtUtc: string;
   isRead: boolean;
+  readAtUtc?: string | null;
+  isPossibleDuplicate?: boolean;
 }
 export interface ReceiptDto {
+  orderId: string;
   orderNumber: string;
-  storeName?: string;
-  branchName?: string;
+  branchId: string;
+  branchName: string;
+  /** Staff receipt carries the slug, not the store name (the UI already
+   *  knows its store) — read the name from the store read. */
+  storeSlug: string;
+  channel: string | number;
+  orderType: string | number;
+  status: string | number;
+  paymentStatus: string | number;
+  fulfillmentStatus: string | number;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress?: string | null;
+  notes?: string | null;
   items: OrderItem[];
   subtotal: number;
+  discountType: string | number;
+  discountValue: number;
   discountAmount: number;
+  discountReason?: string | null;
+  taxRatePercent: number;
   taxAmount: number;
+  serviceChargeRatePercent: number;
   serviceChargeAmount: number;
   deliveryCharge: number;
   total: number;
-  amountPaid: number;
   currency: string;
-  [key: string]: unknown;
+  amountPaid: number;
+  amountRefunded: number;
+  outstandingAmount: number;
+  createdAtUtc: string;
+  payments: OrderDetail["payments"];
+  paymentIntent?: string | number | null;
 }
 
 const base = "/orders";
@@ -171,8 +207,8 @@ export const ordersApi = {
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
   kitchenQueue: (branchId: string) => apiRequest<KitchenOrder[]>(`${base}/kitchen/queue?branchId=${branchId}`),
-  notifications: (): Promise<Page<OrderNotification>> =>
-    apiRequest(`${base}/notifications?page=1&pageSize=50`).then(toPage<OrderNotification>),
+  notifications: (page = 1): Promise<Page<OrderNotification>> =>
+    apiRequest(`${base}/notifications?page=${page}&pageSize=50`).then(toPage<OrderNotification>),
   unreadCount: async (): Promise<number> => {
     const raw = (await apiRequest<unknown>(`${base}/notifications/unread-count`)) as Record<string, unknown> | number;
     if (typeof raw === "number") return raw;

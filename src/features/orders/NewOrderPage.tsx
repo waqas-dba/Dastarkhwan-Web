@@ -1,40 +1,57 @@
-import { useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi, type MenuItemDto } from "@/features/catalog/api";
 import { ordersApi } from "./api";
+import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
+import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
+
+// Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
+const MapPicker = lazy(() =>
+  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+);
 
 /**
- * Staff order entry (counter / phone / WhatsApp). Items come from the menu
- * builder's draft read (Guid-addressed staff plane). Prices shown are the
- * menu's resolved prices for guidance — the SERVER prices the order and its
- * total is the only one that counts.
+ * Staff order entry (counter / phone / WhatsApp). Saving needs
+ * orders.create — the only permission the backend enforces here (B2:
+ * sales.create is enforced by no endpoint and must not open this page).
+ * Prices shown are menu prices for guidance — a branch price may differ,
+ * and the SERVER prices the order; its total is the only one that counts.
  */
-interface Line {
-  menuItemId: string;
-  name: string;
-  price: number | null;
-  quantity: number;
-}
-
 export default function NewOrderPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
-  const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
+  const canCreate = can("orders.create");
+  const canReadStore = can("store.view") || can("store.manage");
+  const canReadCatalog = can("catalog.view") || can("catalog.manage");
+  const branches = useQuery({
+    queryKey: ["store", "branches"],
+    queryFn: storeApi.listBranches,
+    enabled: canCreate && canReadStore,
+  });
+  const store = useQuery({
+    queryKey: ["store"],
+    queryFn: storeApi.getStore,
+    enabled: canCreate && canReadStore,
+  });
+  const defaultMenu = useQuery({
+    queryKey: ["catalog", "menus", "default"],
+    queryFn: catalogApi.getDefaultMenu,
+    enabled: canCreate && canReadCatalog,
+  });
   const menu = useQuery({
     queryKey: ["catalog", "menu", defaultMenu.data?.id],
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
-    enabled: !!defaultMenu.data,
+    enabled: canCreate && canReadCatalog && !!defaultMenu.data,
   });
   const [branchId, setBranchId] = useState("");
   const [channel, setChannel] = useState("1"); // Staff
@@ -42,78 +59,170 @@ export default function NewOrderPage() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [deliveryInstructions, setDeliveryInstructions] = useState("");
+  const [pin, setPin] = useState<{ latitude: number | null; longitude: number | null }>({ latitude: null, longitude: null });
   const [notes, setNotes] = useState("");
   const [discountType, setDiscountType] = useState("0");
   const [discountValue, setDiscountValue] = useState("");
   const [discountReason, setDiscountReason] = useState("");
   const [paymentIntent, setPaymentIntent] = useState("");
   const [search, setSearch] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [lines, setLines] = useState<StaffLine[]>([]);
+  const [picking, setPicking] = useState<MenuItemDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const idemKey = useRef<string>(newIdempotencyKey());
+  const failedPayload = useRef<string | null>(null);
 
   const branch = (branches.data?.items ?? []).find((b) => b.id === (branchId || branches.data?.items[0]?.id));
   const allItems: MenuItemDto[] = useMemo(() => menu.data?.items ?? [], [menu.data]);
   const visibleItems = allItems.filter(
-    (i) => i.isAvailable && i.productIsActive && i.productName.toLowerCase().includes(search.toLowerCase()),
+    (i) =>
+      i.isAvailable &&
+      i.productIsActive &&
+      itemEligible(i, channel, orderType) &&
+      i.productName.toLowerCase().includes(search.toLowerCase()),
   );
-  const displayTotal = lines.reduce((sum, l) => sum + (l.price ?? 0) * l.quantity, 0);
+  const subtotalPreview = lines.reduce((sum, l) => sum + (l.unitPrice ?? 0) * l.quantity, 0);
+  const totalPreview = discountedPreview(subtotalPreview, discountType, discountValue);
+  const isDelivery = orderType === "2";
+  const branchHasDeliveryArea = !!branch && (
+    branch.deliveryRadiusKm != null ||
+    (branch.deliveryPolygon?.length ?? 0) >= 3 ||
+    branch.deliveryAreaType === "radius" ||
+    branch.deliveryAreaType === "polygon"
+  );
+  const pinMissing = isDelivery && branchHasDeliveryArea && (pin.latitude == null || pin.longitude == null);
+  const discProblem = can("orders.discount")
+    ? discountProblem(discountType, discountValue, discountReason, subtotalPreview)
+    : null;
+  const phoneProblem =
+    customerPhone.trim() && !isPakistaniMobile(customerPhone)
+      ? "Write a Pakistani mobile number, like 0300 1234567."
+      : null;
 
-  const addLine = (item: MenuItemDto) => {
+  const intentOptions = [
+    ...(branch?.cashAtCounterEnabled && !isDelivery ? [{ value: "0", label: "Cash at the counter" }] : []),
+    ...(branch?.cashOnDeliveryEnabled && isDelivery ? [{ value: "1", label: "Cash on delivery" }] : []),
+    ...(branch?.manualTransferEnabled ? [{ value: "2", label: "Bank transfer" }] : []),
+  ];
+  const intentValid = paymentIntent === "" || intentOptions.some((o) => o.value === paymentIntent);
+
+  const changeChannelOrType = (nextChannel: string, nextType: string) => {
+    setChannel(nextChannel);
+    setOrderType(nextType);
+    // Lines chosen under the old channel/type may no longer be offered.
+    setLines((ls) => ls.filter((l) => itemEligible(l, nextChannel, nextType)));
+    setPaymentIntent("");
+  };
+
+  const addLine = (line: StaffLine) => {
     setLines((ls) => {
-      const existing = ls.find((l) => l.menuItemId === item.id);
-      if (existing) return ls.map((l) => (l.menuItemId === item.id ? { ...l, quantity: l.quantity + 1 } : l));
-      return [...ls, { menuItemId: item.id, name: item.productName, price: item.resolvedPrice ?? item.price ?? null, quantity: 1 }];
+      const key = staffLineKey(line);
+      const existing = ls.find((l) => staffLineKey(l) === key);
+      if (existing)
+        return ls.map((l) =>
+          staffLineKey(l) === key ? { ...l, quantity: Math.min(1000, l.quantity + line.quantity) } : l,
+        );
+      if (ls.length >= 100) return ls;
+      return [...ls, line];
     });
   };
-  const setQty = (menuItemId: string, qty: number) =>
-    setLines((ls) => (qty <= 0 ? ls.filter((l) => l.menuItemId !== menuItemId) : ls.map((l) => (l.menuItemId === menuItemId ? { ...l, quantity: qty } : l))));
+  const setQty = (key: string, qty: number) =>
+    setLines((ls) =>
+      qty <= 0
+        ? ls.filter((l) => staffLineKey(l) !== key)
+        : ls.map((l) => (staffLineKey(l) === key ? { ...l, quantity: Math.min(1000, qty) } : l)),
+    );
+
+  const canSave =
+    !busy &&
+    !!branch &&
+    lines.length > 0 &&
+    customerName.trim().length > 0 &&
+    isPakistaniMobile(customerPhone) &&
+    (!isDelivery || deliveryAddress.trim().length > 0) &&
+    !pinMissing &&
+    !discProblem &&
+    intentValid;
 
   const submit = async () => {
-    if (!branch) return;
+    if (!branch || !canSave) return;
+    const payload: Record<string, unknown> = {
+      branchId: branch.id,
+      channel: Number(channel),
+      orderType: Number(orderType),
+      lines: lines.map((l) => ({
+        menuItemId: l.menuItemId,
+        variantId: l.variantId,
+        modifierIds: l.modifierIds,
+        quantity: l.quantity,
+        notes: l.notes,
+      })),
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      deliveryAddress: isDelivery ? deliveryAddress.trim() : null,
+      deliveryInstructions: isDelivery ? deliveryInstructions.trim() || null : null,
+      notes: notes.trim() || null,
+      discountType: can("orders.discount") ? Number(discountType) : 0,
+      discountValue: discountType === "0" || !can("orders.discount") ? null : Number(discountValue),
+      discountReason: discountType === "0" || !can("orders.discount") ? null : discountReason.trim(),
+      deliveryLatitude: isDelivery ? pin.latitude : null,
+      deliveryLongitude: isDelivery ? pin.longitude : null,
+      paymentIntent: paymentIntent === "" ? null : Number(paymentIntent),
+    };
+    // Rotate the idempotency key when the payload changed after a failed
+    // attempt: an unchanged retry is safe to deduplicate, an edited one
+    // must not 409 against a possibly-created first attempt.
+    const payloadJson = JSON.stringify(payload);
+    if (failedPayload.current && failedPayload.current !== payloadJson)
+      idemKey.current = newIdempotencyKey();
     setErr(null);
     setBusy(true);
     try {
-      const created = await ordersApi.create({
-        branchId: branch.id,
-        channel: Number(channel),
-        orderType: Number(orderType),
-        lines: lines.map((l) => ({
-          menuItemId: l.menuItemId,
-          variantId: null,
-          modifierIds: [],
-          quantity: l.quantity,
-          notes: null,
-        })),
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        idempotencyKey: idemKey.current,
-        deliveryAddress: orderType === "2" ? deliveryAddress || null : null,
-        deliveryInstructions: null,
-        notes: notes || null,
-        discountType: Number(discountType),
-        discountValue: discountType === "0" ? null : Number(discountValue || 0),
-        discountReason: discountType === "0" ? null : discountReason || null,
-        deliveryLatitude: null,
-        deliveryLongitude: null,
-        paymentIntent: paymentIntent === "" ? null : Number(paymentIntent),
-      });
+      const created = await ordersApi.create({ ...payload, idempotencyKey: idemKey.current });
       idemKey.current = newIdempotencyKey();
+      failedPayload.current = null;
       navigate(`/app/orders/${created.id}`);
     } catch (e) {
+      failedPayload.current = payloadJson;
       setErr(problemMessage(e));
     } finally {
       setBusy(false);
     }
   };
 
-  if (branches.isLoading || menu.isLoading) return <SkeletonPage />;
+  if (!canCreate)
+    return (
+      <div>
+        <PageHeader title="New order" />
+        <EmptyState
+          title="You cannot take new orders with your current access"
+          body="Taking a counter, phone or WhatsApp order needs the “create orders” permission. Ask the owner or manager to add it to your role, or ask a team member who has it to enter the order."
+        />
+      </div>
+    );
+  if (!canReadStore || !canReadCatalog)
+    return (
+      <div>
+        <PageHeader title="New order" />
+        <EmptyState
+          title="Your access is missing a piece needed for order entry"
+          body={`This page needs to read your ${!canReadStore ? "branches" : "menu"} to take an order, and your role does not include that yet. Ask the owner or manager to complete your access.`}
+        />
+      </div>
+    );
+  if (branches.isLoading || defaultMenu.isLoading || menu.isLoading) return <SkeletonPage />;
+
+  const threshold = store.data?.discountApprovalThresholdPercent;
 
   return (
     <div>
       <PageHeader title="New order" subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
+      {defaultMenu.isError ? <div className="mb-4"><ErrorState message={problemMessage(defaultMenu.error)} onRetry={() => void defaultMenu.refetch()} /></div> : null}
+      {menu.isError ? <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
           <div className="relative mb-3">
@@ -125,16 +234,25 @@ export default function NewOrderPage() {
               <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
                 <span>
                   {item.productName}{" "}
-                  <span className="text-sm text-muted">{item.resolvedPrice != null ? pkr(item.resolvedPrice) : "No price"}</span>
+                  <span className="text-sm text-muted">{item.resolvedPrice != null ? pkr(item.resolvedPrice) : "Price by size"}</span>
                 </span>
-                <Button size="sm" onClick={() => addLine(item)} disabled={item.resolvedPrice == null}>
+                <Button size="sm" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
                 </Button>
               </li>
             ))}
           </ul>
-          {visibleItems.length === 0 ? <p className="text-sm text-muted">No food found. Check the menu is set up.</p> : null}
-          <p className="mt-3 text-xs text-muted">Sizes and extras are chosen by customers on the online menu; for counter orders with sizes/extras, use the item&apos;s set price or add a note.</p>
+          {visibleItems.length === 0 ? (
+            <p className="text-sm text-muted">
+              No food is offered for this kind of order. Check the menu is set up and each item is
+              turned on for {channel === "2" ? "WhatsApp" : isDelivery ? "delivery" : "takeaway"}.
+            </p>
+          ) : null}
+          <p className="mt-3 text-xs text-muted">
+            Only food offered for the chosen kind of order is shown. Prices are menu prices for
+            guidance — a branch price may differ, and the final total is set when saved. Tap Add to
+            choose size, extras, quantity and a note.
+          </p>
         </section>
 
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order details">
@@ -147,54 +265,96 @@ export default function NewOrderPage() {
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="How did it come?" htmlFor="noChannel">
-              <Select id="noChannel" value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <Select id="noChannel" value={channel} onChange={(e) => changeChannelOrType(e.target.value, orderType)}>
                 <option value="1">At the counter / phone</option>
-                <option value="2">WhatsApp</option>
+                <option value="2" disabled={branch ? !branch.whatsAppOrderingEnabled : false}>
+                  WhatsApp{branch && !branch.whatsAppOrderingEnabled ? " (off at this branch)" : ""}
+                </option>
               </Select>
             </Field>
             <Field label="Order kind" htmlFor="noType">
-              <Select id="noType" value={orderType} onChange={(e) => setOrderType(e.target.value)}>
-                <option value="0">Takeaway (collect)</option>
-                <option value="1">Walk-in</option>
-                <option value="2">Delivery</option>
+              <Select id="noType" value={orderType} onChange={(e) => changeChannelOrType(channel, e.target.value)}>
+                <option value="0" disabled={branch ? !branch.takeawayEnabled : false}>Takeaway (collect)</option>
+                <option value="1" disabled={branch ? !branch.takeawayEnabled : false}>Walk-in</option>
+                <option value="2" disabled={branch ? !branch.deliveryEnabled : false}>
+                  Delivery{branch && !branch.deliveryEnabled ? " (off at this branch)" : ""}
+                </option>
               </Select>
             </Field>
           </div>
           <Field label="Customer name" htmlFor="noName">
-            <Input id="noName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} autoComplete="name" />
+            <Input id="noName" value={customerName} maxLength={160} onChange={(e) => setCustomerName(e.target.value)} autoComplete="name" />
           </Field>
-          <Field label="Customer mobile" htmlFor="noPhone">
-            <Input id="noPhone" type="tel" inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} autoComplete="tel" />
+          <Field label="Customer mobile" htmlFor="noPhone" helper={phoneProblem ?? "For example: 0300 1234567"}>
+            <Input id="noPhone" type="tel" inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} autoComplete="tel" aria-invalid={!!phoneProblem} />
           </Field>
-          {orderType === "2" ? (
-            <Field label="Delivery address" htmlFor="noAddress">
-              <Input id="noAddress" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} autoComplete="street-address" />
-            </Field>
+          {isDelivery ? (
+            <>
+              <Field label="Delivery address" htmlFor="noAddress">
+                <Input id="noAddress" value={deliveryAddress} maxLength={1000} onChange={(e) => setDeliveryAddress(e.target.value)} autoComplete="street-address" />
+              </Field>
+              <Field label="Delivery instructions" htmlFor="noInstr" optional helper="For example: ring the bell twice, leave at the gate.">
+                <Input id="noInstr" value={deliveryInstructions} maxLength={1000} onChange={(e) => setDeliveryInstructions(e.target.value)} />
+              </Field>
+              <div className="mb-3">
+                <p className="mb-1 font-semibold">
+                  Delivery place on the map{branchHasDeliveryArea ? " (needed)" : ""}
+                </p>
+                <p className="mb-2 text-sm text-muted">
+                  {branchHasDeliveryArea
+                    ? "This branch delivers inside a set area, so tap the map to mark where the food is going. The order cannot be saved without it."
+                    : "Tap the map to mark where the food is going (helps the rider)."}
+                  {pin.latitude != null ? " Place marked ✓" : ""}
+                </p>
+                <Suspense fallback={<p role="status" className="text-sm text-muted">Loading map…</p>}>
+                  <MapPicker
+                    value={{ latitude: pin.latitude, longitude: pin.longitude, radiusKm: null }}
+                    onChange={(v) => setPin({ latitude: v.latitude, longitude: v.longitude })}
+                  />
+                </Suspense>
+                {pinMissing ? <p className="mt-1 text-sm font-medium text-warning">Mark the delivery place on the map to save this order.</p> : null}
+              </div>
+            </>
           ) : null}
           <Field label="Note" htmlFor="noNotes" optional>
-            <Input id="noNotes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Input id="noNotes" value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} />
           </Field>
 
           <h3 className="mb-2 mt-4 font-semibold">Chosen food</h3>
           {lines.length === 0 ? <p className="text-sm text-muted">Nothing chosen yet. Tap Add on the food.</p> : null}
           <ul className="space-y-2">
-            {lines.map((l) => (
-              <li key={l.menuItemId} className="flex items-center justify-between gap-2">
-                <span className="flex-1">{l.name} <span className="text-sm text-muted">{l.price != null ? pkr(l.price) : ""}</span></span>
-                <span className="flex items-center gap-1">
-                  <Button size="sm" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(l.menuItemId, l.quantity - 1)}>
-                    <Minus className="h-4 w-4" aria-hidden />
-                  </Button>
-                  <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                  <Button size="sm" variant="outline" aria-label={`More ${l.name}`} onClick={() => setQty(l.menuItemId, l.quantity + 1)}>
-                    <Plus className="h-4 w-4" aria-hidden />
-                  </Button>
-                </span>
-                <bdi className="w-20 text-end font-semibold">{l.price != null ? pkr(l.price * l.quantity) : "—"}</bdi>
-              </li>
-            ))}
+            {lines.map((l) => {
+              const key = staffLineKey(l);
+              return (
+                <li key={key} className="flex items-center justify-between gap-2">
+                  <span className="flex-1">
+                    {l.name}
+                    {l.variantName ? <span className="text-muted"> ({l.variantName})</span> : null}
+                    {l.modifierNames.length > 0 ? <span className="block text-sm text-muted">{l.modifierNames.join(", ")}</span> : null}
+                    {l.notes ? <span className="block text-sm text-muted">Note: {l.notes}</span> : null}
+                    <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Button size="sm" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                      <Minus className="h-4 w-4" aria-hidden />
+                    </Button>
+                    <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
+                    <Button size="sm" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                      <Plus className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </span>
+                  <bdi className="w-20 text-end font-semibold">{l.unitPrice != null ? pkr(l.unitPrice * l.quantity) : "—"}</bdi>
+                </li>
+              );
+            })}
           </ul>
-          <p className="mt-3 text-end text-lg font-bold">About {pkr(displayTotal)} <span className="text-sm font-normal text-muted">(final total is set when saved)</span></p>
+          <p className="mt-3 text-end text-lg font-bold">
+            About {pkr(totalPreview)}{" "}
+            <span className="text-sm font-normal text-muted">
+              (food{discountType !== "0" && !discProblem ? " after discount" : ""}; tax, service charge
+              {isDelivery ? " and delivery fee" : ""} are added when saved)
+            </span>
+          </p>
 
           {can("orders.discount") ? (
             <div className="mt-4 rounded-lg bg-brand-soft/60 p-3">
@@ -207,37 +367,50 @@ export default function NewOrderPage() {
                   </Select>
                 </Field>
                 <Field label="How much" htmlFor="noDiscValue">
-                  <Input id="noDiscValue" type="number" inputMode="decimal" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
+                  <Input id="noDiscValue" type="number" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
                 </Field>
               </div>
               {discountType !== "0" ? (
                 <Field label="Why the discount? (needed)" htmlFor="noDiscReason">
-                  <Input id="noDiscReason" value={discountReason} onChange={(e) => setDiscountReason(e.target.value)} />
+                  <Input id="noDiscReason" value={discountReason} maxLength={500} onChange={(e) => setDiscountReason(e.target.value)} />
                 </Field>
               ) : null}
-              <p className="text-xs text-muted">Large discounts may need approval from a manager.</p>
+              {discProblem ? <p className="text-sm font-medium text-warning">{discProblem}</p> : null}
+              <p className="text-xs text-muted">
+                {threshold != null
+                  ? `Discounts over ${threshold}% need manager approval.`
+                  : "Large discounts may need approval from a manager."}
+                {!can("discounts.approve")
+                  ? " Your access cannot approve a large discount, so one over the limit will be refused — ask a manager to enter it."
+                  : ""}
+              </p>
             </div>
           ) : null}
 
           <Field label="How will they pay?" htmlFor="noIntent" optional>
-            <Select id="noIntent" value={paymentIntent} onChange={(e) => setPaymentIntent(e.target.value)}>
+            <Select id="noIntent" value={intentValid ? paymentIntent : ""} onChange={(e) => setPaymentIntent(e.target.value)}>
               <option value="">Not decided</option>
-              <option value="0">Cash at the counter</option>
-              <option value="1">Cash on delivery</option>
-              <option value="2">Bank transfer</option>
+              {intentOptions.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
             </Select>
           </Field>
 
-          <Button
-            size="lg"
-            className="mt-2 w-full"
-            disabled={busy || lines.length === 0 || !customerName.trim() || !customerPhone.trim() || !branch}
-            onClick={() => void submit()}
-          >
+          <Button size="lg" className="mt-2 w-full" disabled={!canSave} onClick={() => void submit()}>
             {busy ? "Please wait…" : "Save this order"}
           </Button>
+          {!canSave && !busy ? (
+            <p className="mt-2 text-sm text-muted">
+              To save: choose food, write the customer&apos;s name and mobile
+              {isDelivery ? ", the delivery address" : ""}
+              {pinMissing ? ", mark the delivery place on the map" : ""}.
+            </p>
+          ) : null}
         </section>
       </div>
+      {picking ? (
+        <StaffLineDialog key={picking.id} item={picking} onClose={() => setPicking(null)} onAdd={addLine} />
+      ) : null}
     </div>
   );
 }

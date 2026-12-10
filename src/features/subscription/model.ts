@@ -1,0 +1,152 @@
+/**
+ * Pure contract helpers for Plan & bills.
+ *
+ * Backend truth (audit 05 §8): enums serialize numerically in declaration
+ * order; GET /subscription/current 404s (subscription.not_found) when there
+ * is no Pending/Trialing/Active/PastDue/Suspended subscription; Cash is
+ * operator-only; a tenant payment must equal the invoice's exact
+ * outstanding with at most one PendingReview payment per invoice.
+ */
+import { ApiProblem } from "@/lib/api/problem";
+import { enumName } from "@/lib/utils";
+
+export const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
+export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
+export const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired"] as const;
+/** PaymentMethod declaration order; tenants may submit only the first three. */
+export const PAYMENT_METHODS = ["BankTransfer", "JazzCash", "Easypaisa", "Cash"] as const;
+/** SubscriptionAlertKind declaration order. */
+export const ALERT_KINDS = ["PaymentDue", "GraceEnding"] as const;
+
+const SUB_STATUS_LABELS: Record<string, string> = {
+  Pending: "Waiting to start",
+  Trialing: "Free trial",
+  Active: "Active",
+  PastDue: "Payment due",
+  Suspended: "Paused",
+  Expired: "Ended",
+  Cancelled: "Cancelled",
+};
+const INVOICE_STATUS_LABELS: Record<string, string> = {
+  Draft: "Draft",
+  Issued: "To pay",
+  Paid: "Paid",
+  Overdue: "Overdue",
+  Void: "Voided",
+};
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  PendingReview: "Waiting for checking",
+  Approved: "Confirmed",
+  Rejected: "Not accepted",
+  Expired: "Expired",
+};
+const METHOD_LABELS: Record<string, string> = {
+  BankTransfer: "Bank transfer",
+  JazzCash: "JazzCash",
+  Easypaisa: "Easypaisa",
+  Cash: "Cash (in person)",
+};
+
+export function subscriptionStatusName(status: string | number): string {
+  return enumName(status, SUB_STATUS);
+}
+export function subscriptionStatusLabel(status: string | number): string {
+  const name = subscriptionStatusName(status);
+  return SUB_STATUS_LABELS[name] ?? name;
+}
+export function invoiceStatusLabel(status: string | number): string {
+  const name = enumName(status, INVOICE_STATUS);
+  return INVOICE_STATUS_LABELS[name] ?? name;
+}
+export function paymentStatusLabel(status: string | number): string {
+  const name = enumName(status, PAYMENT_STATUS);
+  return PAYMENT_STATUS_LABELS[name] ?? name;
+}
+export function isPendingReview(status: string | number): boolean {
+  return enumName(status, PAYMENT_STATUS) === "PendingReview";
+}
+export function isRejected(status: string | number): boolean {
+  return enumName(status, PAYMENT_STATUS) === "Rejected";
+}
+/** Method arrives as the canonical enum name on DTOs; tolerate the number too. */
+export function paymentMethodLabel(method: string | number): string {
+  const name = enumName(method, PAYMENT_METHODS);
+  return METHOD_LABELS[name] ?? name;
+}
+export function isGraceEndingAlert(kind: string | number): boolean {
+  return enumName(kind, ALERT_KINDS) === "GraceEnding";
+}
+
+/** Money in the amount's own currency (S-9) — never silently PKR. */
+export function money(amount: number | null | undefined, currency?: string | null): string {
+  const n = amount ?? 0;
+  const code = currency && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : "PKR";
+  try {
+    return new Intl.NumberFormat("en-PK", {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    }).format(n);
+  } catch {
+    return `${code} ${n}`;
+  }
+}
+
+/** S-1: no current subscription (never subscribed / Expired / Cancelled)
+ *  is a 404 from GET /subscription/current — a plan-picker state, not an
+ *  error dead end. */
+export function isNoCurrentSubscription(err: unknown): boolean {
+  return err instanceof ApiProblem && err.isNotFound;
+}
+
+/** S-3: renewal bill can be requested only from these statuses. */
+export function canRequestRenewalBill(status: string | number): boolean {
+  return ["Pending", "Trialing", "Active", "PastDue"].includes(subscriptionStatusName(status));
+}
+/** S-7: plan change is accepted only from these statuses, at next renewal. */
+export function canChangePlan(status: string | number): boolean {
+  return ["Active", "Trialing", "PastDue"].includes(subscriptionStatusName(status));
+}
+
+/** S-6: invoices that already have a payment waiting for checking — the
+ *  backend refuses a second pending payment per invoice. */
+export function pendingReviewInvoiceIds(
+  payments: { invoiceId: string; status: string | number }[],
+): Set<string> {
+  return new Set(payments.filter((p) => isPendingReview(p.status)).map((p) => p.invoiceId));
+}
+
+/** Price for the selected billing cycle (0=Monthly, 1=Yearly) — S-7. */
+export function planPriceForCycle(
+  plan: { monthlyPrice?: number | null; annualPrice?: number | null },
+  cycle: number,
+): number | null {
+  const v = cycle === 1 ? plan.annualPrice : plan.monthlyPrice;
+  return v ?? null;
+}
+
+/** S-8: days left computed at render from the deadline, not the stale
+ *  daysRemaining snapshot taken when the alert was created. */
+export function daysLeftText(deadlineIso: string | null | undefined, now = new Date()): string | null {
+  if (!deadlineIso) return null;
+  const deadline = new Date(deadlineIso).getTime();
+  if (Number.isNaN(deadline)) return null;
+  const days = Math.ceil((deadline - now.getTime()) / 86_400_000);
+  if (days > 1) return `${days} days left`;
+  if (days === 1) return "1 day left";
+  if (days === 0) return "due today";
+  return "overdue";
+}
+
+/** Local yyyy-mm-dd for the "when did you pay" date input (S-9). */
+export function todayInputValue(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** Date-input value → paidAtUtc. Today keeps the real time; an earlier day
+ *  is sent at local noon so timezone conversion cannot shift the date. */
+export function paidAtUtcFromInput(value: string, now = new Date()): string {
+  if (!value || value === todayInputValue(now)) return now.toISOString();
+  return new Date(`${value}T12:00:00`).toISOString();
+}

@@ -24,6 +24,7 @@ import { ErrorState, PageHeader, SuccessNote, problemMessage } from "@/component
 import { ApiProblem } from "@/lib/api/problem";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
+import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import {
   getStorefrontConfig,
   isNotEntitled,
@@ -55,6 +56,10 @@ export default function StorefrontThemePage() {
   const { can } = usePermissions();
   const canManage = can("store.manage");
   const configQuery = useQuery({ queryKey: CONFIG_KEY, queryFn: getStorefrontConfig });
+  const plan = usePlanEntitlements();
+  // M8: writes 403 without storefront.customization - say so up front
+  // (when the plan can be read) instead of after the owner edits and saves.
+  const notInPlan = plan.known && !plan.has("storefront.customization");
   const storeQuery = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
 
   const [draft, setDraft] = useState<StorefrontConfig | null>(null);
@@ -85,7 +90,7 @@ export default function StorefrontThemePage() {
     return <SkeletonPage />;
   }
 
-  if (blocked) return <NotInPlan />;
+  if (blocked || notInPlan) return <NotInPlan />;
 
   const published = configQuery.data?.published ?? null;
   const unsaved = !sameConfig(draft, configQuery.data?.draft ?? published);
@@ -134,11 +139,34 @@ export default function StorefrontThemePage() {
   const publish = () => {
     if (!validate()) return;
     // Save first, then publish — what the owner sees in the preview is
-    // exactly what goes live.
-    void run(async () => {
-      await saveStorefrontDraft(draft);
-      await publishStorefront();
-    }, "Published! Customers now see the new look.");
+    // exactly what goes live. If publishing fails after the draft saved,
+    // say the draft was kept (it was) instead of implying all was lost.
+    void (async () => {
+      setErr(null);
+      setMsg(null);
+      setBusy(true);
+      try {
+        await saveStorefrontDraft(draft);
+      } catch (e) {
+        if (isNotEntitled(e)) setBlocked(true);
+        else setErr(problemMessage(e));
+        setBusy(false);
+        return;
+      }
+      try {
+        await publishStorefront();
+        setMsg("Published! Customers now see the new look.");
+      } catch (e) {
+        if (isNotEntitled(e)) setBlocked(true);
+        else
+          setErr(
+            `Your draft was saved, but publishing did not work: ${problemMessage(e)} Press Publish again to make it live.`,
+          );
+      } finally {
+        setBusy(false);
+        await queryClient.invalidateQueries({ queryKey: CONFIG_KEY });
+      }
+    })();
   };
 
   return (

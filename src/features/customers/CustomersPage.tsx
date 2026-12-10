@@ -12,6 +12,7 @@ import { ORDER_STATUS } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
 import { customersApi } from "./api";
 import type { OrderSummary } from "@/features/orders/api";
+import type { CustomerAddress } from "./api";
 
 export function CustomersPage() {
   const [search, setSearch] = useState("");
@@ -74,7 +75,11 @@ export function CustomerDetailPage() {
   const { can } = usePermissions();
   const canEdit = can("orders.update");
   const customer = useQuery({ queryKey: ["orders", "customers", id], queryFn: () => customersApi.get(id) });
-  const orders = useQuery({ queryKey: ["orders", "customers", id, "orders"], queryFn: () => customersApi.orders(id, 1) });
+  const [ordersPage, setOrdersPage] = useState(1);
+  const orders = useQuery({
+    queryKey: ["orders", "customers", id, "orders", ordersPage],
+    queryFn: () => customersApi.orders(id, ordersPage),
+  });
   const [notes, setNotes] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -82,6 +87,11 @@ export function CustomerDetailPage() {
   const [newAddress, setNewAddress] = useState("");
   const [newInstructions, setNewInstructions] = useState("");
   const [newDefault, setNewDefault] = useState(false);
+  const [editing, setEditing] = useState<CustomerAddress | null>(null);
+  const [editText, setEditText] = useState("");
+  const [editInstructions, setEditInstructions] = useState("");
+  const [editDefault, setEditDefault] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   if (customer.isLoading) return <SkeletonPage />;
   if (customer.isError || !customer.data)
@@ -121,10 +131,10 @@ export function CustomerDetailPage() {
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Notes">
           <h2 className="mb-3 text-lg font-semibold">Notes for your team</h2>
           <Field label="Notes" htmlFor="cNotes" optional helper="Only your team sees these.">
-            <Textarea id="cNotes" value={notesVal} onChange={(e) => setNotes(e.target.value)} disabled={!canEdit} />
+            <Textarea id="cNotes" value={notesVal} maxLength={1000} onChange={(e) => setNotes(e.target.value)} disabled={!canEdit} />
           </Field>
           <Field label="What they like" htmlFor="cPrefs" optional helper="For example: less spicy, extra raita.">
-            <Textarea id="cPrefs" value={prefsVal} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
+            <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
           {canEdit ? <Button onClick={() => void save()}>Save notes</Button> : null}
 
@@ -135,19 +145,102 @@ export function CustomerDetailPage() {
                 {a.addressText}
                 {a.isDefault ? <span className="ms-2 font-semibold text-brand">Usual address</span> : null}
                 {a.deliveryInstructions ? <span className="block text-muted">{a.deliveryInstructions}</span> : null}
-                {canEdit ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      void customersApi
-                        .deleteAddress(id, a.id)
-                        .then(() => queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] }))
-                        .catch((e: unknown) => setErr(problemMessage(e)))
-                    }
-                  >
-                    Remove
-                  </Button>
+                {canEdit && editing?.id !== a.id ? (
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditing(a);
+                        setEditText(a.addressText);
+                        setEditInstructions(a.deliveryInstructions ?? "");
+                        setEditDefault(a.isDefault);
+                        setConfirmDelete(null);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                    {!a.isDefault ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void customersApi
+                            .updateAddress(id, a.id, {
+                              addressText: a.addressText,
+                              deliveryInstructions: a.deliveryInstructions ?? null,
+                              isDefault: true,
+                              expectedConcurrencyStamp: a.concurrencyStamp,
+                            })
+                            .then(() => queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] }))
+                            .catch((e: unknown) => setErr(problemMessage(e)))
+                        }
+                      >
+                        Make usual address
+                      </Button>
+                    ) : null}
+                    {confirmDelete === a.id ? (
+                      <>
+                        <span className="self-center font-medium text-warning">Remove this address?</span>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          onClick={() =>
+                            void customersApi
+                              .deleteAddress(id, a.id)
+                              .then(() => queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] }))
+                              .catch((e: unknown) => setErr(problemMessage(e)))
+                          }
+                        >
+                          Yes, remove
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(null)}>
+                          Keep it
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(a.id)}>
+                        Remove
+                      </Button>
+                    )}
+                  </span>
+                ) : null}
+                {canEdit && editing?.id === a.id ? (
+                  <div className="mt-2">
+                    <Field label="Address" htmlFor={`editAddr-${a.id}`}>
+                      <Textarea id={`editAddr-${a.id}`} value={editText} maxLength={1000} onChange={(e) => setEditText(e.target.value)} />
+                    </Field>
+                    <Field label="Delivery instructions" htmlFor={`editInstr-${a.id}`} optional>
+                      <Input id={`editInstr-${a.id}`} value={editInstructions} maxLength={1000} onChange={(e) => setEditInstructions(e.target.value)} />
+                    </Field>
+                    <Switch checked={editDefault} onChange={setEditDefault} label="This is their usual address" />
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        size="sm"
+                        disabled={!editText.trim()}
+                        onClick={() =>
+                          void customersApi
+                            .updateAddress(id, a.id, {
+                              addressText: editText.trim(),
+                              deliveryInstructions: editInstructions.trim() || null,
+                              isDefault: editDefault,
+                              expectedConcurrencyStamp: a.concurrencyStamp,
+                            })
+                            .then(async () => {
+                              setEditing(null);
+                              setMsg("Address saved.");
+                              await queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] });
+                            })
+                            .catch((e: unknown) => setErr(problemMessage(e)))
+                        }
+                      >
+                        Save address
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
                 ) : null}
               </li>
             ))}
@@ -155,10 +248,10 @@ export function CustomerDetailPage() {
           {canEdit ? (
             <div className="mt-3">
               <Field label="New address" htmlFor="cAddr">
-                <Textarea id="cAddr" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
+                <Textarea id="cAddr" value={newAddress} maxLength={1000} onChange={(e) => setNewAddress(e.target.value)} />
               </Field>
               <Field label="Delivery instructions" htmlFor="cInstr" optional>
-                <Input id="cInstr" value={newInstructions} onChange={(e) => setNewInstructions(e.target.value)} />
+                <Input id="cInstr" value={newInstructions} maxLength={1000} onChange={(e) => setNewInstructions(e.target.value)} />
               </Field>
               <Switch checked={newDefault} onChange={setNewDefault} label="This is their usual address" />
               <Button
@@ -197,7 +290,15 @@ export function CustomerDetailPage() {
               </li>
             ))}
           </ul>
+          {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
           {orders.data && orders.data.items.length === 0 ? <p className="text-sm text-muted">No orders found.</p> : null}
+          {orders.data && orders.data.totalCount > 20 ? (
+            <div className="mt-4 flex items-center justify-between">
+              <Button variant="outline" disabled={ordersPage <= 1} onClick={() => setOrdersPage((p) => p - 1)}>Previous</Button>
+              <span className="text-sm text-muted">Page {ordersPage} of {Math.ceil(orders.data.totalCount / 20)}</span>
+              <Button variant="outline" disabled={ordersPage * 20 >= orders.data.totalCount} onClick={() => setOrdersPage((p) => p + 1)}>Next</Button>
+            </div>
+          ) : null}
         </section>
       </div>
     </div>

@@ -1,201 +1,283 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
+import { ORDER_STATUS } from "@/lib/enums";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
-import { newIdempotencyKey } from "@/lib/idempotency";
+import { enumName } from "@/lib/utils";
 import {
-  assignPlan,
-  getTenant,
-  getTenantInvoices,
-  getTenantOrders,
-  getTenantStore,
-  listFeatures,
-  listPlanVersions,
-  listPlans,
-  recordCashPayment,
-  setOverrides,
-  subscriptionAction,
-  tenantLifecycle,
-  type EntitlementOverride,
-  type TenantLifecycleAction,
+  assignPlan, deleteTenant, extendGrace, extendTrial, getTenant, getTenantInvoices,
+  getTenantOrder, getTenantOrders, listFeatures, listPlanVersions, listPlans,
+  reactivateSubscription, recordCashPayment, setOverrides, suspendSubscription,
+  tenantLifecycle, type EntitlementOverride, type TenantLifecycleAction,
 } from "./api";
+import {
+  assignableVersion, billingCycleName, diffOverrides, invoiceStatusName, isPayableInvoice,
+  subscriptionActions, subscriptionStatusName, tenantLifecycleActions,
+} from "./contract";
+import { featureTypeName, planStatusName } from "./planContract";
 import { Card, Feedback, KeyValueGrid, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 
-const LIFECYCLE: { action: TenantLifecycleAction; label: string; destructive?: boolean }[] = [
-  { action: "activate", label: "Activate" },
-  { action: "suspend", label: "Suspend", destructive: true },
-  { action: "archive", label: "Archive", destructive: true },
-  { action: "restore", label: "Restore" },
-];
+const LIFECYCLE_LABEL: Record<string, string> = {
+  activate: "Activate", suspend: "Suspend", archive: "Archive", restore: "Restore", delete: "Delete tenant",
+};
 
-interface OverrideRow {
-  on: boolean;
-  booleanValue: string; // "" | "true" | "false"
-  numericValue: string;
-  unlimited: boolean;
-}
+interface OverrideRow { on: boolean; booleanValue: string; numericValue: string; unlimited: boolean }
+const emptyRow = (): OverrideRow => ({ on: false, booleanValue: "", numericValue: "", unlimited: false });
 
 export default function TenantDetailPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; destructive?: boolean; run: () => void } | null>(null);
 
   const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id });
-  const store = useQuery({ queryKey: ["platform", "tenant", id, "store"], queryFn: () => getTenantStore(id), enabled: !!id });
   const orders = useQuery({ queryKey: ["platform", "tenant", id, "orders"], queryFn: () => getTenantOrders(id), enabled: !!id });
   const invoices = useQuery({ queryKey: ["platform", "tenant", id, "invoices"], queryFn: () => getTenantInvoices(id), enabled: !!id });
   const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans });
   const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures });
 
+  const tenant = detail.data?.tenant;
+  const subscription = detail.data?.subscription ?? null;
+  const store = detail.data?.store ?? null;
+
   function done(message: string) {
-    setSuccess(message);
-    setError(null);
-    setConfirm(null);
+    setSuccess(message); setError(null); setConfirm(null);
     void qc.invalidateQueries({ queryKey: ["platform", "tenant", id] });
     void qc.invalidateQueries({ queryKey: ["platform", "tenants"] });
+    void qc.invalidateQueries({ queryKey: ["platform", "subscriptions"] });
   }
-  function failed(err: unknown) {
-    setError(errText(err));
-    setConfirm(null);
-  }
+  function failed(err: unknown) { setError(errText(err)); setConfirm(null); }
 
+  // --- Tenant lifecycle (gated by status, reason for suspend/archive) -----
+  const [lifecycleReason, setLifecycleReason] = useState("");
   const lifecycleMut = useMutation({
-    mutationFn: (action: TenantLifecycleAction) => tenantLifecycle(id, action),
-    onSuccess: (_d, action) =>
-      done(`Tenant ${{ activate: "activated", suspend: "suspended", archive: "archived", restore: "restored" }[action]}.`),
+    mutationFn: (action: TenantLifecycleAction) => tenantLifecycle(id, action, lifecycleReason),
+    onSuccess: (_d, action) => done(`Tenant ${{ activate: "activated", suspend: "suspended", archive: "archived", restore: "restored" }[action]}.`),
+    onError: failed,
+  });
+  const deleteMut = useMutation({
+    mutationFn: () => deleteTenant(id),
+    onSuccess: () => navigate("/platform/tenants"),
     onError: failed,
   });
 
-  // --- Assign plan ---------------------------------------------------------
+  // --- Assign plan (P-5) ----------------------------------------------------
   const [planId, setPlanId] = useState("");
-  const [versionId, setVersionId] = useState("");
+  const [billingCycle, setBillingCycle] = useState<0 | 1>(0);
   const [agreedPrice, setAgreedPrice] = useState("");
-  const [agreedCurrency, setAgreedCurrency] = useState("");
+  const [trialDays, setTrialDays] = useState("");
+  const [startsAt, setStartsAt] = useState("");
+  const [assignReason, setAssignReason] = useState("");
+  const publishedPlans = (plans.data?.items ?? []).filter((p) => planStatusName(p.status) === "Published");
   const versions = useQuery({
     queryKey: ["platform", "plans", planId, "versions"],
     queryFn: () => listPlanVersions(planId),
     enabled: !!planId,
   });
+  const assignable = versions.data ? assignableVersion(versions.data) : null;
   const assignMut = useMutation({
-    mutationFn: () =>
-      assignPlan(id, {
-        planId: planId || undefined,
-        planVersionId: versionId || undefined,
-        ...(agreedPrice.trim() ? { agreedPrice: Number(agreedPrice) } : {}),
-        ...(agreedCurrency.trim() ? { currency: agreedCurrency.trim().toUpperCase() } : {}),
-      }),
+    mutationFn: () => {
+      if (!assignable) throw new Error("This plan has no published version that can be assigned yet.");
+      return assignPlan(id, {
+        planVersionId: assignable.id,
+        billingCycle,
+        agreedPrice: agreedPrice.trim() ? Number(agreedPrice) : null,
+        trialDays: trialDays.trim() ? Number(trialDays) : null,
+        startsAtUtc: startsAt ? new Date(startsAt).toISOString() : null,
+        reason: assignReason.trim() || null,
+      });
+    },
     onSuccess: () => done("Plan assigned to this tenant."),
     onError: failed,
   });
 
-  // --- Subscription quick actions ------------------------------------------
+  // --- Subscription quick actions (P-1/P-2/P-19) ---------------------------
   const [days, setDays] = useState("14");
+  const [actionReason, setActionReason] = useState("");
+  const daysNum = Number(days);
   const subMut = useMutation({
-    mutationFn: (args: { action: "suspend" | "reactivate" | "extend-trial" | "grace-extension" }) =>
-      subscriptionAction(id, args.action, args.action === "suspend" || args.action === "reactivate" ? {} : { days: Number(days) || 0 }),
-    onSuccess: (_d, args) => done(`Subscription action done: ${args.action}.`),
-    onError: failed,
-  });
-
-  // --- Overrides editor ------------------------------------------------------
-  const [rows, setRows] = useState<Record<string, OverrideRow>>({});
-  useEffect(() => {
-    if (!features.data) return;
-    setRows((prev) => {
-      const next = { ...prev };
-      for (const f of features.data.items) {
-        if (!next[f.key]) next[f.key] = { on: false, booleanValue: "", numericValue: "", unlimited: false };
-      }
-      return next;
-    });
-  }, [features.data]);
-  const overridesMut = useMutation({
-    mutationFn: () => {
-      const entitlements: EntitlementOverride[] = Object.entries(rows)
-        .filter(([, r]) => r.on)
-        .map(([featureKey, r]) => ({
-          featureKey,
-          booleanValue: r.booleanValue === "" ? null : r.booleanValue === "true",
-          numericValue: r.numericValue.trim() === "" ? null : Number(r.numericValue),
-          unlimited: r.unlimited,
-        }));
-      return setOverrides(id, entitlements);
+    mutationFn: (action: "suspend" | "reactivate" | "extend-trial" | "grace-extension") => {
+      if (action === "suspend") return suspendSubscription(id, actionReason);
+      if (action === "reactivate") return reactivateSubscription(id, actionReason);
+      if (action === "extend-trial") return extendTrial(id, daysNum, actionReason);
+      return extendGrace(id, daysNum, actionReason);
     },
-    onSuccess: () => done("Entitlement overrides saved."),
+    onSuccess: (_d, action) => done(`Subscription action done: ${action}.`),
     onError: failed,
   });
+  const allowed = subscriptionActions(subscription?.status);
 
-  // --- Record cash payment ---------------------------------------------------
+  // --- Overrides editor (P-9: preloaded by diffing effective vs plan) ------
+  const subVersions = useQuery({
+    queryKey: ["platform", "plans", subscription?.planId, "versions"],
+    queryFn: () => listPlanVersions(subscription!.planId),
+    enabled: !!subscription?.planId,
+  });
+  const planEntitlements = useMemo(() => {
+    if (!subscription || !subVersions.data) return null;
+    return subVersions.data.find((v) => v.id === subscription.planVersionId)?.entitlements ?? null;
+  }, [subscription, subVersions.data]);
+  const existingOverrides = useMemo(
+    () => (subscription && planEntitlements ? diffOverrides(subscription.entitlements ?? [], planEntitlements) : null),
+    [subscription, planEntitlements],
+  );
+  const [rows, setRows] = useState<Record<string, OverrideRow>>({});
+  const [overrideReason, setOverrideReason] = useState("");
+  const preloadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!subscription || !existingOverrides || !features.data) return;
+    const key = `${subscription.id}:${existingOverrides.map((e) => e.featureKey).join(",")}`;
+    if (preloadedFor.current === key) return;
+    preloadedFor.current = key;
+    const next: Record<string, OverrideRow> = {};
+    for (const f of features.data.items) next[f.key] = emptyRow();
+    for (const e of existingOverrides) {
+      next[e.featureKey] = {
+        on: true,
+        booleanValue: e.booleanValue == null ? "" : String(e.booleanValue),
+        numericValue: e.numericValue == null ? "" : String(e.numericValue),
+        unlimited: e.unlimited === true,
+      };
+    }
+    setRows(next);
+  }, [subscription, existingOverrides, features.data]);
+
+  const activeFeatures = (features.data?.items ?? []).filter((f) => f.active);
+  function buildOverrides(): EntitlementOverride[] | string {
+    const out: EntitlementOverride[] = [];
+    for (const f of activeFeatures) {
+      const r = rows[f.key];
+      if (!r?.on) continue;
+      if (featureTypeName(f.type) === "Boolean") {
+        if (r.booleanValue === "") return `Choose on or off for ${f.name}.`;
+        out.push({ featureKey: f.key, booleanValue: r.booleanValue === "true", numericValue: null, unlimited: false });
+      } else if (r.unlimited && f.unlimitedAllowed) {
+        out.push({ featureKey: f.key, booleanValue: null, numericValue: null, unlimited: true });
+      } else {
+        const n = Number(r.numericValue);
+        if (r.numericValue.trim() === "" || !Number.isFinite(n) || n < 0)
+          return `Write a limit of 0 or more for ${f.name}, or turn its override off.`;
+        out.push({ featureKey: f.key, booleanValue: null, numericValue: n, unlimited: false });
+      }
+    }
+    return out;
+  }
+  const overridesMut = useMutation({
+    mutationFn: (entitlements: EntitlementOverride[]) => setOverrides(id, entitlements, overrideReason),
+    onSuccess: () => { preloadedFor.current = null; done("Entitlement overrides saved."); },
+    onError: failed,
+  });
+  function saveOverrides() {
+    const built = buildOverrides();
+    if (typeof built === "string") { setError(built); return; }
+    const removed = (existingOverrides ?? []).filter((e) => !built.some((b) => b.featureKey === e.featureKey));
+    if (removed.length > 0) {
+      setConfirm({
+        title: "Remove existing overrides?",
+        body: `Saving replaces all overrides. These will be removed and the plan value will apply again: ${removed.map((e) => e.featureKey).join(", ")}.`,
+        label: "Save overrides",
+        destructive: true,
+        run: () => overridesMut.mutate(built),
+      });
+    } else {
+      overridesMut.mutate(built);
+    }
+  }
+
+  // --- Record cash payment (P-10) -------------------------------------------
   const [cashOpen, setCashOpen] = useState(false);
   const [cashInvoice, setCashInvoice] = useState("");
   const [cashAmount, setCashAmount] = useState("");
-  const [cashDate, setCashDate] = useState("");
-  const [cashRef, setCashRef] = useState("");
-  const cashKey = useRef(newIdempotencyKey());
+  const [cashNote, setCashNote] = useState("");
+  const payableInvoices = (invoices.data?.items ?? []).filter(isPayableInvoice);
+  const selectedInvoice = payableInvoices.find((inv) => inv.id === cashInvoice);
+  const cashExact = !!selectedInvoice && Number(cashAmount) === selectedInvoice.outstanding;
   const cashMut = useMutation({
-    mutationFn: () =>
-      recordCashPayment(id, {
-        invoiceId: cashInvoice,
-        amount: Number(cashAmount),
-        paidAtUtc: cashDate ? new Date(cashDate).toISOString() : new Date().toISOString(),
-        reference: cashRef.trim() || undefined,
-        idempotencyKey: cashKey.current,
-      }),
-    onSuccess: () => {
-      cashKey.current = newIdempotencyKey();
-      setCashOpen(false);
-      done("Cash payment recorded.");
-    },
+    mutationFn: () => recordCashPayment(id, { invoiceId: cashInvoice, amount: Number(cashAmount), note: cashNote }),
+    onSuccess: () => { setCashOpen(false); setCashInvoice(""); setCashAmount(""); setCashNote(""); done("Cash payment recorded."); },
     onError: failed,
   });
 
-  const tenantName = str(pick(detail.data, "name", "tenantName"));
-  const tenantStatus = str(pick(detail.data, "status", "state"));
-  const invoiceOptions = useMemo(() => invoices.data?.items ?? [], [invoices.data]);
+  // --- Order drill-down (P-18) ----------------------------------------------
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const orderDetail = useQuery({
+    queryKey: ["platform", "tenant", id, "order", openOrderId],
+    queryFn: () => getTenantOrder(id, openOrderId!),
+    enabled: !!openOrderId,
+  });
 
   if (detail.isLoading) {
-    return (
-      <div className="space-y-3">
-        <Skeleton className="h-8 w-1/2" />
-        <Skeleton className="h-32 w-full" />
-      </div>
-    );
+    return <div className="space-y-3"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-32 w-full" /></div>;
   }
-  if (detail.isError) {
+  if (detail.isError || !tenant) {
     return <ErrorState message="This tenant could not be loaded." onRetry={() => void detail.refetch()} />;
   }
 
+  const lifecycleActions = tenantLifecycleActions(tenant.status);
   return (
     <div className="space-y-4">
       <Link to="/platform/tenants" className="inline-flex items-center gap-1 text-sm font-medium text-brand underline">
         <ArrowLeft className="h-4 w-4" aria-hidden /> All tenants
       </Link>
       <PageHeader
-        title={tenantName === "—" ? "Tenant detail" : tenantName}
-        subtitle="Support view — details, store, recent orders and every platform action for this business."
-        action={<Badge tone="brand">{tenantStatus}</Badge>}
+        title={tenant.name}
+        subtitle="Support view — details, subscription, store, recent orders and every platform action for this business."
+        action={<Badge tone="brand">{tenant.status}</Badge>}
       />
       <Feedback success={success} error={error} />
 
       <Card title="Business details">
-        <KeyValueGrid data={detail.data} />
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Name</dt><dd className="font-medium">{tenant.name}</dd></div>
+          <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status</dt><dd className="font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
+          <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Tenant ID</dt><dd className="break-all font-mono text-xs">{tenant.id}</dd></div>
+          <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Joined</dt><dd className="font-medium">{formatDate(tenant.createdAt)}</dd></div>
+          <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status changed</dt><dd className="font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
+        </dl>
+      </Card>
+
+      <Card title="Subscription">
+        {subscription ? (
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Plan</dt><dd className="font-medium">{subscription.planName} v{subscription.planVersion} · {billingCycleName(subscription.billingCycle)}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status</dt><dd><Badge tone="brand">{subscriptionStatusName(subscription.status)}</Badge></dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Agreed price</dt><dd className="font-medium">{pkr(subscription.agreedPrice)} {subscription.currency}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Started</dt><dd className="font-medium">{formatDate(subscription.startsAtUtc)}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Period ends</dt><dd className="font-medium">{formatDate(subscription.currentPeriodEndsAtUtc ?? undefined)}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Trial ends</dt><dd className="font-medium">{formatDate(subscription.trialEndsAtUtc ?? undefined)}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Grace ends</dt><dd className="font-medium">{formatDate(subscription.graceEndsAtUtc ?? undefined)}{subscription.graceExtensionDays ? ` (+${subscription.graceExtensionDays} granted)` : ""}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Cancels at</dt><dd className="font-medium">{formatDate(subscription.cancelAtUtc ?? undefined)}</dd></div>
+          </dl>
+        ) : (
+          <p className="text-sm text-muted">No subscription yet — assign a plan below.</p>
+        )}
       </Card>
 
       <Card title="Store">
-        {store.isLoading ? (
-          <Skeleton className="h-16 w-full" />
-        ) : store.isError ? (
-          <p className="text-sm text-muted">No store found for this tenant, or it could not be loaded.</p>
+        {store ? (
+          <div className="space-y-2 text-sm">
+            <p><span className="font-medium">{store.slug}</span> · {store.status} · {store.isPublic ? "Public" : "Not public"}</p>
+            {store.branches.length > 0 ? (
+              <ul className="space-y-1">
+                {store.branches.map((b) => (
+                  <li key={b.branchId} className="flex justify-between gap-3 border-b border-line/60 pb-1">
+                    <span>{b.name} <span className="font-mono text-xs text-muted">{b.code}</span>{b.isMain ? " · main" : ""}</span>
+                    <span className="text-muted">{b.status}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-muted">No branches yet.</p>}
+          </div>
         ) : (
-          <KeyValueGrid data={store.data} />
+          <p className="text-sm text-muted">No store found for this tenant.</p>
         )}
       </Card>
 
@@ -207,49 +289,66 @@ export default function TenantDetailPage() {
         ) : (orders.data?.items ?? []).length === 0 ? (
           <EmptyState title="No orders yet" />
         ) : (
-          <TableShell>
-            <thead>
-              <tr className="border-b border-line">
-                <th className={thCls}>Order</th>
-                <th className={thCls}>Status</th>
-                <th className={thCls}>Total</th>
-                <th className={thCls}>Placed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(orders.data?.items ?? []).slice(0, 10).map((o, i) => (
-                <tr key={String(pick(o, "id") ?? i)} className="border-b border-line/60 last:border-0">
-                  <td className={tdCls}>{str(pick(o, "orderNumber", "number", "id"))}</td>
-                  <td className={tdCls}>{str(pick(o, "status"))}</td>
-                  <td className={tdCls}>{pkr(num(pick(o, "total", "grandTotal", "totalAmount")))}</td>
-                  <td className={tdCls}>{formatDateTime(str(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")) === "—" ? undefined : String(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
+          <>
+            <TableShell>
+              <thead><tr className="border-b border-line">
+                <th className={thCls}>Order</th><th className={thCls}>Status</th>
+                <th className={thCls}>Total</th><th className={thCls}>Placed</th><th className={thCls}>Open</th>
+              </tr></thead>
+              <tbody>
+                {(orders.data?.items ?? []).slice(0, 10).map((o, i) => {
+                  const oid = str(pick(o, "id"));
+                  return (
+                    <tr key={oid !== "—" ? oid : i} className="border-b border-line/60 last:border-0">
+                      <td className={tdCls}>{str(pick(o, "orderNumber", "number", "id"))}</td>
+                      <td className={tdCls}>{enumName(pick(o, "status"), ORDER_STATUS) || "—"}</td>
+                      <td className={tdCls}>{pkr(num(pick(o, "total", "grandTotal", "totalAmount")))}</td>
+                      <td className={tdCls}>{formatDateTime(str(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")) === "—" ? undefined : String(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")))}</td>
+                      <td className={tdCls}>
+                        {oid !== "—" ? (
+                          <Button size="sm" variant="outline" onClick={() => setOpenOrderId(openOrderId === oid ? null : oid)}>
+                            {openOrderId === oid ? "Close" : "View"}
+                          </Button>
+                        ) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </TableShell>
+            {openOrderId ? (
+              <div className="mt-3 rounded-lg border border-line p-3">
+                {orderDetail.isLoading ? <Skeleton className="h-16 w-full" />
+                  : orderDetail.isError ? <p className="text-sm text-muted">This order could not be loaded.</p>
+                  : <KeyValueGrid data={orderDetail.data} />}
+              </div>
+            ) : null}
+          </>
         )}
       </Card>
 
       <Card title="Tenant lifecycle">
+        <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive.">
+          <Input id="td-lifecycle-reason" value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} />
+        </Field>
         <div className="flex flex-wrap gap-2">
-          {LIFECYCLE.map(({ action, label, destructive }) => (
-            <Button
-              key={action}
-              variant={destructive ? "destructive" : "outline"}
-              size="sm"
-              onClick={() =>
-                setConfirm({
-                  title: `${label} this tenant?`,
-                  body: `This will ${action} ${tenantName === "—" ? "this tenant" : tenantName}. You can reverse most actions later from this page.`,
-                  label,
-                  destructive,
-                  run: () => lifecycleMut.mutate(action),
-                })
-              }
-            >
-              {label}
+          {lifecycleActions.map((action) => (
+            <Button key={action} size="sm"
+              variant={action === "suspend" || action === "archive" || action === "delete" ? "destructive" : "outline"}
+              disabled={lifecycleMut.isPending || deleteMut.isPending}
+              onClick={() => setConfirm({
+                title: `${LIFECYCLE_LABEL[action]} this tenant?`,
+                body: action === "delete"
+                  ? `The archived tenant ${tenant.name} will be deleted. This cannot be undone.`
+                  : `This will ${action} ${tenant.name}.`,
+                label: LIFECYCLE_LABEL[action] ?? action,
+                destructive: action !== "activate" && action !== "restore",
+                run: () => (action === "delete" ? deleteMut.mutate() : lifecycleMut.mutate(action)),
+              })}>
+              {LIFECYCLE_LABEL[action]}
             </Button>
           ))}
+          {lifecycleActions.length === 0 ? <p className="text-sm text-muted">No lifecycle action is available from {tenant.status}.</p> : null}
         </div>
       </Card>
 
@@ -257,129 +356,174 @@ export default function TenantDetailPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <h3 className="mb-2 text-sm font-semibold text-ink">Assign a plan</h3>
-            <Field label="Plan" htmlFor="td-plan">
-              <Select id="td-plan" value={planId} onChange={(e) => { setPlanId(e.target.value); setVersionId(""); }}>
+            {subscription ? (
+              <p className="mb-2 text-sm text-muted">
+                This tenant already has a subscription ({subscription.planName}, {subscriptionStatusName(subscription.status)}).
+                Assigning is refused while a current subscription exists.
+              </p>
+            ) : null}
+            <Field label="Plan" htmlFor="td-plan" helper="Only published plans can be assigned.">
+              <Select id="td-plan" value={planId} onChange={(e) => setPlanId(e.target.value)}>
                 <option value="">Choose a plan…</option>
-                {(plans.data?.items ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {str(pick(p, "name", "code"))}
-                  </option>
-                ))}
+                {publishedPlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </Select>
             </Field>
-            <Field label="Plan version" htmlFor="td-version" optional>
-              <Select id="td-version" value={versionId} onChange={(e) => setVersionId(e.target.value)} disabled={!planId}>
-                <option value="">Latest published</option>
-                {(versions.data ?? []).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    v{v.versionNumber} — {pkr(v.monthlyPrice)} / month
-                  </option>
-                ))}
-              </Select>
-            </Field>
+            {planId ? (
+              versions.isLoading ? <Skeleton className="mb-3 h-10 w-full" />
+              : assignable ? (
+                <p className="mb-3 rounded-lg bg-brand-soft/50 px-3 py-2 text-sm text-ink">
+                  Version v{assignable.versionNumber} — {pkr(assignable.monthlyPrice)} {assignable.currency} / month,
+                  {" "}{pkr(assignable.annualPrice)} {assignable.currency} / year · trial {assignable.trialDays} days.
+                  <span className="block text-xs text-muted">Only the newest published, already-effective version can be assigned; older, draft and future versions are refused by the backend.</span>
+                </p>
+              ) : (
+                <p role="alert" className="mb-3 text-sm font-medium text-danger">
+                  This plan has no published version that is effective yet, so it cannot be assigned.
+                </p>
+              )
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
-              <Field label="Agreed price" htmlFor="td-price" optional>
-                <Input id="td-price" type="number" min="0" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
+              <Field label="Billing cycle" htmlFor="td-cycle">
+                <Select id="td-cycle" value={billingCycle} onChange={(e) => setBillingCycle(Number(e.target.value) as 0 | 1)}>
+                  <option value={0}>Monthly</option>
+                  <option value={1}>Annual</option>
+                </Select>
               </Field>
-              <Field label="Currency" htmlFor="td-currency" optional>
-                <Input id="td-currency" placeholder="PKR" value={agreedCurrency} onChange={(e) => setAgreedCurrency(e.target.value)} />
+              <Field label="Agreed price" htmlFor="td-price" optional helper={assignable ? `Currency: ${assignable.currency} (from the plan version)` : undefined}>
+                <Input id="td-price" type="number" min="0" step="0.01" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
+              </Field>
+              <Field label="Trial days" htmlFor="td-trial" optional helper="Leave empty for the plan's trial.">
+                <Input id="td-trial" type="number" min="0" max="365" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
+              </Field>
+              <Field label="Starts on" htmlFor="td-starts" optional>
+                <Input id="td-starts" type="date" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
               </Field>
             </div>
-            <Button
-              size="sm"
-              disabled={!planId || assignMut.isPending}
-              onClick={() =>
-                setConfirm({
-                  title: "Assign this plan?",
-                  body: "The tenant's subscription will move to the selected plan version.",
-                  label: "Assign plan",
-                  run: () => assignMut.mutate(),
-                })
-              }
-            >
+            <Field label="Reason" htmlFor="td-assign-reason" optional>
+              <Input id="td-assign-reason" value={assignReason} onChange={(e) => setAssignReason(e.target.value)} />
+            </Field>
+            <Button size="sm" disabled={!assignable || assignMut.isPending}
+              onClick={() => setConfirm({
+                title: "Assign this plan?",
+                body: `The tenant will be subscribed to version v${assignable?.versionNumber} (${billingCycle === 1 ? "annual" : "monthly"}).`,
+                label: "Assign plan",
+                run: () => assignMut.mutate(),
+              })}>
               Assign plan
             </Button>
           </div>
 
           <div>
             <h3 className="mb-2 text-sm font-semibold text-ink">Manage current subscription</h3>
-            <div className="mb-3 flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={subMut.isPending} onClick={() => subMut.mutate({ action: "reactivate" })}>
-                Reactivate
-              </Button>
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={subMut.isPending}
-                onClick={() =>
-                  setConfirm({
-                    title: "Suspend this subscription?",
-                    body: "The tenant keeps their data but loses paid access until reactivated.",
-                    label: "Suspend",
-                    destructive: true,
-                    run: () => subMut.mutate({ action: "suspend" }),
-                  })
-                }
-              >
-                Suspend
-              </Button>
-            </div>
-            <Field label="Days" htmlFor="td-days" helper="Used by extend trial and grace extension.">
-              <Input id="td-days" type="number" min="1" value={days} onChange={(e) => setDays(e.target.value)} />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={subMut.isPending} onClick={() => subMut.mutate({ action: "extend-trial" })}>
-                Extend trial
-              </Button>
-              <Button size="sm" variant="outline" disabled={subMut.isPending} onClick={() => subMut.mutate({ action: "grace-extension" })}>
-                Grace extension
-              </Button>
-            </div>
+            {!subscription ? (
+              <p className="text-sm text-muted">No subscription to manage yet.</p>
+            ) : (
+              <>
+                <Field label="Reason" htmlFor="td-action-reason" optional
+                  helper="Recorded in the audit trail. Required for grace extension.">
+                  <Input id="td-action-reason" value={actionReason} onChange={(e) => setActionReason(e.target.value)} />
+                </Field>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={subMut.isPending || !allowed.reactivate}
+                    title={allowed.reactivate ? undefined : "Only a suspended or expired subscription can be reactivated"}
+                    onClick={() => subMut.mutate("reactivate")}>
+                    Reactivate
+                  </Button>
+                  <Button size="sm" variant="destructive" disabled={subMut.isPending || !allowed.suspend}
+                    title={allowed.suspend ? undefined : "Only an active, past-due or trialing subscription can be suspended"}
+                    onClick={() => setConfirm({
+                      title: "Suspend this subscription?",
+                      body: "The tenant keeps their data but loses paid access until reactivated.",
+                      label: "Suspend", destructive: true,
+                      run: () => subMut.mutate("suspend"),
+                    })}>
+                    Suspend
+                  </Button>
+                </div>
+                <Field label="Days" htmlFor="td-days" helper="Extend trial: 1–365 days (trialing only). Grace extension: 1–90 days, reason required.">
+                  <Input id="td-days" type="number" min="1" max="365" value={days} onChange={(e) => setDays(e.target.value)} />
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline"
+                    disabled={subMut.isPending || !allowed.extendTrial || !Number.isInteger(daysNum) || daysNum < 1 || daysNum > 365}
+                    title={allowed.extendTrial ? undefined : "Trial can only be extended while trialing"}
+                    onClick={() => subMut.mutate("extend-trial")}>
+                    Extend trial
+                  </Button>
+                  <Button size="sm" variant="outline"
+                    disabled={subMut.isPending || !allowed.grace || !Number.isInteger(daysNum) || daysNum < 1 || daysNum > 90 || !actionReason.trim()}
+                    title={!allowed.grace ? "Grace can only be extended for active, past-due or expired subscriptions" : !actionReason.trim() ? "Write a reason first" : undefined}
+                    onClick={() => subMut.mutate("grace-extension")}>
+                    Grace extension
+                  </Button>
+                </div>
+              </>
+            )}
             <div className="mt-4">
-              <Button size="sm" onClick={() => { cashKey.current = newIdempotencyKey(); setCashOpen(true); }}>
-                Record cash payment
-              </Button>
+              <Button size="sm" onClick={() => setCashOpen(true)}>Record cash payment</Button>
             </div>
           </div>
         </div>
       </Card>
 
       <Card title="Entitlement overrides">
-        {features.isLoading ? (
+        {!subscription ? (
+          <p className="text-sm text-muted">Assign a plan first — overrides belong to a subscription.</p>
+        ) : features.isLoading || subVersions.isLoading ? (
           <Skeleton className="h-16 w-full" />
-        ) : features.isError ? (
-          <p className="text-sm text-muted">Feature catalogue could not be loaded, so overrides cannot be edited.</p>
+        ) : features.isError || !planEntitlements ? (
+          <p className="text-sm text-muted">
+            The feature catalogue or the plan version could not be loaded, so existing overrides cannot be
+            shown safely. Editing is disabled rather than risk wiping them.
+          </p>
         ) : (
           <>
             <p className="mb-3 text-sm text-muted">
-              Turn on “Override” for a feature, then set its value for this tenant only. Leave the value empty to clear it.
+              Current overrides are loaded below. Turn on “Override” to set a value for this tenant only;
+              turn it off to go back to the plan value. Saving replaces all overrides at once.
             </p>
             <div className="space-y-2">
-              {(features.data?.items ?? []).map((f) => {
-                const row = rows[f.key] ?? { on: false, booleanValue: "", numericValue: "", unlimited: false };
-                const set = (patch: Partial<typeof row>) => setRows((prev) => ({ ...prev, [f.key]: { ...row, ...patch } }));
+              {activeFeatures.map((f) => {
+                const row = rows[f.key] ?? emptyRow();
+                const set = (patch: Partial<OverrideRow>) => setRows((prev) => ({ ...prev, [f.key]: { ...row, ...patch } }));
+                const isBoolean = featureTypeName(f.type) === "Boolean";
                 return (
                   <div key={f.key} className="rounded-lg border border-line p-3">
-                    <Switch checked={row.on} onChange={(v) => set({ on: v })} label={`${str(pick(f, "name", "key"))} (${f.key})`} />
+                    <Switch checked={row.on} onChange={(v) => set({ on: v })} label={`${f.name} (${f.key})`} />
                     {row.on ? (
-                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        <Select aria-label={`Boolean value for ${f.key}`} value={row.booleanValue} onChange={(e) => set({ booleanValue: e.target.value })}>
-                          <option value="">Boolean: not set</option>
-                          <option value="true">Boolean: on</option>
-                          <option value="false">Boolean: off</option>
-                        </Select>
-                        <Input aria-label={`Numeric value for ${f.key}`} type="number" placeholder="Numeric limit" value={row.numericValue} onChange={(e) => set({ numericValue: e.target.value })} />
-                        <label className="flex min-h-touch items-center gap-2 text-sm text-ink">
-                          <input type="checkbox" checked={row.unlimited} onChange={(e) => set({ unlimited: e.target.checked })} className="h-4 w-4" />
-                          Unlimited
-                        </label>
+                      <div className="mt-2">
+                        {isBoolean ? (
+                          <Select aria-label={`Value for ${f.key}`} value={row.booleanValue} onChange={(e) => set({ booleanValue: e.target.value })}>
+                            <option value="">Choose on or off…</option>
+                            <option value="true">On</option>
+                            <option value="false">Off</option>
+                          </Select>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-3">
+                            <Input aria-label={`Limit for ${f.key}`} type="number" min="0" placeholder="Numeric limit"
+                              value={row.numericValue} disabled={row.unlimited}
+                              onChange={(e) => set({ numericValue: e.target.value })} className="w-40" />
+                            {f.unlimitedAllowed ? (
+                              <label className="flex min-h-touch items-center gap-2 text-sm text-ink">
+                                <input type="checkbox" checked={row.unlimited} onChange={(e) => set({ unlimited: e.target.checked })} className="h-4 w-4" />
+                                Unlimited
+                              </label>
+                            ) : null}
+                            {f.unit ? <span className="text-sm text-muted">{f.unit}</span> : null}
+                          </div>
+                        )}
                       </div>
                     ) : null}
                   </div>
                 );
               })}
             </div>
-            <Button className="mt-3" size="sm" disabled={overridesMut.isPending} onClick={() => overridesMut.mutate()}>
+            <div className="mt-3">
+              <Field label="Reason" htmlFor="td-override-reason" optional>
+                <Input id="td-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
+              </Field>
+            </div>
+            <Button size="sm" disabled={overridesMut.isPending} onClick={saveOverrides}>
               Save overrides
             </Button>
           </>
@@ -391,30 +535,25 @@ export default function TenantDetailPage() {
           <Skeleton className="h-16 w-full" />
         ) : invoices.isError ? (
           <p className="text-sm text-muted">Invoices could not be loaded.</p>
-        ) : invoiceOptions.length === 0 ? (
+        ) : (invoices.data?.items ?? []).length === 0 ? (
           <EmptyState title="No invoices yet" />
         ) : (
           <TableShell>
-            <thead>
-              <tr className="border-b border-line">
-                <th className={thCls}>Invoice</th>
-                <th className={thCls}>Amount</th>
-                <th className={thCls}>Status</th>
-                <th className={thCls}>Period</th>
-                <th className={thCls}>Issued</th>
-              </tr>
-            </thead>
+            <thead><tr className="border-b border-line">
+              <th className={thCls}>Invoice</th><th className={thCls}>Total</th><th className={thCls}>Paid</th>
+              <th className={thCls}>Outstanding</th><th className={thCls}>Status</th>
+              <th className={thCls}>Period</th><th className={thCls}>Issued / due</th>
+            </tr></thead>
             <tbody>
-              {invoiceOptions.map((inv) => (
+              {(invoices.data?.items ?? []).map((inv) => (
                 <tr key={inv.id} className="border-b border-line/60 last:border-0">
-                  <td className={tdCls}>{str(pick(inv, "number", "invoiceNumber", "id"))}</td>
-                  <td className={tdCls}>{pkr(num(pick(inv, "amount", "total", "amountDue")))}</td>
-                  <td className={tdCls}>{str(pick(inv, "status"))}</td>
-                  <td className={tdCls}>
-                    {formatDate(str(pick(inv, "periodStartUtc")) === "—" ? undefined : String(pick(inv, "periodStartUtc")))} –{" "}
-                    {formatDate(str(pick(inv, "periodEndUtc")) === "—" ? undefined : String(pick(inv, "periodEndUtc")))}
-                  </td>
-                  <td className={tdCls}>{formatDate(str(pick(inv, "issuedAtUtc", "createdAtUtc")) === "—" ? undefined : String(pick(inv, "issuedAtUtc", "createdAtUtc")))}</td>
+                  <td className={`${tdCls} font-mono text-xs`}>{inv.number}</td>
+                  <td className={tdCls}>{pkr(inv.total)} {inv.currency}</td>
+                  <td className={tdCls}>{pkr(inv.paid)}</td>
+                  <td className={tdCls}>{pkr(inv.outstanding)}</td>
+                  <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
+                  <td className={tdCls}>{formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}</td>
+                  <td className={tdCls}>{formatDate(inv.issuedAtUtc)}<span className="block text-xs text-muted">due {formatDate(inv.dueAtUtc)}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -423,32 +562,39 @@ export default function TenantDetailPage() {
       </Card>
 
       <Dialog open={cashOpen} onClose={() => setCashOpen(false)} title="Record cash payment">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            cashMut.mutate();
-          }}
-        >
-          <Field label="Invoice" htmlFor="td-cash-invoice">
-            <Select id="td-cash-invoice" value={cashInvoice} onChange={(e) => setCashInvoice(e.target.value)} required>
+        <form onSubmit={(e) => { e.preventDefault(); cashMut.mutate(); }}>
+          <Field label="Invoice" htmlFor="td-cash-invoice" helper="Only invoices still owed are listed.">
+            <Select id="td-cash-invoice" value={cashInvoice} required
+              onChange={(e) => {
+                setCashInvoice(e.target.value);
+                const inv = payableInvoices.find((i) => i.id === e.target.value);
+                setCashAmount(inv ? String(inv.outstanding) : "");
+              }}>
               <option value="">Choose an invoice…</option>
-              {invoiceOptions.map((inv) => (
+              {payableInvoices.map((inv) => (
                 <option key={inv.id} value={inv.id}>
-                  {str(pick(inv, "number", "invoiceNumber", "id"))} — {pkr(num(pick(inv, "amount", "total", "amountDue")))}
+                  {inv.number} — {pkr(inv.outstanding)} {inv.currency} still owed
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Amount received (PKR)" htmlFor="td-cash-amount">
-            <Input id="td-cash-amount" type="number" min="0" step="0.01" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} required />
+          {payableInvoices.length === 0 ? (
+            <p className="mb-3 text-sm text-muted">No invoice is waiting for payment for this tenant.</p>
+          ) : null}
+          <Field label="Amount received" htmlFor="td-cash-amount"
+            helper="Cash must settle the exact amount still owed — part payments are refused. The payment date is recorded as today.">
+            <Input id="td-cash-amount" type="number" min="0" step="0.01" value={cashAmount}
+              onChange={(e) => setCashAmount(e.target.value)} required />
           </Field>
-          <Field label="Date paid" htmlFor="td-cash-date" optional>
-            <Input id="td-cash-date" type="date" value={cashDate} onChange={(e) => setCashDate(e.target.value)} />
+          {selectedInvoice && !cashExact ? (
+            <p role="alert" className="mb-3 text-sm font-medium text-danger">
+              Amount must be exactly {pkr(selectedInvoice.outstanding)} {selectedInvoice.currency} (the amount still owed).
+            </p>
+          ) : null}
+          <Field label="Note" htmlFor="td-cash-note" optional helper="Kept on the payment record.">
+            <Input id="td-cash-note" value={cashNote} onChange={(e) => setCashNote(e.target.value)} />
           </Field>
-          <Field label="Reference / note" htmlFor="td-cash-ref" optional>
-            <Input id="td-cash-ref" value={cashRef} onChange={(e) => setCashRef(e.target.value)} />
-          </Field>
-          <Button type="submit" className="w-full" disabled={cashMut.isPending || !cashInvoice}>
+          <Button type="submit" className="w-full" disabled={cashMut.isPending || !cashExact}>
             {cashMut.isPending ? "Saving…" : "Record payment"}
           </Button>
         </form>
@@ -460,7 +606,7 @@ export default function TenantDetailPage() {
         body={confirm?.body ?? ""}
         confirmLabel={confirm?.label ?? "Confirm"}
         destructive={confirm?.destructive}
-        busy={lifecycleMut.isPending || assignMut.isPending || subMut.isPending}
+        busy={lifecycleMut.isPending || deleteMut.isPending || assignMut.isPending || subMut.isPending || overridesMut.isPending}
         onClose={() => setConfirm(null)}
         onConfirm={() => confirm?.run()}
       />

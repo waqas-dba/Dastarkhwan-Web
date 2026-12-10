@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, Plus, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { env } from "@/lib/env";
@@ -11,7 +11,8 @@ import { networkFailureProblem } from "@/lib/api/problem";
 import { getTenantSession } from "@/lib/auth/session";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { catalogApi, publishDefaultMenuBestEffort } from "./api";
+import { catalogApi, publishAffectedMenus, publishOutcomeNote } from "./api";
+import { isArchivedMenu } from "./menuLogic";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
@@ -28,15 +29,19 @@ export default function ProductsPage() {
     queryKey: ["catalog", "products", search, page],
     queryFn: () => catalogApi.listProducts(search, page),
   });
+  const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
+  const [exportMenuId, setExportMenuId] = useState<string>("");
 
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
+  const run = async (fn: () => Promise<unknown>, ok: string, opts?: { noLiveClaim?: boolean }) => {
     setErr(null);
     setMsg(null);
     try {
       await fn();
-      const live = await publishDefaultMenuBestEffort();
-      setMsg(live ? `${ok} Customers see it now.` : ok);
-      await queryClient.invalidateQueries({ queryKey: ["catalog", "products"] });
+      const outcome = await publishAffectedMenus();
+      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome)}`;
+      if (outcome.failed.length > 0) setErr(note);
+      else setMsg(note);
+      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
     } catch (e) {
       setErr(problemMessage(e));
     }
@@ -46,7 +51,8 @@ export default function ProductsPage() {
     const token = getTenantSession()?.accessToken;
     let res: Response;
     try {
-      res = await fetch(`${env.apiBaseUrl}/catalog/export.csv`, {
+      const menuParam = exportMenuId ? `?menuId=${encodeURIComponent(exportMenuId)}` : "";
+      res = await fetch(`${env.apiBaseUrl}/catalog/export.csv${menuParam}`, {
         headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         credentials: "include",
       });
@@ -81,8 +87,14 @@ export default function ProductsPage() {
                     <Upload className="h-5 w-5" aria-hidden /> Bring in a list
                   </Button>
                 </Link>
+                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-[220px]">
+                  <option value="">Main menu</option>
+                  {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </Select>
                 <Button variant="outline" onClick={() => void exportCsv()}>
-                  <Download className="h-5 w-5" aria-hidden /> Save a copy
+                  <Download className="h-5 w-5" aria-hidden /> Save a copy of this menu
                 </Button>
               </>
             ) : null}
@@ -145,7 +157,7 @@ export default function ProductsPage() {
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
               </div>
-              <p className="text-sm text-muted">{p.basePrice != null ? pkr(p.basePrice) : "Price set on the menu"}</p>
+              <p className="text-sm text-muted">{p.basePrice != null ? `Usual price ${pkr(p.basePrice)}` : "No usual price — priced on its menu or by sizes"}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>
                   <Button size="sm" variant="outline">Change</Button>
@@ -155,11 +167,11 @@ export default function ProductsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => void run(() => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)), p.isActive ? "Food stopped selling." : "Food is selling again.")}
+                      onClick={() => void run(() => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)), p.isActive ? "Food stopped selling." : "Food is selling again.", { noLiveClaim: p.isActive })}
                     >
                       {p.isActive ? "Stop selling" : "Start selling"}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied. The copy is not selling yet.")}>
+                    <Button size="sm" variant="ghost" onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setDeleteId(p.id)}>
@@ -195,7 +207,7 @@ export default function ProductsPage() {
         onConfirm={() => {
           const id = deleteId;
           setDeleteId(null);
-          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.");
+          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.", { noLiveClaim: true });
         }}
       />
     </div>

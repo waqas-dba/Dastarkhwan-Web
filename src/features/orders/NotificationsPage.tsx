@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CheckCheck } from "lucide-react";
@@ -5,34 +6,55 @@ import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { formatDateTime, pkr } from "@/lib/format";
+import { enumName } from "@/lib/utils";
+import { ORDER_CHANNEL, ORDER_TYPE } from "@/lib/enums";
 import { ordersApi } from "./api";
 
-/** New-order inbox. The backend stores facts (kind, order, total) — the words
- *  are rendered here, in the reader's language, by design. Read state is
- *  per-user on the server. */
+const PAGE_SIZE = 50;
+
+/** Order-alert inbox (new orders + cancellations). The backend stores facts
+ *  (kind, order, total) — the words are rendered here. Read state is
+ *  per-user on the server. Paged: older alerts stay reachable, and
+ *  "Mark all as seen" walks every page, not just the first (M13). */
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
-  const list = useQuery({ queryKey: ["orders", "notifications"], queryFn: ordersApi.notifications });
+  const [page, setPage] = useState(1);
+  const [marking, setMarking] = useState(false);
+  const list = useQuery({
+    queryKey: ["orders", "notifications", page],
+    queryFn: () => ordersApi.notifications(page),
+  });
 
   const markAll = async () => {
-    const unread = (list.data?.items ?? []).filter((n) => !n.isRead);
-    await Promise.all(unread.map((n) => ordersApi.markRead(n.id).catch(() => undefined)));
-    await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
-    await queryClient.invalidateQueries({ queryKey: ["orders", "notifications", "unread"] });
+    setMarking(true);
+    try {
+      let p = 1;
+      for (;;) {
+        const data = await ordersApi.notifications(p);
+        const unread = data.items.filter((n) => !n.isRead);
+        await Promise.all(unread.map((n) => ordersApi.markRead(n.id).catch(() => undefined)));
+        if (p * PAGE_SIZE >= data.totalCount || data.items.length === 0) break;
+        p += 1;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+    } finally {
+      setMarking(false);
+    }
   };
 
   if (list.isLoading) return <SkeletonPage />;
   if (list.isError) return <ErrorState message={problemMessage(list.error)} onRetry={() => void list.refetch()} />;
   const items = list.data?.items ?? [];
+  const total = list.data?.totalCount ?? 0;
 
   return (
     <div>
       <PageHeader
-        title="New orders"
+        title="Order alerts"
         subtitle="Orders that arrived and orders that were cancelled."
         action={
-          <Button variant="outline" onClick={() => void markAll()}>
-            <CheckCheck className="h-5 w-5" aria-hidden /> Mark all as seen
+          <Button variant="outline" disabled={marking} onClick={() => void markAll()}>
+            <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }
       />
@@ -54,7 +76,15 @@ export default function NotificationsPage() {
                     <span className="block font-semibold">
                       {isCancel ? `Order ${n.orderNumber} was cancelled` : `New order ${n.orderNumber} — ${pkr(n.total)}`}
                     </span>
-                    <span className="text-sm text-muted">{formatDateTime(n.createdAtUtc)}{n.isRead ? "" : " · Not seen yet"}</span>
+                    {n.isPossibleDuplicate ? (
+                      <span className="block text-sm font-medium text-warning">Maybe a repeat order — please check</span>
+                    ) : null}
+                    <span className="text-sm text-muted">
+                      {formatDateTime(n.createdAtUtc)}
+                      {n.channel != null ? ` · ${enumName(n.channel, ORDER_CHANNEL)}` : ""}
+                      {n.orderType != null ? ` · ${enumName(n.orderType, ORDER_TYPE)}` : ""}
+                      {n.isRead ? "" : " · Not seen yet"}
+                    </span>
                   </span>
                 </Link>
               </li>
@@ -62,6 +92,13 @@ export default function NotificationsPage() {
           })}
         </ul>
       )}
+      {total > PAGE_SIZE ? (
+        <div className="mt-4 flex items-center justify-between">
+          <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <span className="text-sm text-muted">Page {page} of {Math.ceil(total / PAGE_SIZE)}</span>
+          <Button variant="outline" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
+        </div>
+      ) : null}
     </div>
   );
 }

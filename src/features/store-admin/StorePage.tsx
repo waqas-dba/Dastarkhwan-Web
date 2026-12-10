@@ -16,6 +16,15 @@ import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "./api";
 import { BusinessSettings } from "./BusinessSettings";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
+import {
+  absolutizeMediaUrl,
+  brandingUrlWillBeRefused,
+  emailError,
+  percentError,
+  phoneError,
+  slugError,
+  websiteError,
+} from "./validate";
 
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
@@ -84,17 +93,48 @@ export default function StorePage() {
       setMsg(ok);
       await queryClient.invalidateQueries({ queryKey: qk.store });
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
     }
   };
 
   const statusName = enumName(s.status, STORE_STATUS);
+  const shopLive = statusName === "Active" && s.isPublic;
+
+  const fail = (message: string) => {
+    setMsg(null);
+    setErr(message);
+  };
+
+  /** Validate-first (audit M11 + minors): business type may stay empty
+   *  while Draft/Closed, but an open/paused shop may not clear it. */
+  const profileError = (): string | null => {
+    if (!form.name?.trim()) return "Please write your shop name.";
+    if (form.name.trim().length > 160) return "The shop name is too long — at most 160 letters.";
+    if ((form.descriptionShort ?? "").length > 300)
+      return "The short description is too long — at most 300 letters.";
+    if ((form.descriptionFull ?? "").length > 2000)
+      return "The full description is too long — at most 2000 letters.";
+    if (!businessType && (statusName === "Active" || statusName === "Suspended"))
+      return "Please choose the kind of business — an open shop must keep one.";
+    return (
+      phoneError("phone number", form.phone ?? "") ??
+      phoneError("WhatsApp number", form.whatsAppNumber ?? "") ??
+      emailError(form.email ?? "") ??
+      websiteError(form.websiteUrl ?? "")
+    );
+  };
 
   return (
     <div>
       <PageHeader
         title="My shop"
-        subtitle={`Customers see your shop at /s/${s.slug}`}
+        subtitle={
+          shopLive
+            ? `Customers see your shop at /s/${s.slug}`
+            : statusName === "Closed"
+              ? "This shop is closed."
+              : `Your shop is not open to customers yet — when you start it below, customers will see it at /s/${s.slug}`
+        }
         action={
           <a href={`/s/${s.slug}`} target="_blank" rel="noreferrer">
             <Button variant="outline">
@@ -143,20 +183,18 @@ export default function StorePage() {
           <Field label="Email" htmlFor="email" optional>
             <Input id="email" type="email" inputMode="email" value={form.email ?? ""} onChange={set("email")} disabled={!canManage} />
           </Field>
-          <Field label="Website" htmlFor="websiteUrl" optional>
+          <Field label="Website" htmlFor="websiteUrl" optional helper="A full secure link starting with https://">
             <Input id="websiteUrl" type="url" value={form.websiteUrl ?? ""} onChange={set("websiteUrl")} disabled={!canManage} />
           </Field>
         </div>
-        <Switch checked={isPublic} onChange={setIsPublic} label="Customers can see my shop online" />
+        <Switch checked={isPublic} onChange={setIsPublic} disabled={!canManage} label="Customers can see my shop online" />
         {canManage ? (
           <Button
             className="mt-3"
             onClick={() => {
-              // Validate first: the backend will not open a shop with no
-              // business type, and will not let an open shop clear it.
-              if (!businessType) {
-                setMsg(null);
-                setErr("Please choose the kind of business above — your shop cannot open for orders without it.");
+              const problem = profileError();
+              if (problem) {
+                fail(problem);
                 return;
               }
               void run(
@@ -174,7 +212,9 @@ export default function StorePage() {
                     isPublic,
                     businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
                   }),
-                "Shop details saved.",
+                businessType
+                  ? "Shop details saved."
+                  : "Shop details saved. Choose the kind of business before you start the shop — it cannot open without one.",
               );
             }}
           >
@@ -185,7 +225,10 @@ export default function StorePage() {
 
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Pictures">
         <h2 className="mb-2 text-lg font-semibold">Pictures</h2>
-        <p className="mb-4 text-sm text-muted">Choose a picture from your phone or computer — customers see it on your shop page.</p>
+        <p className="mb-4 text-sm text-muted">
+          Choose a picture from your phone or computer — customers see it on your shop page. If you paste a
+          link instead, it must be a secure link starting with https://.
+        </p>
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">Shop logo <span className="font-normal text-muted">(optional)</span></p>
           <ImageUpload
@@ -211,12 +254,31 @@ export default function StorePage() {
         {canManage ? (
           <Button
             variant="outline"
-            onClick={() =>
+            onClick={() => {
+              const origin = window.location.origin;
+              // B4: uploads come back as relative /media/files/… urls and
+              // the backend only accepts absolute https. Absolutize so
+              // saving works on the https site; on an http address (local
+              // testing) say so plainly instead of faking success — the
+              // backend must learn to accept its own uploaded pictures.
+              if (
+                brandingUrlWillBeRefused(form.logoUrl, origin) ||
+                brandingUrlWillBeRefused(form.coverUrl, origin)
+              ) {
+                fail(
+                  "These pictures cannot be saved from this web address yet: picture links must start with https://. On your live https shop address, uploaded pictures save normally.",
+                );
+                return;
+              }
               void run(
-                () => storeApi.updateBranding({ logoUrl: form.logoUrl || null, coverUrl: form.coverUrl || null }),
+                () =>
+                  storeApi.updateBranding({
+                    logoUrl: absolutizeMediaUrl(form.logoUrl, origin),
+                    coverUrl: absolutizeMediaUrl(form.coverUrl, origin),
+                  }),
                 "Pictures saved.",
-              )
-            }
+              );
+            }}
           >
             Save pictures
           </Button>
@@ -239,16 +301,47 @@ export default function StorePage() {
         {canManage ? (
           <Button
             variant="outline"
-            onClick={() =>
-              void (async () => {
-                await run(() => storeApi.setTax(Number(form.taxRatePercent || 0)), "Money settings saved.");
-                await storeApi.setServiceCharge(Number(form.serviceChargeRatePercent || 0)).catch(() => undefined);
-                await storeApi
-                  .setDiscountThreshold(form.discountApprovalThresholdPercent === "" ? null : Number(form.discountApprovalThresholdPercent))
-                  .catch(() => undefined);
-                await queryClient.invalidateQueries({ queryKey: qk.store });
-              })()
-            }
+            onClick={() => {
+              const problem =
+                percentError("tax percent", form.taxRatePercent ?? "") ??
+                percentError("service charge percent", form.serviceChargeRatePercent ?? "") ??
+                percentError(
+                  "large-discount approval percent",
+                  form.discountApprovalThresholdPercent ?? "",
+                  true,
+                );
+              if (problem) {
+                fail(problem);
+                return;
+              }
+              void run(async () => {
+                const steps: [string, () => Promise<unknown>][] = [
+                  ["tax percent", () => storeApi.setTax(Number(form.taxRatePercent))],
+                  [
+                    "service charge percent",
+                    () => storeApi.setServiceCharge(Number(form.serviceChargeRatePercent)),
+                  ],
+                  [
+                    "large-discount approval percent",
+                    () =>
+                      storeApi.setDiscountThreshold(
+                        (form.discountApprovalThresholdPercent ?? "").trim() === ""
+                          ? null
+                          : Number(form.discountApprovalThresholdPercent),
+                      ),
+                  ],
+                ];
+                for (const [label, step] of steps) {
+                  try {
+                    await step();
+                  } catch (e) {
+                    throw new Error(
+                      `The ${label} could not be saved: ${problemMessage(e)} Settings before it in this list were saved; please fix this one and save again.`,
+                    );
+                  }
+                }
+              }, "Money settings saved.");
+            }}
           >
             Save money settings
           </Button>
@@ -307,12 +400,31 @@ export default function StorePage() {
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[220px] flex-1">
-            <Field label="Address name" htmlFor="slug">
+            <Field
+              label="Address name"
+              htmlFor="slug"
+              helper="3 to 80 small letters, numbers or dashes, like my-restaurant."
+            >
               <Input id="slug" value={form.slug ?? ""} onChange={set("slug")} disabled={!canManage} />
             </Field>
           </div>
           {canManage ? (
-            <Button variant="outline" onClick={() => void run(() => storeApi.changeSlug(form.slug ?? ""), "Address changed. Your old address still works.")}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const next = (form.slug ?? "").trim().toLowerCase();
+                if (next === s.slug) {
+                  fail("That is already your address — nothing to change.");
+                  return;
+                }
+                const problem = slugError(next);
+                if (problem) {
+                  fail(problem);
+                  return;
+                }
+                void run(() => storeApi.changeSlug(next), "Address changed. Your old address still works.");
+              }}
+            >
               Change address
             </Button>
           ) : null}
@@ -335,12 +447,17 @@ export default function StorePage() {
           <h2 className="mb-2 text-lg font-semibold">Shop status: {statusName}</h2>
           <p className="mb-4 text-sm text-muted">Closing the shop is final. Pausing hides your shop from customers until you start it again.</p>
           <div className="flex flex-wrap gap-2">
-            {statusName !== "Active" && statusName !== "Closed" ? (
+            {statusName === "Draft" ? (
               <Button
                 onClick={() => {
-                  if (!businessType) {
-                    setMsg(null);
-                    setErr("Choose the kind of business in Shop details above first — your shop cannot open for orders without it.");
+                  // The SAVED type is what the backend checks (M11): a type
+                  // picked above but not saved does not count yet.
+                  if (s.businessType == null) {
+                    fail(
+                      businessType
+                        ? "Press “Save shop details” above first — the kind of business must be saved before the shop can start."
+                        : "Choose the kind of business in Shop details above and save — your shop cannot open for orders without it.",
+                    );
                     return;
                   }
                   void run(() => storeApi.lifecycle("activate"), "Your shop is now open for customers.");

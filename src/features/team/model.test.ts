@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditActionLabel,
+  canAssignRole,
+  isOwnerRole,
   normalizeAccountNumber,
   personLabel,
   roleIdsFromResponse,
   setUserRolesPayload,
   toggleRoleId,
 } from "./model";
+import { canAccess } from "@/lib/auth/useSession";
 
 const GUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 
@@ -55,5 +59,43 @@ describe("role assignment payload shaping", () => {
   it("payload is de-duplicated", () => {
     expect(setUserRolesPayload(["a", "a", "b"])).toEqual({ roleIds: ["a", "b"] });
     expect(setUserRolesPayload([])).toEqual({ roleIds: [] });
+  });
+});
+
+describe("owner-role and escalation rules (T-2/T-4)", () => {
+  it("recognises only the built-in Owner job", () => {
+    expect(isOwnerRole({ name: "Owner" })).toBe(true);
+    expect(isOwnerRole({ name: "Manager" })).toBe(false);
+    expect(isOwnerRole({ name: "owner" })).toBe(false);
+  });
+  it("a job is assignable only when its permissions are a subset of mine", () => {
+    expect(canAssignRole(["orders.view"], ["orders.view", "orders.create"])).toBe(true);
+    expect(canAssignRole(["orders.view", "subscription.manage"], ["orders.view"])).toBe(false);
+    expect(canAssignRole([], [])).toBe(true);
+  });
+});
+
+describe("audit action labels (T-7)", () => {
+  it("maps known codes to plain words", () => {
+    expect(auditActionLabel("access.role_created")).toBe("Job created");
+    expect(auditActionLabel("access.roles_assigned")).toBe("Jobs given to a person");
+    expect(auditActionLabel("tenant.member.ownership_changed")).toBe("Owner changed");
+  });
+  it("prettifies unknown codes instead of showing them raw", () => {
+    expect(auditActionLabel("access.something_new")).toBe("Something new");
+  });
+});
+
+describe("permission-true can() (T-3)", () => {
+  const ownerWithoutRole = { isMember: true, isOwner: true, permissions: [], roles: [] };
+  it("isOwner alone grants nothing — matching the backend", () => {
+    expect(canAccess(ownerWithoutRole, "orders.view")).toBe(false);
+  });
+  it("grants exactly the held permissions", () => {
+    const access = { ...ownerWithoutRole, permissions: ["orders.view"] };
+    expect(canAccess(access, "orders.view")).toBe(true);
+    expect(canAccess(access, "subscription.manage")).toBe(false);
+    expect(canAccess(null, "orders.view")).toBe(false);
+    expect(canAccess(undefined, "orders.view")).toBe(false);
   });
 });

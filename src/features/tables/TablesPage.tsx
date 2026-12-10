@@ -16,7 +16,10 @@ import {
 } from "@/components/shared";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { SESSION_STATUS } from "@/lib/enums";
+import { ORDER_STATUS, PAYMENT_STATUS, SESSION_STATUS } from "@/lib/enums";
+import { StaffLineDialog, type StaffLine } from "@/features/orders/StaffLineDialog";
+import { discountProblem, isPakistaniMobile } from "@/features/orders/model";
+import type { MenuItemDto } from "@/features/catalog/api";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { storeApi } from "@/features/store-admin/api";
@@ -27,6 +30,7 @@ import {
   TABLE_STATE_LABEL,
   groupTablesBySection,
   isLiveSession,
+  closeBlockers,
   sessionPath,
   tableState,
   visibleInMyTables,
@@ -55,12 +59,11 @@ export function TablesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // Backend enforcement today: branch/table/section reads need store.view,
+  // Backend enforcement: branch/table/section reads need store.view,
   // table setup needs store.manage, sessions need orders.*. tables.view /
-  // tables.manage gate only the nav — no endpoint enforces them. A Waiter
-  // or Manager template holds neither store.view nor catalog.view, so we
-  // must not fire those calls for them; the floor appears automatically
-  // once their role is given store.view.
+  // tables.manage gate only the nav — no endpoint enforces them. The
+  // Waiter/Manager templates hold store.view + catalog.view today; a
+  // custom role without store.view gets an explanation, not a blank page.
   const canReadStore = can("store.view") || can("store.manage");
   const canManageTables = can("store.manage");
   // Permission-true UI (owner directive 2026-12-10): visibility is driven
@@ -85,7 +88,7 @@ export function TablesPage() {
 
   const sessions = useQuery({
     queryKey: ["orders", "table-sessions", activeBranch],
-    queryFn: () => tablesApi.list(activeBranch),
+    queryFn: () => tablesApi.listLive(activeBranch),
     enabled: !!activeBranch && can("orders.view"),
     refetchInterval: 30_000,
   });
@@ -106,7 +109,7 @@ export function TablesPage() {
 
   const liveByTable = useMemo(() => {
     const map = new Map<string, TableSession>();
-    for (const s of sessions.data?.items ?? []) {
+    for (const s of sessions.data ?? []) {
       if (isLiveSession(s)) map.set(s.tableId, s);
     }
     return map;
@@ -178,7 +181,12 @@ export function TablesPage() {
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
 
-      {!canReadStore ? null : (
+      {!canReadStore ? (
+        <EmptyState
+          title="Your access cannot show the table floor yet"
+          body="Seeing tables and branches needs the “view shop” permission, which your role does not include. Ask the owner or manager to add it — table bills you already have a link to still open."
+        />
+      ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             {(branches.data?.items.length ?? 0) > 1 ? (
@@ -277,6 +285,7 @@ export function TablesPage() {
                         <p className="mt-1 text-sm text-muted">
                           {session.customerName ?? "Guests"} · {elapsedLabel(session.openedAtUtc)}
                           {mine ? " · your table" : session.waiterUserId ? " · waiter assigned" : " · no waiter yet"}
+                          {session.expiresAtUtc ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}
                         </p>
                       ) : null}
                     </>
@@ -334,9 +343,18 @@ export function TablesPage() {
           <TeamMemberPicker id="openWaiter" value={waiterId} onChange={setWaiterId} nobodyLabel="No waiter yet" />
         </Field>
         <Field label="Guest name" htmlFor="openName" optional>
-          <Input id="openName" value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
+          <Input id="openName" value={customerName} maxLength={160} onChange={(e) => setCustomerName(e.target.value)} />
         </Field>
-        <Field label="Guest mobile" htmlFor="openPhone" optional>
+        <Field
+          label="Guest mobile"
+          htmlFor="openPhone"
+          optional
+          helper={
+            customerPhone.trim() && !isPakistaniMobile(customerPhone)
+              ? "Write a Pakistani mobile number, like 0300 1234567."
+              : "Needed to add food for the guests and for the bill. You can also add it later when adding food."
+          }
+        >
           <Input
             id="openPhone"
             type="tel"
@@ -346,7 +364,11 @@ export function TablesPage() {
             onChange={(e) => setCustomerPhone(e.target.value)}
           />
         </Field>
-        <Button className="w-full" disabled={busy} onClick={() => void submitOpen()}>
+        <Button
+          className="w-full"
+          disabled={busy || (!!customerPhone.trim() && !isPakistaniMobile(customerPhone))}
+          onClick={() => void submitOpen()}
+        >
           {busy ? "Opening…" : "Open table"}
         </Button>
       </Dialog>
@@ -372,8 +394,8 @@ export function SessionDetailPage() {
     queryFn: () => tablesApi.listTables(branchId),
     enabled: !!branchId && canReadStore,
   });
-  // Staff add-food reads the catalog menu (catalog.view). Waiter/Manager
-  // templates do not hold it today, so do not fire the call for them.
+  // Staff add-food reads the catalog menu (catalog.view, held by the
+  // Waiter/Manager templates); do not fire the call without it.
   const canReadCatalog = can("catalog.view");
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menus", "default"],
@@ -392,7 +414,15 @@ export function SessionDetailPage() {
   const [search, setSearch] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [discountType, setDiscountType] = useState("0");
+  const [discountValue, setDiscountValue] = useState("");
+  const [discountReason, setDiscountReason] = useState("");
+  const [picking, setPicking] = useState<MenuItemDto | null>(null);
+  const [pendingLine, setPendingLine] = useState<StaffLine | null>(null);
   const idem = useRef<string>(newIdempotencyKey());
+  const failedPayload = useRef<string | null>(null);
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions", "detail", id] });
@@ -417,14 +447,60 @@ export function SessionDetailPage() {
   const table = (tables.data ?? []).find((t) => t.id === session.tableId);
   const waiterValue = waiterId ?? session.waiterUserId ?? "";
   const status = enumName(session.status, SESSION_STATUS);
-  const isOpen = status === "Open" || status === "BillRequested";
+  const isLive = status === "Open" || status === "BillRequested";
+  const blockers = closeBlockers(bill.orders);
+  const needsGuestPhone = !session.customerPhone;
+  const guestPhoneOk = !needsGuestPhone || isPakistaniMobile(guestPhone);
+  const discProblem = can("orders.discount")
+    ? discountProblem(discountType, discountValue, discountReason, pendingLine ? (pendingLine.unitPrice ?? 0) * pendingLine.quantity : Number.MAX_SAFE_INTEGER)
+    : null;
+
+  const submitLine = async (line: StaffLine) => {
+    const lineTotal = (line.unitPrice ?? 0) * line.quantity;
+    const problem = can("orders.discount")
+      ? discountProblem(discountType, discountValue, discountReason, lineTotal)
+      : null;
+    if (problem) {
+      setPendingLine(line);
+      setErr(problem);
+      return;
+    }
+    const payload: Record<string, unknown> = {
+      lines: [{
+        menuItemId: line.menuItemId,
+        variantId: line.variantId,
+        modifierIds: line.modifierIds,
+        quantity: line.quantity,
+        notes: line.notes,
+      }],
+      customerName: session.customerName ?? (guestName.trim() || null),
+      customerPhone: session.customerPhone ?? (guestPhone.trim() || null),
+      notes: null,
+      discountType: can("orders.discount") ? Number(discountType) : 0,
+      discountValue: discountType === "0" || !can("orders.discount") ? null : Number(discountValue),
+      discountReason: discountType === "0" || !can("orders.discount") ? null : discountReason.trim(),
+    };
+    const payloadJson = JSON.stringify(payload);
+    if (failedPayload.current && failedPayload.current !== payloadJson)
+      idem.current = newIdempotencyKey();
+    setPendingLine(null);
+    await run(async () => {
+      try {
+        await tablesApi.addOrder(session.id, { ...payload, idempotencyKey: idem.current });
+      } catch (e) {
+        failedPayload.current = payloadJson;
+        throw e;
+      }
+      idem.current = newIdempotencyKey();
+      failedPayload.current = null;
+    }, `${line.name} added to the table's bill.`);
+  };
   const serviceCharge = bill.serviceChargeAmount ?? 0;
   const menuItems = (menu.data?.items ?? []).filter(
     (i) =>
       i.isAvailable &&
       i.productIsActive &&
       i.dineIn &&
-      i.resolvedPrice != null &&
       i.productName.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
@@ -435,7 +511,7 @@ export function SessionDetailPage() {
       </Link>
       <PageHeader
         title={table ? `${table.name} — bill` : "Table bill"}
-        subtitle={`${status === "BillRequested" ? "Bill asked" : status === "Open" ? "Eating" : status} · opened ${formatDateTime(session.openedAtUtc)}${session.customerName ? ` · ${session.customerName}` : ""}`}
+        subtitle={`${status === "BillRequested" ? "Bill asked" : status === "Open" ? "Eating" : status} · opened ${formatDateTime(session.openedAtUtc)}${session.expiresAtUtc && isLive ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}${session.customerName ? ` · ${session.customerName}` : ""}`}
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -446,19 +522,24 @@ export function SessionDetailPage() {
             Every round — ordered by the guests or by staff — is on this one bill.
           </p>
           <ul className="divide-y divide-line">
-            {bill.orders.map((o) => (
-              <li key={o.orderId} className="flex items-center justify-between py-2">
-                <Link to={`/app/orders/${o.orderId}`} className="font-medium text-brand">
-                  Order <bdi>{o.orderNumber}</bdi>
-                </Link>
-                <span>
-                  {pkr(o.total)}{" "}
-                  <span className="text-sm text-muted">
-                    ({enumName(o.paymentStatus, ["Unpaid", "Pending", "Paid", "Failed", "Refunded"])})
+            {bill.orders.map((o) => {
+              const oStatus = enumName(o.status, ORDER_STATUS);
+              const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
+              return (
+                <li key={o.orderId} className="flex items-center justify-between py-2">
+                  <Link to={`/app/orders/${o.orderId}`} className="font-medium text-brand">
+                    Order <bdi>{o.orderNumber}</bdi>
+                  </Link>
+                  <span className={excluded ? "text-muted line-through" : ""}>
+                    {pkr(o.total)}{" "}
+                    <span className="text-sm text-muted">
+                      ({oStatus === "PendingConfirmation" ? "New" : oStatus} · {enumName(o.paymentStatus, PAYMENT_STATUS)})
+                    </span>
+                    {excluded ? <span className="block text-sm text-muted no-underline">not counted in the total</span> : null}
                   </span>
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           {bill.orders.length === 0 ? <p className="text-sm text-muted">Nothing ordered yet.</p> : null}
           <dl className="mt-4 space-y-1 border-t border-line pt-3">
@@ -474,10 +555,13 @@ export function SessionDetailPage() {
             ) : null}
             <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(bill.total)}</dd></div>
             <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(bill.amountPaid)}</dd></div>
+            {bill.amountRefunded > 0 ? (
+              <div className="flex justify-between"><dt>Refunded</dt><dd>−{pkr(bill.amountRefunded)}</dd></div>
+            ) : null}
             <div className="flex justify-between font-semibold"><dt>Still to pay</dt><dd>{pkr(bill.outstandingAmount)}</dd></div>
           </dl>
 
-          {isOpen && can("orders.update") ? (
+          {isLive && can("orders.update") ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {status === "Open" ? (
                 <Button
@@ -489,25 +573,28 @@ export function SessionDetailPage() {
               ) : null}
               <Button
                 onClick={() => void run(() => tablesApi.close(session.id, session.concurrencyStamp), "Table closed. It is free for the next guests.")}
-                disabled={bill.outstandingAmount > 0}
+                disabled={blockers.length > 0}
               >
                 Close table
               </Button>
               <Button variant="ghost" onClick={() => setCancelOpen(true)}>
                 Cancel table
               </Button>
-              {bill.outstandingAmount > 0 ? (
-                <p className="w-full text-sm text-warning">
-                  The bill must be fully paid before the table can close. Open each order
-                  above to take its payment (cash or card with the waiter, or at the counter).
-                </p>
+              {blockers.length > 0 ? (
+                <div className="w-full text-sm text-warning">
+                  <p>The table cannot close yet:</p>
+                  <ul className="list-disc ps-5">
+                    {blockers.map((b) => <li key={b}>{b}</li>)}
+                  </ul>
+                  <p>Payments are taken per order (cash or bank transfer with the waiter, or at the counter).</p>
+                </div>
               ) : null}
             </div>
           ) : null}
 
-          {isOpen && can("orders.update") ? (
+          {isLive && can("orders.update") ? (
             <div className="mt-6 border-t border-line pt-4">
-              <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”.">
+              <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”. The team list does not carry names yet, so members other than you show as account numbers.">
                 <TeamMemberPicker id="waiterId" value={waiterValue} onChange={setWaiterId} nobodyLabel="No waiter" />
               </Field>
               <Button
@@ -520,9 +607,74 @@ export function SessionDetailPage() {
           ) : null}
         </section>
 
-        {isOpen && can("orders.create") && canReadCatalog ? (
+        {status === "BillRequested" ? (
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
+            <h2 className="mb-2 text-lg font-semibold">Bill asked</h2>
+            <p className="text-sm text-muted">
+              No more food can be added to this table. Take payment for each order, then close
+              the table to finish.
+            </p>
+          </section>
+        ) : status === "Open" && can("orders.create") && canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
+            {needsGuestPhone ? (
+              <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
+                <p className="mb-2 text-sm">
+                  This table was opened without a guest mobile. An order needs one — write it here
+                  and it will be used for food you add.
+                </p>
+                {!session.customerName ? (
+                  <Field label="Guest name" htmlFor="guestName" optional>
+                    <Input id="guestName" value={guestName} maxLength={160} onChange={(e) => setGuestName(e.target.value)} />
+                  </Field>
+                ) : null}
+                <Field
+                  label="Guest mobile"
+                  htmlFor="guestPhone"
+                  helper={guestPhone.trim() && !isPakistaniMobile(guestPhone) ? "Write a Pakistani mobile number, like 0300 1234567." : "For example: 0300 1234567"}
+                >
+                  <Input id="guestPhone" type="tel" inputMode="tel" autoComplete="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
+                </Field>
+              </div>
+            ) : null}
+            {can("orders.discount") ? (
+              <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Discount on this round" htmlFor="sessDiscType">
+                    <Select id="sessDiscType" value={discountType} onChange={(e) => setDiscountType(e.target.value)}>
+                      <option value="0">No discount</option>
+                      <option value="1">Percent off</option>
+                      <option value="2">Rupees off</option>
+                    </Select>
+                  </Field>
+                  <Field label="How much" htmlFor="sessDiscValue">
+                    <Input id="sessDiscValue" type="number" inputMode="decimal" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} disabled={discountType === "0"} />
+                  </Field>
+                </div>
+                {discountType !== "0" ? (
+                  <Field label="Why the discount? (needed)" htmlFor="sessDiscReason">
+                    <Input id="sessDiscReason" value={discountReason} maxLength={500} onChange={(e) => setDiscountReason(e.target.value)} />
+                  </Field>
+                ) : null}
+                {discProblem && discountType !== "0" ? <p className="text-sm font-medium text-warning">{discProblem}</p> : null}
+                <p className="text-xs text-muted">
+                  The discount applies to the round you add next.
+                  {!can("discounts.approve") ? " A large discount over the shop limit will be refused — ask a manager." : ""}
+                </p>
+              </div>
+            ) : null}
+            {pendingLine ? (
+              <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
+                <p className="mb-2 text-sm">
+                  {pendingLine.quantity} × {pendingLine.name} is chosen but not added yet. Fix the
+                  discount above, then add it.
+                </p>
+                <Button size="sm" disabled={!guestPhoneOk} onClick={() => void submitLine(pendingLine)}>
+                  Add chosen food
+                </Button>
+              </div>
+            ) : null}
             {menu.isLoading || defaultMenu.isLoading ? (
               <p role="status" className="text-sm text-muted">Loading the menu…</p>
             ) : menu.isError || defaultMenu.isError ? (
@@ -548,40 +700,45 @@ export function SessionDetailPage() {
                     <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
                       <span>
                         {item.productName}{" "}
-                        <span className="text-sm text-muted">{pkr(item.resolvedPrice ?? 0)}</span>
+                        <span className="text-sm text-muted">{item.resolvedPrice != null ? pkr(item.resolvedPrice) : "Price by size"}</span>
                       </span>
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          void run(async () => {
-                            await tablesApi.addOrder(session.id, {
-                              lines: [{ menuItemId: item.id, variantId: null, modifierIds: [], quantity: 1, notes: null }],
-                              idempotencyKey: idem.current,
-                              customerName: session.customerName ?? null,
-                              customerPhone: session.customerPhone ?? null,
-                              notes: null,
-                              discountType: 0,
-                              discountValue: null,
-                              discountReason: null,
-                            });
-                            idem.current = newIdempotencyKey();
-                          }, `${item.productName} added to the table's bill.`)
-                        }
-                      >
+                      <Button size="sm" disabled={!guestPhoneOk} onClick={() => setPicking(item)}>
                         Add
                       </Button>
                     </li>
                   ))}
                 </ul>
+                {!guestPhoneOk ? (
+                  <p className="mt-2 text-sm font-medium text-warning">Write the guest mobile above to add food.</p>
+                ) : null}
                 {menuItems.length === 0 ? (
                   <p className="text-sm text-muted">No dine-in food matches. Check the menu is published for dine-in.</p>
                 ) : null}
+                <p className="mt-3 text-xs text-muted">Tap Add to choose size, extras, quantity and a note.</p>
               </>
             )}
+          </section>
+        ) : status === "Open" && can("orders.create") && !canReadCatalog ? (
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
+            <h2 className="mb-2 text-lg font-semibold">Add food to this table</h2>
+            <p className="text-sm text-muted">
+              Your access does not include reading the menu, so food cannot be added from here.
+              Guests can still order from the table QR code. Ask the owner or manager to complete
+              your access.
+            </p>
           </section>
         ) : null}
       </div>
 
+      {picking ? (
+        <StaffLineDialog
+          key={picking.id}
+          item={picking}
+          confirmLabel="Add to table"
+          onClose={() => setPicking(null)}
+          onAdd={(line) => void submitLine(line)}
+        />
+      ) : null}
       <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this table?">
         <p className="mb-4 text-sm text-muted">
           Use this when guests sat down but left without ordering, or the table was
@@ -592,6 +749,7 @@ export function SessionDetailPage() {
           <Input
             id="cancelReason"
             placeholder="For example: guests left"
+            maxLength={500}
             value={cancelReason}
             onChange={(e) => setCancelReason(e.target.value)}
           />

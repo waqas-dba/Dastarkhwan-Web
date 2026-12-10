@@ -2,58 +2,60 @@ import { useQuery } from "@tanstack/react-query";
 import { Activity } from "lucide-react";
 import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { getOperationsHealth, type Dict } from "./api";
-import { Card, KeyValueGrid, pick, str } from "./shared";
+import { formatDateTime } from "@/lib/format";
+import { getOperationsHealth } from "./api";
+import { operationsSummary } from "./contract";
+import { Card, TableShell, tdCls, thCls } from "./shared";
 
-function healthTone(value: string): "success" | "warning" | "danger" | "neutral" {
-  const v = value.toLowerCase();
-  if (v.includes("health") || v === "ok" || v.includes("up")) return "success";
-  if (v.includes("degrad")) return "warning";
-  if (v.includes("unhealth") || v.includes("down") || v.includes("fail")) return "danger";
-  return "neutral";
-}
-
-/** Aggregate operations health, rendered defensively: the overall status, a
- *  per-check list when the payload carries one, and every scalar field. */
+/** P-13: the real payload is {outboxes:[{module,pendingCount,failedCount}],
+ *  subscriptionLifecycle:{...}} — there is no overall status or checks list. */
 export default function OperationsPage() {
   const query = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth });
   const data = query.data;
-  const overall = str(pick(data, "status", "overallStatus", "state"));
-  const checksRaw = pick(data, "checks", "entries", "components", "results");
-  const checks: Dict[] = Array.isArray(checksRaw) ? (checksRaw as Dict[]) : [];
-
+  const summary = operationsSummary(data);
+  const life = data?.subscriptionLifecycle;
   return (
     <div className="space-y-4">
-      <PageHeader title="Operations" subtitle="Live health of the platform services." />
+      <PageHeader title="Operations" subtitle="Are background messages stuck, and is the subscription lifecycle keeping up?" />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
-      ) : query.isError ? (
+      ) : query.isError || !data ? (
         <ErrorState message="Health could not be loaded." onRetry={() => void query.refetch()} />
       ) : (
         <>
           <Card title="Overall status" action={<Activity className="h-5 w-5 text-muted" aria-hidden />}>
-            <Badge tone={healthTone(overall)}>{overall}</Badge>
+            <Badge tone={summary.tone}>{summary.label}</Badge>
+            <p className="mt-2 text-sm text-muted">
+              {summary.pending} message(s) waiting to be delivered · {summary.failed} failed (delivery stopped).
+            </p>
           </Card>
-          {checks.length > 0 ? (
-            <Card title="Checks">
-              <div className="space-y-2">
-                {checks.map((c, i) => {
-                  const st = str(pick(c, "status", "state"));
-                  return (
-                    <div key={i} className="flex items-center justify-between gap-3 border-b border-line/60 pb-2 last:border-0">
-                      <div>
-                        <p className="text-sm font-medium text-ink">{str(pick(c, "name", "key", "component"))}</p>
-                        <p className="text-xs text-muted">{str(pick(c, "description", "detail", "error"))}</p>
-                      </div>
-                      <Badge tone={healthTone(st)}>{st}</Badge>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-          ) : null}
-          <Card title="Details">
-            <KeyValueGrid data={data} exclude={["checks", "entries", "components", "results"]} />
+          <Card title="Background messages (outboxes)">
+            <TableShell>
+              <thead><tr className="border-b border-line">
+                <th className={thCls}>Module</th><th className={thCls}>Waiting</th><th className={thCls}>Failed</th>
+              </tr></thead>
+              <tbody>
+                {data.outboxes.map((o) => (
+                  <tr key={o.module} className="border-b border-line/60 last:border-0">
+                    <td className={`${tdCls} font-medium`}>{o.module}</td>
+                    <td className={tdCls}>{o.pendingCount}</td>
+                    <td className={tdCls}>{o.failedCount > 0 ? <Badge tone="danger">{o.failedCount}</Badge> : "0"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </TableShell>
+          </Card>
+          <Card title="Subscription lifecycle">
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-muted">Last sweep</dt>
+                <dd className="font-medium">{life?.lastSweepAtUtc ? formatDateTime(life.lastSweepAtUtc) : "None yet in this process"}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Records processed</dt>
+                <dd className="font-medium">{life?.lastProcessedCount ?? "—"}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Last sweep result</dt>
+                <dd>{life?.lastSweepSucceeded == null ? "—" : life.lastSweepSucceeded
+                  ? <Badge tone="success">Succeeded</Badge>
+                  : <Badge tone="danger">Failed{life.lastFailureKind ? ` (${life.lastFailureKind})` : ""}</Badge>}</dd></div>
+            </dl>
           </Card>
         </>
       )}

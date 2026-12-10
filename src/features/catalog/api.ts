@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
+import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuLogic";
 
 export interface ProductDto {
   id: string;
@@ -80,7 +81,9 @@ export interface MenuItemDto {
   displayOrder: number;
   price?: number | null;
   resolvedPrice?: number | null;
+  currency?: string;
   description?: string | null;
+  descriptionUrdu?: string | null;
   isAvailable: boolean;
   dineIn: boolean;
   takeaway: boolean;
@@ -101,6 +104,15 @@ export interface MenuDetail {
   items: MenuItemDto[];
   branchIds: string[];
 }
+export interface ImportModifierGroupSpec {
+  name: string;
+  nameUrdu?: string | null;
+  isRequired: boolean;
+  minSelections: number;
+  maxSelections: number;
+  displayOrder: number;
+  modifiers: { name: string; nameUrdu?: string | null; priceDelta: number; displayOrder: number }[];
+}
 export interface ImportRow {
   id: string;
   sheetName: string;
@@ -117,7 +129,14 @@ export interface ImportRow {
   acceptVariants: boolean;
   error?: string | null;
   imageUrl?: string | null;
+  modifierGroups?: ImportModifierGroupSpec[] | null;
   prepNotes?: string | null;
+}
+export interface BulkOperationResult {
+  requested: number;
+  changed: number;
+  alreadyInState: number;
+  changes: { itemId: string; oldPrice?: number | null; newPrice: number; otherMenusBumped?: number }[];
 }
 export interface ImportSessionDetail {
   session: { id: string; fileName: string; status: string | number; rowCount: number; appliedCount: number };
@@ -158,7 +177,28 @@ export const catalogApi = {
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
 
   getDefaultMenu: () => apiRequest<MenuDto>(`${base}/menus/default`),
-  listMenus: (): Promise<Page<MenuDto>> => apiRequest(`${base}/menus?page=1&pageSize=50`).then(toPage<MenuDto>),
+  listMenus: (page = 1): Promise<Page<MenuDto>> =>
+    apiRequest(`${base}/menus?page=${page}&pageSize=50`).then(toPage<MenuDto>),
+  /** Every menu, following pages — menus past the first 50 must not vanish. */
+  listAllMenus: async (): Promise<MenuDto[]> => {
+    const all: MenuDto[] = [];
+    for (let page = 1; page <= 100; page += 1) {
+      const result = await catalogApi.listMenus(page);
+      all.push(...result.items);
+      if (all.length >= result.totalCount || result.items.length === 0) break;
+    }
+    return all;
+  },
+  /** Every product, following pages — photos/choices past 50 must not vanish. */
+  listAllProducts: async (search = ""): Promise<ProductDto[]> => {
+    const all: ProductDto[] = [];
+    for (let page = 1; page <= 200; page += 1) {
+      const result = await catalogApi.listProducts(search, page);
+      all.push(...result.items);
+      if (all.length >= result.totalCount || result.items.length === 0) break;
+    }
+    return all;
+  },
   getMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}`),
   createMenu: (body: Record<string, unknown>) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
   updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number }) =>
@@ -186,8 +226,10 @@ export const catalogApi = {
     apiRequest(`${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}`, { method: "PUT", body }),
   clearBranchOverride: (menuId: string, itemId: string, branchId: string) =>
     apiRequest(`${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}`, { method: "DELETE" }),
-  bulkAvailability: (body: Record<string, unknown>) => apiRequest(`${base}/bulk/availability`, { method: "POST", body }),
-  bulkPrices: (body: Record<string, unknown>) => apiRequest(`${base}/bulk/prices`, { method: "POST", body }),
+  bulkAvailability: (body: Record<string, unknown>) =>
+    apiRequest<BulkOperationResult>(`${base}/bulk/availability`, { method: "POST", body }),
+  bulkPrices: (body: Record<string, unknown>) =>
+    apiRequest<BulkOperationResult>(`${base}/bulk/prices`, { method: "POST", body }),
 
   stageRows: (body: { sourceLabel: string | null; rows: Record<string, unknown>[] }) =>
     apiRequest<ImportSessionDetail>(`${base}/import/rows`, { method: "POST", body }),
@@ -207,15 +249,74 @@ export const catalogApi = {
 /**
  * Edits reach customers only through a publish snapshot, so the simplified
  * builder publishes after every change instead of asking the owner to.
- * Best-effort variant for food-level edits made outside the builder:
- * returns false (never throws) when the publish could not happen.
+ *
+ * A product-level edit (name, price, sizes, extras, stop/start selling)
+ * bumps the draft of EVERY menu placing that product. Publishing only the
+ * default menu left other live menus stale while the toast claimed
+ * customers could see the change. This republishes every already-live
+ * menu that now has unpublished changes, and reports exactly which menus
+ * went live, which failed (and why), and which are still not live at all
+ * (never-published drafts are never published as a side effect).
  */
-export async function publishDefaultMenuBestEffort(): Promise<boolean> {
+export interface PublishOutcome {
+  published: string[];
+  failed: { name: string; error: unknown; wasPublished: boolean }[];
+  /** Names of menus that are not live for customers (drafts/archived). */
+  notLive: string[];
+}
+
+export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): Promise<PublishOutcome> {
+  let menus: MenuDto[];
   try {
-    const menu = await catalogApi.getDefaultMenu();
-    await catalogApi.publishMenu(menu.id);
-    return true;
-  } catch {
-    return false;
+    menus = await catalogApi.listAllMenus();
+  } catch (error) {
+    return { published: [], failed: [{ name: "your menus", error, wasPublished: true }], notLive: [] };
   }
+  const outcome: PublishOutcome = {
+    published: [],
+    failed: [],
+    notLive: menus.filter((m) => !m.isPublished && !isArchivedMenu(m.status)).map((m) => m.name),
+  };
+  for (const menu of menusToRepublish(menus)) {
+    if (menu.id === opts?.excludeMenuId) continue;
+    try {
+      await catalogApi.publishMenu(menu.id);
+      outcome.published.push(menu.name);
+    } catch (error) {
+      outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
+    }
+  }
+  return outcome;
+}
+
+/**
+ * One honest sentence for a product-level save: live only where a publish
+ * actually happened, naming menus that failed or are not live yet.
+ */
+export function publishOutcomeNote(outcome: PublishOutcome): string {
+  const parts: string[] = [];
+  if (outcome.published.length > 0) {
+    parts.push(
+      outcome.published.length === 1
+        ? "Customers see it now."
+        : `Customers see it now on: ${outcome.published.join(", ")}.`,
+    );
+  }
+  for (const f of outcome.failed) {
+    parts.push(`“${f.name}”: ${publishFailureMessage(f.error, f.wasPublished)}`);
+  }
+  if (outcome.published.length === 0 && outcome.failed.length === 0) {
+    parts.push(
+      outcome.notLive.length > 0
+        ? `It is not live for customers yet. If this food is on a menu that has not been put live (${outcome.notLive.join(", ")}), open that menu and tap “Put live now”.`
+        : "It is not on a live menu yet, so customers do not see it.",
+    );
+  }
+  return parts.join(" ");
+}
+
+/** @deprecated Use publishAffectedMenus — kept only so nothing breaks. */
+export async function publishDefaultMenuBestEffort(): Promise<boolean> {
+  const outcome = await publishAffectedMenus();
+  return outcome.failed.length === 0 && outcome.published.length > 0;
 }

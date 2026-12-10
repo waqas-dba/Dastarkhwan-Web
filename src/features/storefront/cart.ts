@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { PublicMenuItem, PublicMenuVariant } from "./types";
+import type { PublicMenu, PublicMenuItem, PublicMenuVariant } from "./types";
 
 export interface CartModifierSelection {
   orderCode: string;
@@ -140,6 +140,8 @@ export interface CartContextValue {
   setQty: (key: string, quantity: number) => void;
   remove: (key: string) => void;
   clear: () => void;
+  /** Replace all lines at once (reprice from a fresh menu, S-3). */
+  replace: (lines: CartLine[]) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -179,6 +181,7 @@ export function CartProvider({
       setQty: (key, quantity) => setLines((prev) => setQty(prev, key, quantity)),
       remove: (key) => setLines((prev) => removeLine(prev, key)),
       clear: () => setLines([]),
+      replace: (next) => setLines(next),
     }),
     [lines],
   );
@@ -190,4 +193,57 @@ export function useCart(): CartContextValue {
   const ctx = useContext(CartContext);
   if (!ctx) throw new Error("useCart must be used inside CartProvider");
   return ctx;
+}
+
+export interface RepriceResult {
+  lines: CartLine[];
+  /** Lines whose item/variant/modifier no longer exists on the fresh menu. */
+  missing: CartLine[];
+  /** True when any surviving line's price/name changed. */
+  changed: boolean;
+  oldTotal: number;
+  newTotal: number;
+}
+
+/**
+ * S-3: rebuild cart lines from a fresh menu by orderCode + variant +
+ * modifiers, so a price_changed (or a republish) never resubmits the stale
+ * snapshot total. Lines that no longer exist are reported, not dropped —
+ * the customer decides. Quantity and notes are preserved.
+ */
+export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult {
+  const items = new Map<string, PublicMenuItem>();
+  for (const section of menu.sections)
+    for (const item of section.items) if (item.isAvailable !== false) items.set(item.orderCode, item);
+  const missing: CartLine[] = [];
+  let changed = false;
+  const next = lines.map((line) => {
+    const item = items.get(line.orderCode);
+    if (!item) { missing.push(line); return line; }
+    let variant: PublicMenuVariant | null = null;
+    if (line.variantOrderCode) {
+      variant = item.variants.find((v) => v.orderCode === line.variantOrderCode) ?? null;
+      if (!variant) { missing.push(line); return line; }
+    }
+    const modifiers: CartModifierSelection[] = [];
+    for (const m of line.modifiers) {
+      let found: CartModifierSelection | null = null;
+      for (const g of item.modifierGroups) {
+        const hit = g.modifiers.find((x) => x.orderCode === m.orderCode);
+        if (hit) { found = { orderCode: hit.orderCode, name: hit.name, priceDelta: hit.priceDelta }; break; }
+      }
+      if (!found) { missing.push(line); return line; }
+      modifiers.push(found);
+    }
+    const rebuilt = buildCartLine(item, { variant, modifiers, quantity: line.quantity, notes: line.notes });
+    if (lineDisplayPrice(rebuilt) !== lineDisplayPrice(line) || rebuilt.name !== line.name) changed = true;
+    return rebuilt;
+  });
+  return {
+    lines: next,
+    missing,
+    changed,
+    oldTotal: cartDisplayTotal(lines),
+    newTotal: cartDisplayTotal(next.filter((l) => !missing.includes(l))),
+  };
 }

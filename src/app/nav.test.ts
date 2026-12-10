@@ -44,9 +44,9 @@ describe("permission-true nav", () => {
     expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Settings"]);
   });
 
-  it("cashier sees sales, orders, customers and reports — no menu, tables or team", () => {
+  it("cashier sees orders, customers and reports — no new order (sales.create is enforced by no endpoint), menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Customers", "Reports", "Settings",
+      "Home", "Orders", "Customers", "Reports", "Settings",
     ]);
   });
 

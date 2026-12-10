@@ -16,6 +16,7 @@ import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
+import { dateRangeWindow } from "./model";
 
 const TABS = [
   { label: "All", status: "" },
@@ -33,12 +34,22 @@ export default function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  const branches = useQuery({
+    queryKey: ["store", "branches"],
+    queryFn: storeApi.listBranches,
+    enabled: can("store.view") || can("store.manage"),
+  });
 
+  const range = dateRangeWindow(params.get("from") ?? "", params.get("to") ?? "");
   const filters: OrderFilters = {
     status: params.get("status") ?? undefined,
+    channel: params.get("channel") ?? undefined,
+    orderType: params.get("orderType") ?? undefined,
+    paymentStatus: params.get("paymentStatus") ?? undefined,
     branchId: params.get("branchId") ?? undefined,
     search: params.get("search") ?? undefined,
+    fromUtc: range.fromUtc,
+    toUtc: range.toUtc,
     page: Number(params.get("page") ?? 1),
   };
   const orders = useQuery({
@@ -60,7 +71,17 @@ export default function OrdersPage() {
     const token = getTenantSession()?.accessToken;
     let res: Response;
     try {
-      res = await fetch(`${env.apiBaseUrl}/orders/export.csv`, {
+      // Export exactly what is on screen: same filters, same date range.
+      const qs = new URLSearchParams();
+      if (filters.status) qs.set("status", filters.status);
+      if (filters.channel) qs.set("channel", filters.channel);
+      if (filters.orderType) qs.set("orderType", filters.orderType);
+      if (filters.paymentStatus) qs.set("paymentStatus", filters.paymentStatus);
+      if (filters.branchId) qs.set("branchId", filters.branchId);
+      if (filters.search) qs.set("search", filters.search);
+      if (filters.fromUtc) qs.set("fromUtc", filters.fromUtc);
+      if (filters.toUtc) qs.set("toUtc", filters.toUtc);
+      res = await fetch(`${env.apiBaseUrl}/orders/export.csv${qs.toString() ? `?${qs.toString()}` : ""}`, {
         headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         credentials: "include",
       });
@@ -69,7 +90,7 @@ export default function OrdersPage() {
       return;
     }
     if (!res.ok) {
-      setExportErr(res.status === 400 ? "Too many orders to download at once. Choose a smaller time period." : "Could not download the file.");
+      setExportErr(res.status === 400 ? "Too many orders to download at once. Choose a smaller time period below, then try again." : "Could not download the file.");
       return;
     }
     const blob = await res.blob();
@@ -91,7 +112,7 @@ export default function OrdersPage() {
             <Button variant="outline" onClick={() => void exportCsv()}>
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
-            {can("orders.create") || can("sales.create") ? (
+            {can("orders.create") ? (
               <Link to="/app/orders/new">
                 <Button>
                   <Plus className="h-5 w-5" aria-hidden /> New order
@@ -132,13 +153,45 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </div>
-        <Select aria-label="Branch" value={params.get("branchId") ?? ""} onChange={(e) => setParam("branchId", e.target.value)} className="max-w-[220px]">
-          <option value="">All branches</option>
-          {(branches.data?.items ?? []).map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
+        {(branches.data?.items.length ?? 0) > 0 ? (
+          <Select aria-label="Branch" value={params.get("branchId") ?? ""} onChange={(e) => setParam("branchId", e.target.value)} className="max-w-[220px]">
+            <option value="">All branches</option>
+            {(branches.data?.items ?? []).map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </Select>
+        ) : null}
+        <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="max-w-[190px]">
+          <option value="">All ways in</option>
+          <option value="0">Website</option>
+          <option value="1">Counter / phone</option>
+          <option value="2">WhatsApp</option>
         </Select>
+        <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="max-w-[170px]">
+          <option value="">All kinds</option>
+          <option value="0">Takeaway</option>
+          <option value="1">Walk-in</option>
+          <option value="2">Delivery</option>
+          <option value="3">Dine-in</option>
+        </Select>
+        <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="max-w-[170px]">
+          <option value="">Any payment</option>
+          <option value="0">Unpaid</option>
+          <option value="1">Payment pending</option>
+          <option value="2">Paid</option>
+          <option value="3">Payment failed</option>
+          <option value="4">Refunded</option>
+        </Select>
+        <label className="flex items-center gap-1 text-sm text-muted">
+          From
+          <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-auto" />
+        </label>
+        <label className="flex items-center gap-1 text-sm text-muted">
+          To
+          <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-auto" />
+        </label>
       </div>
+      {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
       {orders.isLoading ? <SkeletonPage /> : null}
       {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
@@ -156,7 +209,6 @@ export default function OrdersPage() {
                 <OrderStatusBadge status={o.status} />
                 <PaymentStatusBadge status={o.paymentStatus} />
                 <FulfillmentBadge status={o.fulfillmentStatus} />
-                {o.isPossibleDuplicate ? <span className="text-sm font-medium text-warning">Maybe a repeat order — please check</span> : null}
               </div>
               <p className="mt-1 text-sm text-muted">
                 {o.customerName} · {enumName(o.orderType, ORDER_TYPE)} · {enumName(o.channel, ORDER_CHANNEL)} · {formatDateTime(o.createdAtUtc)}

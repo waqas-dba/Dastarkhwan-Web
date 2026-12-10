@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -11,15 +11,13 @@ import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { ordersApi } from "./api";
+import { zonedDayWindow } from "./model";
 
 /** The dashboard answers "what needs attention?" first — new orders, orders
  *  waiting for an answer, whether the shop is open, whether the menu is live,
  *  and billing alerts — before any numbers. */
 export default function DashboardPage() {
   const { can, access } = usePermissions();
-  const today = new Date();
-  const from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
-  const to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1)).toISOString();
 
   // Permission-true cards (owner directive 2026-12-10): shop/menu state is
   // for people who run the shop or menu; sales totals are for billing /
@@ -39,6 +37,12 @@ export default function DashboardPage() {
     queryFn: storeApi.listBranches,
     enabled: canSeeShopCard,
   });
+  // "Today" is the shop's day, not the UTC day (M14): branch timezone when
+  // known, Asia/Karachi otherwise, converted to a UTC window for the API.
+  const { fromUtc: from, toUtc: to } = zonedDayWindow(
+    new Date(),
+    branches.data?.items[0]?.timezone || "Asia/Karachi",
+  );
   const menu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
@@ -56,13 +60,18 @@ export default function DashboardPage() {
     enabled: can("orders.view"),
     refetchInterval: 30_000,
   });
-  const activeOrders = useQuery({
-    queryKey: ["orders", "list", "dashboard-active"],
-    queryFn: () => ordersApi.list({ page: 1 }),
-    enabled: can("orders.view"),
+  // Active = Pending+Confirmed+Preparing+Ready, summed from each filtered
+  // list's totalCount — never counted from one page (M13).
+  const activeCounts = useQueries({
+    queries: [0, 1, 2, 3].map((status) => ({
+      queryKey: ["orders", "list", "dashboard-active", status],
+      queryFn: () => ordersApi.list({ status: String(status), page: 1 }),
+      enabled: can("orders.view"),
+      refetchInterval: 30_000,
+    })),
   });
   const summary = useQuery({
-    queryKey: ["orders", "reports", "summary", "today"],
+    queryKey: ["orders", "reports", "summary", "today", from, to],
     queryFn: () => ordersApi.summary(from, to),
     enabled: canSeeSales,
   });
@@ -84,9 +93,7 @@ export default function DashboardPage() {
 
   if (store.isLoading && !access) return <SkeletonPage />;
 
-  const activeCount = (activeOrders.data?.items ?? []).filter((o) =>
-    ["PendingConfirmation", "Confirmed", "Preparing", "Ready", 0, 1, 2, 3].includes(o.status as never),
-  ).length;
+  const activeCount = activeCounts.reduce((sum, q) => sum + (q.data?.totalCount ?? 0), 0);
   const s = (summary.data ?? {}) as Record<string, unknown>;
 
   return (
@@ -109,7 +116,7 @@ export default function DashboardPage() {
           <Link to="/app/notifications" className="rounded-xl border border-line bg-surface p-5">
             <BellRing className="mb-2 h-7 w-7 text-brand" aria-hidden />
             <p className="text-3xl font-bold">{unread.data ?? 0}</p>
-            <p className="text-muted">new orders not seen yet</p>
+            <p className="text-muted">order alerts not seen yet</p>
           </Link>
         ) : null}
         {can("orders.view") ? (
@@ -179,7 +186,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {can("orders.create") || can("sales.create") ? (
+        {can("orders.create") ? (
           <Link to="/app/orders/new">
             <Button size="lg">
               <Plus className="h-5 w-5" aria-hidden /> New order

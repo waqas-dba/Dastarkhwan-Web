@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,21 +7,73 @@ import { ErrorState, problemMessage } from "@/components/shared";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
+import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
+
+const LAST_BRANCH_KEY = "dk-kitchen-branch";
 
 /**
  * Kitchen screen: a deliberately small, high-visibility view fed by
  * GET /orders/kitchen/queue — a need-to-know projection (no prices, no phone
- * numbers). Polls every 30s and pauses while the tab is hidden (TanStack
- * Query does not refetch hidden tabs on interval when focus is lost in
- * practice; we also gate on document visibility via refetchInterval fn).
+ * numbers). Polls every 30s and pauses while the tab is hidden.
+ *
+ * B1 workaround (contract audit 04): the queue needs a branchId, but the
+ * only branch list (GET /store/branches) needs store.view, which the
+ * Kitchen role template does not hold — a kitchen-only login used to get a
+ * permanently empty screen. Without store.view we therefore derive
+ * candidate branchIds from live orders (Kitchen holds orders.view:
+ * Confirmed + Preparing) and remember the last-used branch on this device.
+ * Honest limit: branch *names* and a branch with zero live orders cannot be
+ * discovered this way. BACKEND DEFECT (template): grant Kitchen store.view
+ * or add a kitchen-scoped branch read; then this derivation can go.
  */
 export default function KitchenPage() {
   const queryClient = useQueryClient();
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  const { can } = usePermissions();
+  const canReadStore = can("store.view") || can("store.manage");
+  const canAct = can("kitchen.update");
+  const branches = useQuery({
+    queryKey: ["store", "branches"],
+    queryFn: storeApi.listBranches,
+    enabled: canReadStore,
+  });
+  // Branch discovery for kitchen-only users (see B1 note above).
+  const liveConfirmed = useQuery({
+    queryKey: ["orders", "list", "kitchen-branch-discovery", "1"],
+    queryFn: () => ordersApi.list({ status: "1", page: 1 }),
+    enabled: !canReadStore && can("orders.view"),
+    refetchInterval: () => (document.hidden ? false : 30_000),
+  });
+  const livePreparing = useQuery({
+    queryKey: ["orders", "list", "kitchen-branch-discovery", "2"],
+    queryFn: () => ordersApi.list({ status: "2", page: 1 }),
+    enabled: !canReadStore && can("orders.view"),
+    refetchInterval: () => (document.hidden ? false : 30_000),
+  });
   const [branchId, setBranchId] = useState("");
-  const activeBranch = branchId || branches.data?.items[0]?.id || "";
+  const remembered = useMemo(() => {
+    try {
+      return window.localStorage.getItem(LAST_BRANCH_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  }, []);
+  const derivedBranchIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const o of [...(liveConfirmed.data?.items ?? []), ...(livePreparing.data?.items ?? [])])
+      if (o.branchId) ids.add(o.branchId);
+    if (remembered) ids.add(remembered);
+    return [...ids];
+  }, [liveConfirmed.data, livePreparing.data, remembered]);
+
+  const namedBranches = branches.data?.items ?? [];
+  const activeBranch =
+    branchId ||
+    namedBranches[0]?.id ||
+    (remembered && derivedBranchIds.includes(remembered) ? remembered : "") ||
+    derivedBranchIds[0] ||
+    "";
   const queue = useQuery({
     queryKey: ["orders", "kitchen", activeBranch],
     queryFn: () => ordersApi.kitchenQueue(activeBranch),
@@ -29,6 +81,15 @@ export default function KitchenPage() {
     refetchInterval: () => (document.hidden ? false : 30_000),
   });
   const [err, setErr] = useState<string | null>(null);
+
+  const chooseBranch = (id: string) => {
+    setBranchId(id);
+    try {
+      window.localStorage.setItem(LAST_BRANCH_KEY, id);
+    } catch {
+      /* device storage unavailable — selection still applies for this visit */
+    }
+  };
 
   const act = async (orderId: string, target: number) => {
     setErr(null);
@@ -40,27 +101,69 @@ export default function KitchenPage() {
     }
   };
 
+  const discovering = !canReadStore && (liveConfirmed.isLoading || livePreparing.isLoading);
+  const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
+
   return (
     <div className="-m-4 min-h-screen bg-brand-fixed p-4 text-white sm:-m-6 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
         </h1>
-        <Select
-          aria-label="Branch"
-          value={activeBranch}
-          onChange={(e) => setBranchId(e.target.value)}
-          className="max-w-[240px] border-white/40 bg-brand-fixed text-white"
-        >
-          {(branches.data?.items ?? []).map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </Select>
+        {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
+          <Select
+            aria-label="Branch"
+            value={activeBranch}
+            onChange={(e) => chooseBranch(e.target.value)}
+            className="max-w-[240px] border-white/40 bg-brand-fixed text-white"
+          >
+            {namedBranches.length > 0
+              ? namedBranches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))
+              : derivedBranchIds.map((id, i) => (
+                  <option key={id} value={id}>
+                    Branch {i + 1} (…{id.slice(-6)})
+                  </option>
+                ))}
+          </Select>
+        ) : null}
       </div>
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {branches.isError ? (
+        <div className="mb-4">
+          <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
+        </div>
+      ) : null}
+      {discoveryError ? (
+        <div className="mb-4">
+          <ErrorState
+            message={problemMessage(liveConfirmed.error ?? livePreparing.error)}
+            onRetry={() => {
+              void liveConfirmed.refetch();
+              void livePreparing.refetch();
+            }}
+          />
+        </div>
+      ) : null}
       {queue.isError ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
+      {!activeBranch && !discovering && !discoveryError ? (
+        <p className="rounded-xl bg-white/10 p-8 text-center text-xl">
+          No branch found yet. This screen finds your branch from live orders — when an order is
+          accepted, it will appear here. If orders are waiting and nothing shows, ask the owner to
+          check your kitchen access.
+        </p>
+      ) : null}
+      {discovering && !activeBranch ? (
+        <p role="status" className="rounded-xl bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
+      ) : null}
       {queue.data && queue.data.length === 0 ? (
         <p className="rounded-xl bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
+      ) : null}
+      {!canAct && (queue.data?.length ?? 0) > 0 ? (
+        <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
+          You can see the queue, but your access does not include starting or finishing orders.
+        </p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {(queue.data ?? []).map((o) => {
@@ -92,15 +195,17 @@ export default function KitchenPage() {
                 ))}
               </ul>
               {o.notes ? <p className="mb-3 text-base text-muted">Order note: {o.notes}</p> : null}
-              {status === "Confirmed" ? (
-                <Button size="lg" className="w-full text-lg" onClick={() => void act(o.id, 2)}>
-                  <ChefHat className="h-6 w-6" aria-hidden /> Start cooking
-                </Button>
-              ) : (
-                <Button size="lg" variant="accent" className="w-full text-lg" onClick={() => void act(o.id, 3)}>
-                  <CheckCircle2 className="h-6 w-6" aria-hidden /> Food is ready
-                </Button>
-              )}
+              {canAct ? (
+                status === "Confirmed" ? (
+                  <Button size="lg" className="w-full text-lg" onClick={() => void act(o.id, 2)}>
+                    <ChefHat className="h-6 w-6" aria-hidden /> Start cooking
+                  </Button>
+                ) : (
+                  <Button size="lg" variant="accent" className="w-full text-lg" onClick={() => void act(o.id, 3)}>
+                    <CheckCircle2 className="h-6 w-6" aria-hidden /> Food is ready
+                  </Button>
+                )
+              ) : null}
             </article>
           );
         })}

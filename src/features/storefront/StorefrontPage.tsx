@@ -37,6 +37,7 @@ import {
   isBranchClosed,
   loadChoice,
   orderOptions,
+  resolveBranch,
   saveChoice,
   unavailableLines,
   type OrderChoice,
@@ -191,14 +192,11 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
     });
   }, [profile]);
 
-  const branch = useMemo<PublicBranch | undefined>(() => {
-    if (!profile) return undefined;
-    return (
-      profile.branches.find((b) => b.code === branchCode) ??
-      profile.branches.find((b) => b.isMain) ??
-      profile.branches[0]
-    );
-  }, [profile, branchCode]);
+  // S-4: an unknown branch code is a not-found, never the main branch.
+  const { branch, unknownBranch } = useMemo(
+    () => (profile ? resolveBranch(profile.branches, branchCode) : { branch: undefined, unknownBranch: false }),
+    [profile, branchCode],
+  );
 
   /* Order-type choice: remembered per store+branch on this device. */
   const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
@@ -306,6 +304,21 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
           message="We could not find this shop."
           onRetry={() => void profileQuery.refetch()}
         />
+      </main>
+    );
+  }
+  if (unknownBranch) {
+    return (
+      <main className="mx-auto max-w-3xl p-4">
+        <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
+          <h1 className="mb-2 text-xl font-bold text-ink">{profile.name}</h1>
+          <p className="text-base text-ink">
+            We could not find this branch. The link may be old — please pick a branch from the shop page.
+          </p>
+          <Link to={`/s/${slug}`} className="mt-4 inline-block">
+            <Button>Go to the shop page</Button>
+          </Link>
+        </div>
       </main>
     );
   }
@@ -860,10 +873,9 @@ export default function StorefrontPage() {
   });
   const profile = profileQuery.data;
   const effectiveBranchCode = profile
-    ? (profile.branches.find((b) => b.code === branchCode)?.code ??
-      profile.branches.find((b) => b.isMain)?.code ??
-      profile.branches[0]?.code ??
-      null)
+    ? branchCode
+      ? (profile.branches.find((b) => b.code === branchCode)?.code ?? branchCode)
+      : (profile.branches.find((b) => b.isMain)?.code ?? profile.branches[0]?.code ?? null)
     : (branchCode ?? null);
   return (
     <CartProvider slug={slug} branchCode={effectiveBranchCode}>

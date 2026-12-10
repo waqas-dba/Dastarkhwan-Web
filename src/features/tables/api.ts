@@ -9,10 +9,9 @@ import { toPage, type Page } from "@/lib/utils";
  * sessions live under /orders/table-sessions and are enforced by
  * orders.view / orders.create / orders.update. The tables.view /
  * tables.manage permissions exist in the catalogue and gate the nav, but
- * NO backend endpoint enforces them. Callers must therefore gate store
- * reads on store.view and catalog reads on catalog.view — a Waiter or
- * Manager role template today holds neither, so those calls must not be
- * made for them (see TablesPage).
+ * NO backend endpoint enforces them. Callers gate store reads on
+ * store.view and catalog reads on catalog.view (the Waiter/Manager
+ * templates do hold both today; custom roles may not).
  */
 
 export interface TableSession {
@@ -80,7 +79,7 @@ export interface BranchTableDto {
   notes?: string | null;
   isActive: boolean;
   hasActiveQr?: boolean;
-  failedQrAttempts?: number;
+  failedQrAttemptCount?: number;
 }
 
 export interface TableQrIssued {
@@ -105,10 +104,26 @@ function qrFromResponse(raw: Record<string, unknown>): TableQrIssued {
 }
 
 export const tablesApi = {
-  list: (branchId: string, status?: string): Promise<Page<TableSession>> => {
-    const qs = new URLSearchParams({ branchId, page: "1", pageSize: "100" });
+  list: (branchId: string, status?: string, page = 1): Promise<Page<TableSession>> => {
+    const qs = new URLSearchParams({ branchId, page: String(page), pageSize: "100" });
     if (status) qs.set("status", status);
     return apiRequest(`${base}?${qs.toString()}`).then(toPage<TableSession>);
+  },
+  /** Live sessions only (Open + BillRequested), every page — an unfiltered
+   *  newest-100 history page can push a still-live older session off the
+   *  floor, rendering its table "Free" (M13). */
+  listLive: async (branchId: string): Promise<TableSession[]> => {
+    const all: TableSession[] = [];
+    for (const status of ["0", "1"]) {
+      let page = 1;
+      for (;;) {
+        const data = await tablesApi.list(branchId, status, page);
+        all.push(...data.items);
+        if (page * 100 >= data.totalCount || data.items.length === 0) break;
+        page += 1;
+      }
+    }
+    return all;
   },
   get: (id: string) => apiRequest<SessionDetail>(`${base}/${id}`),
   open: (body: {

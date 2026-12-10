@@ -4,12 +4,15 @@ import { ShieldAlert } from "lucide-react";
 import { ConfirmDialog, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
+import { formatDateTime } from "@/lib/format";
 import { eraseTenantOrders } from "./api";
 import { Feedback, errText } from "./shared";
 
 /**
- * DANGER ZONE — tenant order data erasure. Irreversible. Requires the tenant
- * id, a written reason, and typing ERASE in the confirmation dialog.
+ * DANGER ZONE — P-17 truth: erasure ANONYMISES customer-identifying fields
+ * on orders/table sessions (name, phone, address, notes, location). Orders
+ * and all financial records stay for the books. It cannot be undone, and
+ * running it again is safe (idempotent).
  */
 export default function ErasurePage() {
   const [tenantId, setTenantId] = useState("");
@@ -20,39 +23,34 @@ export default function ErasurePage() {
 
   const mut = useMutation({
     mutationFn: () => eraseTenantOrders({ tenantId: tenantId.trim(), reason: reason.trim() || undefined }),
-    onSuccess: () => {
-      setSuccess("Erasure completed for this tenant's order data.");
-      setError(null);
-      setConfirmOpen(false);
-      setTenantId("");
-      setReason("");
+    onSuccess: (res) => {
+      setSuccess(
+        `Done. Customer details were removed from ${res.ordersAnonymised} order(s) and ${res.tableSessionsAnonymised} table session(s) at ${formatDateTime(res.erasedAtUtc)}. Order totals and payment records were kept.`,
+      );
+      setError(null); setConfirmOpen(false); setTenantId(""); setReason("");
     },
-    onError: (e) => {
-      setError(errText(e));
-      setConfirmOpen(false);
-    },
+    onError: (e) => { setError(errText(e)); setConfirmOpen(false); },
   });
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setSuccess(null);
-    setError(null);
-    setConfirmOpen(true);
+    setSuccess(null); setError(null); setConfirmOpen(true);
   }
 
   return (
     <div className="space-y-4">
       <PageHeader title="Danger zone" subtitle="Actions here cannot be undone. Read everything twice before continuing." />
       <Feedback success={success} error={error} />
-
       <section className="rounded-xl border-2 border-danger/60 bg-danger/5 p-4">
         <div className="mb-3 flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-danger" aria-hidden />
-          <h2 className="text-base font-semibold text-danger">Erase a tenant's order data</h2>
+          <h2 className="text-base font-semibold text-danger">Remove customer details from a tenant's orders</h2>
         </div>
         <p className="mb-4 text-sm text-ink">
-          This permanently deletes the order data for one tenant (data-erasure request). The tenant's account,
-          store and subscription are not deleted — only their orders. There is no undo and no recovery.
+          This removes customer names, phone numbers, addresses and notes from this tenant's orders and table
+          sessions. The orders themselves stay, and order totals and payment records stay for the books — this
+          does <strong>not</strong> delete orders or financial records. The tenant's account, store and
+          subscription are not touched. This cannot be undone.
         </p>
         <form onSubmit={onSubmit}>
           <Field label="Tenant ID" htmlFor="er-tenant" helper="Copy the exact tenant id from the Tenants page.">
@@ -66,12 +64,11 @@ export default function ErasurePage() {
           </Button>
         </form>
       </section>
-
       <ConfirmDialog
         open={confirmOpen}
-        title="Erase this tenant's order data?"
-        body={`All order data for tenant ${tenantId.trim()} will be permanently deleted. This cannot be undone.`}
-        confirmLabel="Erase order data"
+        title="Remove customer details from this tenant's orders?"
+        body={`Customer names, phone numbers and addresses on tenant ${tenantId.trim()}'s orders will be removed for good. Orders, totals and payment records stay. This cannot be undone.`}
+        confirmLabel="Remove customer details"
         destructive
         typed="ERASE"
         busy={mut.isPending}

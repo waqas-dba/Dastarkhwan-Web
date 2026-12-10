@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { listAllTenants, type Dict as ApiDict } from "./api";
+import { shortId } from "./contract";
 import { AlertTriangle } from "lucide-react";
 import { SuccessNote, problemMessage } from "@/components/shared";
-import type { Dict } from "./api";
+type Dict = ApiDict;
 
 /** Inline success/error feedback for platform pages (plain language only). */
 export function Feedback({ success, error }: { success?: string | null; error?: string | null }) {
@@ -94,5 +98,25 @@ export function Card({ title, children, action }: { title?: string; children: Re
       ) : null}
       {children}
     </section>
+  );
+}
+
+/**
+ * P-7: subscription/due/payment DTOs carry tenantId only — resolve the name
+ * from the tenants list; if it cannot be resolved, show the honest short id.
+ * Either way the cell links to the tenant.
+ */
+export function useTenantNames(): Map<string, string> {
+  const q = useQuery({ queryKey: ["platform", "tenants", "all"], queryFn: listAllTenants, staleTime: 60_000 });
+  return new Map((q.data?.items ?? []).map((t) => [t.id, t.name]));
+}
+
+export function TenantCell({ tenantId, names }: { tenantId?: string | null; names: Map<string, string> }) {
+  if (!tenantId) return <>—</>;
+  const name = names.get(tenantId);
+  return (
+    <Link to={`/platform/tenants/${tenantId}`} className="font-medium text-brand underline">
+      {name ?? <span className="font-mono text-xs">{shortId(tenantId)}</span>}
+    </Link>
   );
 }

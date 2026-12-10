@@ -29,7 +29,8 @@ import {
  *   they cannot change would be a false promise. (Manager store.manage is a
  *   pending owner decision in the backend — until then managers run the menu
  *   via catalog.manage and daily work via orders.*.)
- * - Menu screens gate on catalog.manage / products.manage, not catalog.view /
+ * - Menu screens gate on catalog.manage (the only permission catalog writes enforce;
+ *   products.manage is enforced by no endpoint), not catalog.view /
  *   products.view. Waiter/kitchen/cashier hold the view permissions so order
  *   and table screens can read the menu; the menu builder is not their job.
  * - Customers and Reports: the backend enforces only orders.view, which every
@@ -75,7 +76,7 @@ export const NAV: NavItem[] = [
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    requirement: { anyOf: ["orders.create", "sales.create"] },
+    requirement: { anyOf: ["orders.create"] },
   },
   { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, requirement: { allOf: ["kitchen.view"] } },
   {
@@ -88,13 +89,13 @@ export const NAV: NavItem[] = [
     to: "/app/menu/products",
     label: "Menu items",
     icon: BookOpen,
-    requirement: { anyOf: ["catalog.manage", "products.manage"] },
+    requirement: { anyOf: ["catalog.manage"] },
   },
   {
     to: "/app/menu/builder",
     label: "Menu builder",
     icon: MenuIcon,
-    requirement: { anyOf: ["catalog.manage", "products.manage"] },
+    requirement: { anyOf: ["catalog.manage"] },
   },
   { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS_AND_REPORTS },
   { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: CUSTOMERS_AND_REPORTS },
@@ -143,12 +144,12 @@ export function mobileNav(can: (permission: string) => boolean): NavItem[] {
  * unknown paths — the router's NotFound handles those).
  */
 const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }[] = [
-  { prefix: "/app/orders/new", requirement: { anyOf: ["orders.create", "sales.create"] } },
+  { prefix: "/app/orders/new", requirement: { anyOf: ["orders.create"] } },
   { prefix: "/app/orders", requirement: { allOf: ["orders.view"] } },
   { prefix: "/app/notifications", requirement: { allOf: ["orders.view"] } },
   { prefix: "/app/kitchen", requirement: { allOf: ["kitchen.view"] } },
   { prefix: "/app/tables", requirement: { allOf: ["tables.view", "orders.view"] } },
-  { prefix: "/app/menu", requirement: { anyOf: ["catalog.manage", "products.manage"] } },
+  { prefix: "/app/menu", requirement: { anyOf: ["catalog.manage"] } },
   { prefix: "/app/customers", requirement: CUSTOMERS_AND_REPORTS },
   { prefix: "/app/reports", requirement: CUSTOMERS_AND_REPORTS },
   { prefix: "/app/store", requirement: { allOf: ["store.manage"] } },

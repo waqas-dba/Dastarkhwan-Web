@@ -49,3 +49,62 @@ export function toggleRoleId(selected: string[], roleId: string, on: boolean): s
 export function setUserRolesPayload(selected: string[]): { roleIds: string[] } {
   return { roleIds: [...new Set(selected)] };
 }
+
+/** The built-in tenant Owner role. Backend protections (T-2/T-4): it cannot
+ *  be renamed, have its permissions changed, or be deleted, and ownership
+ *  (flag + role together) changes only via the Make/Remove owner toggle —
+ *  never through the assign-jobs dialog. */
+export const OWNER_ROLE_NAME = "Owner";
+
+export function isOwnerRole(role: { name: string }): boolean {
+  return role.name === OWNER_ROLE_NAME;
+}
+
+/** Escalation rule (T-4): you can only add OR remove a role whose
+ *  permissions you fully hold yourself (AccessAssignmentService subset
+ *  check). Roles failing this must not be offered as tickable. */
+export function canAssignRole(rolePermissions: string[], myPermissions: string[]): boolean {
+  const mine = new Set(myPermissions);
+  return rolePermissions.every((p) => mine.has(p));
+}
+
+/** Plain words for audit action codes (T-7). Codes come from
+ *  AccessAuditActions / TenantAuditActions; unknown codes are prettified
+ *  rather than shown raw. */
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "access.role_created": "Job created",
+  "access.role_updated": "Job changed",
+  "access.role_permissions_changed": "Job permissions changed",
+  "access.role_deleted": "Job deleted",
+  "access.roles_assigned": "Jobs given to a person",
+  "access.roles_revoked": "Jobs taken from a person",
+  "access.user_removed": "Person removed from jobs",
+  "access.scope_provisioned": "Team set up",
+  "access.scope_removed": "Team access removed",
+  "access.member_added": "Person added to team",
+  "access.member_revoked": "Person removed from team",
+  "tenant.created": "Business created",
+  "tenant.updated": "Business details changed",
+  "tenant.activated": "Business activated",
+  "tenant.suspended": "Business paused",
+  "tenant.archived": "Business archived",
+  "tenant.restored": "Business restored",
+  "tenant.deleted": "Business deleted",
+  "tenant.settings_updated": "Business settings changed",
+  "tenant.setting_removed": "Business setting removed",
+  "tenant.member_added": "Person added to team",
+  "tenant.member_removed": "Person removed from team",
+  "tenant.owner_changed": "Owner changed",
+  "tenant.default_changed": "Main business changed",
+  "tenant.member.added": "Person added to team",
+  "tenant.member.reactivated": "Person added back to team",
+  "tenant.member.removed": "Person removed from team",
+  "tenant.member.ownership_changed": "Owner changed",
+};
+
+export function auditActionLabel(action: string): string {
+  const known = AUDIT_ACTION_LABELS[action];
+  if (known) return known;
+  const words = action.replace(/^[a-z]+\./, "").replace(/[._-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Change";
+}

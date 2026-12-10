@@ -123,3 +123,150 @@ describe("remainingSuggestions", () => {
     expect(left).toContain("Pizza");
   });
 });
+
+import {
+  chunk,
+  isArchivedMenu,
+  menusToRepublish,
+  modifierGroupProblem,
+  overrideDiffers,
+  parseMoney,
+  planBulkPrice,
+  priceLegLabel,
+  primaryPublishedMenuId,
+  publishFailureMessage,
+} from "./menuLogic";
+
+describe("chunk", () => {
+  it("splits at the backend 200-id bulk cap", () => {
+    const ids = Array.from({ length: 450 }, (_, i) => i);
+    expect(chunk(ids).map((c) => c.length)).toEqual([200, 200, 50]);
+    expect(chunk([])).toEqual([]);
+  });
+});
+
+describe("menu serving truth", () => {
+  const menu = (id: string, over: Partial<Parameters<typeof primaryPublishedMenuId>[0][number]> = {}) => ({
+    id,
+    name: id,
+    isDefault: false,
+    displayOrder: 0,
+    status: 0,
+    isPublished: true,
+    hasUnpublishedChanges: false,
+    ...over,
+  });
+  it("the default published menu is the one customers see first", () => {
+    expect(primaryPublishedMenuId([menu("breakfast"), menu("main", { isDefault: true })])).toBe("main");
+  });
+  it("archived menus never serve and are never republished", () => {
+    expect(isArchivedMenu(1)).toBe(true);
+    expect(isArchivedMenu("Archived")).toBe(true);
+    expect(isArchivedMenu(0)).toBe(false);
+    expect(primaryPublishedMenuId([menu("old", { status: 1 })])).toBeNull();
+  });
+  it("republish only already-live menus with stale snapshots, never drafts", () => {
+    const menus = [
+      menu("live-stale", { hasUnpublishedChanges: true }),
+      menu("live-fresh"),
+      menu("draft", { isPublished: false, hasUnpublishedChanges: true }),
+      menu("closed", { status: 1, hasUnpublishedChanges: true }),
+    ];
+    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live-stale"]);
+  });
+});
+
+describe("publishFailureMessage", () => {
+  it("selling out the last food says customers still see the previous menu", () => {
+    const msg = publishFailureMessage(
+      { code: "catalog.publish_validation_failed", detail: "The menu has no sellable items." },
+      true,
+    );
+    expect(msg).toMatch(/still see the previous menu/);
+    expect(msg).toMatch(/at least one selling food/);
+  });
+  it("a never-published menu does not claim an old menu is showing", () => {
+    const msg = publishFailureMessage({ code: "catalog.publish_validation_failed", detail: "" }, false);
+    expect(msg).toMatch(/do not see this menu yet/);
+  });
+});
+
+describe("parseMoney", () => {
+  it("mirrors the backend: no negatives, at most 2dp, never rounded", () => {
+    expect(parseMoney("450.50")).toEqual({ value: 450.5 });
+    expect(parseMoney("450.555")).toHaveProperty("error");
+    expect(parseMoney("-5")).toHaveProperty("error");
+    expect(parseMoney("abc")).toHaveProperty("error");
+    expect(parseMoney("", { allowEmpty: true })).toEqual({ value: null });
+    expect(parseMoney("-20", { allowNegative: true })).toEqual({ value: -20 });
+  });
+});
+
+describe("planBulkPrice", () => {
+  const items = [
+    { id: "i1", productId: "p1", productName: "Burger", price: null, resolvedPrice: 450 },
+    { id: "i2", productId: "p2", productName: "Pizza", price: 900, resolvedPrice: 900 },
+    { id: "i3", productId: "p3", productName: "Sizes only", price: null, resolvedPrice: null },
+  ];
+  const base = new Map<string, number | null>([
+    ["p1", 450],
+    ["p2", 800],
+    ["p3", null],
+  ]);
+  it("usual-price scope deltas the product base leg (the normal creation shape)", () => {
+    const plan = planBulkPrice(items, base, 20, "usual");
+    expect(plan.batches).toEqual([{ target: 1, mode: 0, value: 20, menuItemIds: ["i1", "i2"] }]);
+    expect(plan.shadowedCount).toBe(1); // Pizza's menu price shadows its usual price here
+    expect(plan.skipped.map((x) => x.name)).toEqual(["Sizes only"]);
+  });
+  it("menu scope sets a menu price where the leg is null instead of failing the batch", () => {
+    const plan = planBulkPrice(items, base, 20, "menu");
+    expect(plan.batches).toContainEqual({ target: 0, mode: 0, value: 20, menuItemIds: ["i2"] });
+    expect(plan.batches).toContainEqual({ target: 0, mode: 2, value: 470, menuItemIds: ["i1"] });
+    expect(plan.skipped.map((x) => x.name)).toEqual(["Sizes only"]);
+  });
+  it("never plans a price below zero", () => {
+    const plan = planBulkPrice(items, base, -1000, "usual");
+    expect(plan.batches).toEqual([]);
+    expect(plan.skipped).toHaveLength(3);
+  });
+  it("chunks large selections at 200", () => {
+    const many = Array.from({ length: 250 }, (_, i) => ({
+      id: `i${i}`,
+      productId: `p${i}`,
+      productName: `Food ${i}`,
+      price: 100,
+      resolvedPrice: 100,
+    }));
+    const plan = planBulkPrice(many, new Map(), 10, "menu");
+    expect(plan.batches.map((b) => b.menuItemIds.length)).toEqual([200, 50]);
+  });
+});
+
+describe("modifierGroupProblem", () => {
+  it("warns when an active group has no pickable choices", () => {
+    expect(
+      modifierGroupProblem({ name: "Drink", isActive: true, isRequired: true, minSelections: 1, modifiers: [{ isActive: false }] }),
+    ).toMatch(/cannot go live/);
+    expect(
+      modifierGroupProblem({ name: "Drink", isActive: true, isRequired: false, minSelections: 0, modifiers: [{ isActive: true }] }),
+    ).toBeNull();
+    expect(
+      modifierGroupProblem({ name: "Drink", isActive: false, isRequired: true, minSelections: 1, modifiers: [] }),
+    ).toBeNull();
+  });
+});
+
+describe("price legs and overrides", () => {
+  it("names the leg that prices a placement", () => {
+    expect(priceLegLabel(500, 450)).toBe("price on this menu");
+    expect(priceLegLabel(null, 450)).toBe("usual price");
+    expect(priceLegLabel(null, null)).toBe("no price yet");
+  });
+  it("a redundant override row does not count as different", () => {
+    expect(overrideDiffers({ price: null, isAvailable: true })).toBe(false);
+    expect(overrideDiffers({ price: 500, isAvailable: true })).toBe(true);
+    expect(overrideDiffers({ price: null, isAvailable: false })).toBe(true);
+    expect(overrideDiffers(undefined)).toBe(false);
+  });
+});

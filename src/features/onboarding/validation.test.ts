@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPlausiblePhone } from "./validation";
+import { firstItemPriceError, isPlausiblePhone, isReservedSlug } from "./validation";
 
 describe("isPlausiblePhone (mirrors the backend plausible-contact rule)", () => {
   it("accepts Pakistani mobile formats", () => {
@@ -16,5 +16,30 @@ describe("isPlausiblePhone (mirrors the backend plausible-contact rule)", () => 
     expect(isPlausiblePhone("0300-123456789012345")).toBe(false);
     expect(isPlausiblePhone("call me")).toBe(false);
     expect(isPlausiblePhone("0300 12345a7")).toBe(false);
+  });
+});
+
+describe("firstItemPriceError (price required; mirrors catalog ValidateMoney)", () => {
+  it("requires a price — empty used to dead-end onboarding step 7", () => {
+    expect(firstItemPriceError("")).toMatch(/Please write the price/);
+    expect(firstItemPriceError("   ")).toMatch(/Please write the price/);
+  });
+
+  it("accepts whole and two-decimal prices, rejects the rest", () => {
+    expect(firstItemPriceError("450")).toBeNull();
+    expect(firstItemPriceError("450.50")).toBeNull();
+    expect(firstItemPriceError("0")).toBeNull();
+    expect(firstItemPriceError("450.505")).not.toBeNull();
+    expect(firstItemPriceError("-10")).not.toBeNull();
+    expect(firstItemPriceError("abc")).not.toBeNull();
+  });
+});
+
+describe("isReservedSlug (mirrors backend ReservedSlugs)", () => {
+  it("flags platform words a shop name can slugify to", () => {
+    for (const slug of ["admin", "app", "login", "platform", "s", "www"]) {
+      expect(isReservedSlug(slug), slug).toBe(true);
+    }
+    expect(isReservedSlug("ahmeds-kitchen")).toBe(false);
   });
 });

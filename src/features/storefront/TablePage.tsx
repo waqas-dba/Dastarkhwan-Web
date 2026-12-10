@@ -5,7 +5,8 @@ import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
-import { ErrorState, Field, SuccessNote } from "@/components/shared";
+import { ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { pkr } from "@/lib/format";
@@ -21,6 +22,7 @@ import {
   type CartLine,
 } from "./cart";
 import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
+import { isValidPkMobile } from "./orderType";
 import type { PublicMenuItem, PublicOrderLineRequest, TableBill } from "./types";
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
@@ -115,7 +117,19 @@ export default function TablePage() {
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestError, setGuestError] = useState<string | null>(null);
-  const idem = useRef<string>(newIdempotencyKey());
+  const [orderNotes, setOrderNotes] = useState("");
+  // S-6: key per attempt content, not per page mount.
+  const idem = useRef<{ key: string; fingerprint: string } | null>(null);
+  function idemKey(): string {
+    const fingerprint = JSON.stringify({
+      lines: lines.map((l) => [l.key, l.quantity]),
+      name: guestName.trim(), phone: guestPhone.trim(), notes: orderNotes.trim(),
+    });
+    if (!idem.current || idem.current.fingerprint !== fingerprint) {
+      idem.current = { key: newIdempotencyKey(), fingerprint };
+    }
+    return idem.current.key;
+  }
 
   const tableQuery = useQuery({
     queryKey: ["public", "table", token],
@@ -155,11 +169,13 @@ export default function TablePage() {
       placeTableOrder(token, toOrderLines(lines), {
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
-        idempotencyKey: idem.current,
+        idempotencyKey: idemKey(),
+        notes: orderNotes,
       }),
     onSuccess: (res) => {
-      idem.current = newIdempotencyKey();
+      idem.current = null;
       setLines([]);
+      setOrderNotes("");
       setDrawerOpen(false);
       setGuestOpen(false);
       setSendError(null);
@@ -168,11 +184,20 @@ export default function TablePage() {
       );
       void sessionProbe.refetch();
     },
-    onError: () => {
+    onError: (err) => {
       setGuestOpen(false);
-      setSendError(
-        "We could not send your order. Please ask our staff to open your table, then try again.",
-      );
+      // S-5: only the collapsed not-found means "table not open / bill
+      // asked"; validation, price and selection errors say what they are.
+      if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
+        idem.current = null;
+        setSendError("This order was already sent once with different details. Please press Send once more.");
+      } else if (err instanceof ApiProblem && err.code !== "orders.not_found") {
+        setSendError(problemMessage(err));
+      } else {
+        setSendError(
+          "We could not send your order. Please ask our staff to open your table, then try again.",
+        );
+      }
       void sessionProbe.refetch();
     },
   });
@@ -192,7 +217,7 @@ export default function TablePage() {
   const sections = useMemo(() => menuQuery.data?.sections ?? [], [menuQuery.data]);
 
   const startSend = () => {
-    if (lines.length === 0) return;
+    if (lines.length === 0 || billAsked) return;
     setSendError(null);
     if (guestName.trim() && guestPhone.trim()) {
       orderMutation.mutate();
@@ -204,13 +229,12 @@ export default function TablePage() {
   };
 
   const confirmGuestAndSend = () => {
-    const digits = guestPhone.replace(/\D/g, "");
-    if (!guestName.trim()) {
+    if (!guestName.trim() || guestName.trim().length > 160) {
       setGuestError("Please write your name.");
       return;
     }
-    if (digits.length < 10) {
-      setGuestError("Please write your mobile number, for example 0300 1234567.");
+    if (!isValidPkMobile(guestPhone)) {
+      setGuestError("Please write a Pakistani mobile number, for example 0300 1234567.");
       return;
     }
     setGuestError(null);
@@ -331,13 +355,22 @@ export default function TablePage() {
             <h2 className="mb-3 text-lg font-bold text-ink">{section.name ?? "Menu"}</h2>
             <div className="space-y-3">
               {section.items.map((item) => (
-                <ItemCard key={item.orderCode} item={item} onSelect={setSelectedItem} />
+                <ItemCard key={item.orderCode} item={item} onSelect={setSelectedItem} disabledReason={billAsked ? "Bill asked for — please tell our staff to order more" : null} />
               ))}
             </div>
           </section>
         ))
       )}
 
+      {lines.length > 0 && !billAsked ? (
+        <div className="mt-4">
+          <Field label="Anything we should know? (optional)" htmlFor="table-notes" optional
+            helper="Food total shown below — tax and service charge are added on your bill.">
+            <Input id="table-notes" value={orderNotes} maxLength={1000}
+              onChange={(e) => setOrderNotes(e.target.value)} />
+          </Field>
+        </div>
+      ) : null}
       <ItemSheet
         item={selectedItem}
         open={selectedItem !== null}
@@ -351,7 +384,9 @@ export default function TablePage() {
         lines={lines}
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
-        checkoutLabel={orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+        checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+        totalNote="Food total — tax and service charge are added on your bill."
+        checkoutBlockedReason={billAsked ? "Your bill has been asked for. Please tell our staff if you want to order more." : null}
         onCheckout={startSend}
       />
 

@@ -22,7 +22,7 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { usePermissions } from "@/lib/auth/useSession";
-import { domainsApi, type DomainDto } from "./api";
+import { domainsApi, type DomainDto, type DomainVerification } from "./api";
 import { DomainStatusBadge } from "./DomainStatusBadge";
 import { domainStatusView, normalizeHost } from "./status";
 
@@ -40,6 +40,9 @@ export default function DomainsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [checkedId, setCheckedId] = useState<string | null>(null);
+  // B1: the TXT proof is returned ONCE by POST /store/domains and is never
+  // in the list response — keep it here, keyed by domain id, or it is lost.
+  const [proofs, setProofs] = useState<Record<string, DomainVerification>>({});
   const [confirm, setConfirm] = useState<
     | { kind: "delete"; domain: DomainDto }
     | { kind: "primary"; domain: DomainDto }
@@ -71,9 +74,12 @@ export default function DomainsPage() {
     }
     setHostError(null);
     void run(async () => {
-      await domainsApi.addDomain(cleaned);
+      const result = await domainsApi.addDomain(cleaned);
+      if (result?.domain?.id && result.verification) {
+        setProofs((prev) => ({ ...prev, [result.domain.id]: result.verification }));
+      }
       setHost("");
-    }, "Address added. Now do step 2 — add the proof line where you bought your address.");
+    }, "Address added. Now do step 2 — add the proof line shown below where you bought your address. Copy it now: for safety it is shown only once.");
   };
 
   if (domains.isLoading) return <SkeletonPage />;
@@ -171,11 +177,12 @@ export default function DomainsPage() {
               canManage={canManage}
               busy={busy}
               justChecked={checkedId === d.id}
+              verification={proofs[d.id] ?? null}
               onVerify={() =>
                 void run(async () => {
                   await domainsApi.verifyDomain(d.id);
                   setCheckedId(d.id);
-                }, "Checked. If your address is not proved yet, the proof line may need a little more time.")
+                }, "Checked — we found the proof line. This address is proved as yours.")
               }
               onPrimary={() => setConfirm({ kind: "primary", domain: d })}
               onDelete={() => setConfirm({ kind: "delete", domain: d })}
@@ -218,7 +225,15 @@ export default function DomainsPage() {
         onConfirm={() => {
           const d = confirm?.kind === "delete" ? confirm.domain : null;
           setConfirm(null);
-          if (d) void run(() => domainsApi.deleteDomain(d.id), "Address removed.");
+          if (d)
+            void run(async () => {
+              await domainsApi.deleteDomain(d.id);
+              setProofs((prev) => {
+                const next = { ...prev };
+                delete next[d.id];
+                return next;
+              });
+            }, "Address removed.");
         }}
       />
     </div>
@@ -230,6 +245,7 @@ function DomainCard({
   canManage,
   busy,
   justChecked,
+  verification,
   onVerify,
   onPrimary,
   onDelete,
@@ -238,12 +254,13 @@ function DomainCard({
   canManage: boolean;
   busy: boolean;
   justChecked: boolean;
+  verification: DomainVerification | null;
   onVerify: () => void;
   onPrimary: () => void;
   onDelete: () => void;
 }) {
   const view = domainStatusView(d.status);
-  const showProof = view.key === "waiting" && d.verification;
+  const showProof = view.key === "waiting" && verification;
   return (
     <li className="rounded-xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -261,16 +278,19 @@ function DomainCard({
       </div>
       <p className="mt-1 text-sm text-muted">{view.hint}</p>
 
-      {showProof && d.verification ? (
+      {showProof && verification ? (
         <div className="mt-4 rounded-lg bg-brand-soft/50 p-4">
           <h3 className="mb-1 font-semibold text-ink">Step 2 — add this one line</h3>
           <p className="mb-3 text-sm text-muted">
             Go to the website where you bought your address (for example GoDaddy or Namecheap).
             Find the page called <strong>DNS</strong>, add a new line of type{" "}
-            <strong>{d.verification.recordType || "TXT"}</strong>, and copy these two things into it:
+            <strong>{verification.recordType || "TXT"}</strong>, and copy these two things into it:
           </p>
-          <RecordRow label="Name" value={d.verification.recordName} />
-          <RecordRow label="Value" value={d.verification.recordValue} />
+          <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+            Copy this line now — for safety we show it only once and cannot show it again.
+          </p>
+          <RecordRow label="Name" value={verification.recordName} />
+          <RecordRow label="Value" value={verification.recordValue} />
           <h3 className="mb-1 mt-4 font-semibold text-ink">Step 3 — check</h3>
           <p className="mb-3 text-sm text-muted">
             After saving the line, wait a few minutes, then press this button.
@@ -286,10 +306,17 @@ function DomainCard({
 
       {canManage ? (
         <div className="mt-4 flex flex-wrap gap-2">
-          {view.key === "waiting" && !d.verification ? (
-            <Button variant="outline" disabled={busy} onClick={onVerify}>
-              <SearchCheck className="h-5 w-5" aria-hidden /> Check now
-            </Button>
+          {view.key === "waiting" && !verification ? (
+            <>
+              <p className="w-full text-sm text-muted">
+                The proof line for this address was shown only once, when it was added, and cannot be
+                shown again. If you already added the line where you bought the address, press Check
+                now. If you did not copy it, remove this address and add it again to get a new line.
+              </p>
+              <Button variant="outline" disabled={busy} onClick={onVerify}>
+                <SearchCheck className="h-5 w-5" aria-hidden /> Check now
+              </Button>
+            </>
           ) : null}
           {(view.key === "ready" || view.key === "live") && !d.isPrimary ? (
             <Button variant="outline" disabled={busy} onClick={onPrimary}>

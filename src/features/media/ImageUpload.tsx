@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, FileText, Link2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { problemMessage } from "@/components/shared";
 import { uploadMedia, type UploadResult } from "./api";
-import { acceptAttribute, isImageUpload, validateUploadFile, type UploadPurpose } from "./validate";
+import { acceptAttribute, isImageUpload, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
 
 /**
  * Pick a picture (or payment-proof PDF) from the phone or computer, with a
@@ -37,6 +37,11 @@ export function ImageUpload({
   const [error, setError] = useState<string | null>(null);
   const [showLink, setShowLink] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [linkDraft, setLinkDraft] = useState<string | null>(null);
+  const [imgBroken, setImgBroken] = useState(false);
+  useEffect(() => {
+    setImgBroken(false);
+  }, [value]);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -59,7 +64,10 @@ export function ImageUpload({
     }
   };
 
-  const isImage = isImageUpload(null, value);
+  // A pasted web address may serve a picture without a file extension;
+  // try to show it and fall back gracefully if it is not a picture.
+  const looksLikeWebAddress = !!value && /^https?:\/\//i.test(value);
+  const isImage = !imgBroken && (isImageUpload(null, value) || (looksLikeWebAddress && purpose !== "payment-proof"));
   const isProof = purpose === "payment-proof";
 
   return (
@@ -71,6 +79,7 @@ export function ImageUpload({
               src={value}
               alt=""
               loading="lazy"
+              onError={() => setImgBroken(true)}
               className={previewClassName ?? "h-24 w-24 rounded-lg object-cover"}
             />
           ) : (
@@ -123,14 +132,35 @@ export function ImageUpload({
           <label htmlFor={`${id}-url`} className="mb-1 block text-sm font-medium text-ink">
             Paste the web address of the {isProof ? "file" : "picture"}
           </label>
-          <Input
-            id={`${id}-url`}
-            type="url"
-            placeholder="https://…"
-            value={value ?? ""}
-            disabled={disabled}
-            onChange={(e) => onChange(e.target.value || null)}
-          />
+          <div className="flex flex-wrap gap-2">
+            <Input
+              id={`${id}-url`}
+              type="url"
+              placeholder="https://…"
+              value={linkDraft ?? value ?? ""}
+              disabled={disabled}
+              onChange={(e) => setLinkDraft(e.target.value)}
+              className="min-w-[220px] flex-1"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => {
+                const draft = (linkDraft ?? value ?? "").trim();
+                const problem = validatePastedUrl(draft, purpose);
+                if (problem) {
+                  setError(problem);
+                  return;
+                }
+                setError(null);
+                setLinkDraft(null);
+                onChange(draft || null);
+              }}
+            >
+              Use this link
+            </Button>
+          </div>
         </div>
       ) : null}
 

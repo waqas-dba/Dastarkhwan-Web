@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { entitlementIncluded, formatPlanMoney, isBuyable, planCta, publicEntitlements } from "./pricing";
+import type { PlanDto } from "@/features/subscription/api";
+
+const plan = (patch: Partial<PlanDto>): PlanDto => ({ id: "1", code: "A", name: "A", ...patch });
+
+describe("pricing honesty (M-1/M-2)", () => {
+  it("null price = coming soon, no trial CTA", () => {
+    expect(isBuyable(plan({ monthlyPrice: null, trialDays: 14 }))).toBe(false);
+    expect(planCta(plan({ monthlyPrice: null, trialDays: 14 }))).toBe("Coming soon");
+  });
+  it("trial CTA only when trialDays > 0", () => {
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: 14 }))).toBe("Start free trial");
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: 0 }))).toBe("Choose this plan");
+    expect(planCta(plan({ monthlyPrice: 100, trialDays: null }))).toBe("Choose this plan");
+  });
+  it("unknown/internal feature keys are hidden; numeric 0 is not included", () => {
+    const p = plan({ entitlements: [
+      { featureKey: "store.max_branches", numericValue: 0 },
+      { featureKey: "internal.secret_flag", booleanValue: true },
+      { featureKey: "ordering.delivery", booleanValue: true },
+    ] });
+    expect(publicEntitlements(p).map((e) => e.featureKey)).toEqual(["store.max_branches", "ordering.delivery"]);
+    expect(entitlementIncluded({ featureKey: "store.max_branches", numericValue: 0 })).toBe(false);
+    expect(entitlementIncluded({ featureKey: "store.max_branches", numericValue: 3 })).toBe(true);
+  });
+  it("money uses the plan currency", () => {
+    expect(formatPlanMoney(100, "PKR")).toMatch(/100/);
+    expect(formatPlanMoney(100, "USD")).toMatch(/100/);
+    expect(formatPlanMoney(100, "ZZZ")).toContain("100");
+  });
+});

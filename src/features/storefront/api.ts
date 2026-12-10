@@ -96,8 +96,9 @@ export function validateTable(token: string): Promise<TableContext> {
 export interface TableGuestDetails {
   customerName: string;
   customerPhone: string;
-  /** One key per logical send; reused across that send's retries. */
+  /** One key per attempt content; edited retries mint a new key (S-6). */
   idempotencyKey: string;
+  notes?: string | null;
 }
 
 /** POST /qr/table/orders — adds an order to the table session staff already
@@ -117,6 +118,7 @@ export function placeTableOrder(
       customerName: guest.customerName,
       customerPhone: guest.customerPhone,
       idempotencyKey: guest.idempotencyKey,
+      ...(guest.notes?.trim() ? { notes: guest.notes.trim() } : {}),
     },
   });
 }

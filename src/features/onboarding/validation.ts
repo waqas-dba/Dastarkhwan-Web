@@ -19,6 +19,38 @@ export function isPlausiblePhone(value: string): boolean {
   return digits >= 7 && digits <= 15;
 }
 
+/** Words the backend reserves for the platform itself (StoreService
+ *  ReservedSlugs): a shop named "Admin" slugifies to one of these and the
+ *  create fails server-side, so the wizard stops it at the field. The same
+ *  list guards branch codes derived from the branch name. */
+export const RESERVED_SLUGS = new Set([
+  "account", "admin", "api", "app", "assets", "dashboard", "health", "help",
+  "login", "mail", "onboarding", "platform", "public", "qr", "register", "s",
+  "settings", "signup", "static", "store", "stores", "subscription",
+  "subscriptions", "support", "tenants", "users", "www",
+]);
+
+export function isReservedSlug(slug: string): boolean {
+  return RESERVED_SLUGS.has(slug);
+}
+
+/** First-item price, mirroring catalog ValidateMoney: a number from zero
+ *  up, at most two decimal places. A price is REQUIRED at this step — an
+ *  unpriced item can never publish, so empty is a field error here, not a
+ *  dead end after saving. Returns the plain-language error, or null. */
+export function firstItemPriceError(value: string): string | null {
+  const clean = value.trim();
+  if (!clean) return "Please write the price, like 450. The item needs a price before customers can order it.";
+  if (!/^\d+(\.\d{1,2})?$/.test(clean)) {
+    return "Write the price as a number, like 450 or 450.50.";
+  }
+  const price = Number(clean);
+  // Backend MaxMoney is ~10^16; anything near that is a typing mistake.
+  if (!Number.isFinite(price) || price < 0 || price > 999_999_999_999)
+    return "That price looks too big. Please check it, like 450.";
+  return null;
+}
+
 export const PHONE_REQUIRED_MESSAGE = "Please write a phone number customers can call.";
 export const PHONE_INVALID_MESSAGE = "That number does not look right — use digits like 0300 1234567.";
 export const WHATSAPP_INVALID_MESSAGE = "That WhatsApp number does not look right — use digits like 0300 1234567.";

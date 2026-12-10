@@ -15,6 +15,9 @@ export interface PlanDto {
   trialDays?: number | null;
   gracePeriodDays?: number | null;
   recommended?: boolean;
+  /** The effective purchasable version; null when the plan has no published
+   *  version and cannot be chosen (S-7). */
+  publishedVersionId?: string | null;
   /** The plan's published-version entitlements — the public plans endpoint
    *  (GET /subscription/plans) includes them, so pricing can show exactly
    *  what each plan includes without hard-coding features. */
@@ -24,6 +27,7 @@ export interface PlanDto {
 export interface CurrentSubscription {
   id: string;
   planId: string;
+  planVersionId: string;
   planName: string;
   planVersion: number;
   status: string | number;
@@ -52,7 +56,7 @@ export interface InvoiceDto {
   paid: number;
   outstanding: number;
   status: string | number;
-  lines: { description?: string; amount?: number; [key: string]: unknown }[];
+  lines: { description: string; quantity: number; unitPrice: number; amount: number }[];
 }
 export interface ManualPayment {
   id: string;
@@ -65,6 +69,9 @@ export interface ManualPayment {
   status: string | number;
   submittedAtUtc: string;
   remarks?: string | null;
+  /** Tenant-visible reason when Rejected (S-6) — shown so they can fix and resubmit. */
+  rejectionReason?: string | null;
+  proofUrl?: string | null;
 }
 export interface PaymentInstruction {
   id: string;
@@ -123,7 +130,10 @@ export const subscriptionApi = {
   markAlertRead: (id: string) => apiRequest(`${base}/alerts/${id}/read`, { method: "POST", body: {} }),
   audit: (): Promise<Page<TenantAuditEntry>> =>
     apiRequest(`${base}/audit?page=1&pageSize=50`).then(toPage<TenantAuditEntry>),
-  history: () => apiRequest(`${base}/history?page=1&pageSize=50`).then(toPage),
+  /** GET /subscription/history returns subscription EPISODES
+   *  (SubscriptionSummaryDto), not audit rows (S-5). */
+  history: (): Promise<Page<CurrentSubscription>> =>
+    apiRequest(`${base}/history?page=1&pageSize=50`).then(toPage<CurrentSubscription>),
   submitPayment: (body: {
     invoiceId: string;
     method: string;
@@ -139,8 +149,11 @@ export const subscriptionApi = {
   /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
   choosePlan: (planVersionId: string, billingCycle: number, startTrial = true) =>
     apiRequest(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
-  renew: (planVersionId: string, billingCycle: number) =>
-    apiRequest(`${base}/renewals`, { method: "POST", body: { planVersionId, billingCycle, startTrial: false } }),
+  /** POST /subscription/renewals takes NO body (S-3). It only issues (or
+   *  returns the existing open) renewal invoice at the plan's current terms;
+   *  nothing renews until that invoice is paid and verified. Also the path
+   *  back for an Expired subscription (S-1). */
+  renew: () => apiRequest(`${base}/renewals`, { method: "POST" }),
   /** ChangePlanRequest — changes apply at the next renewal, never mid-period. */
   planChange: (planVersionId: string, billingCycle: number, reason: string | null) =>
     apiRequest(`${base}/plan-change`, {

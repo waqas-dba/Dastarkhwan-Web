@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import { networkFailureProblem } from "@/lib/api/problem";
+import { networkFailureProblem, parseProblem } from "@/lib/api/problem";
 import { env } from "@/lib/env";
 import { getTenantSession } from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
@@ -93,24 +93,6 @@ export interface BranchHours {
   }[];
 }
 
-export interface BranchSection {
-  id: string;
-  branchId: string;
-  name: string;
-  displayOrder: number;
-  isActive: boolean;
-}
-export interface BranchTable {
-  id: string;
-  branchId: string;
-  sectionId?: string | null;
-  sectionName?: string | null;
-  name: string;
-  capacity?: number | null;
-  isActive: boolean;
-  failedQrAttempts?: number;
-}
-
 const base = "/store";
 
 export const storeApi = {
@@ -135,15 +117,28 @@ export const storeApi = {
     apiRequest<StoreDto>(`${base}/${action}`, { method: "POST", body: { reason: reason ?? null } }),
 
   listBranches: async (): Promise<BranchList> => {
-    const raw = (await apiRequest<Record<string, unknown>>(`${base}/branches?page=1&pageSize=100`)) ?? {};
-    const page = toPage<BranchDto>(raw);
+    // Page through ALL branches (audit M12): the backend clamps pageSize
+    // to 100, so a single fetch hid branch #101+ everywhere this is used.
+    const items: BranchDto[] = [];
+    let raw: Record<string, unknown> = {};
+    let totalCount = 0;
+    for (let pageNo = 1; ; pageNo++) {
+      raw =
+        (await apiRequest<Record<string, unknown>>(
+          `${base}/branches?page=${pageNo}&pageSize=100`,
+        )) ?? {};
+      const page = toPage<BranchDto>(raw);
+      totalCount = page.totalCount;
+      items.push(...page.items);
+      if (page.items.length === 0 || items.length >= totalCount) break;
+    }
     return {
-      items: page.items,
-      totalCount: page.totalCount,
-      branchCount: Number(raw.branchCount ?? raw.BranchCount ?? page.totalCount),
-      branchLimit: (raw.branchLimit ?? raw.BranchLimit ?? null) as number | null,
-      isUnlimited: Boolean(raw.isUnlimited ?? raw.IsUnlimited),
-      isOverLimit: Boolean(raw.isOverLimit ?? raw.IsOverLimit),
+      items,
+      totalCount,
+      branchCount: Number(raw.branchCount ?? totalCount),
+      branchLimit: (raw.branchLimit ?? null) as number | null,
+      isUnlimited: Boolean(raw.isUnlimited),
+      isOverLimit: Boolean(raw.isOverLimit),
     };
   },
   getBranch: (id: string) => apiRequest<BranchDto>(`${base}/branches/${id}`),
@@ -184,39 +179,8 @@ export const storeApi = {
       body: { tableSessionLifetimeHours },
     }),
 
-  listSections: (branchId: string) =>
-    apiRequest<BranchSection[]>(`${base}/branches/${branchId}/sections`),
-  createSection: (branchId: string, body: { name: string; displayOrder: number }) =>
-    apiRequest<BranchSection>(`${base}/branches/${branchId}/sections`, { method: "POST", body }),
-  updateSection: (branchId: string, sectionId: string, body: { name: string; displayOrder: number }) =>
-    apiRequest<BranchSection>(`${base}/branches/${branchId}/sections/${sectionId}`, { method: "PUT", body }),
-  toggleSection: (branchId: string, sectionId: string, active: boolean) =>
-    apiRequest(`${base}/branches/${branchId}/sections/${sectionId}/${active ? "activate" : "deactivate"}`, {
-      method: "POST",
-      body: {},
-    }),
-  listTables: (branchId: string) => apiRequest<BranchTable[]>(`${base}/branches/${branchId}/tables`),
-  createTable: (branchId: string, body: { name: string; sectionId: string | null; capacity?: number | null }) =>
-    apiRequest<BranchTable>(`${base}/branches/${branchId}/tables`, { method: "POST", body }),
-  updateTable: (branchId: string, tableId: string, body: { name: string; sectionId: string | null; capacity?: number | null }) =>
-    apiRequest<BranchTable>(`${base}/branches/${branchId}/tables/${tableId}`, { method: "PUT", body }),
-  toggleTable: (branchId: string, tableId: string, active: boolean) =>
-    apiRequest(`${base}/branches/${branchId}/tables/${tableId}/${active ? "activate" : "deactivate"}`, {
-      method: "POST",
-      body: {},
-    }),
-  getTableQr: (branchId: string, tableId: string) =>
-    apiRequest<Record<string, unknown>>(`${base}/branches/${branchId}/tables/${tableId}/qr`),
-  issueTableQr: (branchId: string, tableId: string) =>
-    apiRequest<Record<string, unknown>>(`${base}/branches/${branchId}/tables/${tableId}/qr`, {
-      method: "POST",
-      body: {},
-    }),
-  revokeTableQr: (branchId: string, tableId: string) =>
-    apiRequest(`${base}/branches/${branchId}/tables/${tableId}/qr/revoke`, {
-      method: "POST",
-      body: { reason: null },
-    }),
+  // Table/area CRUD lives in features/tables/api.ts only (audit M10/minor:
+  // one definition, with capacity/notes/hasActiveQr/failedQrAttemptCount).
   getStoreQr: () => apiRequest<Record<string, unknown>>(`${base}/qr`),
   issueStoreQr: () => apiRequest<Record<string, unknown>>(`${base}/qr`, { method: "POST", body: {} }),
   revokeStoreQr: () => apiRequest(`${base}/qr/revoke`, { method: "POST", body: { reason: null } }),
@@ -327,7 +291,7 @@ export async function downloadCsv(path: string, filename: string): Promise<void>
   } catch {
     throw networkFailureProblem();
   }
-  if (!res.ok) throw new Error("The download did not work. Please try again.");
+  if (!res.ok) throw await parseProblem(res);
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

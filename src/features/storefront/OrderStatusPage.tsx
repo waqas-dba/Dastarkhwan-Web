@@ -5,7 +5,7 @@ import { MessageCircle, Printer, ReceiptText, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
-import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_STATUS } from "@/lib/enums";
+import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { cancelOrder, getOrderStatus, getOrderWhatsAppLink, getReceipt } from "./api";
@@ -51,6 +51,15 @@ function paymentStatusText(name: string): string {
       return "Money was returned to you";
     default:
       return name;
+  }
+}
+
+function paymentIntentText(name: string): string {
+  switch (name) {
+    case "CashAtCounter": return "Cash at the counter";
+    case "CashOnDelivery": return "Cash when the order arrives";
+    case "ManualTransfer": return "Bank transfer";
+    default: return name;
   }
 }
 
@@ -120,13 +129,49 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
         {rows.map((row) => (
           <div key={row.label} className="flex justify-between">
             <dt className="text-muted">{row.label}</dt>
-            <dd>{pkr(row.value)}</dd>
+            <dd>{row.value < 0 ? `−${pkr(-row.value)}` : pkr(row.value)}</dd>
           </div>
         ))}
         <div className="flex justify-between text-lg font-bold text-ink">
           <dt>Total</dt>
           <dd>{pkr(receipt.total)}</dd>
         </div>
+        {receipt.status != null ? (
+          <div className="flex justify-between">
+            <dt className="text-muted">Order status</dt>
+            <dd>{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
+          </div>
+        ) : null}
+        {receipt.paymentStatus != null ? (
+          <div className="flex justify-between">
+            <dt className="text-muted">Payment</dt>
+            <dd>{paymentStatusText(enumName(receipt.paymentStatus, PAYMENT_STATUS))}</dd>
+          </div>
+        ) : null}
+        {receipt.paymentIntent != null ? (
+          <div className="flex justify-between">
+            <dt className="text-muted">Paying by</dt>
+            <dd>{paymentIntentText(enumName(receipt.paymentIntent, PAYMENT_INTENT))}</dd>
+          </div>
+        ) : null}
+        {receipt.amountPaid != null && receipt.amountPaid > 0 ? (
+          <div className="flex justify-between">
+            <dt className="text-muted">Paid</dt>
+            <dd>{pkr(receipt.amountPaid)}</dd>
+          </div>
+        ) : null}
+        {receipt.outstandingAmount != null && receipt.outstandingAmount > 0 ? (
+          <div className="flex justify-between font-semibold">
+            <dt>Still to pay</dt>
+            <dd>{pkr(receipt.outstandingAmount)}</dd>
+          </div>
+        ) : null}
+        {receipt.amountRefunded != null && receipt.amountRefunded > 0 ? (
+          <div className="flex justify-between">
+            <dt className="text-muted">Refunded</dt>
+            <dd>{pkr(receipt.amountRefunded)}</dd>
+          </div>
+        ) : null}
       </dl>
       <Button variant="outline" className="mt-4 w-full" onClick={() => window.print()}>
         <Printer className="h-5 w-5" aria-hidden /> {"Print receipt"}
@@ -137,7 +182,12 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
 
 export default function OrderStatusPage() {
   const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
-  const [phone, setPhone] = useState("");
+  // S-10: checkout already asked for the phone — carry it over (same tab,
+  // sessionStorage) instead of asking again.
+  const [phone, setPhone] = useState(() => {
+    try { return sessionStorage.getItem(`dk.orderPhone.${slug}.${orderNumber}`) ?? ""; }
+    catch { return ""; }
+  });
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [status, setStatus] = useState<PublicOrderStatus | null>(null);

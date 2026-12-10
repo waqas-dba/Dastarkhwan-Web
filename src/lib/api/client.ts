@@ -28,7 +28,11 @@ export function refreshTenantSession(): Promise<boolean> {
           credentials: "include", // sends the dk_refresh cookie
         });
         if (!res.ok) {
-          setTenantSession(null);
+          // Only an auth refusal (401/403: cookie absent, expired, revoked,
+          // CSRF check failed) ends the session. A 429 or a server error
+          // says nothing about the cookie — it may still be valid, so keep
+          // the session and its hint and let a later call retry.
+          if (res.status === 401 || res.status === 403) setTenantSession(null);
           return false;
         }
         const data = (await res.json()) as {

@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -7,18 +8,28 @@ import { Badge } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
 import { catalogApi, type ImportSessionDetail } from "./api";
+import { isArchivedMenu } from "./menuLogic";
+import {
+  guessImportMapping,
+  mapImportRows,
+  MAX_IMPORT_FILE_BYTES,
+  MAX_IMPORT_ROWS,
+  type ImportFieldKey,
+  type ImportMapping,
+  type ImportSourceRow,
+} from "./importLogic";
 
 /**
  * Menu import the owner's way (decision D-100): the file is read and mapped
  * HERE, in the browser — the server never receives the file, only the mapped
- * rows (POST /catalog/import/rows). Excel parsing uses SheetJS (free,
- * Apache-2.0) and CSV uses Papa Parse (free, MIT), both loaded on demand so
- * they never weigh down other pages. A plain .csv can alternatively be sent
- * to the server's own staged upload (POST /catalog/import).
+ * rows (POST /catalog/import/rows). All sheets are read; extra price
+ * columns (Small/Large, including our own export's size columns) are staged
+ * as size candidates; formula prices are flagged. Extras/choices cannot be
+ * carried by a flat sheet, so columns that look like extras are named in a
+ * warning instead of vanishing. A plain .csv can alternatively be sent to
+ * the server's own staged upload (POST /catalog/import).
  */
-type RawRow = Record<string, string>;
-
-const FIELDS = [
+const FIELDS: { key: ImportFieldKey; label: string }[] = [
   { key: "productName", label: "Food name" },
   { key: "price", label: "Price" },
   { key: "sectionName", label: "Group" },
@@ -26,15 +37,30 @@ const FIELDS = [
   { key: "nameUrdu", label: "Name in Urdu" },
   { key: "imageUrl", label: "Picture web address" },
   { key: "prepNotes", label: "Kitchen note" },
-] as const;
-type FieldKey = (typeof FIELDS)[number]["key"];
+];
+
+const SESSION_KEY = "catalog-import-session";
+
+function dedupeHeaders(raw: string[]): string[] {
+  const seen = new Map<string, number>();
+  return raw.map((h) => {
+    const name = h.trim() || "Column";
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    return count === 1 ? name : `${name} (${count})`;
+  });
+}
 
 export default function ImportPage() {
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
+  const [targetMenuId, setTargetMenuId] = useState<string>(searchParams.get("menuId") ?? "");
   const [headers, setHeaders] = useState<string[]>([]);
-  const [rows, setRows] = useState<RawRow[]>([]);
+  const [sourceRows, setSourceRows] = useState<ImportSourceRow[]>([]);
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [fileName, setFileName] = useState("");
-  const [mapping, setMapping] = useState<Record<FieldKey, string>>({
+  const [mapping, setMapping] = useState<ImportMapping>({
     productName: "",
     price: "",
     sectionName: "",
@@ -48,81 +74,108 @@ export default function ImportPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const resumeTried = useRef(false);
 
-  const guessMapping = (hs: string[]) => {
-    const find = (...words: string[]) =>
-      hs.find((h) => words.some((w) => h.toLowerCase().includes(w))) ?? "";
-    setMapping({
-      productName: find("name", "item", "product"),
-      price: find("price", "rate", "cost"),
-      sectionName: find("section", "category", "group"),
-      description: find("desc"),
-      nameUrdu: find("urdu"),
-      imageUrl: find("image", "photo", "url"),
-      prepNotes: find("prep", "kitchen", "note"),
-    });
+  // A staged list survives a refresh: pick it back up where it was left.
+  useEffect(() => {
+    if (resumeTried.current) return;
+    resumeTried.current = true;
+    const saved = sessionStorage.getItem(SESSION_KEY);
+    if (!saved) return;
+    catalogApi
+      .getImportSession(saved)
+      .then((s) => {
+        const status = s.session.status;
+        if (status === 0 || (typeof status === "string" && status.toLowerCase() === "staged")) {
+          setSession(s);
+          setMsg("Your earlier list is still here to check. Nothing is on your menu yet.");
+        } else {
+          sessionStorage.removeItem(SESSION_KEY);
+        }
+      })
+      .catch(() => sessionStorage.removeItem(SESSION_KEY));
+  }, []);
+
+  const rememberSession = (s: ImportSessionDetail | null) => {
+    setSession(s);
+    if (s) sessionStorage.setItem(SESSION_KEY, s.session.id);
+    else sessionStorage.removeItem(SESSION_KEY);
   };
 
   const onFile = async (file: File) => {
     setErr(null);
-    setSession(null);
+    rememberSession(null);
     setFileName(file.name);
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setErr("That file is too big to read here. Please use a file smaller than 10 MB.");
+      return;
+    }
     try {
+      const allRows: ImportSourceRow[] = [];
+      let allHeaders: string[] = [];
       if (file.name.toLowerCase().endsWith(".csv")) {
         const Papa = (await import("papaparse")).default;
         const text = await file.text();
-        const parsed = Papa.parse<RawRow>(text, { header: true, skipEmptyLines: true });
-        const hs = parsed.meta.fields ?? [];
-        setHeaders(hs);
-        setRows(parsed.data);
-        guessMapping(hs);
+        const parsed = Papa.parse<string[]>(text, { skipEmptyLines: true });
+        const [head, ...body] = parsed.data;
+        allHeaders = dedupeHeaders((head ?? []).map((h) => String(h ?? "")));
+        for (const row of body) {
+          const cells: Record<string, string> = {};
+          allHeaders.forEach((h, i) => {
+            cells[h] = String(row[i] ?? "");
+          });
+          allRows.push({ sheetName: "Sheet1", cells, formulaHeaders: [] });
+        }
+        setSheetNames(["Sheet1"]);
       } else {
         const XLSX = await import("xlsx");
         const buf = await file.arrayBuffer();
         const wb = XLSX.read(buf);
-        const first = wb.SheetNames[0];
-        if (!first) throw new Error("The file has no sheets.");
-        const sheet = wb.Sheets[first];
-        if (!sheet) throw new Error("The file has no sheets.");
-        const json = XLSX.utils.sheet_to_json<RawRow>(sheet, { defval: "" });
-        const hs = json.length > 0 ? Object.keys(json[0] as RawRow) : [];
-        setHeaders(hs);
-        setRows(json.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)]))));
-        guessMapping(hs);
+        if (wb.SheetNames.length === 0) throw new Error("The file has no sheets.");
+        setSheetNames(wb.SheetNames);
+        for (const sheetName of wb.SheetNames) {
+          const sheet = wb.Sheets[sheetName];
+          if (!sheet) continue;
+          const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: true });
+          const [head, ...body] = grid;
+          const sheetHeaders = dedupeHeaders((head ?? []).map((h) => String(h ?? "")));
+          // Columns are matched by header name across sheets, so a second
+          // sheet with the same headings joins the same list.
+          for (const h of sheetHeaders) if (!allHeaders.includes(h)) allHeaders.push(h);
+          body.forEach((row, rowIdx) => {
+            const cells: Record<string, string> = {};
+            const formulaHeaders: string[] = [];
+            sheetHeaders.forEach((h, colIdx) => {
+              cells[h] = String(row[colIdx] ?? "");
+              const cell = sheet[XLSX.utils.encode_cell({ r: rowIdx + 1, c: colIdx })] as
+                | { f?: string }
+                | undefined;
+              if (cell?.f) formulaHeaders.push(h);
+            });
+            allRows.push({ sheetName, cells, formulaHeaders });
+          });
+        }
       }
+      if (allRows.length > MAX_IMPORT_ROWS) {
+        setErr(`That file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows — please split it into smaller lists.`);
+        return;
+      }
+      setHeaders(allHeaders);
+      setSourceRows(allRows);
+      setMapping(guessImportMapping(allHeaders));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not read that file.");
     }
   };
 
-  const mappedRows = useMemo(() => {
-    return rows
-      .map((r) => {
-        const get = (k: FieldKey) => (mapping[k] ? (r[mapping[k]] ?? "").trim() : "");
-        const priceRaw = get("price").replace(/[^0-9.]/g, "");
-        return {
-          sheetName: null,
-          sectionName: get("sectionName") || null,
-          productName: get("productName") || null,
-          nameUrdu: get("nameUrdu") || null,
-          description: get("description") || null,
-          price: priceRaw === "" ? null : Number(priceRaw),
-          priceIsFormula: false,
-          variantCandidates: [],
-          imageUrl: get("imageUrl") || null,
-          modifierGroups: null,
-          prepNotes: get("prepNotes") || null,
-        };
-      })
-      .filter((r) => r.productName);
-  }, [rows, mapping]);
+  const mapped = useMemo(() => mapImportRows(headers, sourceRows, mapping), [headers, sourceRows, mapping]);
 
   const sendRows = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const s = await catalogApi.stageRows({ sourceLabel: fileName || "client-import", rows: mappedRows });
-      setSession(s);
+      const s = await catalogApi.stageRows({ sourceLabel: fileName || "client-import", rows: mapped.rows as unknown as Record<string, unknown>[] });
+      rememberSession(s);
       setMsg("Your list is ready to check below. Nothing is on your menu yet.");
     } catch (e) {
       setErr(problemMessage(e));
@@ -132,11 +185,15 @@ export default function ImportPage() {
   };
 
   const sendCsvToServer = async (file: File) => {
+    if (file.size > 1024 * 1024) {
+      setErr("That CSV is too big to send (over 1 MB). Use “Choose your Excel or CSV file” above instead — it is read on your device.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
       const s = await catalogApi.stageCsvFile(file);
-      setSession(s);
+      rememberSession(s);
       setMsg("Your list is ready to check below. Nothing is on your menu yet.");
     } catch (e) {
       setErr(problemMessage(e));
@@ -157,7 +214,9 @@ export default function ImportPage() {
         resolution: typeof current.resolution === "number" ? current.resolution : 0,
         acceptVariants: current.acceptVariants,
         imageUrl: current.imageUrl ?? null,
-        modifierGroups: null,
+        // Preserve any staged extras exactly as they are — an edit here
+        // must never wipe them.
+        modifierGroups: current.modifierGroups ?? null,
         prepNotes: current.prepNotes ?? null,
         ...patch,
       });
@@ -166,6 +225,21 @@ export default function ImportPage() {
       setErr(problemMessage(e));
     }
   };
+
+  const targetMenuSelect = (
+    <Field label="Add these foods to which menu?" htmlFor="importTargetMenu">
+      <Select id="importTargetMenu" value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-[300px]">
+        <option value="">Main menu</option>
+        {(menus.data ?? [])
+          .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
+          .map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+      </Select>
+    </Field>
+  );
 
   return (
     <div>
@@ -193,21 +267,35 @@ export default function ImportPage() {
               }}
             />
             <p className="mt-2 text-sm text-muted">
-              Tip: you can start from a simple list — one column for the item name, one for the price.
+              Tip: one column for the item name, one for the price. Extra price columns (like Small and Large) are
+              kept as sizes. Every sheet in the file is read.
             </p>
           </div>
 
           {headers.length > 0 ? (
             <div className="mb-6 rounded-xl border border-line bg-surface p-5">
               <h2 className="mb-1 text-lg font-semibold">Which column is which?</h2>
-              <p className="mb-4 text-sm text-muted">We guessed. Please check — the name and price columns are the important ones.</p>
+              <p className="mb-4 text-sm text-muted">
+                We guessed. Please check — the name and price columns are the important ones.
+                {sheetNames.length > 1 ? ` Read ${sheetNames.length} sheets: ${sheetNames.join(", ")}.` : ""}
+              </p>
               <div className="grid gap-4 sm:grid-cols-2">
                 {FIELDS.map((f) => (
                   <Field key={f.key} label={f.label} htmlFor={`map-${f.key}`} optional={f.key !== "productName"}>
                     <Select
                       id={`map-${f.key}`}
                       value={mapping[f.key]}
-                      onChange={(e) => setMapping((m) => ({ ...m, [f.key]: e.target.value }))}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setMapping((m) => {
+                          const next = { ...m, [f.key]: value };
+                          // One column cannot be two things at once.
+                          for (const other of FIELDS) {
+                            if (other.key !== f.key && value && next[other.key] === value) next[other.key] = "";
+                          }
+                          return next;
+                        });
+                      }}
                     >
                       <option value="">Not in my file</option>
                       {headers.map((h) => (
@@ -217,7 +305,34 @@ export default function ImportPage() {
                   </Field>
                 ))}
               </div>
-              <p className="mb-3 text-sm text-muted">{mappedRows.length} items found.</p>
+              {mapped.variantColumns.length > 0 ? (
+                <p className="mb-2 text-sm font-medium text-brand-deep" role="status">
+                  Extra price columns found: {mapped.variantColumns.join(", ")}. They will be offered as sizes for
+                  each food when you check the list.
+                </p>
+              ) : null}
+              {mapped.modifierColumns.length > 0 ? (
+                <p className="mb-2 text-sm font-medium text-warning" role="alert">
+                  Columns that look like extras ({mapped.modifierColumns.join(", ")}) cannot be brought in from a
+                  file — extras and choices need setting up on each food afterwards. They will not be added.
+                </p>
+              ) : null}
+              <p className="mb-2 text-sm text-muted">
+                Please note: a file like this cannot carry extras and choices (like “Extra cheese +Rs 50”), so those
+                are never added by importing — set them up on each food afterwards.
+              </p>
+              {mapped.ignoredColumns.length > 0 ? (
+                <p className="mb-2 text-sm text-muted">
+                  These columns will not be used: {mapped.ignoredColumns.join(", ")}.
+                </p>
+              ) : null}
+              {mapped.blankNameCount > 0 ? (
+                <p className="mb-2 text-sm font-medium text-warning" role="alert">
+                  {mapped.blankNameCount} row{mapped.blankNameCount === 1 ? " has" : "s have"} no food name. They
+                  will be marked for you to fix or skip when you check the list.
+                </p>
+              ) : null}
+              <p className="mb-3 text-sm text-muted">{mapped.rows.length} items found.</p>
               <div className="max-h-64 overflow-auto rounded-lg border border-line">
                 <table className="w-full text-sm">
                   <thead>
@@ -225,20 +340,30 @@ export default function ImportPage() {
                       <th className="p-2 text-start">Item</th>
                       <th className="p-2 text-start">Group</th>
                       <th className="p-2 text-start">Price</th>
+                      <th className="p-2 text-start">Sizes</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {mappedRows.slice(0, 20).map((r, i) => (
+                    {mapped.rows.slice(0, 20).map((r, i) => (
                       <tr key={i} className="border-t border-line">
-                        <td className="p-2">{r.productName}</td>
+                        <td className="p-2">{r.productName ?? <span className="text-warning">No name</span>}</td>
                         <td className="p-2">{r.sectionName ?? "—"}</td>
-                        <td className="p-2">{r.price != null ? pkr(r.price) : "—"}</td>
+                        <td className="p-2">
+                          {r.price != null ? pkr(r.price) : "—"}
+                          {r.priceIsFormula ? " (from a formula — please check)" : ""}
+                        </td>
+                        <td className="p-2">
+                          {r.variantCandidates.length > 0
+                            ? r.variantCandidates.map((v) => `${v.columnName} ${v.price != null ? pkr(v.price) : ""}`).join(", ")
+                            : "—"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <Button size="lg" className="mt-4" disabled={busy || mappedRows.length === 0 || !mapping.productName} onClick={() => void sendRows()}>
+              <div className="mt-4">{targetMenuSelect}</div>
+              <Button size="lg" className="mt-2" disabled={busy || mapped.rows.length === 0 || !mapping.productName} onClick={() => void sendRows()}>
                 <Upload className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Send the list for checking"}
               </Button>
             </div>
@@ -285,12 +410,20 @@ export default function ImportPage() {
                     className="max-w-[130px]"
                     onBlur={(e) => {
                       const v = e.target.value === "" ? null : Number(e.target.value);
+                      if (v !== null && (!Number.isFinite(v) || v < 0 || Math.round(v * 100) !== v * 100)) {
+                        setErr(`The price for ${r.productName || "that row"} must be a number like 450 or 450.50.`);
+                        e.target.value = r.price == null ? "" : String(r.price);
+                        return;
+                      }
                       if (v !== r.price) void updateRow(r.id, { price: v }, r);
                     }}
                   />
                   <span className="text-sm text-muted">{r.sectionName ?? ""}</span>
                   {r.error ? <Badge tone="danger">{r.error}</Badge> : <Badge tone="success">Ready</Badge>}
                   {r.priceIsFormula ? <Badge tone="warning">Price came from a formula — please check it</Badge> : null}
+                  {r.modifierGroups && r.modifierGroups.length > 0 ? (
+                    <Badge tone="info">Extras included: {r.modifierGroups.map((g) => g.name).join(", ")}</Badge>
+                  ) : null}
                   {r.variantCandidates.length > 0 ? (
                     <label className="flex items-center gap-1 text-sm">
                       <input
@@ -304,20 +437,23 @@ export default function ImportPage() {
                   ) : null}
                   <Select
                     aria-label="What to do with this row"
-                    className="max-w-[180px]"
+                    className="max-w-[220px]"
                     value={String(typeof r.resolution === "number" ? r.resolution : 0)}
                     onChange={(e) => void updateRow(r.id, { resolution: Number(e.target.value) }, r)}
                   >
                     <option value="0">Decide for me</option>
                     <option value="1">Add as new item</option>
-                    <option value="2">Update the item with this name</option>
+                    <option value="2" disabled={!r.matchedProductId}>
+                      {r.matchedProductId ? "Update the item with this name" : "Update existing (none with this name)"}
+                    </option>
                     <option value="3">Skip this row</option>
                   </Select>
                 </div>
               </li>
             ))}
           </ul>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4">{targetMenuSelect}</div>
+          <div className="mt-2 flex flex-wrap gap-2">
             <Button size="lg" onClick={() => setConfirmOpen(true)}>
               Add these to my menu
             </Button>
@@ -326,7 +462,7 @@ export default function ImportPage() {
               onClick={() =>
                 void (async () => {
                   await catalogApi.discardImport(session.session.id).catch(() => undefined);
-                  setSession(null);
+                  rememberSession(null);
                   setMsg("List thrown away. Nothing was added.");
                 })()
               }
@@ -339,7 +475,11 @@ export default function ImportPage() {
       <ConfirmDialog
         open={confirmOpen}
         title="Add these foods to your menu?"
-        body="They will be added to a draft of your menu. Customers will not see them until you put the menu live."
+        body={
+          session && session.rows.some((r) => r.error && r.resolution !== 3 && r.resolution !== "Skip")
+            ? "Some rows still have a problem marked in red. Adding will fail until you fix or skip those rows. Foods that do add go to a draft — customers will not see them until you put that menu live."
+            : "They will be added to a draft of the chosen menu. Customers will not see them until you put that menu live."
+        }
         confirmLabel="Yes, add them"
         onClose={() => setConfirmOpen(false)}
         onConfirm={() => {
@@ -347,8 +487,8 @@ export default function ImportPage() {
           if (!session) return;
           void (async () => {
             try {
-              const result = (await catalogApi.confirmImport(session.session.id, null)) as { applied?: number; skipped?: number };
-              setSession(null);
+              const result = (await catalogApi.confirmImport(session.session.id, targetMenuId || null)) as { applied?: number; skipped?: number };
+              rememberSession(null);
               setMsg(`Done. ${result.applied ?? 0} items added${result.skipped ? `, ${result.skipped} skipped` : ""}. Now open your menu and put it live when you are ready.`);
               await queryClient.invalidateQueries({ queryKey: ["catalog"] });
             } catch (e) {

@@ -1,13 +1,15 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Search } from "lucide-react";
-import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
+import { Plus, Search } from "lucide-react";
+import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
+import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { Badge, Skeleton } from "@/components/ui/misc";
+import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
-import { listTenants } from "./api";
-import { TableShell, pick, str, tdCls, thCls } from "./shared";
+import { createTenant, listTenants } from "./api";
+import { TENANT_STATUS } from "./contract";
+import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const s = status.toLowerCase();
@@ -17,100 +19,111 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
   return "warning";
 }
 
-/** Tenant list with client-side search + status filter (the list endpoint is
- *  the platform's full tenant list; filtering here keeps it simple). */
+/** Tenant list. TenantDto has no slug/owner (P-16), so neither is shown or
+ *  promised in search; search + status run on the server (P-15). */
 export default function TenantsPage() {
+  const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const query = useQuery({ queryKey: ["platform", "tenants"], queryFn: listTenants });
+  const [page, setPage] = useState(1);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [activate, setActivate] = useState(true);
+  const [ownerId, setOwnerId] = useState("");
 
-  const statuses = useMemo(() => {
-    const set = new Set<string>();
-    for (const t of query.data?.items ?? []) set.add(str(pick(t, "status", "state")));
-    return [...set].filter((s) => s !== "—").sort();
-  }, [query.data]);
+  const query = useQuery({
+    queryKey: ["platform", "tenants", search.trim(), status, page],
+    queryFn: () => listTenants({ search: search.trim() || undefined, status: status === "all" ? undefined : status, page, pageSize: 50 }),
+  });
+  const rows = query.data?.items ?? [];
+  const total = query.data?.totalCount ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / 50));
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (query.data?.items ?? []).filter((t) => {
-      if (status !== "all" && str(pick(t, "status", "state")) !== status) return false;
-      if (!q) return true;
-      const hay = [t.name, pick(t, "slug"), pick(t, "ownerEmail", "email"), pick(t, "ownerName")]
-        .map((v) => str(v).toLowerCase())
-        .join(" ");
-      return hay.includes(q);
-    });
-  }, [query.data, search, status]);
+  const createMut = useMutation({
+    mutationFn: () => createTenant({ name: newName.trim(), activateImmediately: activate, ownerUserId: ownerId.trim() || undefined }),
+    onSuccess: (t) => {
+      setSuccess(`Tenant "${t.name}" created.`);
+      setError(null); setShowCreate(false); setNewName(""); setOwnerId("");
+      void qc.invalidateQueries({ queryKey: ["platform", "tenants"] });
+    },
+    onError: (e) => setError(errText(e)),
+  });
 
   return (
-    <div>
-      <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions." />
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+    <div className="space-y-4">
+      <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
+        action={<Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button>} />
+      <Feedback success={success} error={error} />
+      {showCreate ? (
+        <Card title="Create a tenant">
+          <form onSubmit={(e: FormEvent) => { e.preventDefault(); createMut.mutate(); }}>
+            <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+              <Field label="Business name" htmlFor="tn-name">
+                <Input id="tn-name" value={newName} onChange={(e) => setNewName(e.target.value)} required />
+              </Field>
+              <Field label="Owner user ID" htmlFor="tn-owner" optional helper="This user becomes the first owner and member.">
+                <Input id="tn-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} />
+              </Field>
+            </div>
+            <Switch checked={activate} onChange={setActivate} label="Activate immediately (off = created as Pending)" />
+            <div className="mt-3">
+              <Button size="sm" type="submit" disabled={createMut.isPending || !newName.trim()}>
+                {createMut.isPending ? "Creating…" : "Create tenant"}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      ) : null}
+      <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input
-            aria-label="Search tenants"
-            placeholder="Search by name, slug or owner email"
-            className="ps-9"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <Input aria-label="Search tenants" placeholder="Search by business name" className="ps-9"
+            value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </div>
-        <Select aria-label="Filter by status" className="sm:w-48" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Select aria-label="Filter by status" className="sm:w-48" value={status}
+          onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           <option value="all">All statuses</option>
-          {statuses.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
+          {TENANT_STATUS.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
       </div>
-
       {query.isLoading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-          <Skeleton className="h-14 w-full" />
-        </div>
+        <div className="space-y-3"><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>
       ) : query.isError ? (
         <ErrorState message="Tenants could not be loaded." onRetry={() => void query.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState title="No tenants found" body="Try a different search or filter." />
       ) : (
-        <TableShell>
-          <thead>
-            <tr className="border-b border-line">
-              <th className={thCls}>Business</th>
-              <th className={thCls}>Status</th>
-              <th className={thCls}>Owner</th>
-              <th className={thCls}>Joined</th>
-              <th className={thCls}>Open</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((t) => {
-              const st = str(pick(t, "status", "state"));
-              return (
+        <>
+          <TableShell>
+            <thead><tr className="border-b border-line">
+              <th className={thCls}>Business</th><th className={thCls}>Status</th>
+              <th className={thCls}>Joined</th><th className={thCls}>Open</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((t) => (
                 <tr key={t.id} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>
-                    <span className="font-medium">{str(t.name)}</span>
-                    <span className="block text-xs text-muted">{str(pick(t, "slug"))}</span>
+                    <span className="font-medium">{t.name}</span>
+                    <span className="block font-mono text-xs text-muted">{t.id}</span>
+                    {t.statusReason ? <span className="block text-xs text-muted">{t.statusReason}</span> : null}
                   </td>
-                  <td className={tdCls}>
-                    <Badge tone={statusTone(st)}>{st}</Badge>
-                  </td>
-                  <td className={tdCls}>{str(pick(t, "ownerEmail", "email", "ownerName"))}</td>
-                  <td className={tdCls}>{formatDate(str(pick(t, "createdAtUtc", "createdAt")) === "—" ? undefined : String(pick(t, "createdAtUtc", "createdAt")))}</td>
-                  <td className={tdCls}>
-                    <Link to={`/platform/tenants/${t.id}`} className="font-medium text-brand underline">
-                      View
-                    </Link>
-                  </td>
+                  <td className={tdCls}><Badge tone={statusTone(t.status)}>{t.status}</Badge></td>
+                  <td className={tdCls}>{formatDate(t.createdAt)}</td>
+                  <td className={tdCls}><Link to={`/platform/tenants/${t.id}`} className="font-medium text-brand underline">View</Link></td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </TableShell>
+              ))}
+            </tbody>
+          </TableShell>
+          <div className="flex items-center justify-between text-sm text-muted">
+            <span>{total} tenant(s) · page {page} of {pageCount}</span>
+            <span className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+              <Button size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+            </span>
+          </div>
+        </>
       )}
     </div>
   );

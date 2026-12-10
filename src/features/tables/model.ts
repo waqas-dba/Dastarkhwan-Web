@@ -24,12 +24,51 @@ export function tableState(
   table: BranchTableDto,
   session: TableSession | undefined,
 ): TableState {
+  // A live session wins over "turned off": guests are sitting there even
+  // if the table was deactivated mid-session.
+  if (session) {
+    const status = enumName(session.status, SESSION_STATUS);
+    if (status === "BillRequested") return "bill-asked";
+    if (status === "Open") return "eating";
+  }
   if (!table.isActive) return "off";
-  if (!session) return "free";
-  const status = enumName(session.status, SESSION_STATUS);
-  if (status === "BillRequested") return "bill-asked";
-  if (status === "Open") return "eating";
   return "free";
+}
+
+export interface BillOrderLike {
+  orderNumber: string;
+  status: string | number;
+  total: number;
+  amountPaid: number;
+  amountRefunded: number;
+}
+
+/** Mirrors the backend close rule (M5): every order Cancelled/Rejected, or
+ *  Completed and settled (paid − refunded ≥ total). Returns what still
+ *  blocks closing, in plain words, so staff are never left guessing. */
+export function closeBlockers(orders: BillOrderLike[]): string[] {
+  const blockers: string[] = [];
+  for (const o of orders) {
+    const status = enumName(o.status, [
+      "PendingConfirmation", "Confirmed", "Preparing", "Ready", "Completed", "Rejected", "Cancelled",
+    ]);
+    if (status === "Cancelled" || status === "Rejected") continue;
+    if (status === "Completed") {
+      if (o.amountPaid - o.amountRefunded < o.total)
+        blockers.push(`Order ${o.orderNumber} is finished but not fully paid — take its payment from the order page.`);
+      continue;
+    }
+    const words: Record<string, string> = {
+      PendingConfirmation: "waiting to be accepted",
+      Confirmed: "accepted but not started",
+      Preparing: "still being prepared",
+      Ready: "ready but not handed over and completed",
+    };
+    blockers.push(
+      `Order ${o.orderNumber} is ${words[status] ?? "not finished"} — finish it from the order page (hand it over, then Complete), then close.`,
+    );
+  }
+  return blockers;
 }
 
 export function isLiveSession(session: TableSession): boolean {

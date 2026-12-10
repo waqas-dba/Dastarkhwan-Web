@@ -52,6 +52,7 @@ export default defineConfig(({ mode }) => ({
           "/store",
           "/catalog",
           "/orders",
+          "/media",
           "/qr",
           "/health",
         ].map((prefix) => [prefix, { target: "https://localhost:5000", secure: false }]),

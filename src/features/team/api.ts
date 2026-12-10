@@ -15,11 +15,23 @@ export interface RoleDto {
   description?: string | null;
   permissions: string[];
   memberCount: number;
-  concurrencyStamp?: string;
+  /** Backend always sends it (IAccessService RoleDto). Required on every
+   *  role write: update and set-permissions reject an empty/stale stamp
+   *  (access.concurrency_stamp_required / save conflict) — T-1. */
+  concurrencyStamp: string;
 }
 export interface PermissionDto {
   name: string;
   description: string;
+}
+/** AccessAuditEntryDto / TenantAuditEntryDto: the date field is `occurredAt`
+ *  (no Utc suffix) — reading `occurredAtUtc` showed no dates at all (T-7). */
+export interface AuditEntryDto {
+  id: string;
+  action: string;
+  actorUserId?: string | null;
+  details?: string | null;
+  occurredAt: string;
 }
 
 export const teamApi = {
@@ -31,20 +43,31 @@ export const teamApi = {
     apiRequest(`/tenants/${tenantId}/members/${userId}`, { method: "DELETE" }),
   setOwner: (tenantId: string, userId: string, isOwner: boolean) =>
     apiRequest(`/tenants/${tenantId}/members/${userId}/owner`, { method: "PUT", body: { isOwner } }),
-  tenantAudit: (tenantId: string) => apiRequest(`/tenants/${tenantId}/audit?page=1&pageSize=50`).then(toPage),
+  tenantAudit: (tenantId: string): Promise<Page<AuditEntryDto>> =>
+    apiRequest(`/tenants/${tenantId}/audit?page=1&pageSize=50`).then(toPage<AuditEntryDto>),
 
   roles: () => apiRequest<RoleDto[]>("/access/roles"),
   role: (id: string) => apiRequest<RoleDto>(`/access/roles/${id}`),
-  createRole: (body: { name: string; description: string | null }) =>
+  /** CreateAccessRoleRequest carries Permissions — create in ONE call.
+   *  The old create-then-set-permissions flow always failed on the second
+   *  call (no stamp) and left an empty role (T-1). */
+  createRole: (body: { name: string; description: string | null; permissions: string[] }) =>
     apiRequest<RoleDto>("/access/roles", { method: "POST", body }),
-  updateRole: (id: string, body: { name: string; description: string | null; concurrencyStamp?: string }) =>
+  updateRole: (id: string, body: { name: string; description: string; concurrencyStamp: string }) =>
     apiRequest<RoleDto>(`/access/roles/${id}`, { method: "PUT", body }),
-  setRolePermissions: (id: string, permissions: string[]) =>
-    apiRequest(`/access/roles/${id}/permissions`, { method: "PUT", body: { permissions } }),
+  /** SetAccessRolePermissionsRequest { Permissions, ConcurrencyStamp }.
+   *  Callers must thread the stamp from the freshest role read — after an
+   *  update that changed anything the stamp has rotated (T-1). */
+  setRolePermissions: (id: string, permissions: string[], concurrencyStamp: string) =>
+    apiRequest(`/access/roles/${id}/permissions`, {
+      method: "PUT",
+      body: { permissions, concurrencyStamp },
+    }),
   deleteRole: (id: string) => apiRequest(`/access/roles/${id}`, { method: "DELETE" }),
   permissions: () => apiRequest<PermissionDto[]>("/access/permissions"),
   userRoles: (userId: string) => apiRequest<RoleDto[]>(`/access/users/${userId}/roles`),
   setUserRoles: (userId: string, roleIds: string[]) =>
     apiRequest(`/access/users/${userId}/roles`, { method: "PUT", body: setUserRolesPayload(roleIds) }),
-  accessAudit: () => apiRequest("/access/audit?page=1&pageSize=50").then(toPage),
+  accessAudit: (): Promise<Page<AuditEntryDto>> =>
+    apiRequest("/access/audit?page=1&pageSize=50").then(toPage<AuditEntryDto>),
 };

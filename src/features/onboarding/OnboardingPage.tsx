@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import { setTenantSession } from "@/lib/auth/session";
+import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
+import { ApiProblem } from "@/lib/api/problem";
+import { sendVerification, switchTenant } from "@/features/auth/api";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi } from "@/features/store-admin/api";
@@ -14,7 +16,9 @@ import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { onboardingApi } from "./api";
 import {
+  firstItemPriceError,
   isPlausiblePhone,
+  isReservedSlug,
   PHONE_INVALID_MESSAGE,
   PHONE_REQUIRED_MESSAGE,
   WHATSAPP_INVALID_MESSAGE,
@@ -105,8 +109,25 @@ export default function OnboardingPage() {
   // The product created by step 7 in this session: if a later call in the
   // step fails and the user retries, reuse it instead of adding a duplicate.
   const [createdItemId, setCreatedItemId] = useState<string | null>(null);
+  // What step 1 actually got back: trial start is best-effort on the
+  // server, so the finish step must not promise a trial that never began.
+  const [trialStarted, setTrialStarted] = useState<boolean | null>(null);
+  // Saved weekly hours, kept whole so re-entering step 5 cannot wipe
+  // per-day hours set later in branch settings (see step 5 save).
+  const [savedWeekly, setSavedWeekly] = useState<{ day: number; intervals: { opensAt: string; closesAt: string }[] }[] | null>(null);
+  const prefilledTimes = useRef<{ open: string; close: string } | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const bootstrapAttemptedFor = useRef<string | null>(null);
 
-  const existingBusiness = status.data?.tenants?.[0];
+  // The business this wizard works on: the preferred one when the user
+  // owns it, else their first owned business. A staff member of someone
+  // else's business is never pushed into owner setup steps.
+  const tenants = status.data?.tenants ?? [];
+  const ownedTenants = tenants.filter((t) => t.isOwner);
+  const existingBusiness =
+    ownedTenants.find((t) => t.id === status.data?.preferredTenantId) ?? ownedTenants[0];
   const branch = branches.data?.items[0];
 
   // Prefill each step's fields from the saved records, once, so going Back
@@ -132,10 +153,36 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!prefilled.current.contacts && store.data) {
       prefilled.current.contacts = true;
-      setPhone(store.data.phone ?? "");
+      const myMobile = getTenantSession()?.user.mobile ?? "";
+      if (store.data.phone) {
+        setPhone(store.data.phone);
+        setSameAsMine(!!myMobile && store.data.phone === myMobile);
+      } else if (myMobile) {
+        // "Same as my own mobile number" starts ON: prefill the shop's own
+        // copy from the registration number (still editable, stored
+        // separately — changing one later never changes the other).
+        setPhone(myMobile);
+        setSameAsMine(true);
+      }
       setWhatsApp(store.data.whatsAppNumber ?? "");
     }
   }, [store.data]);
+
+  // Toggling "same as mine" on fills the phone from the account mobile;
+  // toggling it off clears the field only while it still holds that
+  // untouched prefill, never a number the user typed.
+  const onSameAsMine = (on: boolean) => {
+    setSameAsMine(on);
+    const myMobile = getTenantSession()?.user.mobile ?? "";
+    if (!myMobile) return;
+    if (on) {
+      setPhone(myMobile);
+      clearError("obPhone");
+      setWhatsApp((w) => w || myMobile);
+    } else {
+      setPhone((p) => (p === myMobile ? "" : p));
+    }
+  };
   useEffect(() => {
     if (!prefilled.current.branch && branch) {
       prefilled.current.branch = true;
@@ -163,21 +210,51 @@ export default function OnboardingPage() {
     void storeApi
       .getHours(branch.id)
       .then((h) => {
+        setSavedWeekly(h.weekly);
         const first = h.weekly.find((d) => d.intervals.length > 0)?.intervals[0];
         if (first) {
-          setOpenTime(first.opensAt.slice(0, 5));
-          setCloseTime(first.closesAt.slice(0, 5));
+          const open = first.opensAt.slice(0, 5);
+          const close = first.closesAt.slice(0, 5);
+          setOpenTime(open);
+          setCloseTime(close);
+          prefilledTimes.current = { open, close };
         }
       })
       .catch(() => undefined);
   }, [branch]);
 
+  // Tenant bootstrap, same as TenantShell: sign-in/refresh issue UNSCOPED
+  // tokens, so a returning owner landing directly on /onboarding would
+  // otherwise read every store call as "no store yet" and be sent to
+  // re-create one. Enter the preferred (else first owned) business first.
+  const needsBootstrap =
+    !!getTenantSession() && !getSessionTenantId() && !!existingBusiness && step === null;
+  useEffect(() => {
+    if (!needsBootstrap || !existingBusiness) return;
+    if (bootstrapAttemptedFor.current === existingBusiness.id) return;
+    bootstrapAttemptedFor.current = existingBusiness.id;
+    void switchTenant(existingBusiness.id)
+      .then(() => queryClient.invalidateQueries())
+      .catch((e) => {
+        bootstrapAttemptedFor.current = null;
+        setBootstrapError(problemMessage(e));
+      });
+  }, [needsBootstrap, existingBusiness, queryClient]);
+
   useEffect(() => {
     if (step !== null) return;
-    if (status.isLoading || store.isLoading) return;
-    const hasBusiness = (status.data?.tenants?.length ?? 0) > 0;
+    if (status.isLoading || status.isError || !status.data) return;
+    if (status.data.stage === "verify_email" || !status.data.emailConfirmed) return; // verify screen below
+    if (tenants.length > 0 && ownedTenants.length === 0) return; // staff screen below
+    if (needsBootstrap) return; // wait for the scoped token before reading store state
+    if (store.isLoading) return;
+    const hasBusiness = !!existingBusiness;
     if (!hasBusiness) setStep(1);
-    else if (store.isError || !store.data) setStep(2);
+    // Only a real 404 means "no store yet". A scope/permission/network
+    // error is shown as an error with retry below — never as step 2.
+    else if (store.isError) {
+      if (store.error instanceof ApiProblem && store.error.isNotFound) setStep(2);
+    } else if (!store.data) return;
     else if (!branches.data) return; // wait for the branch list before deciding
     else if (branches.data.items.length === 0) setStep(4);
     // Wait until the menu queries have SETTLED (fetched or errored) before
@@ -188,7 +265,7 @@ export default function OnboardingPage() {
     else if (defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError) return;
     else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(8);
     else setStep(7);
-  }, [step, status.isLoading, status.data, store.isLoading, store.data, store.isError, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data]);
+  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data]);
 
   const fail = (e: unknown) => {
     setErr(problemMessage(e));
@@ -206,6 +283,98 @@ export default function OnboardingPage() {
       fail(e);
     }
   };
+
+  // --- Gates before the wizard proper (M12) ---
+  if (status.isError) {
+    return (
+      <div className="mx-auto w-full max-w-xl">
+        <ErrorState
+          message="We could not load your setup. Please check your connection and try again."
+          onRetry={() => void status.refetch()}
+        />
+      </div>
+    );
+  }
+  if (status.data && (status.data.stage === "verify_email" || !status.data.emailConfirmed)) {
+    return (
+      <div className="mx-auto w-full max-w-xl text-center">
+        <h1 className="mb-2 text-2xl font-semibold">Please confirm your email first</h1>
+        <p className="mb-4 text-muted">
+          We sent a link to {getTenantSession()?.user.email ?? "your email"}. Tap the link, then come back here.
+          Setting up your restaurant needs a confirmed email.
+        </p>
+        {verifyMsg ? (
+          <div className="mb-4 text-start">
+            <SuccessNote>{verifyMsg}</SuccessNote>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-2">
+          <Button
+            size="lg"
+            className="w-full"
+            disabled={verifyBusy}
+            onClick={() => {
+              setVerifyBusy(true);
+              void sendVerification()
+                .then(() => setVerifyMsg("Sent — check your inbox for the new link."))
+                .catch((e) => {
+                  // 409 = already confirmed: reload status and continue.
+                  if (e instanceof ApiProblem && e.isConflict) void status.refetch();
+                  else setVerifyMsg("We could not send it just now. Please wait a minute and try again.");
+                })
+                .finally(() => setVerifyBusy(false));
+            }}
+          >
+            {verifyBusy ? "Please wait…" : "Send the email again"}
+          </Button>
+          <Button variant="outline" className="w-full" onClick={() => void status.refetch()}>
+            I confirmed it — continue
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (status.data && tenants.length > 0 && ownedTenants.length === 0) {
+    return (
+      <div className="mx-auto w-full max-w-xl text-center">
+        <h1 className="mb-2 text-2xl font-semibold">You are part of {tenants[0]?.name}</h1>
+        <p className="mb-4 text-muted">
+          Only the owner sets up the restaurant. You can go straight to your restaurant home.
+        </p>
+        <Button size="lg" className="w-full" onClick={() => navigate("/app", { replace: true })}>
+          Go to my restaurant home
+        </Button>
+      </div>
+    );
+  }
+  if (bootstrapError) {
+    return (
+      <div className="mx-auto w-full max-w-xl">
+        <ErrorState
+          message={bootstrapError}
+          onRetry={() => {
+            setBootstrapError(null);
+            void queryClient.invalidateQueries();
+          }}
+        />
+      </div>
+    );
+  }
+  if (
+    step === null &&
+    existingBusiness &&
+    store.isError &&
+    !(store.error instanceof ApiProblem && store.error.isNotFound)
+  ) {
+    return (
+      <div className="mx-auto w-full max-w-xl">
+        <ErrorState
+          message="We could not load your shop. Please try again."
+          onRetry={() => void store.refetch()}
+        />
+      </div>
+    );
+  }
 
   if (step === null) return <SkeletonPage />;
 
@@ -229,7 +398,7 @@ export default function OnboardingPage() {
           <h1 className="mb-2 text-2xl font-semibold">Let&apos;s set up your restaurant</h1>
           <p className="mb-4 text-muted">
             We will do it together, one small step at a time. You will need: your shop&apos;s name and a phone number customers can call.
-            Your free trial starts by itself — you do not choose a plan now.
+            You do not choose a plan now.
           </p>
           <Field label="Your business name" htmlFor="obBusiness" helper="The name of your company or family business." error={errors.obBusiness}>
             <Input
@@ -255,18 +424,29 @@ export default function OnboardingPage() {
                 setErrors((p) => ({ ...p, obBusiness: "Please write your business name." }));
                 return;
               }
+              if (businessName.trim().length > 200) {
+                setErrors((p) => ({ ...p, obBusiness: "Your business name can be at most 200 characters." }));
+                return;
+              }
               if (existingBusiness) {
                 setStep(2);
                 return;
               }
               void next(async () => {
                 const res = await onboardingApi.createBusiness(businessName.trim());
-                const accessToken = res.accessToken as string | undefined;
-                if (accessToken) {
-                  setTenantSession({
-                    accessToken,
-                    user: (res.user as never) ?? { id: "", email: "" },
-                  });
+                setTrialStarted(res.subscriptionStarted);
+                if (res.accessToken) {
+                  // The response carries NO user object: keep the signed-in
+                  // user (wiping it blanked Settings and the account
+                  // number) and store the token expiry.
+                  const current = getTenantSession();
+                  if (current) {
+                    setTenantSession({
+                      accessToken: res.accessToken,
+                      accessTokenExpiresAt: res.accessTokenExpiresAt,
+                      user: current.user,
+                    });
+                  }
                   queryClient.clear();
                 }
                 await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
@@ -333,7 +513,7 @@ export default function OnboardingPage() {
             </div>
           </Field>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setStep(1)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(1)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -344,12 +524,15 @@ export default function OnboardingPage() {
                 const wantedSlug = slugify(slug || name);
                 const errs: Record<string, string> = {};
                 if (!name) errs.obStore = "Please write your restaurant's name.";
+                else if (name.length > 160) errs.obStore = "Your restaurant's name can be at most 160 characters.";
                 // The backend refuses to open (activate) a shop with no
                 // business type, so it is required HERE, at its own step —
                 // not discovered later as a mystery failure.
                 if (!businessType) errs.obType = "Please choose the kind of business. Your shop cannot open for orders without it.";
                 if (wantedSlug.length < 3) {
-                  errs.obSlug = "Your menu address needs at least 3 letters or numbers.";
+                  errs.obSlug = "Your menu address needs at least 3 letters or numbers. Add a word, like your city.";
+                } else if (isReservedSlug(wantedSlug)) {
+                  errs.obSlug = "That menu address is kept for the platform. Please add a word, like your city.";
                 }
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
@@ -369,7 +552,7 @@ export default function OnboardingPage() {
                       websiteUrl: existing.websiteUrl ?? null,
                       defaultCurrency: existing.defaultCurrency ?? "PKR",
                       defaultLocale: existing.defaultLocale ?? "en-PK",
-                      isPublic: true,
+                      isPublic: existing.isPublic,
                       businessType: businessType
                         ? enumIndex(BUSINESS_TYPES, businessType)
                         : existing.businessType == null
@@ -392,7 +575,7 @@ export default function OnboardingPage() {
                         websiteUrl: null,
                         defaultCurrency: "PKR",
                         defaultLocale: "en-PK",
-                        isPublic: true,
+                        isPublic: created.isPublic,
                         businessType: enumIndex(BUSINESS_TYPES, businessType),
                       });
                     }
@@ -411,7 +594,7 @@ export default function OnboardingPage() {
         <section>
           <h1 className="mb-2 text-2xl font-semibold">How can customers reach you?</h1>
           <p className="mb-4 text-muted">These numbers are shown to customers on your menu page. They are your shop&apos;s own numbers.</p>
-          <Switch checked={sameAsMine} onChange={setSameAsMine} label="Same as my own mobile number" />
+          <Switch checked={sameAsMine} onChange={onSameAsMine} label="Same as my own mobile number" />
           <Field label="Phone number customers call" htmlFor="obPhone" error={errors.obPhone}>
             <Input
               id="obPhone"
@@ -420,6 +603,7 @@ export default function OnboardingPage() {
               value={phone}
               onChange={(e) => {
                 setPhone(e.target.value);
+                setSameAsMine(e.target.value === (getTenantSession()?.user.mobile ?? ""));
                 clearError("obPhone");
               }}
               placeholder="0300 1234567"
@@ -439,7 +623,7 @@ export default function OnboardingPage() {
             />
           </Field>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setStep(2)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(2)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -466,7 +650,7 @@ export default function OnboardingPage() {
                     websiteUrl: s.websiteUrl ?? null,
                     defaultCurrency: s.defaultCurrency ?? "PKR",
                     defaultLocale: s.defaultLocale ?? "en-PK",
-                    isPublic: true,
+                    isPublic: s.isPublic,
                     businessType: s.businessType == null ? null : enumIndex(BUSINESS_TYPES, enumName(s.businessType, BUSINESS_TYPES)),
                   });
                   await queryClient.invalidateQueries({ queryKey: ["store"] });
@@ -476,7 +660,6 @@ export default function OnboardingPage() {
               {busy ? "Please wait…" : "Continue"}
             </Button>
           </div>
-          <span className="sr-only">{sameAsMine ? "same" : ""}</span>
         </section>
       ) : null}
 
@@ -501,7 +684,7 @@ export default function OnboardingPage() {
             <Field label="Street" htmlFor="obStreet" error={errors.obStreet}><Input id="obStreet" value={street} onChange={(e) => { setStreet(e.target.value); clearError("obStreet"); }} /></Field>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setStep(3)}>Back</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(3)}>Back</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -513,13 +696,38 @@ export default function OnboardingPage() {
                 // field, not by a server error after Continue.
                 const errs: Record<string, string> = {};
                 if (!branchName.trim()) errs.obBranch = "Please write your branch name.";
+                else if (branchName.trim().length > 160)
+                  errs.obBranch = "Your branch name can be at most 160 characters.";
+                else if (!branch) {
+                  // On create the backend derives the branch code from the
+                  // name; a name with almost no letters/digits (or a
+                  // reserved word) is refused there with no field to fix.
+                  const code = slugify(branchName.trim());
+                  if (code.length < 3)
+                    errs.obBranch = "Please use a longer branch name with letters, like Main Branch.";
+                  else if (isReservedSlug(code))
+                    errs.obBranch = "That branch name is kept for the platform. Please add a word, like your city.";
+                }
                 const addressTouched = Boolean(city || district || province || street);
+                const savedAddress = branch?.address;
+                const hadSavedAddress = Boolean(
+                  savedAddress?.city || savedAddress?.district || savedAddress?.province || savedAddress?.street,
+                );
+                if (!addressTouched && hadSavedAddress) {
+                  // The backend cannot clear a saved address (the full set
+                  // is required) — say so instead of silently keeping it.
+                  errs.obCity = "A saved address cannot be removed here. Write the new address, or keep the saved one.";
+                }
                 if (addressTouched) {
                   const need = "Please complete the address, or clear all four boxes.";
                   if (!city.trim()) errs.obCity = need;
+                  else if (city.trim().length > 80) errs.obCity = "City can be at most 80 characters.";
                   if (!district.trim()) errs.obDistrict = need;
+                  else if (district.trim().length > 80) errs.obDistrict = "District can be at most 80 characters.";
                   if (!province.trim()) errs.obProvince = need;
+                  else if (province.trim().length > 80) errs.obProvince = "Province / Region can be at most 80 characters.";
                   if (!street.trim()) errs.obStreet = need;
+                  else if (street.trim().length > 200) errs.obStreet = "Street can be at most 200 characters.";
                 }
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
@@ -580,8 +788,8 @@ export default function OnboardingPage() {
             <Field label="You close at" htmlFor="obClose" error={errors.obClose}><Input id="obClose" type="time" value={closeTime} onChange={(e) => { setCloseTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setStep(4)}>Back</Button>
-            <Button variant="ghost" onClick={() => setStep(6)}>Skip for now</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
+            <Button size="lg" variant="ghost" onClick={() => setStep(6)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -598,9 +806,22 @@ export default function OnboardingPage() {
                 if (Object.keys(errs).length > 0) return;
                 void next(async () => {
                   if (!branch) return;
+                  // Re-entering with the saved times untouched must not
+                  // full-replace per-day hours (set later in branch
+                  // settings) with one interval for all seven days.
+                  const untouched =
+                    savedWeekly !== null &&
+                    prefilledTimes.current !== null &&
+                    openTime === prefilledTimes.current.open &&
+                    closeTime === prefilledTimes.current.close;
                   await storeApi.updateHours(
                     branch.id,
-                    [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [{ opensAt: openTime, closesAt: closeTime }] })),
+                    untouched
+                      ? savedWeekly
+                      : [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+                          day,
+                          intervals: [{ opensAt: openTime, closesAt: closeTime }],
+                        })),
                   );
                 }, 6);
               }}
@@ -609,6 +830,13 @@ export default function OnboardingPage() {
             </Button>
           </div>
           <p className="mt-2 text-sm text-warning">If you skip, customers will see your shop as closed until you set hours.</p>
+          {savedWeekly &&
+          new Set(savedWeekly.map((d) => JSON.stringify(d.intervals))).size > 1 ? (
+            <p className="mt-2 text-sm text-muted">
+              Your saved hours are different on different days. Saving here without changing the times keeps them
+              as they are; changing the times sets the same hours for every day.
+            </p>
+          ) : null}
         </section>
       ) : null}
 
@@ -621,8 +849,8 @@ export default function OnboardingPage() {
           <Switch checked={channels.dineIn} onChange={(v) => setChannels((c) => ({ ...c, dineIn: v }))} label="Dine-in — order at the table" />
           <Switch checked={channels.whatsApp} onChange={(v) => setChannels((c) => ({ ...c, whatsApp: v }))} label="WhatsApp — customers can message you" />
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setStep(5)}>Back</Button>
-            <Button variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
+            <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
+            <Button size="lg" variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -665,12 +893,12 @@ export default function OnboardingPage() {
             if (!skip) {
               const errs: Record<string, string> = {};
               if (!itemName.trim()) errs.obItem = "Please write the item's name.";
-              if (itemPrice.trim() !== "") {
-                const price = Number(itemPrice);
-                if (!Number.isFinite(price) || price < 0) {
-                  errs.obPrice = "Write the price as a number, like 450 — or leave it empty.";
-                }
-              }
+              else if (itemName.trim().length > 160)
+                errs.obItem = "The item's name can be at most 160 characters.";
+              // Price is required: an unpriced item can never publish, so
+              // empty used to dead-end this step with only Skip as escape.
+              const priceError = firstItemPriceError(itemPrice);
+              if (priceError) errs.obPrice = priceError;
               setErrors((p) => ({ ...p, ...errs }));
               if (Object.keys(errs).length > 0) return;
             }
@@ -680,19 +908,26 @@ export default function OnboardingPage() {
                 // already created it (a later call failed) — never add the
                 // same first item twice.
                 let productId = createdItemId;
+                const productBody = {
+                  name: itemName.trim(),
+                  nameUrdu: null,
+                  description: null,
+                  descriptionUrdu: null,
+                  imageUrl: null,
+                  basePrice: Number(itemPrice),
+                  currency: "PKR",
+                  prepNotes: null,
+                };
                 if (!productId) {
-                  const product = await catalogApi.createProduct({
-                    name: itemName.trim(),
-                    nameUrdu: null,
-                    description: null,
-                    descriptionUrdu: null,
-                    imageUrl: null,
-                    basePrice: itemPrice === "" ? null : Number(itemPrice),
-                    currency: "PKR",
-                    prepNotes: null,
-                  });
+                  const product = await catalogApi.createProduct(productBody);
                   productId = product.id;
                   setCreatedItemId(product.id);
+                } else {
+                  // Retry after a later call failed: push the current name
+                  // and price onto the already-created product, otherwise
+                  // fixing the price here changes nothing and publish
+                  // fails forever.
+                  await catalogApi.updateProduct(productId, productBody);
                 }
                 const menu = await catalogApi.getDefaultMenu();
                 const detail = await catalogApi.getMenu(menu.id);
@@ -724,7 +959,13 @@ export default function OnboardingPage() {
         />
       ) : null}
 
-      {step === 8 ? <FinishStep slug={store.data?.slug ?? slug} onGo={() => navigate("/app", { replace: true })} /> : null}
+      {step === 8 ? (
+        <FinishStep
+          slug={store.data?.slug ?? slug}
+          trialStarted={trialStarted}
+          onGo={() => navigate("/app", { replace: true })}
+        />
+      ) : null}
     </div>
   );
 }
@@ -751,7 +992,7 @@ function FirstItemStep({
   return (
     <section>
       <h1 className="mb-2 text-2xl font-semibold">Add your first food item</h1>
-      <p className="mb-4 text-muted">Just one to start — you can add the rest of your menu after. We will put your menu live with this item.</p>
+      <p className="mb-4 text-muted">Just one to start — you can add the rest of your menu after. On the next step we open your shop with this item on the menu.</p>
       <Field label="Item name" htmlFor="obItem" error={errors.obItem}>
         <Input id="obItem" value={itemName} onChange={(e) => onItemName(e.target.value)} placeholder="e.g. Chicken Burger" />
       </Field>
@@ -759,8 +1000,8 @@ function FirstItemStep({
         <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onBack}>Back</Button>
-        <Button variant="ghost" onClick={() => onDone(true)}>Skip for now</Button>
+        <Button size="lg" variant="outline" onClick={onBack}>Back</Button>
+        <Button size="lg" variant="ghost" onClick={() => onDone(true)}>Skip for now</Button>
         <Button size="lg" className="flex-1" disabled={busy} onClick={() => onDone(false)}>
           {busy ? "Please wait…" : "Add and finish"}
         </Button>
@@ -769,20 +1010,128 @@ function FirstItemStep({
   );
 }
 
-function FinishStep({ slug, onGo }: { slug: string; onGo: () => void }) {
+/** Store/branch lifecycle: Draft=0, Active=1, Suspended=2, Closed=3
+ *  (numeric enums; name strings tolerated). */
+function lifecycleState(status: string | number | undefined): "draft" | "active" | "other" {
+  if (status === 0 || status === "Draft") return "draft";
+  if (status === 1 || status === "Active") return "active";
+  return "other";
+}
+
+/** SubscriptionStatus: Pending=0, Trialing=1, Active=2, PastDue=3,
+ *  Suspended=4, Expired=5, Cancelled=6. */
+function subscriptionState(status: string | number | undefined): "trial" | "active" | "other" {
+  if (status === 1 || status === "Trialing") return "trial";
+  if (status === 2 || status === "Active") return "active";
+  return "other";
+}
+
+function FinishStep({
+  slug,
+  trialStarted,
+  onGo,
+}: {
+  slug: string;
+  trialStarted: boolean | null;
+  onGo: () => void;
+}) {
+  const queryClient = useQueryClient();
   const sub = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionApi.current });
+  const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
+  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const openAttempted = useRef(false);
+
+  const branch = branches.data?.items[0];
+  const storeState = store.data ? lifecycleState(store.data.status) : null;
+  const branchState = branch ? lifecycleState(branch.status) : null;
+  const isOpen = storeState === "active" && branchState === "active" && store.data?.isPublic === true;
+  const needsOpening = storeState === "draft" || branchState === "draft";
+
+  // The wizard creates the store and branch as Draft; customers cannot
+  // reach a Draft shop. Open both here (reading status first, so an
+  // already-open shop is left alone) and only then call it ready. This
+  // also covers resuming straight to this step with a Draft shop.
+  const openShop = async () => {
+    setOpening(true);
+    setOpenError(null);
+    try {
+      const freshStore = await storeApi.getStore();
+      if (lifecycleState(freshStore.status) === "draft") {
+        await storeApi.lifecycle("activate");
+      }
+      const freshBranches = await storeApi.listBranches();
+      const first = freshBranches.items[0];
+      if (first && lifecycleState(first.status) === "draft") {
+        await storeApi.branchLifecycle(first.id, "activate");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["store"] });
+    } catch (e) {
+      setOpenError(problemMessage(e));
+    } finally {
+      setOpening(false);
+    }
+  };
+  useEffect(() => {
+    if (!needsOpening || openAttempted.current) return;
+    openAttempted.current = true;
+    void openShop();
+    // openShop reads fresh server state; run once when Draft is first seen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsOpening]);
+
   const s = sub.data;
+  const subState = s ? subscriptionState(s.status) : null;
   return (
     <section className="text-center">
       <PartyPopper className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
-      <h1 className="mb-2 text-2xl font-semibold">Your restaurant is ready!</h1>
-      <p className="mb-4 text-muted">Customers can find you at your online menu address:</p>
-      <p className="mb-4">
-        <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="text-lg font-bold text-brand">
-          /s/{slug}
-        </a>
-      </p>
-      {s ? (
+      {isOpen ? (
+        <>
+          <h1 className="mb-2 text-2xl font-semibold">Your restaurant is ready!</h1>
+          <p className="mb-4 text-muted">Your shop is open. Customers can find you at your online menu address:</p>
+          <p className="mb-4">
+            <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-lg font-bold text-brand">
+              /s/{slug}
+            </a>
+          </p>
+        </>
+      ) : opening || (needsOpening && !openError) ? (
+        <>
+          <h1 className="mb-2 text-2xl font-semibold">Opening your shop…</h1>
+          <p className="mb-4 text-muted">One moment — we are opening your shop so customers can order.</p>
+        </>
+      ) : (
+        <>
+          <h1 className="mb-2 text-2xl font-semibold">Your shop is set up, but not open yet</h1>
+          <p className="mb-4 text-muted">
+            Customers cannot order yet. Your online menu address will be{" "}
+            <span className="break-all font-semibold">/s/{slug}</span> once your shop is open and public.
+          </p>
+          {openError ? (
+            <div className="mb-4 text-start">
+              <ErrorState message={openError} />
+            </div>
+          ) : null}
+          {needsOpening ? (
+            <Button
+              size="lg"
+              className="mb-4 w-full"
+              disabled={opening}
+              onClick={() => {
+                openAttempted.current = true;
+                void openShop();
+              }}
+            >
+              {opening ? "Please wait…" : "Open my shop now"}
+            </Button>
+          ) : null}
+          <p className="mb-4 text-sm text-muted">
+            You can also open it later from My shop (Start shop) and Branches (Open branch).
+          </p>
+        </>
+      )}
+      {s && subState === "trial" ? (
         <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your free trial is on
@@ -790,19 +1139,38 @@ function FinishStep({ slug, onGo }: { slug: string; onGo: () => void }) {
           <p className="mt-1 text-sm text-muted">
             Plan: {s.planName}
             {s.trialEndsAtUtc ? ` · trial ends ${new Date(s.trialEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
-            {s.currentPeriodEndsAtUtc ? ` · paid until ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
           </p>
           <p className="mt-1 text-sm text-muted">
             When the trial ends, your shop pauses until you choose a plan. See plans any time under “Plan &amp; bills”.
           </p>
         </div>
-      ) : (
-        <SuccessNote>Your free trial has started. You can see your plan any time under “Plan &amp; bills”.</SuccessNote>
+      ) : s && subState === "active" ? (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            Plan: {s.planName}
+            {s.currentPeriodEndsAtUtc ? ` · paid until ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
+          </p>
+        </div>
+      ) : sub.isLoading ? null : (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
+          <p className="font-semibold">No plan yet</p>
+          <p className="mt-1 text-sm text-muted">
+            {trialStarted === false
+              ? "Your free trial could not be started automatically. "
+              : ""}
+            Choose a plan under “Plan &amp; bills” so your shop can keep taking orders.
+          </p>
+        </div>
       )}
       <div className="mt-4 flex flex-col gap-2">
-        <a href={`/s/${slug}`} target="_blank" rel="noreferrer">
-          <Button variant="outline" className="w-full">See my shop as customers see it</Button>
-        </a>
+        {isOpen ? (
+          <a href={`/s/${slug}`} target="_blank" rel="noreferrer">
+            <Button variant="outline" className="w-full">See my shop as customers see it</Button>
+          </a>
+        ) : null}
         <Button size="lg" className="w-full" onClick={onGo}>
           Go to my restaurant home
         </Button>

@@ -8,12 +8,20 @@ import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { PERMISSIONS } from "@/lib/permissions";
 import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
-import { teamApi, type RoleDto } from "./api";
-import { normalizeAccountNumber, personLabel, roleIdsFromResponse, toggleRoleId } from "./model";
+import { teamApi, type AuditEntryDto, type RoleDto } from "./api";
+import {
+  auditActionLabel,
+  canAssignRole,
+  isOwnerRole,
+  normalizeAccountNumber,
+  personLabel,
+  roleIdsFromResponse,
+  toggleRoleId,
+} from "./model";
 
 export default function TeamPage() {
   const tenant = useCurrentTenant();
-  const { can } = usePermissions();
+  const { access, can } = usePermissions();
   const queryClient = useQueryClient();
   const tenantId = tenant?.tenantId ?? "";
   const members = useQuery({
@@ -44,6 +52,12 @@ export default function TeamPage() {
     })),
   });
   const roleName = (id: string) => (roles.data ?? []).find((r) => r.id === id)?.name;
+  // T-5: assigning replaces a person's jobs wholesale, so it is only offered
+  // when the caller can also READ the role list and current assignments —
+  // otherwise the dialog would open empty and Save would strip every job.
+  const canAssign =
+    can("access.assignments.manage") && can("access.roles.read") && can("access.assignments.read");
+  const ownerCount = memberList.filter((m) => m.isOwner).length;
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "members"] });
@@ -73,6 +87,11 @@ export default function TeamPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
+      {!can("tenants.members.read") && !can("access.roles.read") ? (
+        <EmptyState title="You cannot see the team" body="Your job does not include looking at team members or jobs. Ask the owner if you need this." />
+      ) : null}
+
+      {can("tenants.members.read") ? (
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Team members">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
@@ -99,7 +118,10 @@ export default function TeamPage() {
         <ul className="divide-y divide-line">
           {memberList.map((m, i) => {
             const isMe = !!me && me.id === m.userId;
-            const jobIds = can("access.assignments.read") ? roleIdsFromResponse(memberRoles[i]?.data) : null;
+            // T-9: only claim "no job" when the assignments read actually
+            // succeeded — a loading/errored query means unknown, not none.
+            const jobsKnown = can("access.assignments.read") && memberRoles[i]?.isSuccess;
+            const jobIds = jobsKnown ? roleIdsFromResponse(memberRoles[i]?.data) : null;
             return (
               <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span>
@@ -127,12 +149,14 @@ export default function TeamPage() {
                   ) : null}
                 </span>
                 <span className="flex flex-wrap gap-2">
-                  {can("access.assignments.manage") ? (
+                  {canAssign ? (
                     <Button size="sm" variant="outline" onClick={() => setAssignFor(m.userId)}>
                       Give a job (role)
                     </Button>
                   ) : null}
-                  {can("tenants.members.manage") && !isMe ? (
+                  {/* T-6: ownership changes additionally require the CALLER to
+                      be an owner server-side; the last owner cannot lose it. */}
+                  {can("tenants.members.manage") && access?.isOwner && !isMe && !(m.isOwner && ownerCount <= 1) ? (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -153,7 +177,9 @@ export default function TeamPage() {
         </ul>
         {members.data && members.data.items.length === 0 ? <EmptyState title="Only you so far" body="Add your team so they can help with orders." /> : null}
       </section>
+      ) : null}
 
+      {can("access.roles.read") ? (
       <section className="rounded-xl border border-line bg-surface p-5" aria-label="Roles">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
@@ -162,13 +188,17 @@ export default function TeamPage() {
           {can("access.roles.manage") ? (
             <Button
               size="sm"
-              onClick={() => setEditingRole({ id: "", name: "", description: "", permissions: [], memberCount: 0 })}
+              onClick={() =>
+                setEditingRole({ id: "", name: "", description: "", permissions: [], memberCount: 0, concurrencyStamp: "" })
+              }
             >
               <Plus className="h-4 w-4" aria-hidden /> New job
             </Button>
           ) : null}
         </div>
         <p className="mb-3 text-sm text-muted">A job says what a person may do — for example a Waiter can take orders at tables but cannot see bills. Your account starts with ready-made jobs: Owner, Manager, Cashier, Waiter and Kitchen.</p>
+        {roles.isLoading ? <p className="text-sm text-muted">Loading jobs…</p> : null}
+        {roles.isError ? <ErrorState message={problemMessage(roles.error)} onRetry={() => void roles.refetch()} /> : null}
         <ul className="space-y-2">
           {(roles.data ?? []).map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
@@ -178,19 +208,30 @@ export default function TeamPage() {
                 {r.description ? <span className="block text-sm text-muted">{r.description}</span> : null}
               </span>
               {can("access.roles.manage") ? (
-                <span className="flex gap-2">
+                <span className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setEditingRole(r)}>
                     Change
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setDeleteRole(r)}>
-                    Delete
-                  </Button>
+                  {/* T-2: the Owner job can never be deleted, and a job people
+                      still hold is refused (409) — say what to do instead. */}
+                  {isOwnerRole(r) ? (
+                    <span className="text-sm text-muted">The Owner job cannot be deleted.</span>
+                  ) : r.memberCount > 0 ? (
+                    <span className="text-sm text-muted">
+                      Remove this job from {r.memberCount} {r.memberCount === 1 ? "person" : "people"} first to delete it.
+                    </span>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => setDeleteRole(r)}>
+                      Delete
+                    </Button>
+                  )}
                 </span>
               ) : null}
             </li>
           ))}
         </ul>
       </section>
+      ) : null}
 
       {(can("access.audit.read") || can("tenants.audit.read")) && tenantId ? (
         <ActivitySection tenantId={tenantId} showAccess={can("access.audit.read")} showTenant={can("tenants.audit.read")} />
@@ -233,12 +274,18 @@ export default function TeamPage() {
               setAddError("This person is already on your team.");
               return;
             }
-            void run(async () => {
-              await teamApi.addMember(tenantId, userId, false);
-              setAddOpen(false);
-              setNewUserId("");
-              if (can("access.assignments.manage")) setAssignFor(userId);
-            }, "Person added. Now give them a job (role) so they can work.");
+            void run(
+              async () => {
+                await teamApi.addMember(tenantId, userId, false);
+                setAddOpen(false);
+                setNewUserId("");
+                if (canAssign) setAssignFor(userId);
+              },
+              // T-9: only promise the give-a-job step when it can open.
+              canAssign
+                ? "Person added. Now give them a job (role) so they can work."
+                : "Person added. Someone who can manage jobs needs to give them a job before they can work.",
+            );
           }}
         >
           Add person
@@ -262,6 +309,9 @@ export default function TeamPage() {
         <AssignRoles
           userId={assignFor}
           roles={roles.data ?? []}
+          rolesLoaded={roles.isSuccess}
+          rolesError={roles.isError ? problemMessage(roles.error) : null}
+          myPermissions={access?.permissions ?? []}
           onClose={() => setAssignFor(null)}
           onSaved={() => {
             setAssignFor(null);
@@ -308,11 +358,7 @@ export default function TeamPage() {
       <ConfirmDialog
         open={deleteRole !== null}
         title={`Delete the job "${deleteRole?.name ?? ""}"?`}
-        body={
-          deleteRole && deleteRole.memberCount > 0
-            ? `${deleteRole.memberCount} people have this job. Deleting it takes those permissions away from them.`
-            : "Nobody has this job. Deleting it cannot be undone."
-        }
+        body="Nobody has this job. Deleting it cannot be undone."
         confirmLabel="Delete job"
         destructive
         onClose={() => setDeleteRole(null)}
@@ -327,8 +373,8 @@ export default function TeamPage() {
 }
 
 /** "Who changed what" — the tenant-visible audit trails (GET /access/audit and
- *  GET /tenants/{id}/audit). Entry shapes are rendered defensively: the plain
- *  fields (what happened, when, who) are picked when present. */
+ *  GET /tenants/{id}/audit). Both DTOs carry { action, actorUserId, details,
+ *  occurredAt } (T-7). */
 function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: string; showAccess: boolean; showTenant: boolean }) {
   const access = useQuery({
     queryKey: ["access", "audit"],
@@ -340,22 +386,15 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
     queryFn: () => teamApi.tenantAudit(tenantId),
     enabled: showTenant,
   });
-  const pick = (e: Record<string, unknown>, keys: string[]): string => {
-    for (const k of keys) {
-      const v = e[k];
-      if (typeof v === "string" && v) return v;
-      if (typeof v === "number") return String(v);
-    }
-    return "";
-  };
-  const rows: { id: string; what: string; when: string; who: string; source: string }[] = [];
-  const push = (items: unknown, source: string) => {
-    for (const raw of (items as Record<string, unknown>[] | undefined) ?? []) {
+  const rows: { id: string; what: string; when: string; who: string; details: string; source: string }[] = [];
+  const push = (items: AuditEntryDto[] | undefined, source: string) => {
+    for (const e of items ?? []) {
       rows.push({
-        id: `${source}-${pick(raw, ["id"]) || rows.length}`,
-        what: pick(raw, ["action", "eventType", "type", "description", "summary"]) || "Change",
-        when: pick(raw, ["occurredAtUtc", "createdAt", "timestampUtc", "atUtc"]),
-        who: pick(raw, ["actorUserId", "userId", "actor", "performedBy"]),
+        id: `${source}-${e.id}`,
+        what: auditActionLabel(e.action),
+        when: e.occurredAt ?? "",
+        who: e.actorUserId ? personLabel(e.actorUserId) : "",
+        details: e.details ?? "",
         source,
       });
     }
@@ -363,11 +402,21 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
   push(access.data?.items, "Team & jobs");
   push(tenant.data?.items, "Business");
   rows.sort((a, b) => (a.when < b.when ? 1 : -1));
+  const loadFailed = (showAccess && access.isError) || (showTenant && tenant.isError);
   return (
     <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Recent activity">
       <h2 className="mb-2 text-lg font-semibold">Recent activity</h2>
       <p className="mb-3 text-sm text-muted">The latest changes to your team, jobs and business — so you can always see who changed what.</p>
-      {rows.length === 0 ? (
+      {loadFailed ? (
+        <ErrorState
+          message="Some activity could not load."
+          onRetry={() => {
+            if (showAccess) void access.refetch();
+            if (showTenant) void tenant.refetch();
+          }}
+        />
+      ) : null}
+      {rows.length === 0 && !loadFailed ? (
         <p className="text-sm text-muted">Nothing to show yet.</p>
       ) : (
         <ul className="divide-y divide-line">
@@ -379,6 +428,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
                 {r.when ? ` · ${new Date(r.when).toLocaleString("en-PK")}` : ""}
                 {r.who ? ` · by ${r.who}` : ""}
               </span>
+              {r.details ? <span className="block text-muted">{r.details}</span> : null}
             </li>
           ))}
         </ul>
@@ -402,7 +452,11 @@ function RoleEditor({
   const [name, setName] = useState(role.name);
   const [description, setDescription] = useState(role.description ?? "");
   const [perms, setPerms] = useState<string[]>(role.permissions);
+  const [busy, setBusy] = useState(false);
   const isNew = !role.id;
+  // T-2: the Owner job cannot be renamed or re-permissioned; only its
+  // description may change.
+  const isOwner = !isNew && isOwnerRole(role);
 
   const allPerms = useMemo(() => {
     const fromApi = (catalogue.data ?? []).map((p) => p.name);
@@ -426,52 +480,94 @@ function RoleEditor({
 
   const save = async () => {
     onError(null);
+    setBusy(true);
     try {
       if (isNew) {
-        const created = await teamApi.createRole({ name: name.trim(), description: description || null });
-        await teamApi.setRolePermissions(created.id, perms);
+        // T-1: one call — create carries the permissions.
+        await teamApi.createRole({
+          name: name.trim(),
+          description: description.trim() || null,
+          permissions: perms,
+        });
         onSaved("Job created.");
+      } else if (isOwner) {
+        await teamApi.updateRole(role.id, {
+          name: role.name,
+          description: description.trim(),
+          concurrencyStamp: role.concurrencyStamp,
+        });
+        onSaved("Job updated.");
       } else {
-        await teamApi.updateRole(role.id, { name: name.trim(), description: description || null, concurrencyStamp: role.concurrencyStamp });
-        await teamApi.setRolePermissions(role.id, perms);
+        // T-1: a changing update rotates the stamp — thread the FRESH stamp
+        // from the update response into set-permissions. T-8: empty string
+        // clears the description (null would mean "unchanged").
+        const updated = await teamApi.updateRole(role.id, {
+          name: name.trim(),
+          description: description.trim(),
+          concurrencyStamp: role.concurrencyStamp,
+        });
+        await teamApi.setRolePermissions(role.id, perms, updated.concurrencyStamp);
         onSaved("Job updated.");
       }
     } catch (e) {
+      // Keep the dialog (and the ticked permissions) on failure.
       onError(problemMessage(e));
-      onClose();
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
     <Dialog open onClose={onClose} title={isNew ? "New job (role)" : `Change job: ${role.name}`} wide>
-      <Field label="Job name" htmlFor="roleName">
-        <Input id="roleName" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Senior waiter" />
+      <Field
+        label="Job name"
+        htmlFor="roleName"
+        helper={isOwner ? "The Owner job cannot be renamed." : undefined}
+      >
+        <Input
+          id="roleName"
+          value={name}
+          maxLength={100}
+          disabled={isOwner}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Senior waiter"
+        />
       </Field>
       <Field label="What is this job?" htmlFor="roleDesc" optional>
-        <Input id="roleDesc" value={description} onChange={(e) => setDescription(e.target.value)} />
+        <Input id="roleDesc" value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <p className="mb-2 font-semibold">What may this person do?</p>
-      <div className="max-h-[40vh] space-y-4 overflow-auto pe-1">
-        {groups.map(([group, names]) => (
-          <fieldset key={group}>
-            <legend className="mb-1 text-sm font-semibold text-muted">{group}</legend>
-            {names.map((p) => (
-              <label key={p} className="flex min-h-touch items-center gap-2">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5"
-                  checked={perms.includes(p)}
-                  onChange={(e) => setPerms((s) => (e.target.checked ? [...s, p] : s.filter((x) => x !== p)))}
-                />
-                <span>
-                  {labelFor(p)} <span className="text-xs text-muted">({p})</span>
-                </span>
-              </label>
+      {isOwner ? (
+        <p className="text-sm text-muted">
+          The Owner job always has every permission and cannot be changed. You can change its
+          description above. To give or take owner powers, use Make owner / Remove owner on the
+          person.
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 font-semibold">What may this person do?</p>
+          <div className="max-h-[40vh] space-y-4 overflow-auto pe-1">
+            {groups.map(([group, names]) => (
+              <fieldset key={group}>
+                <legend className="mb-1 text-sm font-semibold text-muted">{group}</legend>
+                {names.map((p) => (
+                  <label key={p} className="flex min-h-touch items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5"
+                      checked={perms.includes(p)}
+                      onChange={(e) => setPerms((s) => (e.target.checked ? [...s, p] : s.filter((x) => x !== p)))}
+                    />
+                    <span>
+                      {labelFor(p)} <span className="text-xs text-muted">({p})</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
             ))}
-          </fieldset>
-        ))}
-      </div>
-      <Button className="mt-4 w-full" disabled={!name.trim()} onClick={() => void save()}>
+          </div>
+        </>
+      )}
+      <Button className="mt-4 w-full" disabled={!name.trim() || busy} onClick={() => void save()}>
         Save job
       </Button>
     </Dialog>
@@ -481,51 +577,86 @@ function RoleEditor({
 function AssignRoles({
   userId,
   roles,
+  rolesLoaded,
+  rolesError,
+  myPermissions,
   onClose,
   onSaved,
   onError,
 }: {
   userId: string;
   roles: RoleDto[];
+  rolesLoaded: boolean;
+  rolesError: string | null;
+  myPermissions: string[];
   onClose: () => void;
   onSaved: () => void;
   onError: (msg: string | null) => void;
 }) {
   const current = useQuery({ queryKey: ["access", "user-roles", userId], queryFn: () => teamApi.userRoles(userId) });
   const [selected, setSelected] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
   const initial = useMemo(() => roleIdsFromResponse(current.data), [current.data]);
   const value = selected ?? initial;
+  // T-4: the Owner job is never assigned here — ownership (flag + role) moves
+  // only via Make/Remove owner. An existing Owner assignment stays in `value`
+  // untouched so saving other jobs cannot strip it.
+  const assignable = roles.filter((r) => !isOwnerRole(r));
+  const hasOwnerJob = roles.some((r) => isOwnerRole(r) && value.includes(r.id));
+  const someLocked = assignable.some((r) => !canAssignRole(r.permissions, myPermissions));
+  // T-5: Save only once BOTH the role list and current assignments loaded —
+  // saving from an unloaded dialog would replace jobs with an empty set.
+  const ready = rolesLoaded && current.isSuccess;
   return (
     <Dialog open onClose={onClose} title="Give jobs to this person">
       <p className="mb-3 text-sm text-muted">
         {personLabel(userId)} · <bdi className="font-mono text-xs">{userId}</bdi>
         <span className="block">Tick every job this person should have. Jobs work for the whole shop.</span>
+        {hasOwnerJob ? (
+          <span className="block">This person is an owner. Owner powers are changed with Make owner / Remove owner, not here.</span>
+        ) : null}
+        {someLocked ? (
+          <span className="block">You can only give jobs you could do yourself — jobs with more permissions than yours are locked.</span>
+        ) : null}
       </p>
-      {roles.map((r) => (
-        <label key={r.id} className="flex min-h-touch items-center gap-2">
-          <input
-            type="checkbox"
-            className="h-5 w-5"
-            checked={value.includes(r.id)}
-            onChange={(e) => setSelected(toggleRoleId(value, r.id, e.target.checked))}
-          />
-          <span>
-            {r.name}
-            {r.description ? <span className="block text-sm text-muted">{r.description}</span> : null}
-          </span>
-        </label>
-      ))}
+      {rolesError ? <ErrorState message={rolesError} /> : null}
+      {(current.isLoading || !rolesLoaded) && !rolesError ? <p className="text-sm text-muted">Loading their jobs…</p> : null}
+      {current.isError ? (
+        <ErrorState message={problemMessage(current.error)} onRetry={() => void current.refetch()} />
+      ) : null}
+      {assignable.map((r) => {
+        const locked = !canAssignRole(r.permissions, myPermissions);
+        return (
+          <label key={r.id} className="flex min-h-touch items-center gap-2">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              disabled={locked || !ready}
+              checked={value.includes(r.id)}
+              onChange={(e) => setSelected(toggleRoleId(value, r.id, e.target.checked))}
+            />
+            <span>
+              {r.name}
+              {locked ? <span className="text-sm text-muted"> (more permissions than you have)</span> : null}
+              {r.description ? <span className="block text-sm text-muted">{r.description}</span> : null}
+            </span>
+          </label>
+        );
+      })}
       <Button
         className="mt-4 w-full"
-        onClick={() =>
+        disabled={!ready || busy}
+        onClick={() => {
+          setBusy(true);
           void teamApi
             .setUserRoles(userId, value)
             .then(onSaved)
             .catch((e: unknown) => {
+              // Keep the dialog open so the ticks are not lost.
               onError(problemMessage(e));
-              onClose();
             })
-        }
+            .finally(() => setBusy(false));
+        }}
       >
         Save jobs
       </Button>

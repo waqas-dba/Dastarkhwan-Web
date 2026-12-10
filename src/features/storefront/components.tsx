@@ -504,6 +504,7 @@ export function CartDrawer({
   onRemove,
   onCheckout,
   checkoutLabel,
+  totalNote,
 }: {
   open: boolean;
   onClose: () => void;
@@ -514,6 +515,8 @@ export function CartDrawer({
   onRemove: (key: string) => void;
   onCheckout: () => void;
   checkoutLabel: string;
+  /** e.g. table flow: tax/service are added on the bill (S-9). */
+  totalNote?: string;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   return (
@@ -535,7 +538,7 @@ export function CartDrawer({
             <span className="text-lg font-bold text-ink">{pkr(total)}</span>
           </div>
           <p className="text-sm text-muted">
-            The shop checks the prices and confirms your final total.
+            {totalNote ?? "The shop checks the prices and confirms your final total."}
           </p>
           {checkoutBlockedReason ? (
             <p role="alert" className="text-sm font-medium text-danger">

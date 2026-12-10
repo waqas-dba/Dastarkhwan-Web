@@ -16,9 +16,8 @@ import {
   setRolePermissions,
   setUserRoles,
   updateRole,
-  type Dict,
 } from "./api";
-import { Card, Feedback, KeyValueGrid, TableShell, errText, pick, str, tdCls, thCls } from "./shared";
+import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 function groupOf(permission: string): string {
   const head = permission.split(".").slice(0, 2).join(".");
@@ -63,9 +62,14 @@ export default function MembersPage() {
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const updateMut = useMutation({
-    mutationFn: () => updateRole(editId, { name: editName, description: editDesc || undefined }),
+    // P-4: the loaded role's concurrencyStamp is required by the backend.
+    mutationFn: () => {
+      const role = (roles.data?.items ?? []).find((r) => r.id === editId);
+      if (!role?.concurrencyStamp) throw new Error("This role changed — reload and try again.");
+      return updateRole(editId, { name: editName, description: editDesc || undefined, concurrencyStamp: role.concurrencyStamp });
+    },
     onSuccess: () => done("Role updated."),
-    onError: failed,
+    onError: (e) => { failed(e); void qc.invalidateQueries({ queryKey: ["platform", "access", "roles"] }); },
   });
   const deleteMut = useMutation({
     mutationFn: (id: string) => deleteRole(id),
@@ -79,7 +83,7 @@ export default function MembersPage() {
   const permRole = (roles.data?.items ?? []).find((r) => r.id === permRoleId);
   function openEditor(roleId: string) {
     const role = (roles.data?.items ?? []).find((r) => r.id === roleId);
-    const current = (pick(role ?? {}, "permissions", "permissionNames") as unknown[] | undefined) ?? [];
+    const current = role?.permissions ?? [];
     setChecked(new Set(current.map(String)));
     setPermRoleId(roleId);
   }
@@ -92,14 +96,17 @@ export default function MembersPage() {
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [permissions.data]);
   const savePermsMut = useMutation({
-    mutationFn: () => setRolePermissions(permRoleId, [...checked]),
+    mutationFn: () => {
+      if (!permRole?.concurrencyStamp) throw new Error("This role changed — reload and try again.");
+      return setRolePermissions(permRoleId, [...checked], permRole.concurrencyStamp);
+    },
     onSuccess: () => done("Role permissions saved."),
-    onError: failed,
+    onError: (e) => { failed(e); void qc.invalidateQueries({ queryKey: ["platform", "access", "roles"] }); },
   });
 
   // --- Members ------------------------------------------------------------------
   const [memberUserId, setMemberUserId] = useState("");
-  const [memberInfo, setMemberInfo] = useState<Dict | null>(null);
+  const [memberInfo, setMemberInfo] = useState<{ userId: string; isMember: boolean } | null>(null);
   const addMemberMut = useMutation({
     mutationFn: () => addMember(memberUserId.trim()),
     onSuccess: () => done("Platform member added."),
@@ -157,12 +164,12 @@ export default function MembersPage() {
             </thead>
             <tbody>
               {(roles.data?.items ?? []).map((r) => {
-                const perms = (pick(r, "permissions", "permissionNames") as unknown[] | undefined) ?? [];
+                const perms = r.permissions ?? [];
                 return (
                   <tr key={r.id} className="border-b border-line/60 last:border-0">
-                    <td className={`${tdCls} font-medium`}>{str(pick(r, "name"))}</td>
-                    <td className={tdCls}>{str(pick(r, "description"))}</td>
-                    <td className={tdCls}>{perms.length}</td>
+                    <td className={`${tdCls} font-medium`}>{r.name}</td>
+                    <td className={tdCls}>{r.description ?? "—"}</td>
+                    <td className={tdCls}>{perms.length}{r.memberCount != null ? <span className="block text-xs text-muted">{r.memberCount} member(s)</span> : null}</td>
                     <td className={tdCls}>
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => openEditor(r.id)}>
@@ -173,8 +180,8 @@ export default function MembersPage() {
                           variant="ghost"
                           onClick={() => {
                             setEditId(r.id);
-                            setEditName(str(pick(r, "name")) === "—" ? "" : str(pick(r, "name")));
-                            setEditDesc(str(pick(r, "description")) === "—" ? "" : str(pick(r, "description")));
+                            setEditName(r.name);
+                            setEditDesc(r.description ?? "");
                           }}
                         >
                           Rename
@@ -185,7 +192,7 @@ export default function MembersPage() {
                           onClick={() =>
                             setConfirm({
                               title: "Delete this role?",
-                              body: `The role "${str(pick(r, "name"))}" will be deleted. People who had it lose those permissions.`,
+                              body: `The role "${r.name}" will be deleted. People who had it lose those permissions.`,
                               label: "Delete role",
                               destructive: true,
                               run: () => deleteMut.mutate(r.id),
@@ -249,7 +256,7 @@ export default function MembersPage() {
 
       {permRole ? (
         <Card
-          title={`Permissions: ${str(pick(permRole, "name"))}`}
+          title={`Permissions: ${permRole.name}`}
           action={
             <Button size="sm" disabled={savePermsMut.isPending} onClick={() => savePermsMut.mutate()}>
               Save permissions
@@ -320,9 +327,11 @@ export default function MembersPage() {
           </Button>
         </div>
         {memberInfo ? (
-          <div className="mt-3">
-            <KeyValueGrid data={memberInfo} />
-          </div>
+          <p className="mt-3 text-sm text-ink" role="status">
+            {memberInfo.isMember
+              ? "This user is a platform member."
+              : "This user is not a platform member."}
+          </p>
         ) : null}
       </Card>
 
@@ -351,7 +360,7 @@ export default function MembersPage() {
                   })
                 }
               />
-              {str(pick(r, "name"))}
+              {r.name}
             </label>
           ))}
         </div>

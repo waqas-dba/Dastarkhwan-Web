@@ -15,7 +15,15 @@ import {
   resetPassword,
   verifyEmail,
 } from "./api";
-import { emailSchema, loginSchema, registerSchema, resetSchema, type LoginInput, type RegisterInput } from "./schemas";
+import {
+  emailSchema,
+  loginSchema,
+  PASSWORD_HELPER,
+  registerSchema,
+  resetSchema,
+  type LoginInput,
+  type RegisterInput,
+} from "./schemas";
 
 /** forwardRef is load-bearing: react-hook-form's register() hands the field
  *  a ref, and without forwarding it the form never sees the typed value —
@@ -100,6 +108,68 @@ function ErrorSummary({
   );
 }
 
+/** "Send the confirmation email again" — the anonymous resend endpoint
+ *  takes an EMAIL address and answers silently either way, so this form
+ *  always asks for (or is handed) an email, never a mobile number, and
+ *  always tells the user what happened. Used wherever a confirmation link
+ *  may be missing: after registering, on a failed verify link, and on the
+ *  login banner when the person signed in with their mobile. */
+function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
+  const [email, setEmail] = useState(initialEmail);
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "bad-email" | "failed">("idle");
+  const send = async () => {
+    const parsed = emailSchema.safeParse({ email });
+    if (!parsed.success) {
+      setState("bad-email");
+      return;
+    }
+    setState("sending");
+    try {
+      await resendVerification(parsed.data.email);
+      setState("sent");
+    } catch {
+      setState("failed");
+    }
+  };
+  if (state === "sent") {
+    return (
+      <p role="status" className="text-sm font-medium text-success">
+        Sent — check your inbox for the new link. It can take a minute to arrive.
+      </p>
+    );
+  }
+  return (
+    <div>
+      <Field
+        label="Email address"
+        htmlFor="resendEmail"
+        error={state === "bad-email" ? "That email does not look right" : undefined}
+      >
+        <Input
+          id="resendEmail"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setState("idle");
+          }}
+        />
+      </Field>
+      <Button variant="outline" className="w-full" disabled={state === "sending"} onClick={() => void send()}>
+        {state === "sending" ? "Please wait…" : "Send the email again"}
+      </Button>
+      {state === "failed" ? (
+        <p role="alert" className="mt-2 text-sm font-medium text-danger">
+          We could not send it just now. Please wait a moment and try again.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function RegisterPage() {
   const navigate = useNavigate();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -107,6 +177,7 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
+    getValues,
     formState: { errors, isSubmitting, submitCount },
   } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
 
@@ -126,9 +197,13 @@ export function RegisterPage() {
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
         <h1 className="mb-2 text-2xl font-semibold">Please check your email</h1>
         <p className="mb-6 text-muted">We sent you an email with a link. Tap the link to confirm your email, then sign in.</p>
-        <Button className="w-full" onClick={() => navigate("/login")}>
+        <Button className="mb-6 w-full" onClick={() => navigate("/login")}>
           {"Sign in"}
         </Button>
+        <div className="text-start">
+          <p className="mb-2 text-sm text-muted">No email arrived? Check your spam folder, or send it again:</p>
+          <ResendVerification initialEmail={getValues("email") ?? ""} />
+        </div>
       </div>
     );
   }
@@ -154,7 +229,7 @@ export function RegisterPage() {
         >
           <Input id="mobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" {...register("mobile")} />
         </Field>
-        <Field label="Password" htmlFor="password" helper="At least 8 characters." error={errors.password?.message}>
+        <Field label="Password" htmlFor="password" helper={PASSWORD_HELPER} error={errors.password?.message}>
           <PasswordInput label="Password" id="password" autoComplete="new-password" {...register("password")} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
@@ -190,7 +265,6 @@ export function LoginPage() {
   const {
     register,
     handleSubmit,
-    getValues,
     formState: { errors, isSubmitting, submitCount },
   } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
 
@@ -206,6 +280,16 @@ export function LoginPage() {
     } catch (e) {
       if (e instanceof ApiProblem && e.code.includes("email_not_confirmed")) {
         setNeedsVerification(values.identifier);
+      } else if (e instanceof ApiProblem && e.code.includes("captcha")) {
+        // The server is asking for a captcha this page cannot show yet —
+        // say so truthfully instead of blaming the password forever.
+        setServerError(
+          "Sign-in needs an extra security check that is not available here yet. Please contact support for help signing in.",
+        );
+      } else if (e instanceof ApiProblem && e.isRateLimited) {
+        setServerError("Too many tries. Please wait a few minutes and try again.");
+      } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {
+        setServerError(e.detail);
       } else {
         // Anti-enumeration: ONE generic message for every credential failure.
         setServerError("Email/mobile or password is not correct. Please check and try again.");
@@ -222,18 +306,26 @@ export function LoginPage() {
           <SuccessNote>Your session ended. Please sign in again.</SuccessNote>
         </div>
       ) : null}
+      {params.get("changed") ? (
+        <div className="mb-4">
+          <SuccessNote>Password changed. Please sign in again with your new password.</SuccessNote>
+        </div>
+      ) : null}
+      {params.get("deleted") ? (
+        <div className="mb-4">
+          <SuccessNote>
+            Your account has been closed and you have been signed out. If this was a mistake, please contact support.
+          </SuccessNote>
+        </div>
+      ) : null}
       <FormError message={serverError} />
       {needsVerification ? (
-        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-3 text-sm text-warning" role="alert">
-          <p className="mb-2 font-medium">Please confirm your email first. Check your inbox for the link.</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void resendVerification(needsVerification).catch(() => undefined)}
-          >
-            {"Send the email again"}
-          </Button>
-          <span className="sr-only">{getValues("identifier")}</span>
+        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-3 text-sm" role="alert">
+          <p className="mb-2 font-medium text-warning">Please confirm your email first. Check your inbox for the link.</p>
+          {/* The resend endpoint takes an email address only. When the
+              person signed in with their mobile number, ask for the email
+              here instead of silently posting the phone number. */}
+          <ResendVerification initialEmail={needsVerification.includes("@") ? needsVerification : ""} />
         </div>
       ) : null}
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -268,7 +360,12 @@ export function LoginPage() {
 export function VerifyEmailPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const token = params.get("token") ?? "";
+  // Capture the token once, then scrub it from the address bar so it does
+  // not linger in history or get shared by copying the link.
+  const [token] = useState(() => params.get("token") ?? "");
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const [state, setState] = useState<"working" | "ok" | "bad">("working");
   // The token is single-use, and React StrictMode (dev) invokes effects
   // twice: without this guard the second call fails with "already used"
@@ -303,7 +400,13 @@ export function VerifyEmailPage() {
       {state === "bad" ? (
         <>
           <h1 className="mb-2 text-2xl font-semibold">This link did not work</h1>
-          <p className="mb-6 text-muted">The link may have expired. Sign in and we will send a new one.</p>
+          <p className="mb-6 text-muted">
+            The link may have expired, or your email may already be confirmed — if you confirmed it before, just sign
+            in. Otherwise, send yourself a new link:
+          </p>
+          <div className="mb-4 text-start">
+            <ResendVerification />
+          </div>
           <Button className="w-full" onClick={() => navigate("/login")}>
             {"Sign in"}
           </Button>
@@ -319,15 +422,28 @@ export function ForgotPasswordPage() {
   // staff login, never the public one. Allow-listed value only.
   const forPlatform = params.get("return") === "platform";
   const [sent, setSent] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting, submitCount },
   } = useForm<{ email: string }>({ resolver: zodResolver(emailSchema) });
   const onSubmit = async (v: { email: string }) => {
-    // Always the same answer — never reveal whether an account exists.
-    await forgotPassword(v.email, forPlatform ? "platform" : undefined).catch(() => undefined);
-    setSent(true);
+    setSendError(null);
+    try {
+      // The server answers the same silent success whether or not the
+      // account exists — never reveal which. But a rate-limit or network
+      // failure means nothing was sent, so say that instead of "check
+      // your email".
+      await forgotPassword(v.email, forPlatform ? "platform" : undefined);
+      setSent(true);
+    } catch (e) {
+      setSendError(
+        e instanceof ApiProblem && e.isRateLimited
+          ? "Too many tries. Please wait a few minutes and try again."
+          : "We could not send the email just now. Please try again in a moment.",
+      );
+    }
   };
   if (sent) {
     return (
@@ -353,6 +469,7 @@ export function ForgotPasswordPage() {
           ? "Staff accounts only. Write your staff email and we will send you a link to set a new password. The link works for 24 hours."
           : "Write your email and we will send you a link to set a new password. The link works for 24 hours."}
       </p>
+      <FormError message={sendError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
@@ -369,8 +486,13 @@ export function ForgotPasswordPage() {
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const token = params.get("token") ?? "";
-  const forPlatform = params.get("return") === "platform";
+  // Capture the token (and where to return to) once, then scrub the URL so
+  // the single-use token does not linger in history.
+  const [token] = useState(() => params.get("token") ?? "");
+  const [forPlatform] = useState(() => params.get("return") === "platform");
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
@@ -382,17 +504,41 @@ export function ResetPasswordPage() {
     try {
       await resetPassword(token, v.newPassword);
       navigate(forPlatform ? "/platform/login" : "/login", { replace: true });
-    } catch {
-      setServerError("This link did not work. It may have expired — please request a new one.");
+    } catch (e) {
+      // A password the server refuses (too short, same as before, …) is NOT
+      // a dead link — telling the user to request a new link loops forever.
+      if (e instanceof ApiProblem && e.code.includes("validation")) {
+        setServerError(e.detail);
+      } else if (e instanceof ApiProblem && e.isRateLimited) {
+        setServerError("Too many tries. Please wait a few minutes and try again.");
+      } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {
+        setServerError(e.detail);
+      } else {
+        setServerError("This link did not work. It may have expired — please request a new one.");
+      }
     }
   };
+  if (!token) {
+    return (
+      <div className="text-center">
+        <h1 className="mb-2 text-2xl font-semibold">This link is not complete</h1>
+        <p className="mb-6 text-muted">Please open the link from your email again, or request a new one.</p>
+        <Button
+          className="w-full"
+          onClick={() => navigate(forPlatform ? "/forgot-password?return=platform" : "/forgot-password")}
+        >
+          {"Request a new link"}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div>
       <h1 className="mb-6 text-2xl font-semibold">Set a new password</h1>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
-        <Field label="New password" htmlFor="newPassword" error={errors.newPassword?.message}>
+        <Field label="New password" htmlFor="newPassword" helper={PASSWORD_HELPER} error={errors.newPassword?.message}>
           <PasswordInput label="New password" id="newPassword" autoComplete="new-password" {...register("newPassword")} />
         </Field>
         <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>

@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Bike, CheckCircle2, ClipboardList, MessageCircle, QrCode, Store, UtensilsCrossed, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
-import { pkr } from "@/lib/format";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
+import { entitlementIncluded, formatPlanMoney, isBuyable, planCta, publicEntitlements } from "./pricing";
 
 export function HomePage() {
   return (
@@ -21,7 +21,7 @@ export function HomePage() {
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link to="/register">
-            <Button size="lg">Start free — no card needed</Button>
+            <Button size="lg">Start free trial on eligible plans — no card needed</Button>
           </Link>
           <Link to="/pricing">
             <Button size="lg" variant="outline">See prices</Button>
@@ -31,7 +31,7 @@ export function HomePage() {
       <section className="grid gap-4 pb-10 md:grid-cols-3">
         {[
           { icon: QrCode, title: "QR code on every table", body: "Customers scan, see your menu and order. No app to install." },
-          { icon: MessageCircle, title: "Orders on WhatsApp too", body: "Customers can reach you the way they already talk to you." },
+          { icon: MessageCircle, title: "WhatsApp, the simple way", body: "Customers can message you on WhatsApp, and send you their order there with one tap. You enter it like any other order — nothing is sent automatically." },
           { icon: Bike, title: "Delivery, your way", body: "Set your own delivery fee and area. Your riders, your rules." },
         ].map((f) => (
           <div key={f.title} className="rounded-xl border border-line bg-surface p-5">
@@ -79,7 +79,7 @@ export function FeaturesPage() {
 export function HowItWorksPage() {
   const steps = [
     { n: 1, title: "Create your free account", body: "Your name, email and mobile number. It takes two minutes." },
-    { n: 2, title: "Add your restaurant and menu", body: "We guide you step by step. Add your first food item and your menu is live." },
+    { n: 2, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
     { n: 3, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
     { n: 4, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
   ];
@@ -107,24 +107,31 @@ export function HowItWorksPage() {
 }
 
 function PlanCard({ plan }: { plan: PlanDto }) {
+  const buyable = isBuyable(plan);
+  const entitlements = publicEntitlements(plan);
   return (
     <div className="flex flex-col rounded-xl border border-line bg-surface p-5">
-      <h2 className="text-xl font-semibold">{plan.name}</h2>
+      <h2 className="text-xl font-semibold">
+        {plan.name}
+        {plan.recommended ? (
+          <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-semibold text-brand-deep">Recommended</span>
+        ) : null}
+      </h2>
       {plan.description ? <p className="mb-3 text-muted">{plan.description}</p> : null}
-      {plan.monthlyPrice != null ? (
+      {buyable ? (
         <p className="mb-3">
-          <span className="text-2xl font-bold">{pkr(plan.monthlyPrice)}</span> <span className="text-muted">/ month</span>
-          {plan.annualPrice ? <span className="block text-sm text-muted">or {pkr(plan.annualPrice)} / year</span> : null}
+          <span className="text-2xl font-bold">{formatPlanMoney(plan.monthlyPrice!, plan.currency)}</span> <span className="text-muted">/ month</span>
+          {plan.annualPrice ? <span className="block text-sm text-muted">or {formatPlanMoney(plan.annualPrice, plan.currency)} / year</span> : null}
         </p>
       ) : (
-        <Skeleton className="mb-3 h-8 w-32" />
+        <p className="mb-3 text-lg font-semibold text-muted">Coming soon</p>
       )}
-      {plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days</p> : null}
-      {(plan.entitlements ?? []).length > 0 ? (
+      {buyable && plan.trialDays ? <p className="mb-3 text-sm text-muted">Free trial: {plan.trialDays} days</p> : null}
+      {entitlements.length > 0 ? (
         <ul className="mb-4 space-y-1.5 text-sm">
-          {(plan.entitlements ?? []).map((e) => {
+          {entitlements.map((e) => {
             const view = entitlementView(e);
-            const included = view.state === "included" || view.state === "unlimited" || view.state === "limit";
+            const included = entitlementIncluded(e);
             return (
               <li key={e.featureKey} className="flex items-start gap-2">
                 {included ? (
@@ -134,18 +141,21 @@ function PlanCard({ plan }: { plan: PlanDto }) {
                 )}
                 <span className={included ? "text-ink" : "text-muted"}>
                   {view.label}
-                  {view.state === "limit" || view.state === "unlimited" ? `: ${view.text.toLowerCase()}` : ""}
-                  {view.state === "not-included" ? " — not included" : ""}
-                  {view.state === "unset" ? " — not set up yet" : ""}
+                  {included && (view.state === "limit" || view.state === "unlimited") ? `: ${view.text.toLowerCase()}` : ""}
+                  {!included ? " — not included" : ""}
                 </span>
               </li>
             );
           })}
         </ul>
       ) : null}
-      <Link to="/register" className="mt-auto">
-        <Button className="w-full">Start free trial</Button>
-      </Link>
+      {buyable ? (
+        <Link to="/register" className="mt-auto">
+          <Button className="w-full">{planCta(plan)}</Button>
+        </Link>
+      ) : (
+        <Button className="mt-auto w-full" disabled>{planCta(plan)}</Button>
+      )}
     </div>
   );
 }
@@ -159,7 +169,7 @@ export function PricingPage() {
   return (
     <div>
       <h1 className="mb-2 text-3xl font-bold text-brand-deep">Simple prices</h1>
-      <p className="mb-6 text-muted">One monthly price. No commission on your orders, ever. Start with a free trial.</p>
+      <p className="mb-6 text-muted">One monthly price. No commission on your orders, ever. Free trial on eligible plans.</p>
       {plans.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {plans.isError ? <p className="text-muted">Prices could not load right now. Please try again in a little while.</p> : null}
       <div className="grid gap-4 md:grid-cols-3">
@@ -183,7 +193,7 @@ export function FaqPage() {
     ["How do I pay?", "Bank transfer, JazzCash or Easypaisa from your account page — or cash by arrangement."],
     ["What if I have more than one branch?", "You can run many branches from one account, with one shared menu. A branch can have its own price for an item, and each branch has its own hours and delivery area. How many branches you can add depends on your plan — see the prices above."],
     ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
-    ["What happens when my free trial ends?", "Your shop pauses until you choose a plan. Your menu and data stay safe."],
+    ["What happens when my free trial ends?", "We send you a bill for your plan and give you extra time (a grace period) to pay. If payment is still not confirmed after that, online ordering pauses until you pay. Your menu and data stay safe either way."],
   ];
   return (
     <div>
@@ -204,7 +214,11 @@ export function ContactPage() {
   return (
     <div className="max-w-xl">
       <h1 className="mb-4 text-3xl font-bold text-brand-deep">Talk to us</h1>
-      <p className="mb-4 text-muted">The fastest way to reach the Dastarkhwan team is WhatsApp or a phone call during working hours.</p>
+      {SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp ? (
+        <p className="mb-4 text-muted">The fastest way to reach the Dastarkhwan team is WhatsApp or a phone call during working hours.</p>
+      ) : (
+        <p className="mb-4 text-muted">Email us and we will reply as soon as we can during working hours.</p>
+      )}
       <ul className="mb-4 space-y-2 text-base">
         <li>
           Email:{" "}
@@ -352,7 +366,7 @@ const TERMS_SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "The restaurant's responsibilities",
     body: [
-      "The restaurant is responsible for its menu, prices and descriptions being correct; for accepting or refusing orders honestly; for preparing food safely and lawfully; for its own riders and delivery; and for handling customer complaints about food or delivery. Prices shown to customers include the delivery charge, tax and service charge the restaurant has set in its settings.",
+      "The restaurant is responsible for its menu, prices and descriptions being correct; for accepting or refusing orders honestly; for preparing food safely and lawfully; for its own riders and delivery; and for handling customer complaints about food or delivery. Menu prices are the food prices the restaurant sets. Any delivery charge, tax and service charge the restaurant has set are shown separately at checkout, before the customer places the order.",
     ],
   },
   {

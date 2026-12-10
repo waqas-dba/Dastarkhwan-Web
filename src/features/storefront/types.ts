@@ -205,6 +205,11 @@ export interface PublicReceipt {
   customerName?: string | null;
   orderType?: number | string | null;
   paymentStatus?: number | string | null;
+  status?: number | string | null;
+  amountPaid?: number | null;
+  outstandingAmount?: number | null;
+  amountRefunded?: number | null;
+  paymentIntent?: number | string | null;
 }
 
 /** Table QR context — read defensively; the resolver is oracle-free and any

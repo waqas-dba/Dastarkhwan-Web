@@ -13,6 +13,14 @@ describe("domainStatusView", () => {
     expect(domainStatusView("Active").hint).toContain("not live yet");
   });
 
+  it("maps the numeric wire enum 0|1|2 (Pending|Verified|Active)", () => {
+    expect(domainStatusView(0).key).toBe("waiting");
+    expect(domainStatusView(1).key).toBe("ready");
+    expect(domainStatusView(2).key).toBe("live");
+    expect(domainStatusView("1").key).toBe("ready");
+    expect(domainStatusView("2").label).toBe("Chosen as main");
+  });
+
   it("unknown or missing statuses fall back to Waiting, failures to Not working", () => {
     expect(domainStatusView(undefined).key).toBe("waiting");
     expect(domainStatusView("").key).toBe("waiting");

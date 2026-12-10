@@ -2,12 +2,15 @@ import { apiRequest } from "@/lib/api/client";
 import { toPage } from "@/lib/utils";
 
 /**
- * Tenant custom-domains API — FIXED Phase-8 contract:
- *   GET    /store/domains                 → list
- *   POST   /store/domains        { host } → { id, host, status, verification }
- *   POST   /store/domains/{id}/verify
- *   POST   /store/domains/{id}/primary
+ * Tenant custom-domains API (contract audit 02, B1/B2):
+ *   GET    /store/domains                 → StoreDomainDto[] (NO verification)
+ *   POST   /store/domains        { host } → { domain, verification }
+ *          The TXT proof exists ONLY in this response (hash-only storage) —
+ *          callers must keep and show it; it can never be fetched again.
+ *   POST   /store/domains/{id}/verify     → StoreDomainDto
+ *   POST   /store/domains/{id}/primary    → StoreDomainDto
  *   DELETE /store/domains/{id}
+ * Status is the numeric enum Pending=0, Verified=1, Active=2 on the wire.
  */
 
 export interface DomainVerification {
@@ -19,10 +22,16 @@ export interface DomainVerification {
 export interface DomainDto {
   id: string;
   host: string;
-  status: string;
+  /** Numeric on the wire (0 Pending, 1 Verified, 2 Active); string tolerated. */
+  status: string | number;
   isPrimary?: boolean;
-  verification?: DomainVerification | null;
   createdAtUtc?: string | null;
+}
+
+/** POST /store/domains response — the one and only sight of the TXT proof. */
+export interface CreateDomainResult {
+  domain: DomainDto;
+  verification: DomainVerification;
 }
 
 const base = "/store/domains";
@@ -34,7 +43,7 @@ export const domainsApi = {
     return toPage<DomainDto>((raw ?? {}) as Record<string, unknown>).items;
   },
   addDomain: (host: string) =>
-    apiRequest<DomainDto>(base, { method: "POST", body: { host } }),
+    apiRequest<CreateDomainResult>(base, { method: "POST", body: { host } }),
   verifyDomain: (id: string) =>
     apiRequest<DomainDto>(`${base}/${id}/verify`, { method: "POST", body: {} }),
   setPrimaryDomain: (id: string) =>

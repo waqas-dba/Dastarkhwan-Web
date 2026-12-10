@@ -1,11 +1,10 @@
 /**
  * Platform portal API (staff only). Every call goes through apiRequest with
- * auth:'platform' so the in-memory PlatformBearer token is attached. Platform
- * routes answer ONLY on the configured platform host.
- *
- * DTOs are deliberately defensive: index-signature tolerance everywhere, list
- * responses normalized with toPage (array or {items,...} both accepted), and
- * enum-ish fields kept as `unknown` for the UI to normalize with enumName.
+ * auth:'platform'. DTOs mirror the backend records field-for-field
+ * (audit 06) — no guessed fallback fields: a field the backend does not
+ * send is not declared here, so pages cannot render it as "—".
+ * Enums arrive as numbers (no global string-enum converter); TenantDto.Status
+ * is the exception and arrives as a string.
  */
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
@@ -13,12 +12,16 @@ import {
   createFeatureBody,
   createPlanBody,
   updateDraftBody,
+  type EntitlementInput,
   type FeatureDto,
   type PlanDto,
   type PlanVersionDto,
 } from "./planContract";
+import type { OperationsHealth } from "./contract";
 
 export type Dict = Record<string, unknown>;
+export type { FeatureDto, PlanDto, PlanVersionDto, EntitlementInput } from "./planContract";
+export type { OperationsHealth } from "./contract";
 
 export interface PlatformLoginResult {
   accessToken?: string;
@@ -27,120 +30,221 @@ export interface PlatformLoginResult {
   [key: string]: unknown;
 }
 
+/** TenantDto — no slug, no owner (P-16). Status is a string on the wire. */
 export interface TenantDto {
   id: string;
-  name?: string;
-  status?: unknown;
-  slug?: string;
-  ownerEmail?: string;
-  ownerName?: string;
-  createdAtUtc?: string;
-  [key: string]: unknown;
+  name: string;
+  status: string;
+  statusReason?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  statusChangedAt?: string;
 }
 
-export type { FeatureDto, PlanDto, PlanVersionDto } from "./planContract";
-
+/** SubscriptionSummaryDto — no tenantName (P-7); entitlements are EFFECTIVE. */
 export interface TenantSubscriptionDto {
-  tenantId?: string;
-  tenantName?: string;
-  planName?: string;
-  status?: unknown;
-  currentPeriodEndsAtUtc?: string;
-  [key: string]: unknown;
+  id: string;
+  tenantId: string;
+  planId: string;
+  planVersionId: string;
+  planName: string;
+  planVersion: number;
+  status: number | string;
+  billingCycle: number | string;
+  agreedPrice: number;
+  currency: string;
+  startsAtUtc: string;
+  currentPeriodEndsAtUtc?: string | null;
+  trialEndsAtUtc?: string | null;
+  graceEndsAtUtc?: string | null;
+  graceExtensionDays: number;
+  cancelAtUtc?: string | null;
+  entitlements: EntitlementInput[];
+}
+
+export interface PlatformTenantStoreDto {
+  storeId: string;
+  slug: string;
+  status: string;
+  isPublic: boolean;
+  branches: { branchId: string; code: string; name: string; status: string; isMain: boolean }[];
+}
+
+/** PlatformTenantDetailDto — nested {tenant, subscription, store} (P-6). */
+export interface TenantDetailDto {
+  tenant: TenantDto;
+  subscription: TenantSubscriptionDto | null;
+  store: PlatformTenantStoreDto | null;
 }
 
 export interface InvoiceDto {
   id: string;
-  amount?: number;
-  currency?: string;
-  status?: unknown;
-  periodStartUtc?: string;
-  periodEndUtc?: string;
-  issuedAtUtc?: string;
-  dueAtUtc?: string;
-  [key: string]: unknown;
+  number: string;
+  subscriptionId: string;
+  issuedAtUtc: string;
+  dueAtUtc: string;
+  periodStartUtc: string;
+  periodEndUtc: string;
+  currency: string;
+  subtotal: number;
+  total: number;
+  paid: number;
+  outstanding: number;
+  status: number | string;
+  lines: { description: string; quantity: number; unitPrice: number; amount: number }[];
 }
 
+/** ManualPaymentDto — proofUrl/remarks exist for the review screen (P-8). */
 export interface PaymentDto {
   id: string;
-  tenantId?: string;
-  tenantName?: string;
-  invoiceId?: string;
-  amount?: number;
-  currency?: string;
-  method?: unknown;
-  reference?: string;
-  status?: unknown;
-  submittedAtUtc?: string;
-  [key: string]: unknown;
+  invoiceId: string;
+  amount: number;
+  currency: string;
+  method: string;
+  reference: string;
+  paidAtUtc: string;
+  status: number | string;
+  submittedAtUtc: string;
+  remarks?: string | null;
+  tenantId?: string | null;
+  invoiceNumber?: string | null;
+  planName?: string | null;
+  rejectionReason?: string | null;
+  proofUrl?: string | null;
 }
 
+/** DuePaymentDto — no tenantName (P-7). */
 export interface DueDto {
-  tenantId?: string;
-  tenantName?: string;
-  invoiceId?: string;
-  amount?: number;
-  amountDue?: number;
-  currency?: string;
-  dueAtUtc?: string;
-  daysOverdue?: number;
-  /** Backend-provided wa.me link to the owner's mobile (DuePaymentDto.
-   *  OwnerWhatsAppUrl) — the admin presses send personally. */
+  tenantId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  purpose: string;
+  issuedAtUtc: string;
+  dueAtUtc: string;
+  currency: string;
+  total: number;
+  paid: number;
+  amountDue: number;
+  isOverdue: boolean;
+  daysOverdue: number;
   ownerWhatsAppUrl?: string | null;
-  [key: string]: unknown;
 }
 
 export interface PaymentInstructionDto {
   id?: string;
-  method?: unknown;
-  methodName?: string;
-  accountTitle?: string;
-  accountNumber?: string;
-  instructions?: string;
-  isActive?: boolean;
-  active?: boolean;
-  [key: string]: unknown;
+  method: string;
+  accountTitle: string;
+  accountNumber: string;
+  instructions?: string | null;
+  active: boolean;
+  updatedAtUtc?: string;
 }
 
+/** AccessRoleDto — concurrencyStamp must be sent back on writes (P-4). */
 export interface RoleDto {
   id: string;
-  name?: string;
-  description?: string;
-  permissions?: string[];
-  permissionNames?: string[];
-  [key: string]: unknown;
+  name: string;
+  description?: string | null;
+  permissions: string[];
+  memberCount?: number;
+  createdAt?: string;
+  updatedAt?: string | null;
+  concurrencyStamp: string;
+  scopeType?: string;
+  scopeId?: string;
 }
 
+/** UserDto — no isPlatformMember, no mfaEnabled (P-11). */
 export interface PlatformUserDto {
   id: string;
-  email?: string;
-  displayName?: string;
-  name?: string;
-  isPlatformMember?: boolean;
-  mfaEnabled?: boolean;
-  [key: string]: unknown;
+  email: string;
+  mobile?: string | null;
+  displayName?: string | null;
+  isActive: boolean;
+  emailConfirmed: boolean;
+  createdAt: string;
+  updatedAt?: string | null;
 }
 
-export interface AuditEntryDto {
-  id?: string;
-  action?: string;
-  actor?: string;
-  actorEmail?: string;
-  tenantId?: string;
-  detail?: string;
-  createdAtUtc?: string;
-  occurredAtUtc?: string;
-  [key: string]: unknown;
+export interface SubscriptionAuditDto {
+  id: string;
+  tenantId?: string | null;
+  operation: string;
+  entityType: string;
+  entityId: string;
+  actorId?: string | null;
+  reason?: string | null;
+  occurredAtUtc: string;
+}
+
+export interface AccessAuditDto {
+  id: string;
+  action: string;
+  actorUserId?: string | null;
+  actorType: string;
+  actorSource?: string | null;
+  details?: string | null;
+  occurredAt: string;
+}
+
+/** PlatformStoreDomainDto (P-14). Status: 0 Pending, 1 Verified, 2 Active. */
+export interface PlatformDomainDto {
+  id: string;
+  tenantId: string;
+  storeId: string;
+  storeSlug: string;
+  host: string;
+  status: number | string;
+  isPrimary: boolean;
+  createdAtUtc: string;
+  verifiedAtUtc?: string | null;
+}
+
+export interface ErasureResultDto {
+  tenantId: string;
+  ordersAnonymised: number;
+  tableSessionsAnonymised: number;
+  erasedAtUtc: string;
+}
+
+export interface AccountDeletionRequestDto {
+  id: string;
+  userId: string;
+  status: number | string;
+  requestedAtUtc: string;
+  executedAtUtc?: string | null;
+  executedByUserId?: string | null;
 }
 
 function list<T>(raw: unknown): Page<T> {
   return toPage<T>(raw);
 }
 
-/** Some platform GETs return a single object OR a one-element list. */
-function one<T>(raw: unknown): T | null {
-  if (Array.isArray(raw)) return (raw[0] as T) ?? null;
-  return (raw as T) ?? null;
+const PAGE_SIZE = 100; // backend clamps list pageSize to 100
+
+/**
+ * P-15: page through a list endpoint until totalCount is collected, so
+ * totals/search never silently see only page 1. Capped at 20 pages.
+ */
+async function allPages<T>(fetchPage: (page: number) => Promise<Page<T>>): Promise<Page<T>> {
+  const first = await fetchPage(1);
+  const items = [...first.items];
+  const pages = Math.min(20, Math.ceil(first.totalCount / PAGE_SIZE));
+  for (let p = 2; p <= pages; p++) {
+    const next = await fetchPage(p);
+    items.push(...next.items);
+    if (next.items.length === 0) break;
+  }
+  return { items, totalCount: first.totalCount, page: 1, pageSize: items.length };
+}
+
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  }
+  const s = q.toString();
+  return s ? `?${s}` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -167,20 +271,35 @@ export function platformLogout() {
 // Tenants + support reads
 // ---------------------------------------------------------------------------
 
-export async function listTenants(): Promise<Page<TenantDto>> {
-  return list<TenantDto>(await apiRequest<unknown>("/platform/tenants", { auth: "platform" }));
+export interface ListTenantsParams { search?: string; status?: string; page?: number; pageSize?: number }
+
+export async function listTenants(params: ListTenantsParams = {}): Promise<Page<TenantDto>> {
+  return list<TenantDto>(
+    await apiRequest<unknown>(
+      `/platform/tenants${qs({ search: params.search, status: params.status, page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE })}`,
+      { auth: "platform" },
+    ),
+  );
+}
+
+/** Every tenant (paged through) — for name joins on DTOs with only tenantId (P-7). */
+export function listAllTenants(): Promise<Page<TenantDto>> {
+  return allPages((page) => listTenants({ page, pageSize: PAGE_SIZE }));
+}
+
+/** P-18: CreateTenantRequest {name, activateImmediately, ownerUserId?}. */
+export function createTenant(body: { name: string; activateImmediately: boolean; ownerUserId?: string }) {
+  return apiRequest<TenantDto>("/platform/tenants", { auth: "platform", body });
 }
 
 export function getTenant(id: string) {
-  return apiRequest<Dict>(`/platform/tenants/${id}`, { auth: "platform" });
-}
-
-export async function getTenantStore(id: string): Promise<Dict | null> {
-  return one<Dict>(await apiRequest<unknown>(`/platform/tenants/${id}/store`, { auth: "platform" }));
+  return apiRequest<TenantDetailDto>(`/platform/tenants/${id}`, { auth: "platform" });
 }
 
 export async function getTenantOrders(id: string): Promise<Page<Dict>> {
-  return list<Dict>(await apiRequest<unknown>(`/platform/tenants/${id}/orders`, { auth: "platform" }));
+  return list<Dict>(
+    await apiRequest<unknown>(`/platform/tenants/${id}/orders?page=1&pageSize=20`, { auth: "platform" }),
+  );
 }
 
 export function getTenantOrder(id: string, orderId: string) {
@@ -189,8 +308,15 @@ export function getTenantOrder(id: string, orderId: string) {
 
 export type TenantLifecycleAction = "activate" | "suspend" | "archive" | "restore";
 
-export function tenantLifecycle(id: string, action: TenantLifecycleAction) {
-  return apiRequest<unknown>(`/platform/tenants/${id}/${action}`, { auth: "platform", body: {} });
+/** Suspend/archive accept {reason} (ChangeTenantStatusRequest); activate/restore take no body fields. */
+export function tenantLifecycle(id: string, action: TenantLifecycleAction, reason?: string) {
+  const body = action === "suspend" || action === "archive" ? { reason: reason?.trim() || null } : {};
+  return apiRequest<unknown>(`/platform/tenants/${id}/${action}`, { auth: "platform", body });
+}
+
+/** P-18: only an Archived tenant can be deleted (backend enforces). */
+export function deleteTenant(id: string) {
+  return apiRequest<unknown>(`/platform/tenants/${id}`, { auth: "platform", method: "DELETE" });
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +340,6 @@ export function createPlan(body: ReturnType<typeof createPlanBody>) {
   return apiRequest<PlanDto>("/platform/subscriptions/plans", { auth: "platform", body });
 }
 
-/** POST with no body: copies the newest version into a new draft. */
 export function createPlanDraft(planId: string) {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/draft`, {
     auth: "platform",
@@ -222,7 +347,6 @@ export function createPlanDraft(planId: string) {
   });
 }
 
-/** PUT replaces the plan's existing draft wholesale (entitlements included). */
 export function updatePlanDraft(planId: string, body: ReturnType<typeof updateDraftBody>) {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/draft`, {
     auth: "platform",
@@ -231,7 +355,6 @@ export function updatePlanDraft(planId: string, body: ReturnType<typeof updateDr
   });
 }
 
-/** Publish requires an effective date (not in the past) — never an empty body. */
 export function publishPlan(planId: string, effectiveAtUtc: string) {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/publish`, {
     auth: "platform",
@@ -239,7 +362,6 @@ export function publishPlan(planId: string, effectiveAtUtc: string) {
   });
 }
 
-/** Backend accepts only Inactive / Archived here. */
 export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
   return apiRequest<PlanDto>(`/platform/subscriptions/plans/${planId}/status/${status}`, {
     auth: "platform",
@@ -262,7 +384,6 @@ export function createFeature(body: ReturnType<typeof createFeatureBody>) {
   return apiRequest<FeatureDto>("/platform/subscriptions/features", { auth: "platform", body });
 }
 
-/** `active` binds from the query string on the backend — not the body. */
 export function setFeatureActive(key: string, active: boolean) {
   return apiRequest<FeatureDto>(
     `/platform/subscriptions/features/${encodeURIComponent(key)}/active?active=${active}`,
@@ -274,113 +395,174 @@ export function setFeatureActive(key: string, active: boolean) {
 // Tenant subscriptions
 // ---------------------------------------------------------------------------
 
-export async function listTenantSubscriptions(): Promise<Page<TenantSubscriptionDto>> {
-  return list<TenantSubscriptionDto>(
-    await apiRequest<unknown>("/platform/subscriptions/", { auth: "platform" }),
+export function listTenantSubscriptions(): Promise<Page<TenantSubscriptionDto>> {
+  return allPages(async (page) =>
+    list<TenantSubscriptionDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+    ),
   );
 }
 
-export async function getTenantInvoices(tenantId: string): Promise<Page<InvoiceDto>> {
-  return list<InvoiceDto>(
-    await apiRequest<unknown>(`/platform/subscriptions/${tenantId}/invoices`, { auth: "platform" }),
+export function getTenantInvoices(tenantId: string): Promise<Page<InvoiceDto>> {
+  return allPages(async (page) =>
+    list<InvoiceDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/${tenantId}/invoices?page=${page}&pageSize=${PAGE_SIZE}`, {
+        auth: "platform",
+      }),
+    ),
   );
 }
 
 /**
- * Verified contract (AssignSubscriptionRequest): { tenantId, planVersionId,
- * billingCycle (0=Monthly, 1=Annual), agreedPrice?, reason?, overrides? }.
- * The form's planId/currency fields are dropped here; billingCycle defaults
- * to Monthly (0).
+ * AssignSubscriptionRequest: planVersionId is REQUIRED and must be the newest
+ * published+effective version (P-5); billingCycle 0=Monthly, 1=Annual.
+ * There is no currency field — currency comes from the version.
  */
-export function assignPlan(tenantId: string, body: Dict) {
-  const { planVersionId, agreedPrice } = body;
+export interface AssignPlanBody {
+  planVersionId: string;
+  billingCycle: 0 | 1;
+  startsAtUtc?: string | null;
+  trialDays?: number | null;
+  agreedPrice?: number | null;
+  reason?: string | null;
+  overrides?: EntitlementInput[] | null;
+}
+
+export function assignPlan(tenantId: string, body: AssignPlanBody) {
   return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/assign`, {
     auth: "platform",
-    body: { tenantId, planVersionId, billingCycle: 0, agreedPrice },
+    body: { tenantId, ...body },
   });
 }
 
-/** Verified contract: PUT body { overrides: [EntitlementInput], reason }. */
-export interface EntitlementOverride {
-  featureKey: string;
-  booleanValue?: boolean | null;
-  numericValue?: number | null;
-  unlimited?: boolean;
-}
+export type EntitlementOverride = EntitlementInput;
 
-export function setOverrides(tenantId: string, entitlements: EntitlementOverride[]) {
+/** PUT {overrides, reason} — replace-all on the backend (P-9). */
+export function setOverrides(tenantId: string, entitlements: EntitlementOverride[], reason?: string) {
   return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/overrides`, {
     auth: "platform",
     method: "PUT",
-    body: { overrides: entitlements, reason: null },
+    body: { overrides: entitlements, reason: reason?.trim() || null },
   });
 }
 
-export type SubscriptionAction = "suspend" | "reactivate" | "extend-trial" | "grace-extension";
+export function suspendSubscription(tenantId: string, reason?: string) {
+  return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/suspend`, {
+    auth: "platform",
+    body: { reason: reason?.trim() || null },
+  });
+}
 
-export function subscriptionAction(tenantId: string, action: SubscriptionAction, body: Dict = {}) {
-  return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/${action}`, { auth: "platform", body });
+export function reactivateSubscription(tenantId: string, reason?: string) {
+  return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/reactivate`, {
+    auth: "platform",
+    body: { reason: reason?.trim() || null },
+  });
+}
+
+/** P-1: additionalDays binds from the QUERY string; body is {reason}. 1–365, Trialing only. */
+export function extendTrial(tenantId: string, additionalDays: number, reason?: string) {
+  return apiRequest<unknown>(
+    `/platform/subscriptions/${tenantId}/extend-trial?additionalDays=${additionalDays}`,
+    { auth: "platform", body: { reason: reason?.trim() || null } },
+  );
+}
+
+/** P-2: {additionalDays 1–90, reason required}. */
+export function extendGrace(tenantId: string, additionalDays: number, reason: string) {
+  return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/grace-extension`, {
+    auth: "platform",
+    body: { additionalDays, reason: reason.trim() },
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Payments: review queue, dues, cash recording, instructions
 // ---------------------------------------------------------------------------
 
-export async function listPendingPayments(): Promise<Page<PaymentDto>> {
-  return list<PaymentDto>(
-    await apiRequest<unknown>("/platform/subscriptions/payments/pending", { auth: "platform" }),
+export function listPendingPayments(): Promise<Page<PaymentDto>> {
+  return allPages(async (page) =>
+    list<PaymentDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/payments/pending?page=${page}&pageSize=${PAGE_SIZE}`, {
+        auth: "platform",
+      }),
+    ),
   );
 }
 
-export async function listDues(): Promise<Page<DueDto>> {
-  return list<DueDto>(await apiRequest<unknown>("/platform/subscriptions/payments/due", { auth: "platform" }));
+export function listDues(): Promise<Page<DueDto>> {
+  return allPages(async (page) =>
+    list<DueDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/payments/due?page=${page}&pageSize=${PAGE_SIZE}`, {
+        auth: "platform",
+      }),
+    ),
+  );
 }
 
 export function verifyPayment(paymentId: string, reason?: string) {
   return apiRequest<unknown>(`/platform/subscriptions/payments/${paymentId}/verify`, {
     auth: "platform",
-    body: { reason: reason ?? "" },
+    body: { reason: reason?.trim() || null },
   });
 }
 
 export function rejectPayment(paymentId: string, reason: string) {
   return apiRequest<unknown>(`/platform/subscriptions/payments/${paymentId}/reject`, {
     auth: "platform",
-    body: { reason },
+    body: { reason: reason.trim() },
   });
 }
 
+/** P-10: RecordCashPaymentRequest is only {invoiceId, amount, note?}. */
 export function recordCashPayment(
   tenantId: string,
-  body: { invoiceId: string; amount: number; paidAtUtc: string; reference?: string; idempotencyKey: string },
+  body: { invoiceId: string; amount: number; note?: string },
 ) {
   return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/payments/record-cash`, {
     auth: "platform",
-    body,
+    body: { invoiceId: body.invoiceId, amount: body.amount, note: body.note?.trim() || null },
   });
 }
 
 export async function getPaymentInstructions(): Promise<PaymentInstructionDto[]> {
-  const page = list<PaymentInstructionDto>(
-    await apiRequest<unknown>("/platform/subscriptions/payment-instructions", { auth: "platform" }),
-  );
-  return page.items;
+  const raw = await apiRequest<unknown>("/platform/subscriptions/payment-instructions", { auth: "platform" });
+  return Array.isArray(raw) ? (raw as PaymentInstructionDto[]) : list<PaymentInstructionDto>(raw).items;
 }
 
-/**
- * ASSUMPTION (instructions PUT shape): sends the full edited list as
- * { instructions: [...] } when the GET returned a list, mirroring the GET shape.
- */
-export function updatePaymentInstructions(instructions: PaymentInstructionDto[]) {
+/** P-3: PUT is a SINGLE-method upsert (one row per method). No delete exists:
+ *  hiding from tenants is an upsert with active=false. */
+export function upsertPaymentInstruction(row: PaymentInstructionDto) {
   return apiRequest<unknown>("/platform/subscriptions/payment-instructions", {
     auth: "platform",
     method: "PUT",
-    body: { instructions },
+    body: {
+      method: row.method,
+      accountTitle: row.accountTitle.trim(),
+      accountNumber: row.accountNumber.trim(),
+      instructions: row.instructions?.trim() || null,
+      active: row.active,
+    },
   });
 }
 
-export async function listSubscriptionAudit(): Promise<Page<AuditEntryDto>> {
-  return list<AuditEntryDto>(await apiRequest<unknown>("/platform/subscriptions/audit", { auth: "platform" }));
+/** Save = one PUT per row, sequentially so a failure names its method. */
+export async function savePaymentInstructions(rows: PaymentInstructionDto[]): Promise<void> {
+  for (const row of rows) {
+    try {
+      await upsertPaymentInstruction(row);
+    } catch (err) {
+      throw new Error(`${row.method}: ${err instanceof Error ? err.message : "could not save"}`);
+    }
+  }
+}
+
+export function listSubscriptionAudit(): Promise<Page<SubscriptionAuditDto>> {
+  return allPages(async (page) =>
+    list<SubscriptionAuditDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/audit?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -393,7 +575,7 @@ export async function listPlatformPermissions(): Promise<string[]> {
   return page.items.map((p) => {
     if (typeof p === "string") return p;
     const d = (p ?? {}) as Dict;
-    return String(d.name ?? d.permissionName ?? d.key ?? "");
+    return String(d.name ?? "");
   }).filter(Boolean);
 }
 
@@ -405,7 +587,8 @@ export function createRole(body: { name: string; description?: string }) {
   return apiRequest<RoleDto>("/platform/access/roles", { auth: "platform", body });
 }
 
-export function updateRole(id: string, body: { name: string; description?: string }) {
+/** P-4: concurrencyStamp from the loaded role is required. */
+export function updateRole(id: string, body: { name: string; description?: string; concurrencyStamp: string }) {
   return apiRequest<unknown>(`/platform/access/roles/${id}`, { auth: "platform", method: "PUT", body });
 }
 
@@ -413,17 +596,21 @@ export function deleteRole(id: string) {
   return apiRequest<unknown>(`/platform/access/roles/${id}`, { auth: "platform", method: "DELETE" });
 }
 
-/** Verified contract (SetAccessRolePermissionsRequest): { permissions: [...] }. */
-export function setRolePermissions(id: string, permissionNames: string[]) {
+/** P-4: SetAccessRolePermissionsRequest {permissions, concurrencyStamp}. */
+export function setRolePermissions(id: string, permissionNames: string[], concurrencyStamp: string) {
   return apiRequest<unknown>(`/platform/access/roles/${id}/permissions`, {
     auth: "platform",
     method: "PUT",
-    body: { permissions: permissionNames },
+    body: { permissions: permissionNames, concurrencyStamp },
   });
 }
 
-export async function listAccessAudit(): Promise<Page<AuditEntryDto>> {
-  return list<AuditEntryDto>(await apiRequest<unknown>("/platform/access/audit", { auth: "platform" }));
+export function listAccessAudit(): Promise<Page<AccessAuditDto>> {
+  return allPages(async (page) =>
+    list<AccessAuditDto>(
+      await apiRequest<unknown>(`/platform/access/audit?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+    ),
+  );
 }
 
 export async function getUserRoles(userId: string): Promise<string[]> {
@@ -432,11 +619,10 @@ export async function getUserRoles(userId: string): Promise<string[]> {
   return page.items.map((r) => {
     if (typeof r === "string") return r;
     const d = (r ?? {}) as Dict;
-    return String(d.roleId ?? d.id ?? d.name ?? "");
+    return String(d.roleId ?? d.id ?? "");
   }).filter(Boolean);
 }
 
-/** ASSUMPTION: user roles are replaced with { roleIds: [...] }. */
 export function setUserRoles(userId: string, roleIds: string[]) {
   return apiRequest<unknown>(`/platform/access/users/${userId}/roles`, {
     auth: "platform",
@@ -445,13 +631,22 @@ export function setUserRoles(userId: string, roleIds: string[]) {
   });
 }
 
-/** ASSUMPTION (members body): membership is granted by user id: { userId }. */
 export function addMember(userId: string) {
   return apiRequest<unknown>("/platform/access/members", { auth: "platform", body: { userId } });
 }
 
-export function getMember(userId: string) {
-  return apiRequest<Dict>(`/platform/access/members/${userId}`, { auth: "platform" });
+/** P-20: a non-member answers 404 {userId, isMember:false} — that is an
+ *  answer, not an error. Resolve it to isMember:false. */
+export async function getMember(userId: string): Promise<{ userId: string; isMember: boolean }> {
+  try {
+    return await apiRequest<{ userId: string; isMember: boolean }>(`/platform/access/members/${userId}`, {
+      auth: "platform",
+    });
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 404) return { userId, isMember: false };
+    throw err;
+  }
 }
 
 export function removeMember(userId: string) {
@@ -462,28 +657,55 @@ export function removeMember(userId: string) {
 // Platform users
 // ---------------------------------------------------------------------------
 
-export async function listUsers(): Promise<Page<PlatformUserDto>> {
-  return list<PlatformUserDto>(await apiRequest<unknown>("/platform/users", { auth: "platform" }));
+export interface ListUsersParams { search?: string; isActive?: boolean; page?: number; pageSize?: number }
+
+export async function listUsers(params: ListUsersParams = {}): Promise<Page<PlatformUserDto>> {
+  return list<PlatformUserDto>(
+    await apiRequest<unknown>(
+      `/platform/users${qs({ search: params.search, isActive: params.isActive, page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE })}`,
+      { auth: "platform" },
+    ),
+  );
 }
 
 export function getUser(id: string) {
   return apiRequest<PlatformUserDto>(`/platform/users/${id}`, { auth: "platform" });
 }
 
+/** UpdateUserRequest: email is immutable (never send it); all fields optional. */
+export function updateUser(id: string, body: { mobile?: string; displayName?: string; isActive?: boolean }) {
+  return apiRequest<PlatformUserDto>(`/platform/users/${id}`, { auth: "platform", method: "PUT", body });
+}
+
+export function deleteUser(id: string) {
+  return apiRequest<unknown>(`/platform/users/${id}`, { auth: "platform", method: "DELETE" });
+}
+
+/** P-18: pending self-service account-deletion requests + execution. */
+export async function listDeletionRequests(): Promise<AccountDeletionRequestDto[]> {
+  const raw = await apiRequest<unknown>("/platform/users/deletion-requests", { auth: "platform" });
+  return Array.isArray(raw) ? (raw as AccountDeletionRequestDto[]) : list<AccountDeletionRequestDto>(raw).items;
+}
+
+export function executeDeletion(userId: string) {
+  return apiRequest<unknown>(`/platform/users/${userId}/deletion/execute`, { auth: "platform", body: {} });
+}
+
 export function resetUserMfa(id: string) {
   return apiRequest<unknown>(`/platform/users/${id}/mfa/reset`, { auth: "platform", body: {} });
 }
 
+/** P-11: the endpoint returns a bare JSON string (the token itself). */
 export function userMfaEnrollmentToken(id: string) {
-  return apiRequest<Dict>(`/platform/users/${id}/mfa/enrollment-token`, { auth: "platform", body: {} });
+  return apiRequest<string>(`/platform/users/${id}/mfa/enrollment-token`, { auth: "platform", body: {} });
 }
 
 // ---------------------------------------------------------------------------
-// Custom domains oversight (Phase 8, read-only)
+// Custom domains oversight (read-only; plain array, no paging params)
 // ---------------------------------------------------------------------------
 
-export async function listPlatformDomains(): Promise<Page<Dict>> {
-  return list<Dict>(await apiRequest<unknown>("/platform/domains", { auth: "platform" }));
+export async function listPlatformDomains(): Promise<Page<PlatformDomainDto>> {
+  return list<PlatformDomainDto>(await apiRequest<unknown>("/platform/domains", { auth: "platform" }));
 }
 
 // ---------------------------------------------------------------------------
@@ -491,13 +713,12 @@ export async function listPlatformDomains(): Promise<Page<Dict>> {
 // ---------------------------------------------------------------------------
 
 export function getOperationsHealth() {
-  return apiRequest<Dict>("/platform/operations/health", { auth: "platform" });
+  return apiRequest<OperationsHealth>("/platform/operations/health", { auth: "platform" });
 }
 
-/** DANGER: irreversible erasure of a tenant's order data. Typed confirmation in UI.
- *  Verified contract (EraseTenantCustomerDataRequest): { tenantId, confirmIrreversible, reason }. */
+/** P-17: anonymises customer-identifying fields; orders/financials stay. */
 export function eraseTenantOrders(body: { tenantId: string; reason?: string }) {
-  return apiRequest<unknown>("/platform/orders/data-erasure", {
+  return apiRequest<ErasureResultDto>("/platform/orders/data-erasure", {
     auth: "platform",
     body: { ...body, confirmIrreversible: true },
   });

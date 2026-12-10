@@ -1,16 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Switch, SkeletonPage } from "@/components/ui/misc";
+import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { catalogApi, publishDefaultMenuBestEffort, type ModifierGroupDto, type VariantDto } from "./api";
+import {
+  catalogApi,
+  publishAffectedMenus,
+  publishOutcomeNote,
+  type ModifierDto,
+  type ModifierGroupDto,
+  type VariantDto,
+} from "./api";
+import {
+  CATALOG_LIMITS,
+  lengthProblem,
+  modifierGroupProblem,
+  nextDisplayOrder,
+  parseMoney,
+  planMove,
+  sortByDisplayOrder,
+} from "./menuLogic";
 
+/**
+ * One food: name/photo/usual price, sizes, extras.
+ *
+ * Every change here — including sizes and extras — republishes every live
+ * menu showing this food, because customers only see the published
+ * snapshot. The result note says plainly which menus went live and which
+ * could not, instead of a bare "saved".
+ */
 export default function ProductEditorPage() {
   const { id } = useParams();
   const isNew = !id || id === "new";
@@ -29,9 +53,13 @@ export default function ProductEditorPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Fill the form once per food. A refetch after a size/extra change must
+  // never wipe unsaved edits typed above.
+  const formLoadedFor = useRef<string | null>(null);
 
   useEffect(() => {
-    if (detail.data) {
+    if (detail.data && formLoadedFor.current !== id) {
+      formLoadedFor.current = id ?? null;
       const p = detail.data.product;
       setForm({
         name: p.name ?? "",
@@ -43,14 +71,50 @@ export default function ProductEditorPage() {
         prepNotes: p.prepNotes ?? "",
       });
     }
-  }, [detail.data]);
+  }, [detail.data, id]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  /** After any food-level change: refresh, republish live menus, report. */
+  const afterChange = async (okText: string) => {
+    await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+    await detail.refetch();
+    const outcome = await publishAffectedMenus();
+    const note = `${okText} ${publishOutcomeNote(outcome)}`;
+    if (outcome.failed.length > 0) {
+      setErr(note);
+      setMsg(null);
+    } else {
+      setMsg(note);
+      setErr(null);
+    }
+  };
+
   const save = async () => {
     setErr(null);
     setMsg(null);
+    const parsedPrice = parseMoney(form.basePrice, { allowEmpty: true, label: "usual price" });
+    if ("error" in parsedPrice) {
+      setErr(parsedPrice.error);
+      return;
+    }
+    const problems = [
+      lengthProblem(form.name, CATALOG_LIMITS.productName, "The food name"),
+      lengthProblem(form.description, CATALOG_LIMITS.description, "The description"),
+      lengthProblem(form.prepNotes, CATALOG_LIMITS.prepNotes, "The kitchen note"),
+      lengthProblem(form.imageUrl, CATALOG_LIMITS.imageUrl, "The picture address"),
+    ].filter(Boolean);
+    if (problems.length > 0) {
+      setErr(problems[0] as string);
+      return;
+    }
+    if (
+      parsedPrice.value === 0 &&
+      !window.confirm(`${form.name.trim() || "This food"} will be free for customers wherever it has no menu price or sizes. Is that right?`)
+    ) {
+      return;
+    }
     const existing = detail.data?.product;
     const body = {
       name: form.name.trim(),
@@ -58,20 +122,18 @@ export default function ProductEditorPage() {
       description: form.description || null,
       descriptionUrdu: existing?.descriptionUrdu ?? null,
       imageUrl: form.imageUrl || null,
-      basePrice: form.basePrice === "" ? null : Number(form.basePrice),
+      basePrice: parsedPrice.value,
       currency: "PKR",
       prepNotes: form.prepNotes || null,
     };
     try {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
-        setMsg("Food saved. Now add sizes or extras below, or put it on your menu.");
+        setMsg("Food saved. It is not on your menu yet — add sizes or extras below, then put it on your menu.");
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
         await catalogApi.updateProduct(id as string, body);
-        const live = await publishDefaultMenuBestEffort();
-        setMsg(live ? "Food saved. Customers see it now." : "Food saved.");
-        await queryClient.invalidateQueries({ queryKey: ["catalog", "product-detail", id] });
+        await afterChange("Food saved.");
       }
     } catch (e) {
       setErr(problemMessage(e));
@@ -92,9 +154,9 @@ export default function ProductEditorPage() {
       <section className="mb-6 rounded-xl border border-line bg-surface p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Food name" htmlFor="pname">
-            <Input id="pname" value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" />
+            <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" />
           </Field>
-          <Field label="Price (Rs)" htmlFor="pprice" helper="You can also tap the price on your menu screen to change it.">
+          <Field label="Usual price (Rs)" htmlFor="pprice" helper="Used on every menu unless that menu has its own price for this food. Sizes have their own prices.">
             <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} />
           </Field>
           <div className="mb-4">
@@ -118,12 +180,12 @@ export default function ProductEditorPage() {
         </button>
         {moreOpen ? (
           <>
-        <Field label="About this food" htmlFor="pdesc" optional>
-          <Textarea id="pdesc" value={form.description} onChange={set("description")} disabled={!canManage} />
-        </Field>
-        <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Only your staff see this. Customers never see it.">
-          <Input id="pprep" value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" />
-        </Field>
+            <Field label="About this food" htmlFor="pdesc" optional>
+              <Textarea id="pdesc" maxLength={CATALOG_LIMITS.description} value={form.description} onChange={set("description")} disabled={!canManage} />
+            </Field>
+            <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Only your staff see this. Customers never see it.">
+              <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" />
+            </Field>
           </>
         ) : null}
         {canManage ? (
@@ -135,29 +197,60 @@ export default function ProductEditorPage() {
 
       {!isNew && detail.data ? (
         <>
-          <VariantsEditor productId={id as string} variants={detail.data.variants} canManage={canManage} onChanged={() => void detail.refetch()} />
-          <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} canManage={canManage} onChanged={() => void detail.refetch()} />
+          <VariantsEditor productId={id as string} variants={detail.data.variants} canManage={canManage} onChanged={afterChange} />
+          <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} canManage={canManage} onChanged={afterChange} />
         </>
       ) : null}
     </div>
   );
 }
 
-function VariantsEditor({ productId, variants, canManage, onChanged }: { productId: string; variants: VariantDto[]; canManage: boolean; onChanged: () => void }) {
+type OnChanged = (okText: string) => Promise<void>;
+
+function VariantsEditor({ productId, variants, canManage, onChanged }: { productId: string; variants: VariantDto[]; canManage: boolean; onChanged: OnChanged }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [err, setErr] = useState<string | null>(null);
-  // Inline price editing (replaces the old browser prompt()): the row being
-  // edited swaps its price for a proper field with Save / Go back.
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
+  const sorted = sortByDisplayOrder(variants);
+
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setErr(null);
+    try {
+      await fn();
+      await onChanged(ok);
+    } catch (e) {
+      setErr(problemMessage(e));
+    }
+  };
+
+  const move = (variant: VariantDto, dir: -1 | 1) => {
+    const plan = planMove(sorted, variant.id, dir);
+    if (!plan) return;
+    const byId = new Map(sorted.map((v) => [v.id, v]));
+    void act(async () => {
+      for (const u of plan.updates) {
+        const target = byId.get(u.id);
+        if (target)
+          await catalogApi.updateVariant(productId, u.id, {
+            name: target.name,
+            nameUrdu: target.nameUrdu ?? null,
+            price: target.price,
+            displayOrder: u.displayOrder,
+          });
+      }
+    }, "Size order changed.");
+  };
+
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5">
       <h2 className="mb-1 text-lg font-semibold">Sizes</h2>
-      <p className="mb-4 text-sm text-muted">Sizes have their own full price — for example Small {pkr(300)} and Large {pkr(500)}.</p>
+      <p className="mb-4 text-sm text-muted">Sizes have their own full price — for example Small {pkr(300)} and Large {pkr(500)}. Changes go live on your menus straight away.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
-        {variants.map((v) => (
+        {sorted.map((v) => (
           <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
             <span>
               {v.name} — <bdi className="font-semibold">{pkr(v.price)}</bdi> {v.isActive ? "" : <span className="text-muted">(off)</span>}
@@ -165,52 +258,53 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
             {canManage ? (
               editingId === v.id ? (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Input
-                    aria-label={`New price for ${v.name}`}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.01"
-                    value={editPrice}
-                    onChange={(e) => setEditPrice(e.target.value)}
-                    className="max-w-[140px]"
-                    autoFocus
-                  />
+                  <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-[160px]" autoFocus />
+                  <Input aria-label={`New price for ${v.name}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[140px]" />
                   <Button
                     size="sm"
-                    disabled={editPrice === "" || Number(editPrice) < 0}
-                    onClick={() =>
-                      void catalogApi
-                        .updateVariant(productId, v.id, { name: v.name, nameUrdu: v.nameUrdu ?? null, price: Number(editPrice), displayOrder: v.displayOrder })
-                        .then(() => {
-                          setEditingId(null);
-                          onChanged();
-                        })
-                        .catch((e: unknown) => setErr(problemMessage(e)))
-                    }
+                    disabled={!editName.trim()}
+                    onClick={() => {
+                      const parsed = parseMoney(editPrice, { label: "size price" });
+                      if ("error" in parsed || parsed.value == null) {
+                        setErr("error" in parsed ? parsed.error : "Write the size price.");
+                        return;
+                      }
+                      if (parsed.value === 0 && !window.confirm(`${editName.trim()} will be free for customers. Is that right?`)) return;
+                      void act(
+                        () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value, displayOrder: v.displayOrder }),
+                        `Size “${editName.trim()}” saved.`,
+                      ).then(() => setEditingId(null));
+                    }}
                   >
-                    Save price
+                    Save size
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditingId(null)}>
                     Go back
                   </Button>
                 </span>
               ) : (
-                <span className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void catalogApi.toggleVariant(productId, v.id, !v.isActive).then(onChanged).catch((e: unknown) => setErr(problemMessage(e)))}>
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="ghost" aria-label={`Move size ${v.name} up`} onClick={() => move(v, -1)}>
+                    <ArrowUp className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-label={`Move size ${v.name} down`} onClick={() => move(v, 1)}>
+                    <ArrowDown className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void act(() => catalogApi.toggleVariant(productId, v.id, !v.isActive), v.isActive ? `Size “${v.name}” turned off.` : `Size “${v.name}” turned on.`)}>
                     {v.isActive ? "Turn off" : "Turn on"}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={`Change price of ${v.name}`}
+                    aria-label={`Change size ${v.name}`}
                     onClick={() => {
                       setErr(null);
+                      setEditName(v.name);
                       setEditPrice(String(v.price));
                       setEditingId(v.id);
                     }}
                   >
-                    Change price
+                    Change
                   </Button>
                 </span>
               )
@@ -220,20 +314,25 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
       </ul>
       {canManage ? (
         <div className="flex flex-wrap gap-2">
-          <Input aria-label="Size name" placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="max-w-[220px]" />
-          <Input aria-label="Size price" type="number" inputMode="decimal" placeholder="Price (Rs)" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[160px]" />
+          <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="max-w-[220px]" />
+          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder="Price (Rs)" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[160px]" />
           <Button
-            disabled={!name.trim() || price === ""}
-            onClick={() =>
-              void catalogApi
-                .createVariant(productId, { name: name.trim(), nameUrdu: null, price: Number(price), displayOrder: variants.length })
-                .then(() => {
-                  setName("");
-                  setPrice("");
-                  onChanged();
-                })
-                .catch((e: unknown) => setErr(problemMessage(e)))
-            }
+            disabled={!name.trim() || price.trim() === ""}
+            onClick={() => {
+              const parsed = parseMoney(price, { label: "size price" });
+              if ("error" in parsed || parsed.value == null) {
+                setErr("error" in parsed ? parsed.error : "Write the size price.");
+                return;
+              }
+              if (parsed.value === 0 && !window.confirm(`${name.trim()} will be free for customers. Is that right?`)) return;
+              void act(
+                () => catalogApi.createVariant(productId, { name: name.trim(), nameUrdu: null, price: parsed.value, displayOrder: nextDisplayOrder(variants) }),
+                `Size “${name.trim()}” added.`,
+              ).then(() => {
+                setName("");
+                setPrice("");
+              });
+            }}
           >
             <Plus className="h-5 w-5" aria-hidden /> Add size
           </Button>
@@ -243,114 +342,314 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
   );
 }
 
-function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { productId: string; groups: ModifierGroupDto[]; canManage: boolean; onChanged: () => void }) {
+function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { productId: string; groups: ModifierGroupDto[]; canManage: boolean; onChanged: OnChanged }) {
   const [err, setErr] = useState<string | null>(null);
   const [gName, setGName] = useState("");
   const [gRequired, setGRequired] = useState(false);
+  const [gMin, setGMin] = useState("1");
   const [gMax, setGMax] = useState("1");
   const [modInputs, setModInputs] = useState<Record<string, { name: string; price: string }>>({});
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [groupDraft, setGroupDraft] = useState({ name: "", required: false, min: "0", max: "1" });
+  const [editingModId, setEditingModId] = useState<string | null>(null);
+  const [modDraft, setModDraft] = useState({ name: "", price: "" });
+  const sortedGroups = sortByDisplayOrder(groups);
 
-  const fail = (e: unknown) => setErr(problemMessage(e));
+  const act = async (fn: () => Promise<unknown>, ok: string) => {
+    setErr(null);
+    try {
+      await fn();
+      await onChanged(ok);
+    } catch (e) {
+      setErr(problemMessage(e));
+    }
+  };
+
+  const parseCount = (text: string, label: string): number | null => {
+    if (!/^\d+$/.test(text.trim())) {
+      setErr(`${label} must be a whole number, like 1 or 2.`);
+      return null;
+    }
+    return Number(text.trim());
+  };
+
+  const moveGroup = (group: ModifierGroupDto, dir: -1 | 1) => {
+    const plan = planMove(sortedGroups, group.id, dir);
+    if (!plan) return;
+    const byId = new Map(sortedGroups.map((g) => [g.id, g]));
+    void act(async () => {
+      for (const u of plan.updates) {
+        const target = byId.get(u.id);
+        if (target)
+          await catalogApi.updateModifierGroup(productId, u.id, {
+            name: target.name,
+            nameUrdu: target.nameUrdu ?? null,
+            isRequired: target.isRequired,
+            minSelections: target.minSelections,
+            maxSelections: target.maxSelections,
+            displayOrder: u.displayOrder,
+          });
+      }
+    }, "Group order changed.");
+  };
+
+  const moveModifier = (group: ModifierGroupDto, modifier: ModifierDto, dir: -1 | 1) => {
+    const siblings = sortByDisplayOrder(group.modifiers);
+    const plan = planMove(siblings, modifier.id, dir);
+    if (!plan) return;
+    const byId = new Map(siblings.map((m) => [m.id, m]));
+    void act(async () => {
+      for (const u of plan.updates) {
+        const target = byId.get(u.id);
+        if (target)
+          await catalogApi.updateModifier(productId, group.id, u.id, {
+            name: target.name,
+            nameUrdu: target.nameUrdu ?? null,
+            priceDelta: target.priceDelta,
+            displayOrder: u.displayOrder,
+          });
+      }
+    }, "Choice order changed.");
+  };
+
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5">
       <h2 className="mb-1 text-lg font-semibold">Extras and choices</h2>
-      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top.</p>
+      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. Changes go live on your menus straight away.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-      {groups.map((g) => (
-        <div key={g.id} className="mb-4 rounded-lg border border-line p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold">
-              {g.name} <span className="text-sm font-normal text-muted">{g.isRequired ? "· customer must choose" : "· optional"} · up to {g.maxSelections}</span>
-            </span>
+      {sortedGroups.map((g) => {
+        const problem = modifierGroupProblem(g);
+        return (
+          <div key={g.id} className="mb-4 rounded-lg border border-line p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">
+                {g.name}{" "}
+                <span className="text-sm font-normal text-muted">
+                  {g.isRequired ? "· customer must choose" : "· optional"} · pick {g.minSelections}–{g.maxSelections}
+                  {!g.isActive ? " · off" : ""}
+                </span>
+              </span>
+              {canManage ? (
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="ghost" aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
+                    <ArrowUp className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
+                    <ArrowDown className="h-4 w-4" aria-hidden />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setGroupDraft({ name: g.name, required: g.isRequired, min: String(g.minSelections), max: String(g.maxSelections) });
+                      setEditingGroupId(editingGroupId === g.id ? null : g.id);
+                    }}
+                  >
+                    Change rules
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`)}>
+                    {g.isActive ? "Turn off" : "Turn on"}
+                  </Button>
+                </span>
+              ) : null}
+            </div>
+            {problem ? (
+              <p className="mb-2" role="alert">
+                <Badge tone="danger">Needs fixing</Badge> <span className="text-sm font-medium text-danger">{problem}</span>
+              </p>
+            ) : null}
+            {editingGroupId === g.id && canManage ? (
+              <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-brand-soft/50 p-3">
+                <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" />
+                <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[110px]" />
+                <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[110px]" />
+                <div className="min-w-[200px]">
+                  <Switch checked={groupDraft.required} onChange={(v) => setGroupDraft((d) => ({ ...d, required: v, min: v && d.min === "0" ? "1" : d.min }))} label="Customer must choose" />
+                </div>
+                <Button
+                  size="sm"
+                  disabled={!groupDraft.name.trim()}
+                  onClick={() => {
+                    const min = parseCount(groupDraft.min, "Fewest choices");
+                    const max = parseCount(groupDraft.max, "Most choices");
+                    if (min == null || max == null) return;
+                    if (max < 1 || min > max || (groupDraft.required && min < 1)) {
+                      setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and a must-choose group needs fewest of at least 1.");
+                      return;
+                    }
+                    void act(
+                      () =>
+                        catalogApi.updateModifierGroup(productId, g.id, {
+                          name: groupDraft.name.trim(),
+                          nameUrdu: g.nameUrdu ?? null,
+                          isRequired: groupDraft.required,
+                          minSelections: min,
+                          maxSelections: max,
+                          displayOrder: g.displayOrder,
+                        }),
+                      `Group “${groupDraft.name.trim()}” saved.`,
+                    ).then(() => setEditingGroupId(null));
+                  }}
+                >
+                  Save group
+                </Button>
+              </div>
+            ) : null}
+            <ul className="mb-2 space-y-1">
+              {sortByDisplayOrder(g.modifiers).map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span>
+                    {m.name} — {m.priceDelta > 0 ? `+${pkr(m.priceDelta)}` : "free"} {m.isActive ? "" : "(off)"}
+                  </span>
+                  {canManage ? (
+                    editingModId === m.id ? (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <Input aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[180px]" autoFocus />
+                        <Input aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[120px]" />
+                        <Button
+                          size="sm"
+                          disabled={!modDraft.name.trim()}
+                          onClick={() => {
+                            const parsed = parseMoney(modDraft.price, { allowEmpty: true, label: "extra price" });
+                            if ("error" in parsed) {
+                              setErr(parsed.error);
+                              return;
+                            }
+                            void act(
+                              () =>
+                                catalogApi.updateModifier(productId, g.id, m.id, {
+                                  name: modDraft.name.trim(),
+                                  nameUrdu: m.nameUrdu ?? null,
+                                  priceDelta: parsed.value ?? 0,
+                                  displayOrder: m.displayOrder,
+                                }),
+                              `Choice “${modDraft.name.trim()}” saved.`,
+                            ).then(() => setEditingModId(null));
+                          }}
+                        >
+                          Save choice
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditingModId(null)}>
+                          Go back
+                        </Button>
+                      </span>
+                    ) : (
+                      <span className="flex flex-wrap gap-1">
+                        <Button size="sm" variant="ghost" aria-label={`Move choice ${m.name} up`} onClick={() => moveModifier(g, m, -1)}>
+                          <ArrowUp className="h-4 w-4" aria-hidden />
+                        </Button>
+                        <Button size="sm" variant="ghost" aria-label={`Move choice ${m.name} down`} onClick={() => moveModifier(g, m, 1)}>
+                          <ArrowDown className="h-4 w-4" aria-hidden />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setModDraft({ name: m.name, price: String(m.priceDelta) });
+                            setEditingModId(m.id);
+                          }}
+                        >
+                          Change
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`)}>
+                          {m.isActive ? "Turn off" : "Turn on"}
+                        </Button>
+                      </span>
+                    )
+                  ) : null}
+                </li>
+              ))}
+            </ul>
             {canManage ? (
-              <Button size="sm" variant="outline" onClick={() => void catalogApi.toggleModifierGroup(productId, g.id, !g.isActive).then(onChanged).catch(fail)}>
-                {g.isActive ? "Turn off" : "Turn on"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  aria-label={`New choice in ${g.name}`}
+                  maxLength={CATALOG_LIMITS.modifierName}
+                  placeholder="Choice name, e.g. Extra cheese"
+                  value={modInputs[g.id]?.name ?? ""}
+                  onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: e.target.value, price: s[g.id]?.price ?? "" } }))}
+                  className="max-w-[220px]"
+                />
+                <Input
+                  aria-label="Extra price"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  placeholder="Extra Rs"
+                  value={modInputs[g.id]?.price ?? ""}
+                  onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
+                  className="max-w-[140px]"
+                />
+                <Button
+                  size="sm"
+                  disabled={!(modInputs[g.id]?.name ?? "").trim()}
+                  onClick={() => {
+                    const parsed = parseMoney(modInputs[g.id]?.price ?? "", { allowEmpty: true, label: "extra price" });
+                    if ("error" in parsed) {
+                      setErr(parsed.error);
+                      return;
+                    }
+                    const choiceName = (modInputs[g.id]?.name ?? "").trim();
+                    void act(
+                      () =>
+                        catalogApi.createModifier(productId, g.id, {
+                          name: choiceName,
+                          nameUrdu: null,
+                          priceDelta: parsed.value ?? 0,
+                          displayOrder: nextDisplayOrder(g.modifiers),
+                        }),
+                      `Choice “${choiceName}” added.`,
+                    ).then(() => setModInputs((s) => ({ ...s, [g.id]: { name: "", price: "" } })));
+                  }}
+                >
+                  <Plus className="h-4 w-4" aria-hidden /> Add choice
+                </Button>
+              </div>
             ) : null}
           </div>
-          <ul className="mb-2 space-y-1">
-            {g.modifiers.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-2 text-sm">
-                <span>
-                  {m.name} — {m.priceDelta > 0 ? `+${pkr(m.priceDelta)}` : "free"} {m.isActive ? "" : "(off)"}
-                </span>
-                {canManage ? (
-                  <Button size="sm" variant="ghost" onClick={() => void catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive).then(onChanged).catch(fail)}>
-                    {m.isActive ? "Turn off" : "Turn on"}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-          {canManage ? (
-            <div className="flex flex-wrap gap-2">
-              <Input
-                aria-label={`New choice in ${g.name}`}
-                placeholder="Choice name, e.g. Extra cheese"
-                value={modInputs[g.id]?.name ?? ""}
-                onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: e.target.value, price: s[g.id]?.price ?? "" } }))}
-                className="max-w-[220px]"
-              />
-              <Input
-                aria-label="Extra price"
-                type="number"
-                inputMode="decimal"
-                placeholder="Extra Rs"
-                value={modInputs[g.id]?.price ?? ""}
-                onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
-                className="max-w-[140px]"
-              />
-              <Button
-                size="sm"
-                disabled={!(modInputs[g.id]?.name ?? "").trim()}
-                onClick={() =>
-                  void catalogApi
-                    .createModifier(productId, g.id, {
-                      name: (modInputs[g.id]?.name ?? "").trim(),
-                      nameUrdu: null,
-                      priceDelta: Number(modInputs[g.id]?.price || 0),
-                      displayOrder: g.modifiers.length,
-                    })
-                    .then(() => {
-                      setModInputs((s) => ({ ...s, [g.id]: { name: "", price: "" } }));
-                      onChanged();
-                    })
-                    .catch(fail)
-                }
-              >
-                <Plus className="h-4 w-4" aria-hidden /> Add choice
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ))}
+        );
+      })}
       {canManage ? (
         <div className="rounded-lg bg-brand-soft/60 p-3">
           <p className="mb-2 font-semibold">Add a new group of choices</p>
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Group name" placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[220px]" />
-            <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[140px]" />
+            <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[220px]" />
+            <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[110px]" />
+            <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[110px]" />
             <div className="min-w-[220px]">
-              <Switch checked={gRequired} onChange={setGRequired} label="Customer must choose" />
+              <Switch
+                checked={gRequired}
+                onChange={(v) => {
+                  setGRequired(v);
+                  if (v && gMin === "0") setGMin("1");
+                }}
+                label="Customer must choose"
+              />
             </div>
             <Button
               disabled={!gName.trim()}
-              onClick={() =>
-                void catalogApi
-                  .createModifierGroup(productId, {
-                    name: gName.trim(),
-                    nameUrdu: null,
-                    isRequired: gRequired,
-                    minSelections: gRequired ? 1 : 0,
-                    maxSelections: Math.max(1, Number(gMax || 1)),
-                    displayOrder: groups.length,
-                  })
-                  .then(() => {
-                    setGName("");
-                    onChanged();
-                  })
-                  .catch(fail)
-              }
+              onClick={() => {
+                const min = parseCount(gRequired ? gMin : "0", "Fewest choices");
+                const max = parseCount(gMax, "Most choices");
+                if (min == null || max == null) return;
+                if (max < 1 || min > max || (gRequired && min < 1)) {
+                  setErr("Check the choices: most must be at least 1, fewest cannot be more than most, and a must-choose group needs fewest of at least 1.");
+                  return;
+                }
+                void act(
+                  () =>
+                    catalogApi.createModifierGroup(productId, {
+                      name: gName.trim(),
+                      nameUrdu: null,
+                      isRequired: gRequired,
+                      minSelections: min,
+                      maxSelections: max,
+                      displayOrder: nextDisplayOrder(groups),
+                    }),
+                  `Group “${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
+                ).then(() => setGName(""));
+              }}
             >
               <Plus className="h-5 w-5" aria-hidden /> Add group
             </Button>

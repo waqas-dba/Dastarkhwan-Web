@@ -25,13 +25,26 @@ function adoptSession(res: LoginResponse): LoginResponse {
 
 /** POST /identity/auth/login — identifier is email OR Pakistani mobile (D-044).
  *  Every failure returns the same generic auth.invalid_credentials. */
-export async function login(identifier: string, password: string): Promise<LoginResponse> {
+export async function login(
+  identifier: string,
+  password: string,
+  captchaToken?: string,
+): Promise<LoginResponse> {
   const res = await apiRequest<LoginResponse>("/identity/auth/login", {
     auth: "none",
     noRefreshRetry: true,
-    body: { email: identifier, password },
+    body: captchaToken
+      ? { email: identifier, password, captchaToken }
+      : { email: identifier, password },
   });
   return adoptSession(res);
+}
+
+/** GET /identity/auth/me — the signed-in user's current record. The session
+ *  user only ever comes from login/refresh payloads, so screens that show
+ *  account details refresh it from here instead of trusting a stale copy. */
+export async function fetchMe(): Promise<SessionUser> {
+  return apiRequest<SessionUser>("/identity/auth/me");
 }
 
 export async function register(input: {
@@ -93,6 +106,19 @@ export async function switchTenant(tenantId: string): Promise<LoginResponse> {
   return adoptSession(res);
 }
 
-export async function requestAccountDeletion(): Promise<void> {
-  await apiRequest("/identity/auth/account-deletion-request", { body: {} });
+export interface AccountDeletionRequest {
+  id: string;
+  userId: string;
+  /** 0 = Pending, 1 = Executed (numeric enum from the backend). */
+  status: number;
+  requestedAtUtc: string;
+}
+
+/** Filing this request deactivates the account and revokes every session
+ *  immediately (AccountDeletionService) — the caller must clear the local
+ *  session and send the user to a public page on success. */
+export async function requestAccountDeletion(): Promise<AccountDeletionRequest> {
+  return apiRequest<AccountDeletionRequest>("/identity/auth/account-deletion-request", {
+    body: {},
+  });
 }

@@ -31,3 +31,27 @@ describe("upload validation", () => {
     expect(validateUploadFile(file("photo.bmp", ""), "menu-item")).not.toBeNull();
   });
 });
+
+import { validatePastedUrl } from "./validate";
+
+describe("extension and type must agree", () => {
+  it("refuses a renamed file before upload", () => {
+    expect(validateUploadFile(file("anim.jpg", "image/gif"), "menu-item")).not.toBeNull();
+    expect(validateUploadFile(file("logo.jpg", "image/svg+xml"), "store-logo")).not.toBeNull();
+    expect(validateUploadFile(file("receipt.jpg", "application/pdf"), "payment-proof")).not.toBeNull();
+    expect(validateUploadFile(file("dish.png", "image/jpeg"), "menu-item")).not.toBeNull();
+  });
+});
+
+describe("validatePastedUrl", () => {
+  it("accepts web addresses and our own uploaded files", () => {
+    expect(validatePastedUrl("https://example.com/dish", "menu-item")).toBeNull();
+    expect(validatePastedUrl("/media/files/abc", "menu-item")).toBeNull();
+    expect(validatePastedUrl("", "menu-item")).toBeNull();
+  });
+  it("refuses nonsense, other schemes and over-long addresses", () => {
+    expect(validatePastedUrl("not a url", "menu-item")).not.toBeNull();
+    expect(validatePastedUrl("javascript:alert(1)", "menu-item")).not.toBeNull();
+    expect(validatePastedUrl(`https://example.com/${"a".repeat(500)}`, "menu-item")).not.toBeNull();
+  });
+});

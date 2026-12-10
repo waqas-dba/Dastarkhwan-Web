@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -13,13 +13,15 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
-import { CartProvider, useCart, lineDisplayPrice } from "./cart";
+import { CartProvider, useCart, lineDisplayPrice, repriceLines } from "./cart";
 import {
   channelName,
   closedReason,
   isBranchClosed,
+  isValidPkMobile,
   loadChoice,
   orderTypeNumber,
+  resolveBranch,
   saveChoice,
   unavailableLines,
   type OrderChoice,
@@ -34,7 +36,6 @@ interface FormValues {
   customerName: string;
   customerPhone: string;
   orderType: number;
-  paymentIntent: number;
   deliveryAddress?: string;
   deliveryInstructions?: string;
   notes?: string;
@@ -59,9 +60,12 @@ function CheckoutForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locNote, setLocNote] = useState<string | null>(null);
-  // ONE idempotency key per logical order attempt: created lazily, reused if
-  // the same attempt is retried, replaced only when a new attempt begins.
-  const idemRef = useRef<string | null>(null);
+  // S-6: one idempotency key per attempt CONTENT. Retrying the identical
+  // order reuses the key (safe); editing cart/name/phone after a failed or
+  // lost attempt mints a new key instead of idempotency_conflict.
+  const idemRef = useRef<{ key: string; fingerprint: string } | null>(null);
+  const [priceNote, setPriceNote] = useState<string | null>(null);
+  const [waFallback, setWaFallback] = useState(false);
 
   const channels = branch?.channels;
   const canTakeaway = channels?.takeaway ?? false;
@@ -83,11 +87,11 @@ function CheckoutForm({
     () =>
       z
         .object({
-          customerName: z.string().trim().min(2, "Please write your name"),
+          customerName: z.string().trim().min(1, "Please write your name").max(160, "That name is too long"),
           customerPhone: z
             .string()
             .trim()
-            .min(10, "Please write your mobile number"),
+            .refine(isValidPkMobile, "Please write a Pakistani mobile number, for example 0300 1234567"),
           // Radio groups: react-hook-form's valueAsNumber is NOT applied
           // to radio inputs, so a customer who taps a fulfilment/payment
           // option submits the string "0"/"2" — z.number() then failed
@@ -95,10 +99,9 @@ function CheckoutForm({
           // order could never be placed. Coerce instead (found by the
           // completion-program Playwright battery, 2026-12-10).
           orderType: z.coerce.number(),
-          paymentIntent: z.coerce.number(),
-          deliveryAddress: z.string().optional(),
-          deliveryInstructions: z.string().optional(),
-          notes: z.string().optional(),
+          deliveryAddress: z.string().max(1000, "That address is too long").optional(),
+          deliveryInstructions: z.string().max(1000, "That is too long").optional(),
+          notes: z.string().max(1000, "That is too long").optional(),
         })
         .superRefine((v, ctx) => {
           if (v.orderType === ORDER_TYPE_DELIVERY && !v.deliveryAddress?.trim()) {
@@ -123,7 +126,6 @@ function CheckoutForm({
       customerName: "",
       customerPhone: "",
       orderType: defaultType,
-      paymentIntent: defaultType === ORDER_TYPE_DELIVERY ? 1 : 0,
     },
   });
 
@@ -143,6 +145,24 @@ function CheckoutForm({
     ? unavailableLines(cart.lines, channelMenuQuery.data)
     : [];
 
+  // S-3: whenever a fresh channel menu arrives (checkout mount, type switch,
+  // price_changed invalidation), reprice the cart from it instead of
+  // resubmitting the sessionStorage snapshot.
+  const menuData = channelMenuQuery.data;
+  const cartLines = cart.lines;
+  const cartReplace = cart.replace;
+  useEffect(() => {
+    if (!menuData || channelMenuQuery.isPlaceholderData || cartLines.length === 0) return;
+    const result = repriceLines(cartLines, menuData);
+    if (result.changed) {
+      cartReplace(result.lines);
+      setPriceNote(
+        `Prices changed: your food total is now ${pkr(result.newTotal)} (was ${pkr(result.oldTotal)}). Please check the total below.`,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuData]);
+
   const subtotal = cart.displayTotal;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
   const taxRate = profile.taxRatePercent ?? 0;
@@ -158,7 +178,10 @@ function CheckoutForm({
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
     onSuccess: (res, body) => {
-      idemRef.current = newIdempotencyKey(); // next order is a new attempt
+      idemRef.current = null; // next order is a new attempt
+      try {
+        sessionStorage.setItem(`dk.orderPhone.${slug}.${res.orderNumber}`, body.customerPhone);
+      } catch { /* storage blocked — status page will ask again */ }
       cart.clear();
       setServerError(null);
       // Keep the phone the customer already typed so the WhatsApp button can
@@ -170,18 +193,25 @@ function CheckoutForm({
       if (err instanceof ApiProblem) {
         switch (err.code) {
           case "orders.price_changed":
-            idemRef.current = newIdempotencyKey();
-            setServerError("Prices changed. Please check the new total and place your order again.");
+            // Fresh menu/profile refetch reprices the cart (effect above);
+            // the customer then sees old -> new before resubmitting.
+            idemRef.current = null;
+            setServerError("Prices changed. We updated your order with the new prices — please check the new total and place your order again.");
             void queryClient.invalidateQueries({ queryKey: ["public", "menu", slug] });
             void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
+            return;
+          case "orders.idempotency_conflict":
+            idemRef.current = null;
+            setServerError("This order was already sent once with different details. Please press Place order once more.");
             return;
           case "orders.delivery_out_of_area":
             setServerError("Sorry, we cannot deliver to this area. You can collect your order from the shop instead.");
             return;
           case "orders.payment_method_not_eligible":
-            setServerError(
-              "This way of paying is not allowed for this order. Please pick another way to pay.",
-            );
+            // No intent is sent any more (S-2), so this should not happen;
+            // if it does, a plain retry is the recovery.
+            idemRef.current = null;
+            setServerError("The shop could not accept that payment choice. Please press Place order once more — you pay the shop directly.");
             return;
           case "orders.channel_not_eligible":
             setServerError(
@@ -218,7 +248,18 @@ function CheckoutForm({
 
   const onSubmit = (values: FormValues) => {
     if (cart.lines.length === 0) return;
-    if (!idemRef.current) idemRef.current = newIdempotencyKey();
+    const fingerprint = JSON.stringify({
+      lines: cart.lines.map((l) => [l.key, l.quantity]),
+      name: values.customerName.trim(),
+      phone: values.customerPhone.trim(),
+      type: values.orderType,
+      address: values.deliveryAddress?.trim() ?? "",
+      notes: values.notes?.trim() ?? "",
+      total: estimatedTotal,
+    });
+    if (!idemRef.current || idemRef.current.fingerprint !== fingerprint) {
+      idemRef.current = { key: newIdempotencyKey(), fingerprint };
+    }
     const body: PublicOrderRequest = {
       lines: cart.lines.map((line) => ({
         menuItemId: EMPTY_GUID,
@@ -233,14 +274,18 @@ function CheckoutForm({
       customerName: values.customerName.trim(),
       customerPhone: values.customerPhone.trim(),
       orderType: values.orderType,
-      idempotencyKey: idemRef.current,
+      idempotencyKey: idemRef.current.key,
       expectedTotal: estimatedTotal,
       deliveryAddress: isDelivery ? (values.deliveryAddress?.trim() ?? null) : null,
       deliveryInstructions: isDelivery ? (values.deliveryInstructions?.trim() || null) : null,
       notes: values.notes?.trim() || null,
       deliveryLatitude: isDelivery && coords ? coords.lat : null,
       deliveryLongitude: isDelivery && coords ? coords.lng : null,
-      paymentIntent: values.paymentIntent,
+      // S-2: the public profile does not expose the branch's accepted
+      // payment methods, and a stated intent the branch switched off fails
+      // every order. An absent intent is never refused, so send null until
+      // the profile projects the toggles.
+      paymentIntent: null,
     };
     setServerError(null);
     mutation.mutate(body);
@@ -276,13 +321,16 @@ function CheckoutForm({
               getOrderWhatsAppLink(slug, placedNumber, placedPhone)
                 .then((r) => window.open(r.url, "_blank", "noreferrer"))
                 .catch(() => {
+                  // Plain chat fallback: the shop receives nothing unless
+                  // the customer types it — label it honestly (S-11).
+                  setWaFallback(true);
                   if (wa) window.open(wa, "_blank", "noreferrer");
                 })
                 .finally(() => setWaBusy(false));
             }}
           >
             <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-            {waBusy ? "Loading…" : "Send order on WhatsApp"}
+            {waBusy ? "Loading…" : waFallback ? "Message the shop on WhatsApp" : "Send order on WhatsApp"}
           </Button>
           <Link to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}>
             <Button variant="outline" className="w-full">
@@ -328,12 +376,6 @@ function CheckoutForm({
         .filter(Boolean)
         .join(", "),
     });
-
-  const paymentOptions: { value: number; label: string }[] = [
-    { value: 0, label: "Cash at the counter" },
-    { value: 1, label: "Cash when my order arrives" },
-    { value: 2, label: "Bank transfer" },
-  ];
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
@@ -457,30 +499,24 @@ function CheckoutForm({
         </div>
       ) : null}
 
-      {/* Payment */}
-      <fieldset>
-        <legend className="mb-2 text-lg font-semibold text-ink">How will you pay?</legend>
-        <div className="space-y-2">
-          {paymentOptions.map((opt) => (
-            <label
-              key={opt.value}
-              className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border border-strong bg-surface px-3 py-2"
-            >
-              <input
-                type="radio"
-                value={opt.value}
-                className="h-5 w-5 accent-brand"
-                {...register("paymentIntent", { valueAsNumber: true })}
-              />
-              <span className="text-base text-ink">{opt.label}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {/* Payment: no method choice is offered because the shop's accepted
+          methods are not published to this page (S-2) — promising one the
+          shop switched off would fail the order. */}
+      <section aria-label="How will you pay?">
+        <h2 className="mb-2 text-lg font-semibold text-ink">How will you pay?</h2>
+        <p className="rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink">
+          Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"} — cash, or
+          transfer if the shop asks. The shop will confirm how to pay.
+        </p>
+      </section>
 
       <Field label="Anything we should know? (optional)" htmlFor="co-notes" optional>
         <Textarea id="co-notes" {...register("notes")} />
       </Field>
+
+      {priceNote ? (
+        <p role="status" className="rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
+      ) : null}
 
       {/* Summary — DISPLAY estimate only; the shop confirms the final total. */}
       <section className="rounded-xl border border-line bg-surface p-4" aria-label="Your order">
@@ -577,11 +613,9 @@ function CheckoutInner({
     queryFn: () => getProfile(slug),
   });
   const profile = profileQuery.data;
-  const branch = profile
-    ? (profile.branches.find((b) => b.code === branchCode) ??
-      profile.branches.find((b) => b.isMain) ??
-      profile.branches[0])
-    : undefined;
+  const { branch, unknownBranch } = profile
+    ? resolveBranch(profile.branches, branchCode)
+    : { branch: undefined, unknownBranch: false };
 
   return (
     <main className="mx-auto max-w-3xl p-4 pb-10">
@@ -594,6 +628,13 @@ function CheckoutInner({
         <p role="alert" className="text-base text-danger">
           {"We could not find this shop."}
         </p>
+      ) : unknownBranch ? (
+        <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
+          <p className="text-base text-ink">We could not find this branch of {profile.name}. The link may be old.</p>
+          <Link to={`/s/${slug}`} className="mt-4 inline-block">
+            <Button>Go to the shop page</Button>
+          </Link>
+        </div>
       ) : (
         <CheckoutForm
           slug={slug}
