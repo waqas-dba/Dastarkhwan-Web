@@ -60,8 +60,27 @@ export function getSessionTenantId(): string | null {
   }
 }
 
+const SESSION_HINT_KEY = "dk_signed_in";
+
+/** Non-sensitive hint that a refresh cookie may exist, so public pages for
+ *  anonymous visitors never call /identity/auth/refresh (and log a 401).
+ *  Carries no token or identity — just "this browser signed in before". */
+export function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function setTenantSession(session: TenantSession | null): void {
   tenantSession = session;
+  try {
+    if (session) localStorage.setItem(SESSION_HINT_KEY, "1");
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // Storage unavailable (private mode): boot refresh simply won't run.
+  }
   emit();
 }
 

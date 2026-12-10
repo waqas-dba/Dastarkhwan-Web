@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { refreshTenantSession } from "@/lib/api/client";
-import { getTenantSession } from "@/lib/auth/session";
+import { getTenantSession, hasSessionHint } from "@/lib/auth/session";
 import { ThemeProvider } from "@/lib/theme/theme";
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
@@ -24,7 +24,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // Silent refresh attempt on load: the HttpOnly dk_refresh cookie (if the
     // user is still signed in) is exchanged for a fresh in-memory access
     // token before rendering guards. No token is ever read from storage.
-    if (!getTenantSession()) {
+    // Anonymous visitors (no session hint) skip the call entirely — public
+    // pages must not fire an auth request that is bound to 401.
+    if (!getTenantSession() && hasSessionHint()) {
       void refreshTenantSession().finally(() => setBooted(true));
     } else {
       setBooted(true);
