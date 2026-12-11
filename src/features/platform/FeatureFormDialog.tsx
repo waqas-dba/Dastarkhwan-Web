@@ -1,13 +1,20 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Check, Search } from "lucide-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Switch } from "@/components/ui/misc";
-import { createFeature, updateFeature } from "./api";
-import { knownFeatureKey, searchKnownFeatureKeys, type KnownFeatureKey } from "./featureKeys";
+import { createFeature, listKnownEntitlementKeys, updateFeature } from "./api";
+import {
+  BUNDLED_KNOWN_FEATURE_KEYS,
+  findKnownKey,
+  groupKnownFeatureKeys,
+  knownKeysFromDto,
+  type KnownFeatureKey,
+} from "./featureKeys";
+import { ApiProblem } from "@/lib/api/problem";
 import {
   createFeatureBody,
   featureTypeName,
@@ -50,21 +57,27 @@ function formFromFeature(f: FeatureDto): FeatureForm {
  * fresh from `editing` each time.
  *
  * Creating starts from the list of keys the system actually reads
- * (featureKeys.ts): picking one fills key, name and kind, and the kind
- * stays locked — a known key created with the wrong kind can never be
- * fixed. A custom key is still possible, with a plain warning that the
- * system does not read it.
+ * (GET known-entitlement-keys; the bundled copy in featureKeys.ts is a
+ * labelled fallback only if that call fails): picking one fills key, name
+ * and kind, and the kind stays locked — a known key created with the
+ * wrong kind can never be fixed in place. A custom key is still possible,
+ * but only after ticking that no part of the system reads it yet
+ * (acknowledgeUnknownKey), matching the backend refusal.
  */
 export function FeatureFormDialog({
   existingFeatures,
   editing = null,
   onClose,
   onSaved,
+  onDeleteRequest,
 }: {
   existingFeatures: FeatureDto[];
   editing?: FeatureDto | null;
   onClose: () => void;
   onSaved: (feature: FeatureDto, mode: "created" | "edited") => void;
+  /** Edit mode only: hand over to the page's delete confirm (the way out
+   *  for a legacy wrong-kind feature, which cannot be edited). */
+  onDeleteRequest?: (feature: FeatureDto) => void;
 }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<FeatureForm>(() => (editing ? formFromFeature(editing) : emptyForm));
@@ -73,15 +86,40 @@ export function FeatureFormDialog({
   const [search, setSearch] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [ackError, setAckError] = useState<string | null>(null);
+
+  // The catalogue of keys the system reads, from the server. Only if that
+  // call fails do we fall back to the bundled copy — labelled in the UI.
+  const knownKeysQuery = useQuery({
+    queryKey: ["platform", "known-entitlement-keys"],
+    queryFn: listKnownEntitlementKeys,
+  });
+  const usingFallback = knownKeysQuery.isError;
+  const catalogue: KnownFeatureKey[] = useMemo(
+    () =>
+      knownKeysQuery.data
+        ? knownKeysFromDto(knownKeysQuery.data)
+        : usingFallback
+          ? BUNDLED_KNOWN_FEATURE_KEYS
+          : [],
+    [knownKeysQuery.data, usingFallback],
+  );
 
   const existingByKey = useMemo(
     () => new Map(existingFeatures.map((f) => [f.key.toLowerCase(), f])),
     [existingFeatures],
   );
-  const known = knownFeatureKey(form.key);
+  const known = findKnownKey(catalogue, form.key);
+  // While the catalogue is still loading we cannot tell known from custom,
+  // so creation waits for it (validate-first, no guessing).
+  const catalogueLoading = knownKeysQuery.isLoading;
+  const isUnknownKey = !editing && !!form.key.trim() && !known && !catalogueLoading;
+  // Legacy wrong-kind row: stored kind is not the kind the system expects.
+  const wrongKind = !!editing && !!known && known.type !== featureTypeName(editing.type);
   // A known key's kind is fixed by the system; never let it be created wrong.
   const typeLocked = !!editing || !!known;
-  const groups = useMemo(() => searchKnownFeatureKeys(search), [search]);
+  const groups = useMemo(() => groupKnownFeatureKeys(catalogue, search), [catalogue, search]);
 
   const liveErrors = validateFeatureForm(form, {
     keyRequired: !editing,
@@ -101,6 +139,8 @@ export function FeatureFormDialog({
   function pick(k: KnownFeatureKey) {
     setPickedKey(k.key);
     setCustomKey(false);
+    setAcknowledged(false);
+    setAckError(null);
     setServerError(null);
     setForm((f) => ({
       ...f,
@@ -114,8 +154,10 @@ export function FeatureFormDialog({
 
   function typeCustomKey(value: string) {
     const key = value.toLowerCase();
-    const match = knownFeatureKey(key);
+    const match = findKnownKey(catalogue, key);
     setPickedKey(null);
+    setAcknowledged(false);
+    setAckError(null);
     setServerError(null);
     setForm((f) => ({ ...f, key, ...(match ? { type: match.type } : {}) }));
   }
@@ -123,19 +165,56 @@ export function FeatureFormDialog({
   const saveMut = useMutation({
     mutationFn: () =>
       editing
-        ? updateFeature(editing.key, updateFeatureBody(form))
-        : createFeature(createFeatureBody(form)),
+        ? // Assert the kind the system expects, so a legacy wrong-kind row
+          // is refused with the backend's remove/delete/recreate guidance.
+          updateFeature(editing.key, updateFeatureBody(form, known?.type ?? form.type))
+        : createFeature(createFeatureBody(form, isUnknownKey && acknowledged)),
     onSuccess: (feature) => {
       void qc.invalidateQueries({ queryKey: ["platform", "features"] });
       onSaved(feature, editing ? "edited" : "created");
     },
     // Shown inside this dialog — a page-level message would sit behind it.
-    onError: (e) => setServerError(errText(e)),
+    // The backend detail names the fix for these codes; keep it, with a
+    // plain lead-in so the next step is obvious.
+    onError: (e) => {
+      if (e instanceof ApiProblem) {
+        if (e.code === "subscription.feature_key_unknown") {
+          setServerError(
+            `The system does not read this key. Tick the box below to say you understand, or pick a key from the list. ${e.detail}`,
+          );
+          return;
+        }
+        if (e.code === "subscription.feature_kind_mismatch") {
+          setServerError(
+            editing
+              ? `This feature was created with the wrong kind, so it cannot be edited. ${e.detail}`
+              : `This key must be created with the kind the system expects. ${e.detail}`,
+          );
+          return;
+        }
+        if (e.code === "subscription.feature_duplicate") {
+          setServerError(`A feature with this key already exists. ${e.detail}`);
+          return;
+        }
+      }
+      setServerError(errText(e));
+    },
   });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setSubmitted(true);
+    if (catalogueLoading) {
+      setServerError("Still loading the list of keys the system reads — one moment, then save again.");
+      return;
+    }
+    if (isUnknownKey && !acknowledged) {
+      setAckError(
+        "Tick this box first: a custom key does nothing until the system is built to read it.",
+      );
+      return;
+    }
+    setAckError(null);
     if (Object.keys(liveErrors).length === 0) saveMut.mutate();
   }
 
@@ -170,16 +249,33 @@ export function FeatureFormDialog({
                 />
               </span>
             </Field>
+            {usingFallback ? (
+              <p role="alert" className="mb-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+                We could not load the latest list of keys from the server, so this is the built-in
+                copy — it may be out of date.{" "}
+                <button
+                  type="button"
+                  className="font-medium text-brand underline"
+                  onClick={() => void knownKeysQuery.refetch()}
+                >
+                  Try loading it again
+                </button>
+              </p>
+            ) : null}
             <div className="max-h-64 space-y-3 overflow-y-auto rounded-lg border border-line p-2">
-              {groups.length === 0 ? (
+              {catalogueLoading ? (
+                <p className="px-2 py-3 text-sm text-muted" role="status">
+                  Loading the keys the system reads…
+                </p>
+              ) : groups.length === 0 ? (
                 <p className="px-2 py-3 text-sm text-muted">
                   Nothing matches “{search}”. Try a shorter word, or use a custom key below.
                 </p>
               ) : (
                 groups.map((group) => (
-                  <div key={group.area}>
+                  <div key={group.group}>
                     <h3 className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted">
-                      {group.area}
+                      {group.group}
                     </h3>
                     <ul className="space-y-1">
                       {group.keys.map((k) => {
@@ -260,12 +356,54 @@ export function FeatureFormDialog({
                 onChange={(e) => typeCustomKey(e.target.value)}
               />
             </Field>
-            {!editing && form.key.trim() && !known ? (
-              <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
-                This key does nothing unless the system reads it — and the system does not read
-                “{form.key.trim()}”. Plans can list it, but it will not switch anything on or limit
-                anything for shops. Pick from the list above if you want a feature that works.
-              </p>
+            {isUnknownKey ? (
+              <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2">
+                <p role="alert" className="text-sm">
+                  This key does nothing unless the system reads it — and the system does not read
+                  “{form.key.trim()}”. Plans can list it, but it will not switch anything on or
+                  limit anything for shops. Pick from the list if you want a feature that works.
+                </p>
+                <label className="mt-2 flex min-h-touch items-start gap-2 text-sm font-medium text-ink">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5 shrink-0"
+                    checked={acknowledged}
+                    onChange={(e) => {
+                      setAcknowledged(e.target.checked);
+                      setAckError(null);
+                      setServerError(null);
+                    }}
+                  />
+                  I understand no part of the system reads this key yet
+                </label>
+                {ackError ? (
+                  <p className="mt-1 text-sm font-medium text-danger" role="alert">
+                    {ackError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {wrongKind && editing ? (
+              <div role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+                <p>
+                  This feature was created with the wrong kind: the system expects{" "}
+                  {known?.type === "Boolean" ? "on / off" : "a limit"} for “{editing.key}”, but it
+                  is saved as {featureTypeName(editing.type) === "Boolean" ? "on / off" : "a limit"}.
+                  The kind cannot be changed, so saving will be refused. The fix is to remove it
+                  from every plan, delete it, then create it again from the list.
+                </p>
+                {onDeleteRequest ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => onDeleteRequest(editing)}
+                  >
+                    Delete this feature instead
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
             {known ? (
               <p className="mb-3 rounded-lg border border-line px-3 py-2 text-sm text-muted">

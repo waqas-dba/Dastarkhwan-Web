@@ -30,6 +30,7 @@ import {
   listFeatures,
   listPlanVersions,
   listPlans,
+  listPlansPage,
   publishPlan,
   setPlanStatus,
   updatePlanDraft,
@@ -58,7 +59,9 @@ import {
   type PlanFormErrors,
 } from "./planContract";
 import { FeatureFormDialog } from "./FeatureFormDialog";
-import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+
+const PLANS_PAGE_SIZE = 20;
 
 const STEPS = ["Plan basics", "Price & trial", "Features & limits", "Check & save"] as const;
 
@@ -78,11 +81,36 @@ export default function PlansPage() {
   const [wizard, setWizard] = useState<WizardMode | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => void } | null>(null);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [page, setPage] = useState(1);
   const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
 
-  const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans });
-  const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures });
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Server-searched, server-paged list. The status filter has no backend
+  // parameter, so choosing one pages through every search match and
+  // filters over the full set (total shown) rather than one page only.
+  const filteringByStatus = statusFilter !== "all";
+  const plans = useQuery({
+    queryKey: ["platform", "plans", "list", debouncedSearch, filteringByStatus ? "all" : page],
+    queryFn: () =>
+      filteringByStatus
+        ? listPlans(debouncedSearch || undefined)
+        : listPlansPage({ page, pageSize: PLANS_PAGE_SIZE, search: debouncedSearch || undefined }),
+  });
+  // The wizard needs the WHOLE feature catalogue (a required feature must
+  // never hide on page 2), so this pages through all of it — no 100 cap.
+  const features = useQuery({
+    queryKey: ["platform", "features", "all"],
+    queryFn: () => listFeatures(),
+  });
   const versions = useQuery({
     queryKey: ["platform", "plans", selected, "versions"],
     queryFn: () => listPlanVersions(selected),
@@ -132,11 +160,14 @@ export default function PlansPage() {
     onError: failed,
   });
 
-  const shownPlans = (plans.data?.items ?? []).filter((p) => {
-    if (statusFilter !== "all" && planStatusName(p.status) !== statusFilter) return false;
-    const q = search.trim().toLowerCase();
-    return !q || `${p.name} ${p.code} ${p.category}`.toLowerCase().includes(q);
-  });
+  const shownPlans = (plans.data?.items ?? []).filter(
+    (p) => statusFilter === "all" || planStatusName(p.status) === statusFilter,
+  );
+  const plansTotal = plans.data?.totalCount ?? 0;
+  useEffect(() => {
+    if (!filteringByStatus && plansTotal > 0 && page > Math.ceil(plansTotal / PLANS_PAGE_SIZE))
+      setPage(Math.ceil(plansTotal / PLANS_PAGE_SIZE));
+  }, [filteringByStatus, plansTotal, page]);
   const featureNameByKey = new Map((features.data?.items ?? []).map((f) => [f.key, f.name]));
   const selectedPlan = (plans.data?.items ?? []).find((p) => p.id === selected);
   const selectedStatus = selectedPlan ? planStatusName(selectedPlan.status) : null;
@@ -170,7 +201,7 @@ export default function PlansPage() {
         <Skeleton className="h-24 w-full" />
       ) : plans.isError ? (
         <ErrorState message="Plans could not be loaded." onRetry={() => void plans.refetch()} />
-      ) : (plans.data?.items ?? []).length === 0 ? (
+      ) : plansTotal === 0 && !debouncedSearch && !filteringByStatus ? (
         <EmptyState title="No plans yet" body="Create the first subscription plan with the New plan button." />
       ) : (
         <>
@@ -182,7 +213,7 @@ export default function PlansPage() {
               </span>
             </Field>
             <Field label="Show" htmlFor="plans-filter">
-              <Select id="plans-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <Select id="plans-filter" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
                 <option value="all">All plans</option>
                 <option value="Published">Published</option>
                 <option value="Draft">Draft</option>
@@ -265,6 +296,15 @@ export default function PlansPage() {
             })}
           </tbody>
         </TableShell>
+          )}
+          {filteringByStatus ? (
+            <p className="text-sm text-muted" role="status">
+              Showing {shownPlans.length} of {plansTotal} plan{plansTotal === 1 ? "" : "s"}
+              {debouncedSearch ? ` matching “${debouncedSearch}”` : ""} — the filter checks every
+              match, not just one page.
+            </p>
+          ) : (
+            <Pager page={page} pageSize={PLANS_PAGE_SIZE} totalCount={plansTotal} onPage={setPage} noun="plans" />
           )}
         </>
       )}

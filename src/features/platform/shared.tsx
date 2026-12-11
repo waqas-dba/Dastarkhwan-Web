@@ -5,6 +5,8 @@ import { shortId } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { AlertTriangle } from "lucide-react";
 import { SuccessNote, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
+import { Button } from "@/components/ui/button";
 type Dict = ApiDict;
 
 /** Inline success/error feedback for platform pages (plain language only). */
@@ -22,8 +24,64 @@ export function Feedback({ success, error }: { success?: string | null; error?: 
   );
 }
 
+/**
+ * Codes whose backend `detail` carries the actual instruction (which plans
+ * block a delete, that a mandatory limit of 0 does not count, how to fix a
+ * wrong-kind feature). The shared mapper replaces some of these with a
+ * generic line, so platform screens surface the detail verbatim here.
+ */
+const DETAIL_FIRST_CODES = new Set([
+  "subscription.feature_key_unknown",
+  "subscription.feature_kind_mismatch",
+  "subscription.feature_duplicate",
+  "subscription.feature_in_use",
+  "subscription.mandatory_feature_missing",
+  "subscription.invalid_override",
+]);
+
 export function errText(err: unknown): string {
+  if (err instanceof ApiProblem && DETAIL_FIRST_CODES.has(err.code) && err.detail)
+    return err.detail;
   return problemMessage(err);
+}
+
+/** Honest pager for server-paged lists: total is always shown, nothing is
+ *  silently truncated. Plain words, big touch targets via Button. */
+export function Pager({
+  page,
+  pageSize,
+  totalCount,
+  onPage,
+  noun = "items",
+}: {
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  onPage: (page: number) => void;
+  noun?: string;
+}) {
+  const pages = Math.max(1, Math.ceil(totalCount / pageSize));
+  if (totalCount === 0) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(totalCount, page * pageSize);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2" aria-label={`${noun} pages`}>
+      <p className="text-sm text-muted" role="status">
+        Showing {from}–{to} of {totalCount} {noun}
+        {pages > 1 ? ` · page ${page} of ${pages}` : ""}
+      </p>
+      {pages > 1 ? (
+        <span className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            Previous
+          </Button>
+          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+            Next
+          </Button>
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";

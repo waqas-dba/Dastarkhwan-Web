@@ -7,9 +7,21 @@ import { PlanWizard } from "./PlansPage";
 import type { FeatureDto } from "./planContract";
 
 const createFeatureMock = vi.fn();
+const updateFeatureMock = vi.fn();
+const knownKeysMock = vi.fn();
+const KNOWN_ROWS = [
+  { key: "store.max_branches", type: 1, purpose: "How many branches a plan allows.", group: "Store" },
+  { key: "store.digital_menu", type: 0, purpose: "Online menu.", group: "Store" },
+  { key: "ordering.dine_in", type: 0, purpose: "Order at the table.", group: "Ordering" },
+  { key: "ordering.takeaway", type: 0, purpose: "Order ahead.", group: "Ordering" },
+  { key: "ordering.whatsapp", type: 0, purpose: "Order on WhatsApp.", group: "Ordering" },
+  { key: "ordering.delivery", type: 0, purpose: "Home delivery.", group: "Ordering" },
+  { key: "storefront.customization", type: 0, purpose: "Shop page style.", group: "Storefront" },
+];
 vi.mock("./api", () => ({
   createFeature: (...args: unknown[]) => createFeatureMock(...args),
-  updateFeature: vi.fn(),
+  updateFeature: (...args: unknown[]) => updateFeatureMock(...args),
+  listKnownEntitlementKeys: (...args: unknown[]) => knownKeysMock(...args),
   setFeatureActive: vi.fn(),
   createPlan: vi.fn(),
   createPlanDraft: vi.fn(),
@@ -64,6 +76,9 @@ function goToFeaturesStep() {
 
 beforeEach(() => {
   createFeatureMock.mockReset();
+  updateFeatureMock.mockReset();
+  knownKeysMock.mockReset();
+  knownKeysMock.mockResolvedValue(KNOWN_ROWS);
 });
 
 describe("plan wizard required-feature blocking", () => {
@@ -137,8 +152,10 @@ describe("plan wizard required-feature blocking", () => {
     renderWizard();
     goToFeaturesStep();
     fireEvent.click(screen.getByRole("button", { name: /New feature/ }));
-    // Picker: delivery already exists, WhatsApp is pickable.
-    expect((screen.getByRole("button", { name: /Delivery ordering/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Picker (from the server catalogue): delivery already exists, WhatsApp is pickable.
+    const deliveryBtn = await screen.findByRole("button", { name: /Delivery ordering/ });
+    expect((deliveryBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Ordering")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /WhatsApp ordering/ }));
     fireEvent.click(screen.getByRole("switch", { name: /Required in every plan/ }));
     fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
@@ -147,6 +164,7 @@ describe("plan wizard required-feature blocking", () => {
       expect(screen.getByText(/Feature "WhatsApp ordering" created/)).toBeTruthy(),
     );
     expect(createFeatureMock).toHaveBeenCalledWith({
+      acknowledgeUnknownKey: false,
       feature: expect.objectContaining({ key: "ordering.whatsapp", type: 0, mandatory: true }),
     });
     // Still on the features step of the same wizard.
@@ -156,11 +174,14 @@ describe("plan wizard required-feature blocking", () => {
 });
 
 describe("feature key picker", () => {
-  it("picking a known key fills name and locks the kind; existing keys are disabled", () => {
+  it("picking a known key fills name and locks the kind; existing keys are disabled", async () => {
     wrap(
       <FeatureFormDialog existingFeatures={[delivery]} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
-    expect(screen.getByText(/Already created/)).toBeTruthy();
+    expect(await screen.findByText(/Already created/)).toBeTruthy();
+    // Server purpose and group are shown, not a hand-kept copy.
+    expect(screen.getByText(/How many branches a plan allows/)).toBeTruthy();
+    expect(screen.getByText("Storefront")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Branches/ }));
     expect((screen.getByLabelText(/^Name/) as HTMLInputElement).value).toBe("Branches");
     const kind = screen.getByLabelText(/^Kind/) as HTMLSelectElement;
@@ -168,11 +189,11 @@ describe("feature key picker", () => {
     expect(kind.disabled).toBe(true);
   });
 
-  it("custom keys warn they do nothing, and duplicates fail live", () => {
+  it("custom keys warn they do nothing, and duplicates fail live", async () => {
     wrap(
       <FeatureFormDialog existingFeatures={[delivery]} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Use a custom key instead/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Use a custom key instead/ }));
     const key = screen.getByLabelText(/Feature key/);
     fireEvent.change(key, { target: { value: "loyalty.points" } });
     expect(screen.getByText(/does nothing unless the system reads it/)).toBeTruthy();
@@ -187,10 +208,72 @@ describe("feature key picker", () => {
     wrap(
       <FeatureFormDialog existingFeatures={[]} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Delivery ordering/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Delivery ordering/ }));
     fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
     await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeTruthy());
     const dialog = screen.getByRole("dialog", { name: /New feature/ });
     expect(dialog.contains(screen.getByText(/Something went wrong/))).toBe(true);
+  });
+});
+
+describe("custom key acknowledgement and wrong-kind edit", () => {
+  it("custom key cannot be created until the acknowledgement is ticked, then sends it", async () => {
+    createFeatureMock.mockResolvedValue({
+      key: "loyalty.points", name: "Points", type: 1,
+      publiclyDisplayed: false, unlimitedAllowed: false, active: true,
+    });
+    wrap(<FeatureFormDialog existingFeatures={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Use a custom key instead/ }));
+    fireEvent.change(screen.getByLabelText(/Feature key/), { target: { value: "loyalty.points" } });
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Points" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
+    expect(await screen.findByText(/Tick this box first/)).toBeTruthy();
+    expect(createFeatureMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText(/I understand no part of the system reads this key yet/));
+    fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
+    await waitFor(() => expect(createFeatureMock).toHaveBeenCalled());
+    expect(createFeatureMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        acknowledgeUnknownKey: true,
+        feature: expect.objectContaining({ key: "loyalty.points" }),
+      }),
+    );
+  });
+
+  it("falls back to the labelled built-in copy when the catalogue call fails", async () => {
+    knownKeysMock.mockRejectedValue(new Error("down"));
+    wrap(<FeatureFormDialog existingFeatures={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByText(/built-in copy — it may be out of date/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Branches/ })).toBeTruthy();
+  });
+
+  it("legacy wrong-kind feature warns, offers delete, and asserts the expected kind on save", async () => {
+    const { ApiProblem } = await import("@/lib/api/problem");
+    updateFeatureMock.mockRejectedValue(
+      new ApiProblem(409, "subscription.feature_kind_mismatch", "Remove it from plans, delete it, then recreate it."),
+    );
+    const wrongKind: FeatureDto = { ...branches, type: 0 }; // stored Boolean, system expects Numeric
+    const onDeleteRequest = vi.fn();
+    wrap(
+      <FeatureFormDialog
+        existingFeatures={[wrongKind]}
+        editing={wrongKind}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onDeleteRequest={onDeleteRequest}
+      />,
+    );
+    expect(await screen.findByText(/created with the wrong kind/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Save feature/ }));
+    expect(await screen.findByText(/cannot be edited/)).toBeTruthy();
+    expect(screen.getByText(/Remove it from plans, delete it, then recreate it/)).toBeTruthy();
+    expect(updateFeatureMock).toHaveBeenCalledWith(
+      "store.max_branches",
+      expect.objectContaining({ type: 1 }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Delete this feature instead/ }));
+    expect(onDeleteRequest).toHaveBeenCalledWith(wrongKind);
   });
 });

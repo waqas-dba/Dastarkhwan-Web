@@ -1,31 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { KNOWN_FEATURE_KEYS, knownFeatureKey, searchKnownFeatureKeys } from "./featureKeys";
+import {
+  BUNDLED_KNOWN_FEATURE_KEYS,
+  groupKnownFeatureKeys,
+  knownFeatureKey,
+  knownKeysFromDto,
+} from "./featureKeys";
 
 describe("known feature key catalogue", () => {
-  it("mirrors exactly the seven keys the backend reads, with their kinds", () => {
-    expect(KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
+  it("bundled fallback mirrors exactly the seven keys the backend reads, with their kinds", () => {
+    expect(BUNDLED_KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
       ["store.max_branches", "Numeric"],
+      ["store.digital_menu", "Boolean"],
       ["ordering.dine_in", "Boolean"],
       ["ordering.takeaway", "Boolean"],
       ["ordering.whatsapp", "Boolean"],
       ["ordering.delivery", "Boolean"],
-      ["store.digital_menu", "Boolean"],
       ["storefront.customization", "Boolean"],
     ]);
   });
 
   it("never offers permission keys as features", () => {
     expect(knownFeatureKey("orders.discount")).toBeUndefined();
-    expect(KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("catalog."))).toBe(false);
-    expect(KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("orders."))).toBe(false);
+    expect(BUNDLED_KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("catalog."))).toBe(false);
+    expect(BUNDLED_KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("orders."))).toBe(false);
   });
 
-  it("searches by plain words, key fragments and area", () => {
-    const delivery = searchKnownFeatureKeys("delivery").flatMap((g) => g.keys);
-    expect(delivery.map((k) => k.key)).toContain("ordering.delivery");
-    const branches = searchKnownFeatureKeys("how many branches").flatMap((g) => g.keys);
+  it("endpoint rows win for key, kind, purpose and group; bundled copy only suggests the name", () => {
+    const keys = knownKeysFromDto([
+      { key: "store.max_branches", type: 1, purpose: "Server purpose.", group: "Store" },
+      { key: "ordering.delivery", type: 0, purpose: "Delivery purpose.", group: "Ordering" },
+      // A key this build does not know yet: name is humanised, kind/group from server.
+      { key: "loyalty.points", type: 1, purpose: "Points purpose.", group: "Loyalty" },
+    ]);
+    expect(keys[0]).toMatchObject({
+      key: "store.max_branches",
+      type: "Numeric",
+      purpose: "Server purpose.",
+      group: "Store",
+      name: "Branches",
+      unit: "branches",
+      unlimitedAllowed: true,
+    });
+    expect(keys[1]).toMatchObject({ type: "Boolean", name: "Delivery ordering" });
+    expect(keys[2]).toMatchObject({ type: "Numeric", group: "Loyalty", name: "Points" });
+  });
+
+  it("groups by server group in server order and searches by plain words", () => {
+    const keys = knownKeysFromDto([
+      { key: "ordering.delivery", type: 0, purpose: "Home delivery.", group: "Ordering" },
+      { key: "store.max_branches", type: 1, purpose: "How many branches.", group: "Store" },
+      { key: "ordering.takeaway", type: 0, purpose: "Collect from shop.", group: "Ordering" },
+    ]);
+    const groups = groupKnownFeatureKeys(keys);
+    expect(groups.map((g) => g.group)).toEqual(["Ordering", "Store"]);
+    expect(groups[0]?.keys.map((k) => k.key)).toEqual(["ordering.delivery", "ordering.takeaway"]);
+
+    const branches = groupKnownFeatureKeys(keys, "how many branches").flatMap((g) => g.keys);
     expect(branches.map((k) => k.key)).toEqual(["store.max_branches"]);
-    expect(searchKnownFeatureKeys("zzzz")).toEqual([]);
-    expect(searchKnownFeatureKeys("").flatMap((g) => g.keys)).toHaveLength(7);
+    expect(groupKnownFeatureKeys(keys, "zzzz")).toEqual([]);
   });
 });

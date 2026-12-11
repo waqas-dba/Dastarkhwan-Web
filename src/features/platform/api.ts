@@ -15,13 +15,14 @@ import {
   updateFeatureBody,
   type EntitlementInput,
   type FeatureDto,
+  type KnownEntitlementKeyDto,
   type PlanDto,
   type PlanVersionDto,
 } from "./planContract";
 import type { OperationsHealth } from "./contract";
 
 export type Dict = Record<string, unknown>;
-export type { FeatureDto, PlanDto, PlanVersionDto, EntitlementInput } from "./planContract";
+export type { FeatureDto, PlanDto, PlanVersionDto, EntitlementInput, KnownEntitlementKeyDto } from "./planContract";
 export type { OperationsHealth } from "./contract";
 
 export interface PlatformLoginResult {
@@ -240,16 +241,19 @@ const PAGE_SIZE = 100; // backend clamps list pageSize to 100
 
 /**
  * P-15: page through a list endpoint until totalCount is collected, so
- * totals/search never silently see only page 1. Capped at 20 pages.
+ * totals/search never silently see only page 1 (or only the first 100).
+ * No page cap: it stops when everything is collected, or when a page
+ * comes back empty / makes no progress (a lying totalCount must not loop
+ * forever). Callers that need the whole catalogue (plan wizard, override
+ * editor) use this; list screens use the single-page variants + a pager.
  */
 async function allPages<T>(fetchPage: (page: number) => Promise<Page<T>>): Promise<Page<T>> {
   const first = await fetchPage(1);
   const items = [...first.items];
-  const pages = Math.min(20, Math.ceil(first.totalCount / PAGE_SIZE));
-  for (let p = 2; p <= pages; p++) {
+  for (let p = 2; items.length < first.totalCount; p++) {
     const next = await fetchPage(p);
-    items.push(...next.items);
     if (next.items.length === 0) break;
+    items.push(...next.items);
   }
   return { items, totalCount: first.totalCount, page: 1, pageSize: items.length };
 }
@@ -339,12 +343,21 @@ export function deleteTenant(id: string) {
 // Subscription plans — bodies mirror the backend contract (planContract.ts)
 // ---------------------------------------------------------------------------
 
-export function listPlans(): Promise<Page<PlanDto>> {
-  return allPages(async (page) =>
-    list<PlanDto>(
-      await apiRequest<unknown>(`/platform/subscriptions/plans?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+export interface ListPlansParams { page?: number; pageSize?: number; search?: string }
+
+/** One server page of plans; search matches code, name or category. */
+export async function listPlansPage(params: ListPlansParams = {}): Promise<Page<PlanDto>> {
+  return list<PlanDto>(
+    await apiRequest<unknown>(
+      `/platform/subscriptions/plans${qs({ page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE, search: params.search?.trim() || undefined })}`,
+      { auth: "platform" },
     ),
   );
+}
+
+/** Every plan matching the search, paged through — never capped at 100. */
+export function listPlans(search?: string): Promise<Page<PlanDto>> {
+  return allPages((page) => listPlansPage({ page, pageSize: PAGE_SIZE, search }));
 }
 
 export async function listPlanVersions(planId: string): Promise<PlanVersionDto[]> {
@@ -392,12 +405,52 @@ export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
 // Feature catalogue
 // ---------------------------------------------------------------------------
 
-export function listFeatures(): Promise<Page<FeatureDto>> {
-  return allPages(async (page) =>
-    list<FeatureDto>(
-      await apiRequest<unknown>(`/platform/subscriptions/features?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+export interface ListFeaturesParams { page?: number; pageSize?: number; search?: string }
+
+/** One server page of features; search matches key, name or description. */
+export async function listFeaturesPage(params: ListFeaturesParams = {}): Promise<Page<FeatureDto>> {
+  return list<FeatureDto>(
+    await apiRequest<unknown>(
+      `/platform/subscriptions/features${qs({ page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE, search: params.search?.trim() || undefined })}`,
+      { auth: "platform" },
     ),
   );
+}
+
+/**
+ * Every feature matching the search, paged through — the plan wizard and
+ * override editor need the whole catalogue (a required feature on page 2
+ * must not be missed), so this never silently caps at 100.
+ */
+export function listFeatures(search?: string): Promise<Page<FeatureDto>> {
+  return allPages((page) => listFeaturesPage({ page, pageSize: PAGE_SIZE, search }));
+}
+
+/** The keys the system actually reads: [{key, type, purpose, group}]. */
+export async function listKnownEntitlementKeys(): Promise<KnownEntitlementKeyDto[]> {
+  const raw = await apiRequest<unknown>("/platform/subscriptions/known-entitlement-keys", {
+    auth: "platform",
+  });
+  return Array.isArray(raw) ? (raw as KnownEntitlementKeyDto[]) : list<KnownEntitlementKeyDto>(raw).items;
+}
+
+/** One feature with its plan/override usage. 404 subscription.not_found. */
+export function getFeature(key: string) {
+  return apiRequest<FeatureDto>(`/platform/subscriptions/features/${encodeURIComponent(key)}`, {
+    auth: "platform",
+  });
+}
+
+/**
+ * Delete a feature outright. Succeeds (200 true) only when no plan and no
+ * shop override uses it; otherwise 409 subscription.feature_in_use whose
+ * detail names the plans/overrides blocking it.
+ */
+export function deleteFeature(key: string) {
+  return apiRequest<boolean>(`/platform/subscriptions/features/${encodeURIComponent(key)}`, {
+    auth: "platform",
+    method: "DELETE",
+  });
 }
 
 export function createFeature(body: ReturnType<typeof createFeatureBody>) {

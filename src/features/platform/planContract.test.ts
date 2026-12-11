@@ -7,6 +7,8 @@ import {
   createPlanBody,
   emptyPlanForm,
   entitlementsToChoices,
+  featureInUse,
+  featureUsageText,
   mandatoryFeatures,
   missingMandatoryKeys,
   suggestCode,
@@ -167,6 +169,7 @@ describe("feature contract", () => {
       mandatory: false,
     });
     expect(body).toEqual({
+      acknowledgeUnknownKey: false,
       feature: {
         key: "ordering.delivery",
         name: "Delivery",
@@ -193,12 +196,46 @@ describe("feature edit contract (Lane D)", () => {
     expect(validateFeatureForm({ ...form, description: "x".repeat(1001) }).description).toBeTruthy();
     expect(validateFeatureForm(form)).toEqual({});
   });
-  it("edit body carries no key/kind and forces boolean unlimited off", () => {
+  it("edit body asserts the expected kind and forces boolean unlimited off", () => {
     expect(updateFeatureBody(form)).toEqual({
+      type: 0,
       name: "Rider delivery", description: "By rider", unit: null,
       publiclyDisplayed: false, unlimitedAllowed: false,
       mandatory: false,
     });
+    // Legacy wrong-kind row: asserting the catalogue kind is what makes the
+    // backend refuse with feature_kind_mismatch instead of saving silently.
+    expect(updateFeatureBody(form, "Numeric").type).toBe(1);
+  });
+
+  it("custom-key acknowledgement rides beside the feature, defaulting off", () => {
+    const custom = { ...form, key: "loyalty.points" };
+    expect(createFeatureBody(custom).acknowledgeUnknownKey).toBe(false);
+    expect(createFeatureBody(custom, true).acknowledgeUnknownKey).toBe(true);
+  });
+
+  it("usage text names plans (with overflow) and overrides; in-use blocks delete", () => {
+    const base: FeatureDto = {
+      key: "ordering.delivery", name: "Delivery", type: 0,
+      publiclyDisplayed: true, unlimitedAllowed: false, active: true,
+    };
+    expect(featureUsageText(base)).toBeNull();
+    expect(featureInUse(base)).toBe(false);
+    const used: FeatureDto = {
+      ...base,
+      planUsageCount: 12,
+      planUsage: [
+        { planId: "1", code: "STARTER", name: "Starter" },
+        { planId: "2", code: "GROWTH", name: "Growth" },
+      ],
+      overrideUsageCount: 3,
+      isKnownKey: true,
+    };
+    expect(featureUsageText(used)).toBe("Used by 12 plans: Starter, Growth and 10 more · 3 shop overrides");
+    expect(featureInUse(used)).toBe(true);
+    const unused: FeatureDto = { ...base, planUsageCount: 0, planUsage: [], overrideUsageCount: 0 };
+    expect(featureUsageText(unused)).toBe("Not used by any plan");
+    expect(featureInUse(unused)).toBe(false);
   });
 });
 

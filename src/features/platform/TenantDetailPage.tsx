@@ -52,8 +52,8 @@ export default function TenantDetailPage() {
   const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id });
   const orders = useQuery({ queryKey: ["platform", "tenant", id, "orders"], queryFn: () => getTenantOrders(id), enabled: !!id });
   const invoices = useQuery({ queryKey: ["platform", "tenant", id, "invoices"], queryFn: () => getTenantInvoices(id), enabled: !!id && canSubs });
-  const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans, enabled: canSubs });
-  const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures, enabled: canSubs });
+  const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: () => listPlans(), enabled: canSubs });
+  const features = useQuery({ queryKey: ["platform", "features"], queryFn: () => listFeatures(), enabled: canSubs });
 
   const tenant = detail.data?.tenant;
   const subscription = detail.data?.subscription ?? null;
@@ -187,6 +187,11 @@ export default function TenantDetailPage() {
         const n = Number(r.numericValue);
         if (r.numericValue.trim() === "" || !Number.isFinite(n) || n < 0)
           return `Write a limit of 0 or more for ${f.name}, or turn its override off.`;
+        // A required feature overridden to 0 gives the shop none of it, so
+        // 0 does not count as included — blocked here and by the backend
+        // (400 subscription.invalid_override, whose detail is shown as-is).
+        if (f.mandatory && n === 0)
+          return `${f.name} is required in every plan, so an override limit of 0 does not count — it would give this shop none of it. Enter 1 or more${f.unlimitedAllowed ? ", mark it unlimited," : ""} or turn its override off.`;
         out.push({ featureKey: f.key, booleanValue: null, numericValue: n, unlimited: false });
       }
     }
@@ -546,7 +551,7 @@ export default function TenantDetailPage() {
                           </Select>
                         ) : (
                           <div className="flex flex-wrap items-center gap-3">
-                            <Input aria-label={`Limit for ${f.key}`} type="number" min="0" placeholder="Numeric limit"
+                            <Input aria-label={`Limit for ${f.key}`} type="number" min={f.mandatory ? "1" : "0"} placeholder="Numeric limit"
                               value={row.numericValue} disabled={row.unlimited}
                               onChange={(e) => set({ numericValue: e.target.value })} className="w-40" />
                             {f.unlimitedAllowed ? (
@@ -556,6 +561,11 @@ export default function TenantDetailPage() {
                               </label>
                             ) : null}
                             {f.unit ? <span className="text-sm text-muted">{f.unit}</span> : null}
+                            {f.mandatory ? (
+                              <span className="w-full text-xs text-muted">
+                                Required feature — enter 1 or more; 0 does not count as included.
+                              </span>
+                            ) : null}
                           </div>
                         )}
                       </div>

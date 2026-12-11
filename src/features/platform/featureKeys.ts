@@ -1,16 +1,23 @@
-import type { FeatureType } from "./planContract";
+import {
+  featureTypeName,
+  type FeatureType,
+  type KnownEntitlementKeyDto,
+} from "./planContract";
 
 /**
- * The feature keys the backend actually reads (StoreFeatureKeys).
+ * The feature keys the backend actually reads.
  *
- * This is a hand-kept mirror: the backend has no "known keys" endpoint yet,
- * so the list lives here until one exists (reported as a backend gap —
- * a GET endpoint returning key, type and purpose is the proper fix, so the
- * two sides can never drift). Creating a feature with any other key is
- * allowed by the backend but inert: nothing in the system reads it, so it
- * changes nothing for shops. Creating a known key with the wrong kind
- * bricks it (key and kind are immutable), which is why the picker locks
- * the kind to the catalogue value below.
+ * Source of truth: GET /platform/subscriptions/known-entitlement-keys
+ * (key, type, purpose, group) — the picker consumes that endpoint, so the
+ * two sides cannot drift. The bundled list below is ONLY a labelled
+ * fallback for when that endpoint cannot be loaded, plus plain-English
+ * display names / unit suggestions for keys it knows (the endpoint sends
+ * no display name). It never overrides the endpoint's key, kind, purpose
+ * or group. Creating a feature with any other key is inert — nothing in
+ * the system reads it — so the backend requires an explicit
+ * acknowledgement (acknowledgeUnknownKey) and the dialog asks for one.
+ * Creating a known key with the wrong kind bricks it (key and kind are
+ * immutable), which is why the picker locks the kind to the catalogue.
  */
 export interface KnownFeatureKey {
   key: string;
@@ -19,6 +26,8 @@ export interface KnownFeatureKey {
   /** What switching this on / setting this limit does for a shop. */
   purpose: string;
   type: FeatureType;
+  /** Area heading in the picker, e.g. "Ordering". */
+  group: string;
   /** Suggested unit for Numeric keys. */
   unit?: string;
   /** Numeric keys: whether "unlimited" makes sense as a plan value. */
@@ -26,94 +35,127 @@ export interface KnownFeatureKey {
 }
 
 export interface KnownFeatureKeyGroup {
-  area: string;
+  group: string;
   keys: KnownFeatureKey[];
 }
 
-export const KNOWN_FEATURE_KEY_GROUPS: KnownFeatureKeyGroup[] = [
+/**
+ * FALLBACK ONLY — shown, labelled as the built-in copy, when the
+ * known-entitlement-keys endpoint cannot be loaded. Also the source of
+ * display-name/unit suggestions for endpoint keys. Keep in step with the
+ * backend catalogue; the endpoint wins wherever they disagree.
+ */
+export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
   {
-    area: "Branches",
-    keys: [
-      {
-        key: "store.max_branches",
-        name: "Branches",
-        purpose:
-          "How many branches (shop locations) a plan allows. If a plan has no value for this, shops on it cannot add branches at all — so every plan should set it.",
-        type: "Numeric",
-        unit: "branches",
-        unlimitedAllowed: true,
-      },
-    ],
+    key: "store.max_branches",
+    name: "Branches",
+    purpose:
+      "How many branches (shop locations) a plan allows. If a plan has no value for this, shops on it cannot add branches at all — so every plan should set it.",
+    type: "Numeric",
+    group: "Store",
+    unit: "branches",
+    unlimitedAllowed: true,
   },
   {
-    area: "Ordering channels",
-    keys: [
-      {
-        key: "ordering.dine_in",
-        name: "Dine-in ordering (at the table)",
-        purpose: "Lets customers order at the table by scanning the table QR code.",
-        type: "Boolean",
-      },
-      {
-        key: "ordering.takeaway",
-        name: "Takeaway ordering",
-        purpose: "Lets customers order ahead and collect from the shop.",
-        type: "Boolean",
-      },
-      {
-        key: "ordering.whatsapp",
-        name: "WhatsApp ordering",
-        purpose: "Lets customers send their order to the shop on WhatsApp.",
-        type: "Boolean",
-      },
-      {
-        key: "ordering.delivery",
-        name: "Delivery ordering",
-        purpose: "Lets customers order for home delivery.",
-        type: "Boolean",
-      },
-    ],
+    key: "store.digital_menu",
+    name: "Online menu for customers",
+    purpose: "Shows the shop's menu online so customers can browse it before ordering.",
+    type: "Boolean",
+    group: "Store",
   },
   {
-    area: "Menu",
-    keys: [
-      {
-        key: "store.digital_menu",
-        name: "Online menu for customers",
-        purpose: "Shows the shop's menu online so customers can browse it before ordering.",
-        type: "Boolean",
-      },
-    ],
+    key: "ordering.dine_in",
+    name: "Dine-in ordering (at the table)",
+    purpose: "Lets customers order at the table by scanning the table QR code.",
+    type: "Boolean",
+    group: "Ordering",
   },
   {
-    area: "Storefront",
-    keys: [
-      {
-        key: "storefront.customization",
-        name: "Shop page colours and style",
-        purpose: "Lets the shop change the colours and style of its public shop page.",
-        type: "Boolean",
-      },
-    ],
+    key: "ordering.takeaway",
+    name: "Takeaway ordering",
+    purpose: "Lets customers order ahead and collect from the shop.",
+    type: "Boolean",
+    group: "Ordering",
+  },
+  {
+    key: "ordering.whatsapp",
+    name: "WhatsApp ordering",
+    purpose: "Lets customers send their order to the shop on WhatsApp.",
+    type: "Boolean",
+    group: "Ordering",
+  },
+  {
+    key: "ordering.delivery",
+    name: "Delivery ordering",
+    purpose: "Lets customers order for home delivery.",
+    type: "Boolean",
+    group: "Ordering",
+  },
+  {
+    key: "storefront.customization",
+    name: "Shop page colours and style",
+    purpose: "Lets the shop change the colours and style of its public shop page.",
+    type: "Boolean",
+    group: "Storefront",
   },
 ];
 
-export const KNOWN_FEATURE_KEYS: KnownFeatureKey[] = KNOWN_FEATURE_KEY_GROUPS.flatMap((g) => g.keys);
-
-export function knownFeatureKey(key: string): KnownFeatureKey | undefined {
-  const normalized = key.trim().toLowerCase();
-  return KNOWN_FEATURE_KEYS.find((k) => k.key === normalized);
+/** "ordering.dine_in" → "Dine in" — display name for a key the bundled
+ *  suggestions do not know yet (endpoint is ahead of this build). */
+function humanizeKey(key: string): string {
+  const tail = key.split(".").pop() ?? key;
+  const words = tail.replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
-/** Search the catalogue by key, name, purpose or area (all words must match). */
-export function searchKnownFeatureKeys(query: string): KnownFeatureKeyGroup[] {
+/** Endpoint rows → picker keys. Key/kind/purpose/group come from the
+ *  server verbatim; only the display name and unit suggestion may come
+ *  from the bundled copy. */
+export function knownKeysFromDto(rows: KnownEntitlementKeyDto[]): KnownFeatureKey[] {
+  return rows.map((row) => {
+    const key = row.key.trim().toLowerCase();
+    const suggestion = BUNDLED_KNOWN_FEATURE_KEYS.find((k) => k.key === key);
+    return {
+      key,
+      name: suggestion?.name ?? humanizeKey(key),
+      purpose: row.purpose,
+      type: featureTypeName(row.type),
+      group: row.group || "Other",
+      unit: suggestion?.unit,
+      unlimitedAllowed: suggestion?.unlimitedAllowed,
+    };
+  });
+}
+
+export function findKnownKey(
+  keys: KnownFeatureKey[],
+  key: string,
+): KnownFeatureKey | undefined {
+  const normalized = key.trim().toLowerCase();
+  return keys.find((k) => k.key === normalized);
+}
+
+/** Bundled-copy lookup — fallback paths only (endpoint not loaded). */
+export function knownFeatureKey(key: string): KnownFeatureKey | undefined {
+  return findKnownKey(BUNDLED_KNOWN_FEATURE_KEYS, key);
+}
+
+/** Group keys by their server `group`, preserving server order, and
+ *  filter by search words (key, name, purpose or group; all must match). */
+export function groupKnownFeatureKeys(
+  keys: KnownFeatureKey[],
+  query = "",
+): KnownFeatureKeyGroup[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return KNOWN_FEATURE_KEY_GROUPS;
-  return KNOWN_FEATURE_KEY_GROUPS.map((group) => ({
-    area: group.area,
-    keys: group.keys.filter((k) => {
-      const haystack = `${group.area} ${k.key} ${k.name} ${k.purpose}`.toLowerCase();
-      return words.every((w) => haystack.includes(w));
-    }),
-  })).filter((group) => group.keys.length > 0);
+  const groups: KnownFeatureKeyGroup[] = [];
+  for (const k of keys) {
+    if (words.length > 0) {
+      const haystack = `${k.group} ${k.key} ${k.name} ${k.purpose}`.toLowerCase();
+      if (!words.every((w) => haystack.includes(w))) continue;
+    }
+    const existing = groups.find((g) => g.group === k.group);
+    if (existing) existing.keys.push(k);
+    else groups.push({ group: k.group, keys: [k] });
+  }
+  return groups;
 }
