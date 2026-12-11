@@ -34,6 +34,9 @@ export default function PlatformLoginPage() {
   const [keyCopied, setKeyCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** Set when enrollmentUri came from platformLogin (MFA optional during sign-in),
+   *  not from enroll/token flows where setup is required. */
+  const [mfaOptionalFromLogin, setMfaOptionalFromLogin] = useState(false);
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
 
@@ -70,11 +73,6 @@ export default function PlatformLoginPage() {
       navigate("/platform", { replace: true });
       return true;
     }
-    if (result?.enrollmentUri) {
-      setEnrollmentUri(result.enrollmentUri);
-      setView("confirm");
-      return true;
-    }
     return false;
   }
 
@@ -85,7 +83,18 @@ export default function PlatformLoginPage() {
     setError(null);
     try {
       const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined });
-      if (!finish(result)) setError(genericError);
+      if (result?.accessToken) {
+        setPlatformToken(result.accessToken);
+        navigate("/platform", { replace: true });
+      } else if (result?.enrollmentUri) {
+        // MFA setup is pending but optional during sign-in — let the user
+        // choose to set it up now or skip and continue without MFA.
+        setEnrollmentUri(result.enrollmentUri);
+        setMfaOptionalFromLogin(true);
+        setView("confirm");
+      } else {
+        setError(genericError);
+      }
     } catch (err) {
       setError(failureMessage(err));
     } finally {
@@ -231,6 +240,25 @@ export default function PlatformLoginPage() {
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? "Please wait…" : "Confirm and sign in"}
             </Button>
+            {mfaOptionalFromLogin ? (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="mb-2 text-sm text-muted">
+                  Setting up an authenticator app is recommended but optional — you can sign in without it.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy}
+                  onClick={() => {
+                    setMfaOptionalFromLogin(false);
+                    navigate("/platform", { replace: true });
+                  }}
+                >
+                  Skip MFA setup and sign in
+                </Button>
+              </div>
+            ) : null}
             <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("login")}>
               Back to sign in
             </Button>
