@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   channels: { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true },
   isOpen: true,
   paths: [] as string[],
+  theme: null as unknown,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -45,7 +46,7 @@ vi.mock("@/lib/api/client", () => ({
             deliveryRadiusKm: 10,
           },
         ],
-        theme: null,
+        theme: fixture.theme,
       };
     }
     if (path.includes("/menu")) {
@@ -92,6 +93,7 @@ describe("order-type popup", () => {
     localStorage.clear();
     sessionStorage.clear();
     fixture.paths = [];
+    fixture.theme = null;
     fixture.isOpen = true;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
@@ -181,5 +183,21 @@ describe("order-type popup", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add Zinger Burger" }));
     expect((await screen.findAllByRole("button", { name: "More" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/View order/).length).toBeGreaterThan(0);
+  });
+  it("published theme reaches customers via .sf-root vars; default is green/saffron (F-01)", async () => {
+    fixture.theme = { template: "modern", primaryColor: "maroon", accentColor: "teal", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container, unmount } = renderShop();
+    await screen.findByText("How do you want your food?");
+    const root = container.querySelector(".sf-root") as HTMLElement;
+    expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
+    expect(root.style.getPropertyValue("--sf-accent")).toBe("#0F766E");
+    expect(screen.queryByText("Opening hours")).toBeNull(); // showHours honoured
+    unmount();
+    fixture.theme = null;
+    const second = renderShop();
+    await screen.findByText("How do you want your food?");
+    const root2 = second.container.querySelector(".sf-root") as HTMLElement;
+    expect(root2.style.getPropertyValue("--sf-primary")).toBe("#145A46");
+    expect(root2.style.getPropertyValue("--sf-accent")).toBe("#D99A2B");
   });
 });

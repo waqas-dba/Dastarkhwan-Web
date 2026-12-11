@@ -10,7 +10,7 @@
  */
 
 export type StorefrontTemplate = "classic" | "modern";
-export type ThemeColorName = "green" | "teal" | "maroon" | "charcoal" | "saffron-dark" | "saffron";
+export type ThemeColorName = "green" | "teal" | "maroon" | "charcoal" | "saffron-dark";
 export type StorefrontSectionKey = "menu" | "about" | "hours" | "branches" | "contact";
 
 export interface StorefrontConfig {
@@ -41,7 +41,6 @@ export const THEME_COLOR_LABELS: Record<ThemeColorName, string> = {
   maroon: "Dark red",
   charcoal: "Dark grey",
   "saffron-dark": "Dark yellow",
-  saffron: "Saffron",
 };
 
 export const ALL_SECTIONS: StorefrontSectionKey[] = [
@@ -64,8 +63,8 @@ export const SECTION_LABELS: Record<StorefrontSectionKey, string> = {
  *  (#145A46 family) + saffron accent (#D99A2B), everything shown. */
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   template: "classic",
-  primaryColor: "saffron",
-  accentColor: "saffron",
+  primaryColor: "green",
+  accentColor: "saffron-dark",
   showCover: true,
   showHours: true,
   showAbout: true,
@@ -88,7 +87,6 @@ const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; so
   maroon: { primary: "#7F1D2D", deep: "#5F1622", soft: "#F9E8EA" },
   charcoal: { primary: "#374151", deep: "#1F2937", soft: "#ECEEF1" },
   "saffron-dark": { primary: "#8A5A00", deep: "#6E4700", soft: "#FBF2DC" },
-  saffron: { primary: "#B45309", deep: "#92400E", soft: "#FEF3C7" },
 };
 
 /** Accent = the highlight colour (buttons/badges). Saffron keeps dark text
@@ -99,7 +97,6 @@ const ACCENT_TOKENS: Record<ThemeColorName, { accent: string; accentForeground: 
   maroon: { accent: "#7F1D2D", accentForeground: "#FFFFFF" },
   charcoal: { accent: "#374151", accentForeground: "#FFFFFF" },
   "saffron-dark": { accent: "#D99A2B", accentForeground: "#1F2933" },
-  saffron: { accent: "#B45309", accentForeground: "#FFFFFF" },
 };
 
 /** Named colour → design-token values. This is THE mapping the whole
@@ -121,33 +118,55 @@ export function colorSwatch(name: ThemeColorName): string {
   return name === "saffron-dark" ? "#D99A2B" : PRIMARY_TOKENS[name].primary;
 }
 
-function isColorName(v: unknown): v is ThemeColorName {
-  return typeof v === "string" && (THEME_COLOR_NAMES as string[]).includes(v);
+/** The CSS custom properties the public storefront scopes to `.sf-root`.
+ *  Spread into the root element's `style` (cast to CSSProperties in React). */
+export function themeCssVars(config: StorefrontConfig): Record<string, string> {
+  const t = themeTokens(config);
+  return {
+    "--sf-primary": t.primary,
+    "--sf-deep": t.deep,
+    "--sf-soft": t.soft,
+    "--sf-accent": t.accent,
+    "--sf-accent-fg": t.accentForeground,
+  };
 }
 
-function isSectionKey(v: unknown): v is StorefrontSectionKey {
-  return typeof v === "string" && (ALL_SECTIONS as string[]).includes(v);
+/** The backend trims and lowercases every value before validating, so
+ *  "Modern" and " TEAL " are valid there. Mirror that here. */
+function norm(v: unknown): string {
+  return typeof v === "string" ? v.trim().toLowerCase() : "";
+}
+
+function parseColor(v: unknown, fallback: ThemeColorName): ThemeColorName {
+  const n = norm(v);
+  return (THEME_COLOR_NAMES as string[]).includes(n) ? (n as ThemeColorName) : fallback;
+}
+
+function parseSection(v: unknown): StorefrontSectionKey | null {
+  const n = norm(v);
+  return (ALL_SECTIONS as string[]).includes(n) ? (n as StorefrontSectionKey) : null;
 }
 
 /** Defensive parse of an unknown config (server draft/published or the public
  *  `theme` field). Anything off-allowlist falls back to the default for that
  *  field — rendering never breaks on a bad value. */
 export function sanitizeConfig(raw: unknown): StorefrontConfig {
-  if (!raw || typeof raw !== "object") return { ...DEFAULT_STOREFRONT_CONFIG };
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_STOREFRONT_CONFIG, sectionOrder: [...ALL_SECTIONS] };
   const r = raw as Record<string, unknown>;
   const order: StorefrontSectionKey[] = [];
   if (Array.isArray(r.sectionOrder)) {
     for (const k of r.sectionOrder) {
-      if (isSectionKey(k) && !order.includes(k)) order.push(k);
+      const key = parseSection(k);
+      if (key && !order.includes(key)) order.push(key);
     }
   }
   for (const k of ALL_SECTIONS) {
     if (!order.includes(k)) order.push(k);
   }
   return {
-    template: r.template === "modern" ? "modern" : "classic",
-    primaryColor: isColorName(r.primaryColor) ? r.primaryColor : DEFAULT_STOREFRONT_CONFIG.primaryColor,
-    accentColor: isColorName(r.accentColor) ? r.accentColor : DEFAULT_STOREFRONT_CONFIG.accentColor,
+    template: norm(r.template) === "modern" ? "modern" : "classic",
+    primaryColor: parseColor(r.primaryColor, DEFAULT_STOREFRONT_CONFIG.primaryColor),
+    accentColor: parseColor(r.accentColor, DEFAULT_STOREFRONT_CONFIG.accentColor),
     showCover: typeof r.showCover === "boolean" ? r.showCover : true,
     showHours: typeof r.showHours === "boolean" ? r.showHours : true,
     showAbout: typeof r.showAbout === "boolean" ? r.showAbout : true,

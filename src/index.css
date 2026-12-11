@@ -158,6 +158,18 @@ body {
   background-color: var(--sf-accent);
   color: var(--sf-accent-fg);
 }
+.sf-root .text-accent {
+  color: var(--sf-accent);
+}
+.sf-root .ring-brand {
+  --tw-ring-color: var(--sf-primary);
+}
+.sf-root .hover\:bg-brand-deep:hover {
+  background-color: var(--sf-deep);
+}
+.sf-root .hover\:bg-brand-soft:hover {
+  background-color: var(--sf-soft);
+}
 
 /* Safety net for any remaining hard-coded `text-white` on a filled brand /
  * danger colour (older screens, concurrent lanes): the on-* token is the

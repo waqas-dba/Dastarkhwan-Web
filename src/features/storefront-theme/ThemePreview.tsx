@@ -25,8 +25,8 @@ export function ThemePreview({
           Menu
         </p>
         {[
-          { n: "Chicken Karahi", p: "Rs 800" },
-          { n: "Chicken Biryani", p: "Rs 350" },
+          { n: "Sample food item", p: "Rs —" },
+          { n: "Another sample item", p: "Rs —" },
         ].map((item) => (
           <div
             key={item.n}
@@ -60,7 +60,7 @@ export function ThemePreview({
         <span className="font-semibold" style={{ color: tokens.primary }}>
           Open now
         </span>
-        <span className="text-muted">· 9:00 – 22:00</span>
+        <span className="text-muted">· sample hours</span>
       </div>
     ),
     branches: (
@@ -70,10 +70,10 @@ export function ThemePreview({
             className="rounded-full px-2 py-1 text-[10px] font-semibold text-white"
             style={{ backgroundColor: tokens.primary }}
           >
-            Main branch
+            Sample branch
           </span>
           <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold text-ink">
-            City branch
+            Another branch
           </span>
         </div>
       </div>
@@ -130,7 +130,9 @@ export function ThemePreview({
         </p>
       </div>
       <figcaption className="mt-2 text-center text-sm text-muted">
-        This is how customers will see your shop.
+        Sample preview — the food, prices, hours and branches above are
+        examples, not your real menu. Customers will see your real shop
+        in these colours and this order.
       </figcaption>
     </figure>
   );

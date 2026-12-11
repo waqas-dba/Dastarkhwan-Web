@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, LogOut, Store as StoreIcon } from "lucide-react";
+import { Bell, LogOut, Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId, getTenantSession } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -14,30 +14,69 @@ import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 
 /** Marketing/public shell — header and footer. */
 export function PublicShell() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  const links = [
+    { to: "/features", label: "Features" },
+    { to: "/how-it-works", label: "How it works" },
+    { to: "/pricing", label: "Prices" },
+    { to: "/faq", label: "Questions" },
+    { to: "/contact", label: "Contact" },
+  ];
   return (
     <div className="flex min-h-screen flex-col bg-warm">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4">
-          <Link to="/" className="flex items-center gap-2 text-lg font-bold text-brand-deep">
-            <StoreIcon className="h-6 w-6" aria-hidden /> Dastarkhwan
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4">
+          <Link to="/" className="flex min-w-0 items-center gap-2 text-lg font-bold text-brand-deep">
+            <StoreIcon className="h-6 w-6 shrink-0" aria-hidden /> Dastarkhwan
           </Link>
           <nav className="hidden items-center gap-5 text-base md:flex" aria-label="Main">
-            <Link to="/features" className="hover:text-brand">Features</Link>
-            <Link to="/how-it-works" className="hover:text-brand">How it works</Link>
-            <Link to="/pricing" className="hover:text-brand">Prices</Link>
-            <Link to="/faq" className="hover:text-brand">Questions</Link>
-            <Link to="/contact" className="hover:text-brand">Contact</Link>
+            {links.map((l) => (
+              <Link key={l.to} to={l.to} className="hover:text-brand">{l.label}</Link>
+            ))}
           </nav>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link to="/login" className="rounded-lg px-3 py-2 font-semibold text-brand">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <span className="hidden min-[480px]:block"><ThemeToggle /></span>
+            <Link to="/login" className="hidden rounded-lg px-3 py-2 font-semibold text-brand sm:block">
               Sign in
             </Link>
-            <Link to="/register" className="rounded-lg bg-brand px-4 py-2 font-semibold text-on-brand">
+            <Link to="/register" className="rounded-lg bg-brand px-3 py-2 font-semibold text-on-brand sm:px-4">
               Start free
             </Link>
+            <button
+              type="button"
+              className="flex min-h-touch min-w-touch items-center justify-center rounded-lg text-brand-deep md:hidden"
+              aria-expanded={menuOpen}
+              aria-controls="public-mobile-nav"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              {menuOpen ? <X className="h-6 w-6" aria-hidden /> : <Menu className="h-6 w-6" aria-hidden />}
+            </button>
           </div>
         </div>
+        {menuOpen ? (
+          <nav id="public-mobile-nav" aria-label="Main" className="border-t border-line px-4 py-2 md:hidden">
+            {links.map((l) => (
+              <Link
+                key={l.to}
+                to={l.to}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-h-touch items-center rounded-lg px-2 text-base font-semibold text-ink hover:bg-brand-soft"
+              >
+                {l.label}
+              </Link>
+            ))}
+            <Link
+              to="/login"
+              onClick={() => setMenuOpen(false)}
+              className="flex min-h-touch items-center rounded-lg px-2 text-base font-semibold text-brand sm:hidden"
+            >
+              Sign in
+            </Link>
+          </nav>
+        ) : null}
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
         <Outlet />

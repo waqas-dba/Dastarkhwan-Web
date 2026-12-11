@@ -5,7 +5,10 @@ import {
   moveSection,
   orderedSections,
   sanitizeConfig,
+  themeCssVars,
   themeTokens,
+  THEME_COLOR_LABELS,
+  THEME_COLOR_NAMES,
   type StorefrontConfig,
 } from "./theme";
 
@@ -25,14 +28,14 @@ describe("named colour → design token mapping", () => {
   });
 
   it("every named colour maps to a distinct primary", () => {
-    const primaries = (["green", "teal", "maroon", "charcoal", "saffron-dark", "saffron"] as const).map(
+    const primaries = (["green", "teal", "maroon", "charcoal", "saffron-dark"] as const).map(
       (name) => themeTokens(cfg({ primaryColor: name })).primary,
     );
-    expect(new Set(primaries).size).toBe(6);
+    expect(new Set(primaries).size).toBe(5);
     expect(themeTokens(cfg({ primaryColor: "maroon" })).primary).toBe("#7F1D2D");
     expect(themeTokens(cfg({ primaryColor: "charcoal" })).primary).toBe("#374151");
     expect(themeTokens(cfg({ primaryColor: "teal" })).primary).toBe("#0F766E");
-    expect(themeTokens(cfg({ primaryColor: "saffron" })).primary).toBe("#B45309");
+    expect(themeTokens(cfg({ primaryColor: "saffron-dark" })).primary).toBe("#8A5A00");
   });
 
   it("accent colour is independent of the primary colour", () => {
@@ -106,11 +109,41 @@ describe("sanitizeConfig (defensive parse of server values)", () => {
       sectionOrder: ["hours", "menu", "menu", "bogus"],
     });
     expect(out.template).toBe("classic");
-    expect(out.primaryColor).toBe("saffron");
+    expect(out.primaryColor).toBe("green");
     expect(out.accentColor).toBe("teal");
     expect(out.showCover).toBe(true);
     expect(out.showHours).toBe(false);
     expect(out.sectionOrder.slice(0, 2)).toEqual(["hours", "menu"]);
     expect(new Set(out.sectionOrder).size).toBe(5);
+  });
+});
+
+describe("allowlist matches the backend (F-02)", () => {
+  const BACKEND_COLORS = ["green", "teal", "maroon", "charcoal", "saffron-dark"];
+  it("offers exactly the backend colours", () => {
+    expect([...THEME_COLOR_NAMES].sort()).toEqual([...BACKEND_COLORS].sort());
+    expect(Object.keys(THEME_COLOR_LABELS).sort()).toEqual([...BACKEND_COLORS].sort());
+  });
+  it("default is green / saffron-dark (passes the Zod + backend allowlist)", () => {
+    expect(DEFAULT_STOREFRONT_CONFIG.primaryColor).toBe("green");
+    expect(DEFAULT_STOREFRONT_CONFIG.accentColor).toBe("saffron-dark");
+  });
+  it("themeCssVars emits the five .sf-root properties and follows a published theme", () => {
+    expect(themeCssVars(DEFAULT_STOREFRONT_CONFIG)).toEqual({
+      "--sf-primary": "#145A46", "--sf-deep": "#0F3D32", "--sf-soft": "#E8F3EE",
+      "--sf-accent": "#D99A2B", "--sf-accent-fg": "#1F2933",
+    });
+    const vars = themeCssVars(cfg({ primaryColor: "maroon", accentColor: "teal" }));
+    expect(vars["--sf-primary"]).toBe("#7F1D2D");
+    expect(vars["--sf-accent"]).toBe("#0F766E");
+  });
+  it("legacy 'saffron' falls back; trim/case mirrors the backend", () => {
+    const legacy = sanitizeConfig({ primaryColor: "saffron", accentColor: "saffron" });
+    expect(legacy.primaryColor).toBe("green");
+    expect(legacy.accentColor).toBe("saffron-dark");
+    const cased = sanitizeConfig({ template: "Modern", primaryColor: " TEAL ", sectionOrder: ["CONTACT", "Menu"] });
+    expect(cased.template).toBe("modern");
+    expect(cased.primaryColor).toBe("teal");
+    expect(cased.sectionOrder.slice(0, 2)).toEqual(["contact", "menu"]);
   });
 });

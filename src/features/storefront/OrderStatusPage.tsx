@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { MessageCircle, Printer, ReceiptText, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -8,7 +8,9 @@ import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { cancelOrder, getOrderStatus, getOrderWhatsAppLink, getReceipt } from "./api";
+import { cancelOrder, getOrderStatus, getOrderWhatsAppLink, getProfile, getReceipt } from "./api";
+import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
+import type { CSSProperties } from "react";
 import { isValidPkMobile } from "./orderType";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 
@@ -192,6 +194,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
 
 export default function OrderStatusPage() {
   const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
+  const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), enabled: !!slug });
   // S-10: checkout already asked for the phone — carry it over (same tab,
   // sessionStorage) instead of asking again.
   const [phone, setPhone] = useState(() => {
@@ -282,7 +285,7 @@ export default function OrderStatusPage() {
   const canCancel = status !== null && statusName === "PendingConfirmation" && !cancelDone;
 
   return (
-    <main className="mx-auto max-w-3xl p-4 pb-10">
+    <main className="sf-root mx-auto max-w-3xl p-4 pb-10" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
       <h1 className="mb-1 text-2xl font-bold text-ink">Check my order</h1>
       <p className="mb-4 text-base text-muted">
         {"Your order number"}: <bdi className="font-semibold text-ink">{orderNumber}</bdi>

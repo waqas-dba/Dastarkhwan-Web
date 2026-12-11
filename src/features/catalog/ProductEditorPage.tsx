@@ -148,7 +148,7 @@ export default function ProductEditorPage() {
 
   return (
     <div>
-      <Link to="/app/menu" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+      <Link to="/app/menu/products" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
       </Link>
       <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Photo, name and price are enough. Everything else is under More options." />

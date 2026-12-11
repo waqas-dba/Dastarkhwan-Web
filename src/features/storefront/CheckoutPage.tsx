@@ -13,6 +13,8 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
+import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
+import type { CSSProperties } from "react";
 import { CartProvider, useCart, estimateTotals, lineDisplayPrice, pointInPolygon, repriceLines } from "./cart";
 import {
   channelName,
@@ -732,7 +734,7 @@ function CheckoutInner({
     : { branch: undefined, unknownBranch: false };
 
   return (
-    <main className="w-full pb-10">
+    <main className="sf-root w-full pb-10" style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}>
       <div className="bg-brand-deep text-white">
         <div className="mx-auto w-full max-w-3xl px-4 py-6">
           <Link

@@ -49,6 +49,7 @@ import {
   type OrderChoice,
 } from "./orderType";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
+import { orderedSections, sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 
 function formatIntervalTime(raw: string | null | undefined): string {
   if (!raw) return "";
@@ -147,7 +148,7 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
         {profile.logoUrl ? (
           <img src={profile.logoUrl} alt="" width={34} height={34} className="h-8.5 w-8.5 shrink-0 rounded-lg object-cover ring-2 ring-white" />
         ) : (
-          <span aria-hidden className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg bg-amber-700 text-[17px] font-extrabold">
+          <span aria-hidden className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg bg-brand text-[17px] font-extrabold">
             {profile.name.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
@@ -155,16 +156,16 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
           {profile.name}
         </span>
         {phone ? (
-          <a href={`tel:${phone}`} aria-label={`Call ${profile.name}`} className="flex min-h-touch items-center gap-2 rounded-full border border-border-strong bg-white px-3 text-sm font-extrabold text-ink transition hover:bg-amber-50 active:scale-95">
+          <a href={`tel:${phone}`} aria-label={`Call ${profile.name}`} className="flex min-h-touch items-center gap-2 rounded-full border border-border-strong bg-white px-3 text-sm font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
             <Phone className="h-5 w-5" aria-hidden />
             <span className="hidden md:inline">Call {phone}</span>
             <span className="md:hidden">Call</span>
           </a>
         ) : null}
-        <button type="button" onClick={onCart} aria-label={cart.count > 0 ? `View order, ${cart.count} items` : "Your order is empty"} className="relative flex min-h-touch min-w-touch items-center justify-center rounded-full bg-amber-700 text-white shadow-card transition active:scale-95">
+        <button type="button" onClick={onCart} aria-label={cart.count > 0 ? `View order, ${cart.count} items` : "Your order is empty"} className="relative flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-white shadow-card transition active:scale-95">
           <ShoppingBasket className="h-6 w-6" aria-hidden />
           {cart.count > 0 ? (
-            <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[11px] font-extrabold text-amber-700 ring-2 ring-amber-700">{cart.count}</span>
+            <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[11px] font-extrabold text-brand ring-2 ring-brand">{cart.count}</span>
           ) : null}
         </button>
       </div>
@@ -173,7 +174,7 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
 }
 
 /** Hero: cover photo (or brand pattern) with shop name, badges, call/WhatsApp. */
-function Hero({ profile, branch }: { profile: StoreProfile; branch?: PublicBranch }) {
+function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: PublicBranch; showCover: boolean }) {
   const availability = branch?.availability;
   const isOpen = availability?.isOpen ?? null;
   const phone = branch?.phone ?? profile.phone ?? null;
@@ -181,17 +182,17 @@ function Hero({ profile, branch }: { profile: StoreProfile; branch?: PublicBranc
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
 
   return (
-    <header className="relative overflow-hidden bg-amber-700 text-white">
-      {profile.coverUrl ? (
+    <header className="relative overflow-hidden bg-brand text-white">
+      {profile.coverUrl && showCover ? (
         <img src={profile.coverUrl} alt="" width={1600} height={520} className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div aria-hidden className="dk-hero-pattern absolute inset-0" style={{
-          backgroundImage: `radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), radial-gradient(circle at -10% 110%, rgb(255 255 255 / 0.14) 0 140px, transparent 141px), radial-gradient(rgb(255 255 255 / 0.13) 1.5px, transparent 1.6px), linear-gradient(135deg, #B45309 0%, #92400E 100%)`,
+          backgroundImage: `radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), radial-gradient(circle at -10% 110%, rgb(255 255 255 / 0.14) 0 140px, transparent 141px), radial-gradient(rgb(255 255 255 / 0.13) 1.5px, transparent 1.6px), linear-gradient(135deg, var(--sf-primary) 0%, var(--sf-deep) 100%)`,
           backgroundSize: "auto, auto, 22px 22px, auto",
         }} />
       )}
       <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/20 to-transparent" />
-      {!profile.coverUrl ? (
+      {!profile.coverUrl || !showCover ? (
         <UtensilsCrossed aria-hidden className="absolute -end-6 top-6 h-44 w-44 rotate-12 text-white/10 sm:h-56 sm:w-56" />
       ) : null}
       <div className="relative mx-auto flex h-[264px] w-full max-w-6xl flex-col justify-end px-4 pb-14 sm:h-[320px]">
@@ -229,7 +230,7 @@ function Hero({ profile, branch }: { profile: StoreProfile; branch?: PublicBranc
             </a>
           ) : null}
           {wa ? (
-            <a href={wa} target="_blank" rel="noreferrer" className="flex min-h-touch items-center justify-center gap-2 rounded-full bg-amber-700 px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-amber-600 active:scale-95">
+            <a href={wa} target="_blank" rel="noreferrer" className="flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95">
               <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp
             </a>
           ) : null}
@@ -245,7 +246,7 @@ function OrderTypePill({ choice, onClick }: { choice: OrderChoice | null; onClic
   return (
     <button type="button" onClick={onClick} className={cn(
       "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-card transition active:scale-95",
-      choice ? "bg-amber-700 text-white" : "border-2 border-border-strong bg-white text-amber-700",
+      choice ? "bg-brand text-white" : "border-2 border-border-strong bg-white text-brand",
     )} aria-label={choice ? `Order type: ${choiceLabel(choice)}. Tap to change` : "Choose delivery or pickup"}>
       <Icon className="h-5 w-5" aria-hidden />
       {choice ? choiceLabel(choice) : "Delivery or pickup?"}
@@ -262,12 +263,12 @@ function CategoryTiles({ groupNav, activeSection, scrollToSection }: { groupNav:
       <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0">
         {groupNav.map(({ idx, name, count, imageUrl }) => (
           <button key={idx} type="button" onClick={() => scrollToSection(idx)} aria-current={activeSection === idx ? "true" : undefined} className="group w-[84px] shrink-0 text-center">
-            <span className={cn("relative block h-[76px] w-[84px] overflow-hidden rounded-[20px] shadow-card ring-2 transition group-active:scale-95", activeSection === idx ? "ring-amber-700" : "ring-transparent")}>
+            <span className={cn("relative block h-[76px] w-[84px] overflow-hidden rounded-[20px] shadow-card ring-2 transition group-active:scale-95", activeSection === idx ? "ring-brand" : "ring-transparent")}>
               {imageUrl ? (
                 <img src={imageUrl} alt="" width={168} height={152} loading="lazy" className="h-full w-full object-cover" />
               ) : (
                 <span aria-hidden className="flex h-full w-full items-center justify-center text-white" style={{
-                  backgroundImage: `radial-gradient(rgb(255 255 255 / 0.16) 1.2px, transparent 1.3px), linear-gradient(140deg, #B45309, #92400E)`,
+                  backgroundImage: `radial-gradient(rgb(255 255 255 / 0.16) 1.2px, transparent 1.3px), linear-gradient(140deg, var(--sf-primary), var(--sf-deep))`,
                   backgroundSize: "16px 16px, auto",
                 }}>
                   <span className="text-[26px] font-extrabold">{name.trim().charAt(0).toUpperCase() || "?"}</span>
@@ -275,7 +276,7 @@ function CategoryTiles({ groupNav, activeSection, scrollToSection }: { groupNav:
               )}
               <span className="absolute bottom-1.5 end-1.5 rounded-full bg-ink/55 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{count}</span>
             </span>
-            <span className={cn("mt-1.5 block truncate text-[13px] font-bold leading-tight", activeSection === idx ? "text-amber-700" : "text-ink")}>{name}</span>
+            <span className={cn("mt-1.5 block truncate text-[13px] font-bold leading-tight", activeSection === idx ? "text-brand" : "text-ink")}>{name}</span>
           </button>
         ))}
       </div>
@@ -298,6 +299,8 @@ function StorefrontInner({
   _unknownBranch: boolean;
 }) {
   const cart = useCart();
+  const theme = useMemo(() => sanitizeConfig(profile.theme), [profile.theme]);
+  const sectionOrder = orderedSections(theme);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
@@ -427,16 +430,16 @@ function StorefrontInner({
       : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
     : null;
 
-  const branchesBlock = profile.branches.length > 1 ? (
+  const branchesBlock = theme.showBranches && profile.branches.length > 1 ? (
     <nav aria-label="Branches" className="mt-3 border-t border-border pt-3">
       <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
-        <MapPin className="h-4 w-4 text-amber-700" aria-hidden /> Pick your nearest branch
+        <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
       </p>
       <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
         {profile.branches.map((b) => (
           <Link key={b.code} to={`/s/${slug}/b/${b.code}`} className={cn(
             "flex min-h-touch shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold transition active:scale-95",
-            b.code === branch?.code ? "border-amber-700 bg-amber-50 text-amber-700" : "border-border bg-warm text-ink hover:border-border-strong",
+            b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-border bg-warm text-ink hover:border-border-strong",
           )}>
             {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
             {branchLabel(b)}
@@ -446,63 +449,71 @@ function StorefrontInner({
     </nav>
   ) : null;
 
-  const infoBlock = (
-    <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
-      {branch ? (
+  const infoCards: Record<string, React.ReactNode> = {
+    hours: theme.showHours && branch ? (
         <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border">
           <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Opening hours</h2>
-          {statusLine ? <p className="flex items-center gap-2 text-base text-ink"><Clock className="h-5 w-5 text-amber-700" aria-hidden /> {statusLine}</p> : null}
+          {statusLine ? <p className="flex items-center gap-2 text-base text-ink"><Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}</p> : null}
           {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
             <p className="mt-1 text-base text-muted">Today: {availability.todayIntervals.map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`).join(", ")}</p>
           ) : null}
           {branch.channels?.dineIn ? (
-            <p className="mt-2 flex items-center gap-2 text-base text-ink"><QrCode className="h-5 w-5 shrink-0 text-amber-700" aria-hidden /> Eating here? Scan the QR code on your table to order.</p>
+            <p className="mt-2 flex items-center gap-2 text-base text-ink"><QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Eating here? Scan the QR code on your table to order.</p>
           ) : null}
         </div>
-      ) : null}
+    ) : null,
+    contact: (
       <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border sm:col-span-2">
         <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Find us</h2>
         {fullAddress(branch) ? (
-          <p className="flex items-start gap-2 text-base text-ink"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden /><span>{fullAddress(branch)}{branch?.address?.landmark ? <span className="block text-sm text-muted">Near {branch.address.landmark}</span> : null}</span></p>
+          <p className="flex items-start gap-2 text-base text-ink"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden /><span>{fullAddress(branch)}{branch?.address?.landmark ? <span className="block text-sm text-muted">Near {branch.address.landmark}</span> : null}</span></p>
         ) : null}
         {branch?.channels?.delivery ? (
           <p className="mt-2 text-base text-muted">{branch.deliveryFeeAmount != null ? (branch.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${pkr(branch.deliveryFeeAmount)}.`) : null}{branch.deliveryRadiusKm != null ? ` We deliver within ${branch.deliveryRadiusKm} km.` : null}</p>
         ) : null}
         <div className="mt-5 flex flex-wrap gap-2">
           {phone ? (
-            <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-amber-50 active:scale-95">
+            <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
               <Phone className="h-5 w-5" aria-hidden /> Call us
             </a>
           ) : null}
           {whatsAppHref ? (
-            <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-amber-700 px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-amber-600 active:scale-95">
+            <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95">
               <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp
             </a>
           ) : null}
         </div>
         {profile.websiteUrl && /^https?:\/\//i.test(profile.websiteUrl) ? (
           <p className="mt-3 text-base">
-            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-extrabold text-amber-700 underline">
+            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-extrabold text-brand underline">
               Visit our website
             </a>
           </p>
         ) : null}
       </div>
-      {profile.descriptionFull ? (
+    ),
+    about: theme.showAbout && profile.descriptionFull ? (
         <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border sm:col-span-3">
           <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">About us</h2>
           <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
         </div>
-      ) : null}
+    ) : null,
+  };
+  const infoBlock = (
+    <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
+      {sectionOrder.filter((k) => k in infoCards && infoCards[k]).map((k) => (
+        <div key={k} className="contents">{infoCards[k]}</div>
+      ))}
     </section>
   );
+  const infoBeforeMenu = sectionOrder.some((k) => k !== "menu" && k !== "branches" && sectionOrder.indexOf(k) < sectionOrder.indexOf("menu"));
 
   const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length, imageUrl: s.items.find((i) => i.imageUrl)?.imageUrl ?? null }));
 
   return (
-    <main className="dk-background sf-root w-full pb-28 lg:pb-0" style={{ "--sf-primary": "#B45309", "--sf-deep": "#92400E", "--sf-soft": "#FEF3C7", "--sf-accent": "#B45309", "--sf-accent-fg": "#FFFFFF" } as CSSProperties}>
+    <main className="dk-background sf-root w-full pb-28 lg:pb-0" style={themeCssVars(theme) as CSSProperties}>
       <ShopBar profile={profile} phone={phone} cart={cart} onCart={() => setDrawerOpen(true)} />
-      <Hero profile={profile} branch={branch} />
+      <Hero profile={profile} branch={branch} showCover={theme.showCover} />
 
       <div className="mx-auto w-full max-w-6xl px-4">
         {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
@@ -517,10 +528,10 @@ function StorefrontInner({
                     return (
                       <button key={opt.choice} type="button" disabled={!opt.available} aria-pressed={selected} onClick={() => choose(opt.choice)} className={cn(
                         "flex min-h-[100px] flex-col items-center justify-center gap-2 rounded-[22px] border-2 px-3 py-3.5 text-start transition active:scale-[0.98]",
-                        selected ? "border-amber-700 bg-amber-50 text-amber-700 shadow-card" : "border-border bg-white text-ink hover:border-border-strong",
+                        selected ? "border-brand bg-brand-soft text-brand shadow-card" : "border-border bg-white text-ink hover:border-border-strong",
                         !opt.available && "cursor-not-allowed opacity-50",
                       )}>
-                        <span className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-full", selected ? "bg-white text-amber-700" : "bg-amber-50 text-amber-700")}>
+                        <span className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-full", selected ? "bg-white text-brand" : "bg-brand-soft text-brand")}>
                           <Icon className="h-7 w-7" aria-hidden />
                         </span>
                         <span className="min-w-0">
@@ -540,14 +551,15 @@ function StorefrontInner({
         {groupNav.length > 1 ? <CategoryTiles groupNav={groupNav} activeSection={activeSection} scrollToSection={scrollToSection} /> : null}
       </div>
 
+      {infoBeforeMenu ? <div className="mx-auto w-full max-w-6xl px-4">{infoBlock}</div> : null}
       <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[200px_minmax(0,1fr)_340px] lg:items-start lg:gap-6">
         <nav aria-label="Food groups" className="sticky top-[96px] hidden rounded-[24px] bg-surface p-2 shadow-card ring-1 ring-border lg:block">
           <p className="px-3 pb-1.5 pt-2 text-xs font-extrabold uppercase tracking-wide text-muted">Menu</p>
           <ul className="space-y-1">{groupNav.map(({ idx, name, count }) => (
             <li key={idx}><button type="button" onClick={() => scrollToSection(idx)} aria-current={activeSection === idx ? "true" : undefined} className={cn(
               "flex min-h-touch w-full items-center justify-between gap-2 rounded-xl px-3 text-start text-[15px] font-bold transition",
-              activeSection === idx ? "bg-amber-700 text-white shadow-card" : "text-ink hover:bg-amber-50",
-            )}><span className="min-w-0 truncate">{name}</span><span className={cn("rounded-full px-2 py-0.5 text-xs font-extrabold", activeSection === idx ? "bg-white/20" : "bg-amber-50 text-amber-700")}>{count}</span></button></li>
+              activeSection === idx ? "bg-brand text-white shadow-card" : "text-ink hover:bg-brand-soft",
+            )}><span className="min-w-0 truncate">{name}</span><span className={cn("rounded-full px-2 py-0.5 text-xs font-extrabold", activeSection === idx ? "bg-white/20" : "bg-brand-soft text-brand")}>{count}</span></button></li>
           ))}</ul>
         </nav>
 
@@ -559,7 +571,7 @@ function StorefrontInner({
                 {groupNav.map(({ idx, name, count }) => (
                   <button key={idx} type="button" data-chip={idx} onClick={() => scrollToSection(idx)} aria-current={activeSection === idx ? "true" : undefined} className={cn(
                     "min-h-touch shrink-0 rounded-full border-2 px-4 text-sm font-extrabold shadow-card transition active:scale-95",
-                    activeSection === idx ? "border-amber-700 bg-amber-50 text-amber-700" : "border-transparent bg-surface text-ink",
+                    activeSection === idx ? "border-brand bg-brand-soft text-brand" : "border-transparent bg-surface text-ink",
                   )}>{name}<span className="ms-1.5 text-xs font-extrabold opacity-70">{count}</span></button>
                 ))}
               </div>
@@ -589,14 +601,14 @@ function StorefrontInner({
               <div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border">
                 <p className="text-base text-ink">This shop takes orders by phone or WhatsApp. Please call or message us.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
-                  {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-amber-50 active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
-                  {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-amber-700 px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-amber-600 active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}
+                  {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
+                  {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}
                 </div>
               </div>
             ) : menuLoading && !menu ? (
               <div role="status" aria-label="Loading…"><MenuSkeleton /></div>
             ) : menuMissing || (menuError && !menu) ? (
-              <div className="space-y-4"><div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-amber-50 active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}{whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-amber-700 px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-amber-600 active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}</div></div>
+              <div className="space-y-4"><div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}{whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}</div></div>
             ) : menu ? (
               <>
                 {totalItems > 8 ? (
@@ -608,7 +620,7 @@ function StorefrontInner({
                 ) : (
                   filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-20 pt-8">
-                      <h2 className="mb-4 flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-ink"><span aria-hidden className="h-7 w-1.5 shrink-0 rounded-full bg-amber-700" />{section.name ?? "Menu"}</h2>
+                      <h2 className="mb-4 flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-ink"><span aria-hidden className="h-7 w-1.5 shrink-0 rounded-full bg-brand" />{section.name ?? "Menu"}</h2>
                       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">{section.items.map((item) => (
                         <ItemCard key={item.orderCode} item={item} plainQty={plainQtyByCode.get(item.orderCode) ?? 0} disabledReason={addDisabledReason} onSelect={setSelectedItem} onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))} onPlainQty={setPlainQty} />
                       ))}</div>
@@ -618,21 +630,21 @@ function StorefrontInner({
               </>
             ) : null}
           </div>
-          {infoBlock}
+          {infoBeforeMenu ? null : infoBlock}
         </div>
 
         <aside aria-label="Your order" className="sticky top-[96px] hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-border lg:block">
-          <div className="bg-amber-700 px-5 py-4 text-white">
+          <div className="bg-brand px-5 py-4 text-white">
             <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight"><ShoppingBasket className="h-5 w-5" aria-hidden /> Your order</h2>
             <p className="mt-0.5 text-sm font-medium text-white/85">{choice ? (choice === "delivery" ? "Delivery — we bring it to your home" : "Pickup — you come and take it") : "Choose delivery or pickup to order"}</p>
           </div>
           <div className="p-5 pt-2">
             {cart.lines.length === 0 ? (
-              <div className="py-8 text-center"><span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-50 text-amber-700"><UtensilsCrossed className="h-8 w-8" aria-hidden /></span><p className="mt-3 text-base font-semibold text-muted">Your order is empty. Tap Add on any food you like.</p></div>
+              <div className="py-8 text-center"><span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-brand-soft text-brand"><UtensilsCrossed className="h-8 w-8" aria-hidden /></span><p className="mt-3 text-base font-semibold text-muted">Your order is empty. Tap Add on any food you like.</p></div>
             ) : (
               <>
                 <CartLinesList lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} />
-                <div className="flex items-center justify-between border-t-2 border-dashed border-border pt-3"><span className="text-base font-bold text-ink">Total</span><span className="text-2xl font-extrabold tracking-tight text-amber-700">{pkr(cart.displayTotal)}</span></div>
+                <div className="flex items-center justify-between border-t-2 border-dashed border-border pt-3"><span className="text-base font-bold text-ink">Total</span><span className="text-2xl font-extrabold tracking-tight text-brand">{pkr(cart.displayTotal)}</span></div>
                 <p className="mt-1 text-sm text-muted">The shop checks the prices and confirms your final total.</p>
                 {checkoutBlockedReason && cart.lines.length > 0 ? <p role="alert" className="mt-2 text-sm font-bold text-danger">{checkoutBlockedReason}</p> : null}
                 <Button size="lg" className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-card" disabled={cart.lines.length === 0 || !!checkoutBlockedReason} onClick={goCheckout}>Place order <ArrowRight className="h-5 w-5" aria-hidden /></Button>
@@ -642,14 +654,14 @@ function StorefrontInner({
         </aside>
       </div>
 
-      <footer className="mt-12 bg-amber-700 text-white">
+      <footer className="mt-12 bg-brand text-white">
         <div className="mx-auto w-full max-w-6xl px-4 py-10">
           <p className="text-2xl font-extrabold tracking-tight">{profile.name}</p>
           {area ? <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium text-white/85"><MapPin className="h-4 w-4" aria-hidden /> {fullAddress(branch) || area}</p> : null}
           {statusLine ? <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium text-white/85"><Clock className="h-4 w-4" aria-hidden /> {statusLine}</p> : null}
           <div className="mt-5 max-w-md flex flex-wrap gap-2">
             {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2.5 text-base font-extrabold text-white transition hover:bg-white/20 active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
-            {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-base font-extrabold text-amber-700 shadow-card transition hover:bg-amber-50 active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp</a> : null}
+            {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-base font-extrabold text-brand shadow-card transition hover:bg-brand-soft active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp</a> : null}
           </div>
           <p className="mt-8 border-t border-white/15 pt-4 text-sm font-medium text-white/70">Order online from {profile.name} — powered by Dastarkhwan</p>
         </div>

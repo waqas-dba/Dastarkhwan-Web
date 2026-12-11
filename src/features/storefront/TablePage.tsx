@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText } from "lucide-react";
@@ -13,6 +13,7 @@ import { pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
+import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import {
   addLine,
   cartCount,
@@ -190,7 +191,7 @@ export default function TablePage() {
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug ?? ""),
-    enabled: !!slug && ctx?.taxRatePercent == null,
+    enabled: !!slug, // also carries the published theme for .sf-root
   });
   const billAsked = hasValidateSession
     ? ctx?.sessionStatus === "BillRequested"
@@ -330,7 +331,7 @@ export default function TablePage() {
   const tableLabel = [ctx.sectionName, ctx.tableName].filter(Boolean).join(" · ");
 
   return (
-    <main className="mx-auto max-w-3xl p-4 pb-28">
+    <main className="sf-root mx-auto max-w-3xl p-4 pb-28" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
       <header className="mb-4">
         <h1 className="text-2xl font-bold text-ink">{ctx.storeName ?? ""}</h1>
         <p className="text-base text-muted">

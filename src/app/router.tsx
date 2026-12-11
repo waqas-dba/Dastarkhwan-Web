@@ -114,9 +114,9 @@ export const router = createBrowserRouter([
     children: [
       { path: "/s/:slug", element: wrap(<StorefrontPage />) },
       { path: "/s/:slug/b/:branchCode", element: wrap(<StorefrontPage />) },
-      // Branch QR codes redirect to the API-shaped path; alias it to the
-      // storefront so a scanned code lands on the shop, not raw JSON
-      // (backend redirect target is a documented defect).
+      // Legacy alias: branch QR codes now redirect to /s/:slug/b/:code
+      // (backend D-146B); keep the old API-shaped path landing on the
+      // shop too, for any already-printed material.
       { path: "/s/:slug/branches/:branchCode", element: wrap(<StorefrontPage />) },
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
       { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
