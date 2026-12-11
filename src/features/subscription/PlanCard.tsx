@@ -83,7 +83,9 @@ export interface PlanCardProps {
 export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, busy, onChoose, note }: PlanCardProps) {
   const price = planPriceForCycle(plan, cycle);
   const otherPrice = planPriceForCycle(plan, cycle === 1 ? 0 : 1);
-  const comingSoon = !plan.publishedVersionId || price == null;
+  const comingSoon = !plan.publishedVersionId || (price == null && otherPrice == null);
+  // Published but priced on the other cycle only: say so, not "coming soon".
+  const otherCycleOnly = !!plan.publishedVersionId && price == null && otherPrice != null;
   const cycleWord = cycle === 1 ? "year" : "month";
   return (
     <article
@@ -93,7 +95,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
       aria-label={`${plan.name} plan`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-lg font-semibold">{plan.name}</h3>
+        <h3 className="min-w-0 break-words text-lg font-semibold">{plan.name}</h3>
         {plan.recommended ? (
           <Badge tone="brand">
             <Star className="h-3.5 w-3.5" aria-hidden /> Recommended
@@ -102,10 +104,21 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
         {isCurrent ? <Badge tone="success">Your plan now</Badge> : null}
         {isPendingTarget ? <Badge tone="info">Changing to this plan</Badge> : null}
         {comingSoon ? <Badge tone="neutral">Coming soon</Badge> : null}
+        {otherCycleOnly ? (
+          <Badge tone="neutral">{cycle === 1 ? "Monthly only" : "Yearly only"}</Badge>
+        ) : null}
       </div>
-      {plan.description ? <p className="mt-1 text-sm text-muted">{plan.description}</p> : null}
+      {plan.description ? <p className="mt-1 break-words text-sm text-muted">{plan.description}</p> : null}
       {comingSoon ? (
         <p className="mt-2 text-base font-medium">This plan is not ready to choose yet.</p>
+      ) : otherCycleOnly ? (
+        <p className="mt-2 text-base font-medium">
+          {money(otherPrice, plan.currency)}{" "}
+          <span className="text-sm text-muted">/ {cycle === 1 ? "month" : "year"}</span>
+          <span className="block text-sm font-normal text-muted">
+            Only offered paying {cycle === 1 ? "monthly" : "yearly"} — switch above to choose it.
+          </span>
+        </p>
       ) : (
         <p className="mt-2">
           <span className="text-xl font-bold">{money(price, plan.currency)}</span>{" "}
@@ -126,7 +139,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
           <EntitlementList entitlements={plan.entitlements ?? []} />
         </div>
       </details>
-      {ctaLabel && !comingSoon ? (
+      {ctaLabel && !comingSoon && !otherCycleOnly ? (
         <Button
           className="mt-auto w-full"
           disabled={busy}

@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import { toPage, type Page } from "@/lib/utils";
+import { toPage } from "@/lib/utils";
 import type { Entitlement } from "./entitlements";
 
 export type { Entitlement };
@@ -123,13 +123,32 @@ export interface TenantAuditEntry {
 
 const base = "/subscription";
 
-/** List page size for Plan & bills "Show more" paging (spec §7.4): the
- *  backend default, small enough for a phone, with totalCount driving the
- *  button so nothing is silently cut off. */
+/** Fetch page size when walking a list endpoint; also the Plan & bills
+ *  "Show more" step the page slices by client-side (spec §7.4). */
 export const SUBSCRIPTION_PAGE_SIZE = 20;
 
-const paged = <T,>(path: string, page: number): Promise<Page<T>> =>
-  apiRequest(`${base}/${path}?page=${page}&pageSize=${SUBSCRIPTION_PAGE_SIZE}`).then(toPage<T>);
+/** Every page of a list endpoint, like plans() below. Derivations on
+ *  Plan & bills (payable bill, pending payment, panel state, unread
+ *  alerts, trial-already-used, ended episode) must see ALL rows — reading
+ *  only page 1 silently hid anything past the first 20. Lists here are a
+ *  shop's own bills/payments/alerts/history: small, one request in
+ *  practice, and "Show more" stays a client-side slice. */
+const allPages = async <T,>(path: string): Promise<T[]> => {
+  const first = toPage<T>(
+    await apiRequest(`${base}/${path}?page=1&pageSize=${SUBSCRIPTION_PAGE_SIZE}`),
+  );
+  const items = [...first.items];
+  let page = 1;
+  while (items.length < first.totalCount) {
+    page += 1;
+    const next = toPage<T>(
+      await apiRequest(`${base}/${path}?page=${page}&pageSize=${SUBSCRIPTION_PAGE_SIZE}`),
+    );
+    if (next.items.length === 0) break;
+    items.push(...next.items);
+  }
+  return items;
+};
 
 export const subscriptionApi = {
   // GET /subscription/plans answers a PAGE ({items:[...]}), not a bare
@@ -155,19 +174,19 @@ export const subscriptionApi = {
     return items;
   },
   current: () => apiRequest<CurrentSubscription>(`${base}/current`),
-  invoices: (page = 1): Promise<Page<InvoiceDto>> => paged("invoices", page),
-  payments: (page = 1): Promise<Page<ManualPayment>> => paged("payments", page),
+  invoices: (): Promise<InvoiceDto[]> => allPages<InvoiceDto>("invoices"),
+  payments: (): Promise<ManualPayment[]> => allPages<ManualPayment>("payments"),
   instructions: () => apiRequest<PaymentInstruction[]>(`${base}/payment-instructions`),
-  alerts: (page = 1): Promise<Page<TenantAlert>> => paged("alerts", page),
+  alerts: (): Promise<TenantAlert[]> => allPages<TenantAlert>("alerts"),
   alertsUnread: async (): Promise<number> => {
     const raw = (await apiRequest<unknown>(`${base}/alerts/unread-count`)) as Record<string, unknown> | number;
     return typeof raw === "number" ? raw : Number(raw?.count ?? raw?.unreadCount ?? 0);
   },
   markAlertRead: (id: string) => apiRequest(`${base}/alerts/${id}/read`, { method: "POST", body: {} }),
-  audit: (page = 1): Promise<Page<TenantAuditEntry>> => paged("audit", page),
+  audit: (): Promise<TenantAuditEntry[]> => allPages<TenantAuditEntry>("audit"),
   /** GET /subscription/history returns subscription EPISODES
    *  (SubscriptionSummaryDto), not audit rows (S-5). */
-  history: (page = 1): Promise<Page<CurrentSubscription>> => paged("history", page),
+  history: (): Promise<CurrentSubscription[]> => allPages<CurrentSubscription>("history"),
   submitPayment: (body: {
     invoiceId: string;
     method: string;

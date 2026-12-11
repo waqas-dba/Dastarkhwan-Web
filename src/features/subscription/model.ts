@@ -126,17 +126,50 @@ export function planPriceForCycle(
   return v ?? null;
 }
 
+/** A plan can be chosen when it has a published version and a price on
+ *  EITHER cycle — an annual-only plan is not "no plans available" just
+ *  because the monthly toggle is selected. */
+export function anyPlanPurchasable(
+  plans: { publishedVersionId?: string | null; monthlyPrice?: number | null; annualPrice?: number | null }[],
+): boolean {
+  return plans.some((p) => p.publishedVersionId && (p.monthlyPrice != null || p.annualPrice != null));
+}
+
+/** Renewal-bill path back exists only when the LATEST episode (history is
+ *  newest first) is in a renewable state — an older renewable episode
+ *  behind a newer cancelled one must not offer a bill the backend refuses. */
+export function latestEpisodeCanRenew(history: { status: string | number }[]): boolean {
+  const latest = history[0];
+  if (!latest) return false;
+  return ["Pending", "Trialing", "Active", "PastDue", "Expired"].includes(
+    subscriptionStatusName(latest.status),
+  );
+}
+
+/** Floored, non-negative whole days from now until a backend date.
+ *  Null when the date is missing/invalid or already past — callers then
+ *  show the date alone and let the backend status speak. This is THE
+ *  day-count helper: the status panel and the alerts inbox both use it,
+ *  so they can never disagree by a day (ceil vs floor). */
+export function wholeDaysUntil(iso: string | null | undefined, now = new Date()): number | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t) || t <= now.getTime()) return null;
+  return Math.floor((t - now.getTime()) / 86_400_000);
+}
+
 /** S-8: days left computed at render from the deadline, not the stale
- *  daysRemaining snapshot taken when the alert was created. */
+ *  daysRemaining snapshot taken when the alert was created. Floored via
+ *  wholeDaysUntil, exactly like the status panel. */
 export function daysLeftText(deadlineIso: string | null | undefined, now = new Date()): string | null {
   if (!deadlineIso) return null;
   const deadline = new Date(deadlineIso).getTime();
   if (Number.isNaN(deadline)) return null;
-  const days = Math.ceil((deadline - now.getTime()) / 86_400_000);
+  if (deadline <= now.getTime()) return "overdue";
+  const days = wholeDaysUntil(deadlineIso, now) ?? 0;
   if (days > 1) return `${days} days left`;
   if (days === 1) return "1 day left";
-  if (days === 0) return "due today";
-  return "overdue";
+  return "less than a day left";
 }
 
 /** Local yyyy-mm-dd for the "when did you pay" date input (S-9). */
@@ -178,6 +211,11 @@ const AUDIT_OPERATION_LABELS: Record<string, string> = {
   "payment.rejected": "Payment not accepted",
   "payment.recorded": "Cash payment recorded by our team",
   "payment.expired": "Payment checking expired",
+  "subscription.plan_change_cancelled": "Plan change withdrawn",
+  "subscription.cancellation_undone": "Cancellation undone — plan kept",
+  "invoice.voided": "Bill voided",
+  "invoice.reissued": "Bill sent again",
+  "payment.sla_warning": "Payment checking is taking longer than usual",
 };
 
 export function auditOperationLabel(operation: string): string {
@@ -338,16 +376,6 @@ export interface StatusPanelInput {
   now?: Date;
 }
 
-/** Floored, non-negative whole days from now until a backend date.
- *  Null when the date is missing/invalid or already past — the panel then
- *  shows the date alone and lets the backend status speak. */
-export function wholeDaysUntil(iso: string | null | undefined, now = new Date()): number | null {
-  if (!iso) return null;
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t) || t <= now.getTime()) return null;
-  return Math.floor((t - now.getTime()) / 86_400_000);
-}
-
 function daysPhrase(days: number | null): string {
   if (days == null) return "";
   if (days === 0) return " — less than a day left";
@@ -360,14 +388,23 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
   const base = { daysLeft: null as number | null, expiringSoon: false, cta: null as StatusPanel["cta"] };
   // A read-only person (view but no manage/submit) still sees the full
   // status; only the action they cannot take is replaced with plain words.
-  const restrictedNote =
-    !input.canManage && !input.canSubmitPayment
-      ? " Ask the shop owner if this needs changing — your job does not include managing the plan."
-      : "";
+  const restrictedNote = !input.canManage
+    ? input.canSubmitPayment
+      ? " Choosing or changing the plan is the shop owner's job — your job includes paying bills."
+      : " Ask the shop owner if this needs changing — your job does not include managing the plan."
+    : "";
+  // Paying is its own permission: a manage-only person must not be sent to
+  // a pay form they cannot submit (dead-end CTA), and the note must say
+  // who can pay instead.
+  const payNote = !input.canSubmitPayment
+    ? input.canManage
+      ? " Paying bills is not part of your job — please ask the person who pays the shop's bills."
+      : " Ask the shop owner to pay — your job does not include paying bills."
+    : "";
   const manageCta = (label: string, action: StatusPanelCtaAction): StatusPanel["cta"] =>
     input.canManage ? { label, action } : null;
   const payCta = (label: string, action: StatusPanelCtaAction): StatusPanel["cta"] =>
-    input.canSubmitPayment || input.canManage ? { label, action } : null;
+    input.canSubmitPayment ? { label, action } : null;
 
   if (input.loadError) {
     return {
@@ -391,6 +428,20 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
 
   const sub = input.sub;
   if (!sub) {
+    // No purchasable plans beats "choose a plan" even when a plan ended:
+    // sending them to an empty catalogue is a dead end; contact is not.
+    if (input.noPlansAvailable) {
+      return {
+        ...base,
+        kind: "no-plans",
+        tone: "warning",
+        heading: input.endedEpisode ? "Your plan has ended" : "No plans are available right now",
+        body: input.endedEpisode
+          ? "Your shop is paused — menu, opening and orders need a plan, and no plan can be chosen here right now. Please contact Dastarkhwan and we will set your shop up again."
+          : "Plans may still be getting ready. Please contact Dastarkhwan and we will set your shop up.",
+        cta: input.supportAvailable ? { label: "Contact Dastarkhwan", action: "contact" } : null,
+      };
+    }
     if (input.endedEpisode) {
       return {
         ...base,
@@ -399,16 +450,6 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
         heading: "Your plan has ended",
         body: `Your shop is paused — menu, opening and orders need a plan. Choose a plan to open again.${restrictedNote}`,
         cta: manageCta("Choose a plan", "choose-plan"),
-      };
-    }
-    if (input.noPlansAvailable) {
-      return {
-        ...base,
-        kind: "no-plans",
-        tone: "warning",
-        heading: "No plans are available right now",
-        body: "Plans may still be getting ready. Please contact Dastarkhwan and we will set your shop up.",
-        cta: input.supportAvailable ? { label: "Contact Dastarkhwan", action: "contact" } : null,
       };
     }
     return {
@@ -460,7 +501,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "payment-rejected",
       tone: "danger",
       heading: "Payment not accepted",
-      body: `${reason ? `Why: ${reason}. ` : ""}Please check the details and tell us again.${restrictedNote}`,
+      body: `${reason ? `Why: ${reason}. ` : ""}Please check the details and tell us again.${payNote}`,
       cta: payCta("Tell us again", "tell-again"),
     };
   }
@@ -470,7 +511,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "payment-expired",
       tone: "warning",
       heading: "That payment submission expired",
-      body: `We did not finish checking it in time, so it no longer counts. If you paid, please tell us again.${restrictedNote}`,
+      body: `We did not finish checking it in time, so it no longer counts. If you paid, please tell us again.${payNote}`,
       cta: payCta("Tell us again", "tell-again"),
     };
   }
@@ -483,8 +524,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: "warning",
       heading: `Payment due — ${plan}`,
       body: sub.graceEndsAtUtc
-        ? `Pay by ${formatDate(sub.graceEndsAtUtc)}${daysPhrase(days)} to keep your shop open. After that date your shop pauses until payment is confirmed.${restrictedNote}`
-        : `A renewal bill is due. Pay it to keep your shop open.${restrictedNote}`,
+        ? `Pay by ${formatDate(sub.graceEndsAtUtc)}${daysPhrase(days)} to keep your shop open. After that date your shop pauses until payment is confirmed.${payNote}`
+        : `A renewal bill is due. Pay it to keep your shop open.${payNote}`,
       daysLeft: days,
       cta: payCta("See how to pay", "how-to-pay"),
     };
@@ -498,7 +539,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "pending",
       tone: "warning",
       heading: `${plan} is waiting to start`,
-      body: `Choose how to pay to start ${plan}.${due} Your plan starts when we confirm your payment.${restrictedNote}`,
+      body: `Choose how to pay to start ${plan}.${due} Your plan starts when we confirm your payment.${payNote}`,
       cta: payCta("See how to pay", "how-to-pay"),
     };
   }
@@ -512,19 +553,41 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       kind: "cancel-scheduled",
       tone: "warning",
       heading: `Your plan cancels on ${formatDate(sub.cancelAtUtc)}`,
-      body: `${plan} stays on until then${daysPhrase(days)}. After that date your shop stops taking orders.${input.canManage ? " Changed your mind? You can keep your plan below." : restrictedNote}`,
+      body: `${plan} stays on until then${daysPhrase(days)}. After that date your shop stops taking orders.${
+        input.hasPayableBill ? ` A bill is still waiting to be paid — cancelling does not remove it.${payNote}` : ""
+      }${input.canManage ? " Changed your mind? You can keep your plan below." : restrictedNote}`,
       daysLeft: days,
-      cta: { label: "See your plan", action: "view-plan" },
+      cta:
+        input.hasPayableBill && input.canSubmitPayment
+          ? { label: "See how to pay", action: "how-to-pay" }
+          : { label: "See your plan", action: "view-plan" },
     };
   }
   if (sub.pendingPlanChangeStatus) {
     const when = sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc;
+    const trialNote =
+      status === "Trialing" && (sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)
+        ? ` Your free trial of ${plan} ends ${formatDate(sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc)}.`
+        : "";
+    // Once the renewal/plan-change bill is issued and payable, "no charge
+    // today" is false — the bill is ready and paying it is the next step.
+    if (input.hasPayableBill) {
+      return {
+        ...base,
+        kind: "pending-change",
+        tone: "warning",
+        heading: `Changing to ${sub.pendingPlanName ?? "another plan"}${when ? ` on ${formatDate(when)}` : " at renewal"}`,
+        body: `${plan} stays your plan until then.${trialNote} The bill for the new plan is ready below — pay it and tell us, and the change goes ahead at renewal.${payNote}${input.canManage ? " Changed your mind? You can keep your current plan below." : ""}`,
+        daysLeft: wholeDaysUntil(when, now),
+        cta: payCta("See how to pay", "how-to-pay") ?? { label: "See your plan", action: "view-plan" },
+      };
+    }
     return {
       ...base,
       kind: "pending-change",
       tone: "info",
       heading: `Changing to ${sub.pendingPlanName ?? "another plan"}${when ? ` on ${formatDate(when)}` : " at renewal"}`,
-      body: `${plan} stays your plan until then. The new plan starts at renewal — there is no charge today.${input.canManage ? " Changed your mind? You can keep your current plan below." : restrictedNote}`,
+      body: `${plan} stays your plan until then.${trialNote} The new plan starts at renewal — there is no charge today.${input.canManage ? " Changed your mind? You can keep your current plan below." : restrictedNote}`,
       daysLeft: wholeDaysUntil(when, now),
       cta: { label: "See your plan", action: "view-plan" },
     };
@@ -540,7 +603,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: expiringSoon ? "warning" : "success",
       heading: `Free trial — ${plan}`,
       body: end
-        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill or choose a plan." : "Your shop is open — enjoy it."}${restrictedNote}`
+        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill or choose a plan." : "Your shop is open — enjoy it."}${input.hasPayableBill ? payNote : restrictedNote}`
         : `Your free trial is running and your shop is open.${restrictedNote}`,
       daysLeft: days,
       expiringSoon,
@@ -558,8 +621,8 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
       tone: expiringSoon ? "warning" : "success",
       heading: `Your plan is active — ${plan}`,
       body: sub.currentPeriodEndsAtUtc
-        ? `Paid until ${formatDate(sub.currentPeriodEndsAtUtc)}${daysPhrase(days)}.${expiringSoon ? " Get your renewal bill below so your shop stays open." : ""}${restrictedNote}`
-        : `Your shop is open.${restrictedNote}`,
+        ? `Paid until ${formatDate(sub.currentPeriodEndsAtUtc)}${daysPhrase(days)}.${expiringSoon ? " Get your renewal bill below so your shop stays open." : ""}${input.hasPayableBill ? payNote : !input.canManage && !input.canSubmitPayment ? restrictedNote : ""}`
+        : `Your shop is open.${!input.canManage && !input.canSubmitPayment ? restrictedNote : ""}`,
       daysLeft: days,
       expiringSoon,
       cta: input.hasPayableBill

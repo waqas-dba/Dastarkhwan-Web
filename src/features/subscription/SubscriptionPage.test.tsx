@@ -72,16 +72,22 @@ vi.mock("@/lib/api/client", () => ({
       };
       return state.current;
     }
-    if (path.startsWith("/subscription/invoices")) return state.invoices;
-    if (path.startsWith("/subscription/payments") && method === "GET") return state.payments;
+    const paged = (list: { items: unknown[]; totalCount: number }) => {
+      const q = new URLSearchParams(path.split("?")[1] ?? "");
+      const pg = Number(q.get("page") ?? 1);
+      const size = Number(q.get("pageSize") ?? 20);
+      return { items: list.items.slice((pg - 1) * size, pg * size), totalCount: list.totalCount, page: pg, pageSize: size };
+    };
+    if (path.startsWith("/subscription/invoices")) return paged(state.invoices);
+    if (path.startsWith("/subscription/payments") && method === "GET") return paged(state.payments);
     if (path === "/subscription/payments" && method === "POST") return {};
     if (path === "/subscription/payment-instructions") {
       if (state.instructionsError) throw state.instructionsError;
       return state.instructions;
     }
-    if (path.startsWith("/subscription/alerts") && method === "GET") return state.alerts;
+    if (path.startsWith("/subscription/alerts") && method === "GET") return paged(state.alerts);
     if (path.includes("/alerts/") && path.endsWith("/read")) return {};
-    if (path.startsWith("/subscription/history")) return state.history;
+    if (path.startsWith("/subscription/history")) return paged(state.history);
     if (path.startsWith("/subscription/audit")) return page([]);
     if (path === "/subscription/plan-change" && method === "DELETE") {
       if (state.current) {
@@ -257,14 +263,18 @@ describe("withdraw change / undo cancellation", () => {
 describe("lists never masquerade loading as empty (G2/G5)", () => {
   it("bills show-more appears from totalCount", async () => {
     state.current = activeSub();
-    const bills = Array.from({ length: 20 }, (_, i) => ({
+    const bills = Array.from({ length: 25 }, (_, i) => ({
       id: `inv${i}`, number: `DK-${i}`, issuedAtUtc: iso(-i), dueAtUtc: iso(14 - i),
       periodStartUtc: iso(-30 - i), periodEndUtc: iso(-i), currency: "PKR",
       subtotal: 2999, total: 2999, paid: 2999, outstanding: 0, status: "Paid", lines: [],
     }));
     state.invoices = { items: bills, totalCount: 25, page: 1, pageSize: 20 };
     renderPage();
+    // All pages fetched (derivations see every row); rendering slices.
     expect(await screen.findByRole("button", { name: "Show more bills" })).toBeInTheDocument();
     expect(screen.getByText("Showing 20 of 25")).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path.includes("/subscription/invoices?page=2"))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show more bills" }));
+    expect(await screen.findByText("DK-24")).toBeInTheDocument();
   });
 });

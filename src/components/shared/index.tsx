@@ -68,7 +68,9 @@ export function problemMessage(err: unknown): string {
     if (err.code === "subscription.no_scheduled_cancellation")
       return "This plan is not set to cancel, so there is nothing to undo.";
     if (err.code === "subscription.payment_pending")
-      return "A payment for the renewal bill is being checked, so the plan change cannot be withdrawn until that payment is decided.";
+      return "A payment for this bill is already being checked. Please wait for the result.";
+    if (err.code === "subscription.plan_change_paid")
+      return "This plan change has already been paid for, so it cannot be withdrawn here. Please contact Dastarkhwan.";
     if (err.code === "subscription.mandatory_feature_missing")
       return "A required feature is missing from this plan. Please add every required feature and try again.";
     if (err.code === "catalog.menu_not_published")

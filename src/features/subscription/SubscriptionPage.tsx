@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -11,11 +11,13 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { qk } from "@/lib/api/queryKeys";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { subscriptionApi, type PlanDto } from "./api";
+import { subscriptionApi, SUBSCRIPTION_PAGE_SIZE, type PlanDto } from "./api";
 import { EntitlementList, PlanCard } from "./PlanCard";
 import { SubscriptionStatusPanel } from "./SubscriptionStatusPanel";
 import {
   alertBillPaid,
+  anyPlanPurchasable,
+  latestEpisodeCanRenew,
   auditOperationLabel,
   canChangePlan,
   canRequestRenewalBill,
@@ -47,6 +49,11 @@ import {
  *  is said plainly — never a silent no-op. */
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setTimeout(() => setState("idle"), 3000);
+    return () => clearTimeout(t);
+  }, [state]);
   return (
     <span className="inline-flex items-center gap-2">
       <Button
@@ -69,7 +76,11 @@ function CopyButton({ value, label }: { value: string; label: string }) {
         {state === "copied" ? "Copied" : "Copy"}
       </Button>
       <span aria-live="polite" className="text-sm">
-        {state === "failed" ? "Copy did not work — please press and hold the number to copy it." : ""}
+        {state === "failed"
+          ? "Copy did not work — please press and hold the number to copy it."
+          : state === "copied"
+            ? "Copied."
+            : ""}
       </span>
     </span>
   );
@@ -87,27 +98,25 @@ function SectionSkeleton({ label }: { label: string }) {
   );
 }
 
-/** "Show more" paging driven by the backend totalCount (G5). */
+/** "Show more" over the fully-loaded list (G5): all rows are fetched so
+ *  derivations see everything; only rendering is sliced, with the count
+ *  said plainly so nothing looks silently cut off. */
 function ShowMore({
   shown,
   total,
-  hasMore,
-  busy,
   onMore,
   what,
 }: {
   shown: number;
   total: number;
-  hasMore: boolean;
-  busy: boolean;
   onMore: () => void;
   what: string;
 }) {
-  if (!hasMore) return null;
+  if (shown >= total) return null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-3">
-      <Button variant="outline" disabled={busy} onClick={onMore}>
-        {busy ? "Please wait…" : `Show more ${what}`}
+      <Button variant="outline" onClick={onMore}>
+        {`Show more ${what}`}
       </Button>
       <span className="text-sm text-muted">
         Showing {shown} of {total}
@@ -134,18 +143,13 @@ export default function SubscriptionPage() {
   // Payments first: while one is waiting for checking, the page quietly
   // re-checks every 30s so approval appears without a revisit (G13) —
   // and only then, never as standing polling.
-  const payments = useInfiniteQuery({
+  const payments = useQuery({
     queryKey: qk.subscriptionPayments,
-    queryFn: ({ pageParam }) => subscriptionApi.payments(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, all) =>
-      all.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? last.page + 1 : undefined,
+    queryFn: subscriptionApi.payments,
     refetchInterval: (query) =>
-      query.state.data?.pages.some((p) => p.items.some((pay) => isPendingReview(pay.status)))
-        ? 30_000
-        : false,
+      query.state.data?.some((pay) => isPendingReview(pay.status)) ? 30_000 : false,
   });
-  const paymentItems = payments.data?.pages.flatMap((p) => p.items) ?? [];
+  const paymentItems = payments.data ?? [];
   const paymentPending = paymentItems.some((p) => isPendingReview(p.status));
   const pollWhilePending = paymentPending ? 30_000 : false;
 
@@ -164,43 +168,41 @@ export default function SubscriptionPage() {
     // Only fetched where cards can actually be offered (G14).
     enabled: !current.isLoading && (noSubscription || (!!sub && canChangePlan(sub.status) && !sub.cancelAtUtc)),
   });
-  const invoices = useInfiniteQuery({
+  const invoices = useQuery({
     queryKey: qk.subscriptionInvoices,
-    queryFn: ({ pageParam }) => subscriptionApi.invoices(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, all) =>
-      all.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? last.page + 1 : undefined,
+    queryFn: subscriptionApi.invoices,
     refetchInterval: pollWhilePending,
   });
   const instructions = useQuery({
     queryKey: qk.subscriptionInstructions,
     queryFn: subscriptionApi.instructions,
   });
-  const alerts = useInfiniteQuery({
+  const alerts = useQuery({
     queryKey: qk.subscriptionAlerts,
-    queryFn: ({ pageParam }) => subscriptionApi.alerts(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, all) =>
-      all.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? last.page + 1 : undefined,
+    queryFn: subscriptionApi.alerts,
     refetchInterval: pollWhilePending,
   });
-  const history = useInfiniteQuery({
+  const history = useQuery({
     queryKey: qk.subscriptionHistory,
-    queryFn: ({ pageParam }) => subscriptionApi.history(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, all) =>
-      all.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? last.page + 1 : undefined,
+    queryFn: subscriptionApi.history,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const audit = useInfiniteQuery({
+  const audit = useQuery({
     queryKey: qk.subscriptionAudit,
-    queryFn: ({ pageParam }) => subscriptionApi.audit(pageParam),
-    initialPageParam: 1,
-    getNextPageParam: (last, all) =>
-      all.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? last.page + 1 : undefined,
+    queryFn: subscriptionApi.audit,
     // The activity list loads when History is opened, not on every visit.
     enabled: historyOpen,
   });
+  /** Client-side "Show more" slice sizes; derivations use the full lists. */
+  const [visible, setVisible] = useState({
+    invoices: SUBSCRIPTION_PAGE_SIZE,
+    payments: SUBSCRIPTION_PAGE_SIZE,
+    alerts: SUBSCRIPTION_PAGE_SIZE,
+    history: SUBSCRIPTION_PAGE_SIZE,
+    audit: SUBSCRIPTION_PAGE_SIZE,
+  });
+  const showMore = (key: keyof typeof visible) =>
+    setVisible((v) => ({ ...v, [key]: v[key] + SUBSCRIPTION_PAGE_SIZE }));
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -216,6 +218,7 @@ export default function SubscriptionPage() {
     paidDate: todayInputValue(),
   });
   const [proofUrl, setProofUrl] = useState<string | null>(null);
+  const [proofUploading, setProofUploading] = useState(false);
   const [startTrial, setStartTrial] = useState(true);
   const [cycle, setCycle] = useState(0);
   const payKey = useRef<string>(newIdempotencyKey());
@@ -228,14 +231,16 @@ export default function SubscriptionPage() {
     try {
       const ok = await fn();
       setMsg(ok);
-      // Prefix invalidation covers every section plus the shell gate's
-      // ["subscription","current"] key, so the banner clears at once.
-      await queryClient.invalidateQueries({ queryKey: ["subscription"] });
       return true;
     } catch (e) {
       setErr(problemMessage(e));
       return false;
     } finally {
+      // Prefix invalidation covers every section plus the shell gate's
+      // ["subscription","current"] key, so the banner clears at once —
+      // on failure too: a refused action (e.g. plan change already paid
+      // for) often means the page is showing stale state.
+      await queryClient.invalidateQueries({ queryKey: ["subscription"] }).catch(() => undefined);
       setBusy(null);
     }
   };
@@ -244,12 +249,16 @@ export default function SubscriptionPage() {
   // while /access/me is still answering.
   if (current.isLoading || permissionsLoading) return <SkeletonPage />;
 
-  const supportAvailable = Boolean(SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp);
+  const supportAvailable = Boolean(
+    SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp || SUPPORT_CONTACT.email,
+  );
   const contactHref = SUPPORT_CONTACT.whatsApp
     ? `https://wa.me/${SUPPORT_CONTACT.whatsApp}`
     : SUPPORT_CONTACT.phone
       ? `tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`
-      : null;
+      : SUPPORT_CONTACT.email
+        ? `mailto:${SUPPORT_CONTACT.email}`
+        : null;
 
   if (current.isError && !noSubscription) {
     const panel = deriveStatusPanel({
@@ -264,10 +273,10 @@ export default function SubscriptionPage() {
     );
   }
 
-  const invoiceItems = invoices.data?.pages.flatMap((p) => p.items) ?? [];
-  const alertItems = alerts.data?.pages.flatMap((p) => p.items) ?? [];
-  const historyItems = history.data?.pages.flatMap((p) => p.items) ?? [];
-  const auditItems = audit.data?.pages.flatMap((p) => p.items) ?? [];
+  const invoiceItems = invoices.data ?? [];
+  const alertItems = alerts.data ?? [];
+  const historyItems = history.data ?? [];
+  const auditItems = audit.data ?? [];
   const unreadAlerts = alertItems.filter((a) => !a.isRead);
   const readAlerts = alertItems.filter((a) => a.isRead);
   const unpaidInvoices = invoiceItems.filter(isPayableInvoice);
@@ -300,8 +309,8 @@ export default function SubscriptionPage() {
     payableAmount: unpaidInvoices[0]
       ? { amount: Number(unpaidInvoices[0].outstanding), currency: unpaidInvoices[0].currency }
       : null,
-    endedEpisode: noSubscription && (history.data?.pages[0]?.totalCount ?? 0) > 0,
-    noPlansAvailable: plans.isSuccess ? purchasablePlans.length === 0 : null,
+    endedEpisode: noSubscription && historyItems.length > 0,
+    noPlansAvailable: plans.isSuccess ? !anyPlanPurchasable(allPlans) : null,
     canView,
     canManage,
     canSubmitPayment: canSubmit,
@@ -344,6 +353,14 @@ export default function SubscriptionPage() {
         </p>
       );
     return (
+      <>
+      {purchasablePlans.length === 0 && anyPlanPurchasable(allPlans) ? (
+        <p className="mb-3 text-sm text-warning">
+          No plan can be chosen paying {cycle === 1 ? "yearly" : "monthly"} right now — the plans
+          below are only offered paying {cycle === 1 ? "monthly" : "yearly"}. Switch above to
+          choose one.
+        </p>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {allPlans.map((plan) => {
           const isCurrent = mode === "change" && !!sub && plan.id === sub.planId;
@@ -355,8 +372,12 @@ export default function SubscriptionPage() {
               ? plan.trialDays
                 ? trialAlreadyUsed
                   ? "Your shop already had its free trial, so payment is due first."
-                  : `Free for ${plan.trialDays} days first — no payment now.`
-                : "No free trial — your shop opens after your first payment is confirmed."
+                  : startTrial
+                    ? `Free for ${plan.trialDays} days first — no payment now.`
+                    : "You chose not to start with the free trial, so payment is due first."
+                : planPriceForCycle(plan, cycle) === 0
+                  ? "This plan does not cost anything."
+                  : "No free trial — your shop opens after your first payment is confirmed."
               : null;
           return (
             <PlanCard
@@ -383,6 +404,7 @@ export default function SubscriptionPage() {
           );
         })}
       </div>
+      </>
     );
   };
 
@@ -436,7 +458,7 @@ export default function SubscriptionPage() {
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
-                {readAlerts.map((a) => (
+                {readAlerts.slice(0, visible.alerts).map((a) => (
                   <li key={a.id}>
                     {isGraceEndingAlert(a.kind) ? "Last chance to pay — " : ""}
                     {a.planName}: {money(a.amountDue, a.currency)} due
@@ -449,11 +471,9 @@ export default function SubscriptionPage() {
             </details>
           ) : null}
           <ShowMore
-            shown={alertItems.length}
-            total={alerts.data?.pages[0]?.totalCount ?? alertItems.length}
-            hasMore={alerts.hasNextPage}
-            busy={alerts.isFetchingNextPage}
-            onMore={() => void alerts.fetchNextPage()}
+            shown={unreadAlerts.length + Math.min(readAlerts.length, visible.alerts)}
+            total={alertItems.length}
+            onMore={() => showMore("alerts")}
             what="messages"
           />
         </>
@@ -485,9 +505,7 @@ export default function SubscriptionPage() {
               Start with a free trial where the plan offers one (once per shop)
             </label>
           ) : null}
-          {historyItems.some((h) =>
-            ["Pending", "Trialing", "Active", "PastDue", "Expired"].includes(subscriptionStatusName(h.status)),
-          ) ? (
+          {latestEpisodeCanRenew(historyItems) ? (
             <div className="border-t border-line pt-3">
               <p className="mb-2 text-sm text-muted">
                 Had a plan before that ended? You can get a renewal bill for it instead. The bill is
@@ -509,14 +527,18 @@ export default function SubscriptionPage() {
           ) : null}
         </div>
       ) : (
-        <p className="text-sm text-muted">Ask the shop owner to choose a plan — your job does not include managing the plan.</p>
+        <div className="space-y-3">
+          {cycleToggle}
+          {planCards("choose")}
+          <p className="text-sm text-muted">Ask the shop owner to choose a plan — your job does not include managing the plan.</p>
+        </div>
       )}
     </section>
   );
 
   const planSection = sub ? (
     <section id="your-plan" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Your plan">
-      <h2 className="mb-2 text-lg font-semibold">Your plan: {sub.planName}</h2>
+      <h2 className="mb-2 break-words text-lg font-semibold">Your plan: {sub.planName}</h2>
       <dl className="space-y-1 text-base">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <dt>Status</dt>
@@ -590,10 +612,18 @@ export default function SubscriptionPage() {
       )}
       {sub.pendingPlanChangeStatus ? (
         <div className="mt-4 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
-          <p>
+          <p className="break-words">
             You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
             at renewal{(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
+            {unpaidInvoices.length > 0
+              ? " The bill for the new plan is ready below — pay it and tell us, and the change goes ahead at renewal."
+              : ""}
           </p>
+          {unpaidInvoices.length > 0 && canSubmit ? (
+            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => scrollTo("how-to-pay")}>
+              See how to pay
+            </Button>
+          ) : null}
           {canManage ? (
             <Button
               variant="outline"
@@ -611,6 +641,7 @@ export default function SubscriptionPage() {
           <p className="text-muted">
             This plan is set to end on {formatDate(sub.cancelAtUtc)}. Renewing or changing it is
             closed while the cancellation stands.
+            {unpaidInvoices.length > 0 ? " A bill is still waiting to be paid — cancelling does not remove it." : ""}
             {canManage ? " Changed your mind? You can keep your plan." : " If you want to keep your shop running, please ask the shop owner."}
           </p>
           {canManage ? (
@@ -658,7 +689,7 @@ export default function SubscriptionPage() {
   ) : null;
 
   const changePlanSection =
-    sub && canManage && canChangePlan(sub.status) && !sub.cancelAtUtc ? (
+    sub && canChangePlan(sub.status) && !sub.cancelAtUtc ? (
       <section id="change-plan" className="mt-4 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Change your plan">
         <h2 className="mb-2 text-lg font-semibold">Change your plan</h2>
         <p className="mb-3 text-sm text-muted">
@@ -666,11 +697,15 @@ export default function SubscriptionPage() {
           {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)
             ? ` — from ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)}`
             : " — at your next renewal"}
-          , never in the middle. There is no charge today. You can also keep the same plan and
-          only change monthly/yearly.
+          , never in the middle.{" "}
+          {sub.pendingPlanChangeStatus && unpaidInvoices.length > 0
+            ? "The bill for your new plan is ready below."
+            : "There is no charge today."}{" "}
+          You can also keep the same plan and only change monthly/yearly.
+          {!canManage ? " Ask the shop owner to make a change — your job does not include managing the plan." : ""}
         </p>
         {cycleToggle}
-        {plans.isSuccess && purchasablePlans.length === 0 ? (
+        {plans.isSuccess && !anyPlanPurchasable(allPlans) ? (
           <p className="mb-3 text-sm text-warning">No other plan can be chosen right now. Please contact Dastarkhwan if you need to change.</p>
         ) : null}
         {planCards("change")}
@@ -698,12 +733,13 @@ export default function SubscriptionPage() {
         <ul className="mb-4 space-y-2">
           {activeInstructions.map((i) => (
             <li key={i.id} className="rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
-              <span className="font-semibold">{paymentMethodLabel(i.method)}</span> — {i.accountTitle}
+              <span className="font-semibold">{paymentMethodLabel(i.method)}</span> —{" "}
+              <span className="break-words">{i.accountTitle}</span>
               <span className="mt-1 flex flex-wrap items-center gap-2">
                 <bdi className="break-all font-medium">{i.accountNumber}</bdi>
                 <CopyButton value={i.accountNumber} label={`${paymentMethodLabel(i.method)} account number`} />
               </span>
-              {i.instructions ? <span className="mt-1 block text-muted">{i.instructions}</span> : null}
+              {i.instructions ? <span className="mt-1 block break-words text-muted">{i.instructions}</span> : null}
             </li>
           ))}
         </ul>
@@ -788,11 +824,11 @@ export default function SubscriptionPage() {
             <p className="mb-1 text-sm font-medium text-ink">
               Picture or PDF of your payment receipt <span className="font-normal text-muted">(optional — it helps us confirm faster)</span>
             </p>
-            <ImageUpload id="payProof" purpose="payment-proof" value={proofUrl} onChange={setProofUrl} />
+            <ImageUpload id="payProof" purpose="payment-proof" value={proofUrl} onChange={setProofUrl} disabled={busy !== null} onUploadingChange={setProofUploading} />
           </div>
           <Button
             className="w-full"
-            disabled={busy !== null || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError}
+            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError}
             onClick={() => {
               if (!selectedInvoice) return;
               const invoice = selectedInvoice;
@@ -816,7 +852,7 @@ export default function SubscriptionPage() {
               });
             }}
           >
-            {busy === "pay" ? "Please wait…" : "Tell us I paid"}
+            {busy === "pay" ? "Please wait…" : proofUploading ? "Please wait — receipt uploading…" : "Tell us I paid"}
           </Button>
         </>
       )}
@@ -830,13 +866,23 @@ export default function SubscriptionPage() {
       const price = planPriceForCycle(plan, cycle);
       const cycleWord = cycle === 1 ? "year" : "month";
       const trial = Boolean(plan.trialDays) && startTrial && !trialAlreadyUsed;
+      const free = price === 0;
+      const methodsPhrase = offeredMethods.length
+        ? `you pay by ${offeredMethods.map(paymentMethodLabel).join(", ")} and tell us here`
+        : "you pay using the payment details on this page and tell us here";
       return {
         title: `Start ${plan.name}?`,
-        body: trial
-          ? `${plan.name} is free for ${plan.trialDays} days first — no payment now. After that it is ${money(price, plan.currency)} every ${cycleWord}. Nothing is charged online; when payment is due you pay by bank transfer, JazzCash or Easypaisa and tell us here.`
-          : plan.trialDays && trialAlreadyUsed
-            ? `Your shop already had its free trial, so there is no trial this time. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment.`
-            : `We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`,
+        body: free
+          ? trial
+            ? `${plan.name} is free for ${plan.trialDays} days first, and it does not cost anything after that either. There is nothing to pay.`
+            : `${plan.name} does not cost anything — there is nothing to pay. Confirm below to choose it.`
+          : trial
+            ? `${plan.name} is free for ${plan.trialDays} days first — no payment now. After that it is ${money(price, plan.currency)} every ${cycleWord}. Nothing is charged online; when payment is due ${methodsPhrase}.`
+            : plan.trialDays && trialAlreadyUsed
+              ? `Your shop already had its free trial, so there is no trial this time. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment.`
+              : plan.trialDays && !startTrial
+                ? `You chose not to start with the free trial. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`
+                : `We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`,
         confirmLabel: "Start this plan",
         destructive: false,
         action: "choose",
@@ -847,9 +893,11 @@ export default function SubscriptionPage() {
             ? `Your free trial of ${created.planName} has started${created.trialEndsAtUtc ? ` — it ends on ${formatDate(created.trialEndsAtUtc)}` : ""}.`
             : createdStatus === "Active"
               ? `Your ${created.planName} plan is active.`
-              : created.trialAlreadyUsed
-                ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — pay the bill below and tell us, and your ${created.planName} plan starts when we confirm your payment.`
-                : `Plan chosen. Pay the bill below and tell us — your ${created.planName} plan starts when we confirm your payment.`;
+              : price === 0
+                ? `Plan chosen — ${created.planName} does not cost anything, so there is nothing to pay.`
+                : created.trialAlreadyUsed
+                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — pay the bill below and tell us, and your ${created.planName} plan starts when we confirm your payment.`
+                  : `Plan chosen. Pay the bill below and tell us — your ${created.planName} plan starts when we confirm your payment.`;
         },
       };
     }
@@ -860,7 +908,10 @@ export default function SubscriptionPage() {
       const from = sub?.pendingChangeAtUtc ?? sub?.currentPeriodEndsAtUtc ?? sub?.trialEndsAtUtc;
       return {
         title: `Change to ${plan.name}?`,
-        body: `Your plan changes to ${plan.name} (${money(price, plan.currency)} every ${cycleWord}) from ${from ? formatDate(from) : "your next renewal"}. No charge today — ${sub?.planName ?? "your current plan"} stays your plan until then, and the new price starts at renewal.`,
+        body:
+          price === 0
+            ? `Your plan changes to ${plan.name} from ${from ? formatDate(from) : "your next renewal"}. ${plan.name} does not cost anything, and there is no charge today — ${sub?.planName ?? "your current plan"} stays your plan until then.`
+            : `Your plan changes to ${plan.name} (${money(price, plan.currency)} every ${cycleWord}) from ${from ? formatDate(from) : "your next renewal"}. No charge today — ${sub?.planName ?? "your current plan"} stays your plan until then, and the new price starts at renewal.`,
         confirmLabel: "Save plan change",
         destructive: false,
         action: "change",
@@ -933,7 +984,7 @@ export default function SubscriptionPage() {
       ) : (
         <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
       )}
-      {alerts.isLoading || alerts.isError || alertItems.length > 0 ? alertsSection : null}
+      {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
 
       {sub ? (
         <>
@@ -961,7 +1012,7 @@ export default function SubscriptionPage() {
         ) : (
           <>
             <ul className="divide-y divide-line">
-              {invoiceItems.map((i) => (
+              {invoiceItems.slice(0, visible.invoices).map((i) => (
                 <li key={i.id} className="py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
@@ -990,11 +1041,9 @@ export default function SubscriptionPage() {
               ))}
             </ul>
             <ShowMore
-              shown={invoiceItems.length}
-              total={invoices.data?.pages[0]?.totalCount ?? invoiceItems.length}
-              hasMore={invoices.hasNextPage}
-              busy={invoices.isFetchingNextPage}
-              onMore={() => void invoices.fetchNextPage()}
+              shown={Math.min(invoiceItems.length, visible.invoices)}
+              total={invoiceItems.length}
+              onMore={() => showMore("invoices")}
               what="bills"
             />
           </>
@@ -1012,7 +1061,7 @@ export default function SubscriptionPage() {
         ) : (
           <>
             <ul className="divide-y divide-line">
-              {paymentItems.map((p) => (
+              {paymentItems.slice(0, visible.payments).map((p) => (
                 <li key={p.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="min-w-0 break-words">
@@ -1046,11 +1095,9 @@ export default function SubscriptionPage() {
               ))}
             </ul>
             <ShowMore
-              shown={paymentItems.length}
-              total={payments.data?.pages[0]?.totalCount ?? paymentItems.length}
-              hasMore={payments.hasNextPage}
-              busy={payments.isFetchingNextPage}
-              onMore={() => void payments.fetchNextPage()}
+              shown={Math.min(paymentItems.length, visible.payments)}
+              total={paymentItems.length}
+              onMore={() => showMore("payments")}
               what="payments"
             />
           </>
@@ -1073,12 +1120,14 @@ export default function SubscriptionPage() {
             <SectionSkeleton label="past plans" />
           ) : history.isError ? (
             <ErrorState message={problemMessage(history.error)} onRetry={() => void history.refetch()} />
-          ) : historyItems.length === 0 ? (
-            <p className="text-sm text-muted">Nothing yet.</p>
+          ) : historyItems.filter((h) => h.id !== sub?.id).length === 0 ? (
+            <p className="text-sm text-muted">
+              {sub ? "No past plans yet — your current plan is above." : "Nothing yet."}
+            </p>
           ) : (
             <>
               <ul className="space-y-1 text-sm text-muted">
-                {historyItems.map((h) => (
+                {historyItems.filter((h) => h.id !== sub?.id).slice(0, visible.history).map((h) => (
                   <li key={h.id} className="break-words">
                     <span className="font-medium text-ink">{h.planName}</span> — {subscriptionStatusLabel(h.status)} ·{" "}
                     {formatDate(h.startsAtUtc)}
@@ -1088,11 +1137,9 @@ export default function SubscriptionPage() {
                 ))}
               </ul>
               <ShowMore
-                shown={historyItems.length}
-                total={history.data?.pages[0]?.totalCount ?? historyItems.length}
-                hasMore={history.hasNextPage}
-                busy={history.isFetchingNextPage}
-                onMore={() => void history.fetchNextPage()}
+                shown={Math.min(historyItems.filter((h) => h.id !== sub?.id).length, visible.history)}
+                total={historyItems.filter((h) => h.id !== sub?.id).length}
+                onMore={() => showMore("history")}
                 what="past plans"
               />
             </>
@@ -1107,22 +1154,20 @@ export default function SubscriptionPage() {
           ) : (
             <>
               <ul className="divide-y divide-line">
-                {auditItems.map((a) => (
+                {auditItems.slice(0, visible.audit).map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                     <span className="min-w-0 break-words">
                       <span className="font-medium text-ink">{auditOperationLabel(a.operation)}</span>
-                      {a.reason ? <span className="block text-muted">Note from our team: {a.reason}</span> : null}
+                      {a.reason ? <span className="block text-muted">Note: {a.reason}</span> : null}
                     </span>
                     <span className="text-muted">{formatDate(a.occurredAtUtc)}</span>
                   </li>
                 ))}
               </ul>
               <ShowMore
-                shown={auditItems.length}
-                total={audit.data?.pages[0]?.totalCount ?? auditItems.length}
-                hasMore={audit.hasNextPage}
-                busy={audit.isFetchingNextPage}
-                onMore={() => void audit.fetchNextPage()}
+                shown={Math.min(auditItems.length, visible.audit)}
+                total={auditItems.length}
+                onMore={() => showMore("audit")}
                 what="history"
               />
             </>
@@ -1146,6 +1191,14 @@ export default function SubscriptionPage() {
               rel="noreferrer"
             >
               WhatsApp us
+            </a>
+          ) : null}
+          {SUPPORT_CONTACT.email ? (
+            <a
+              className="inline-flex min-h-touch items-center break-all font-semibold text-brand underline"
+              href={`mailto:${SUPPORT_CONTACT.email}`}
+            >
+              Email <bdi>{SUPPORT_CONTACT.email}</bdi>
             </a>
           ) : null}
         </p>

@@ -22,6 +22,7 @@ export function ImageUpload({
   value,
   onChange,
   disabled,
+  onUploadingChange,
   previewClassName,
 }: {
   id: string;
@@ -29,6 +30,9 @@ export function ImageUpload({
   value: string | null;
   onChange: (url: string | null, meta?: UploadResult) => void;
   disabled?: boolean;
+  /** Lets a form block submit while an upload is still in flight, so it
+   *  cannot send without the receipt the user just picked. */
+  onUploadingChange?: (uploading: boolean) => void;
   /** Tailwind sizing for the preview picture (logo square, cover wide…). */
   previewClassName?: string;
 }) {
@@ -42,6 +46,9 @@ export function ImageUpload({
   useEffect(() => {
     setImgBroken(false);
   }, [value]);
+  useEffect(() => {
+    onUploadingChange?.(busy);
+  }, [busy, onUploadingChange]);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ApiProblem } from "@/lib/api/problem";
 import {
   alertBillPaid,
+  anyPlanPurchasable,
+  latestEpisodeCanRenew,
   auditOperationLabel,
   canChangePlan,
   canRequestRenewalBill,
@@ -100,6 +102,10 @@ describe("alerts and money (S-8/S-9)", () => {
     expect(daysLeftText("2026-12-11T00:00:00Z", now)).toBe("1 day left");
     expect(daysLeftText("2026-12-09T00:00:00Z", now)).toBe("overdue");
     expect(daysLeftText(null, now)).toBeNull();
+    // Floored like the panel (one helper): 2.5 days reads 2, half a day
+    // is "less than a day", never rounded up.
+    expect(daysLeftText("2026-12-12T12:00:00Z", now)).toBe("2 days left");
+    expect(daysLeftText("2026-12-10T12:00:00Z", now)).toBe("less than a day left");
   });
   it("formats money in its own currency", () => {
     expect(money(3000, "PKR")).toContain("3,000");
@@ -119,6 +125,11 @@ describe("audit plain words (Lane D)", () => {
     expect(auditOperationLabel("subscription.plan_change_requested")).toBe("Plan change asked for");
     expect(auditOperationLabel("payment.rejected")).toBe("Payment not accepted");
     expect(auditOperationLabel("something.new_here")).toBe("Something new here");
+    expect(auditOperationLabel("subscription.plan_change_cancelled")).toBe("Plan change withdrawn");
+    expect(auditOperationLabel("subscription.cancellation_undone")).toContain("Cancellation undone");
+    expect(auditOperationLabel("invoice.voided")).toBe("Bill voided");
+    expect(auditOperationLabel("invoice.reissued")).toBe("Bill sent again");
+    expect(auditOperationLabel("payment.sla_warning")).toContain("taking longer");
   });
 });
 
@@ -337,6 +348,71 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
     expect(wholeDaysUntil("2026-12-10T00:00:00Z", now)).toBeNull();
     expect(wholeDaysUntil(null, now)).toBeNull();
     expect(wholeDaysUntil("not-a-date", now)).toBeNull();
+  });
+
+  it("manage-only user gets no pay CTA (dead end) and is told who pays; submit-only keeps pay CTA", () => {
+    const manageOnly = deriveStatusPanel({
+      sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z" }),
+      canView: true, canManage: true, canSubmitPayment: false, now, hasPayableBill: true,
+    });
+    expect(manageOnly.cta).toBeNull();
+    expect(manageOnly.body).toContain("Paying bills is not part of your job");
+    const submitOnly = deriveStatusPanel({
+      sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z" }),
+      canView: true, canManage: false, canSubmitPayment: true, now, hasPayableBill: true,
+    });
+    expect(submitOnly.cta?.action).toBe("how-to-pay");
+    const submitOnlyNoPlan = deriveStatusPanel({
+      sub: null, canView: true, canManage: false, canSubmitPayment: true, now,
+    });
+    expect(submitOnlyNoPlan.cta).toBeNull();
+    expect(submitOnlyNoPlan.body).toContain("your job includes paying bills");
+  });
+
+  it("ended + no plans: contact panel wins over choose-a-plan to an empty catalogue", () => {
+    const p = deriveStatusPanel({ ...owner, endedEpisode: true, noPlansAvailable: true, supportAvailable: true });
+    expect(p.kind).toBe("no-plans");
+    expect(p.heading).toContain("has ended");
+    expect(p.cta?.action).toBe("contact");
+    expect(latestEpisodeCanRenew([{ status: "Cancelled" }, { status: "Expired" }])).toBe(false);
+    expect(latestEpisodeCanRenew([{ status: "Expired" }, { status: "Cancelled" }])).toBe(true);
+    expect(latestEpisodeCanRenew([])).toBe(false);
+  });
+
+  it("pending change with a payable bill says the bill is ready, never 'no charge today'", () => {
+    const p = deriveStatusPanel({
+      ...owner, hasPayableBill: true,
+      sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2027-01-10T00:00:00Z" }),
+    });
+    expect(p.kind).toBe("pending-change");
+    expect(p.body).toContain("bill for the new plan is ready");
+    expect(p.body).not.toContain("no charge today");
+    expect(p.cta?.action).toBe("how-to-pay");
+  });
+
+  it("trial + pending change shows the trial end too; cancel-scheduled names a payable bill", () => {
+    const p = deriveStatusPanel({
+      ...owner,
+      sub: sub({
+        status: "Trialing", trialEndsAtUtc: "2026-12-20T00:00:00Z",
+        pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2026-12-20T00:00:00Z",
+      }),
+    });
+    expect(p.kind).toBe("pending-change");
+    expect(p.body).toContain("free trial of Growth ends");
+    const cancel = deriveStatusPanel({
+      ...owner, hasPayableBill: true,
+      sub: sub({ cancelAtUtc: "2027-01-10T00:00:00Z" }),
+    });
+    expect(cancel.body).toContain("bill is still waiting to be paid");
+    expect(cancel.cta?.action).toBe("how-to-pay");
+  });
+
+  it("annual-only plan is purchasable (no-plans checks both cycles)", () => {
+    expect(anyPlanPurchasable([{ publishedVersionId: "v1", monthlyPrice: null, annualPrice: 30000 }])).toBe(true);
+    expect(anyPlanPurchasable([{ publishedVersionId: "v1", monthlyPrice: 0, annualPrice: null }])).toBe(true);
+    expect(anyPlanPurchasable([{ publishedVersionId: null, monthlyPrice: 100, annualPrice: null }])).toBe(false);
+    expect(anyPlanPurchasable([])).toBe(false);
   });
 
   it("numeric backend enums derive identically", () => {
