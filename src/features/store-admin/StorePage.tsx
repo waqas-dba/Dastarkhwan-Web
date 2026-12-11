@@ -27,6 +27,7 @@ import {
   percentError,
   normalizeSlug,
   phoneError,
+  whatsAppError,
   slugError,
   websiteError,
 } from "./validate";
@@ -163,7 +164,7 @@ export default function StorePage() {
       return "Please choose the kind of business — an open shop must keep one.";
     return (
       phoneError("phone number", form.phone ?? "") ??
-      phoneError("WhatsApp number", form.whatsAppNumber ?? "") ??
+      whatsAppError("WhatsApp number", form.whatsAppNumber ?? "") ??
       emailError(form.email ?? "") ??
       websiteError(form.websiteUrl ?? "")
     );

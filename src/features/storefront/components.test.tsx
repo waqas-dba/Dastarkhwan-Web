@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ItemCard, ItemSheet, itemNeedsChoices } from "./components";
+import { ItemCard, ItemSheet, OrderTypeSheet, itemNeedsChoices } from "./components";
 import type { PublicMenuItem } from "./types";
 
 const sized: PublicMenuItem = {
@@ -82,5 +82,26 @@ describe("variant/add-on storefront truth", () => {
     expect(line.variantOrderCode).toBe("BURGER-R");
     expect(line.modifiers.map((m: { orderCode: string }) => m.orderCode)).toEqual(["PLAIN"]);
     expect(line.unitPrice).toBe(500);
+  });
+});
+
+describe("order-type sheet", () => {
+  it("never offers a WhatsApp ordering bypass", () => {
+    render(
+      <OrderTypeSheet
+        open
+        shopName="Shop"
+        options={[
+          { choice: "delivery", available: true },
+          { choice: "pickup", available: true },
+        ]}
+        current={null}
+        dineInHint
+        onChoose={vi.fn()}
+        onJustBrowse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/WhatsApp/i)).toBeNull();
   });
 });

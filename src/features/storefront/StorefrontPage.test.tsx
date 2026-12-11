@@ -184,6 +184,15 @@ describe("order-type popup", () => {
     expect((await screen.findAllByRole("button", { name: "More" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/View order/).length).toBeGreaterThan(0);
   });
+  it("no WhatsApp ordering bypass; only the footer Message the shop contact link", async () => {
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true };
+    renderShop();
+    await screen.findByText("How do you want your food?");
+    expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
+    const contact = screen.getByRole("link", { name: /Message the shop/i });
+    expect(contact.getAttribute("href")).toBe("https://wa.me/923001234567");
+  });
+
   it("published theme reaches customers via .sf-root vars; default is green/saffron (F-01)", async () => {
     fixture.theme = { template: "modern", primaryColor: "maroon", accentColor: "teal", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
     const { container, unmount } = renderShop();

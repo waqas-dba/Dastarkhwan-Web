@@ -178,7 +178,6 @@ function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: 
   const availability = branch?.availability;
   const isOpen = availability?.isOpen ?? null;
   const phone = branch?.phone ?? profile.phone ?? null;
-  const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
 
   return (
@@ -227,11 +226,6 @@ function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: 
               <Phone className="h-5 w-5" aria-hidden />
               <span className="hidden sm:inline">Call {phone}</span>
               <span className="sm:hidden">Call</span>
-            </a>
-          ) : null}
-          {wa ? (
-            <a href={wa} target="_blank" rel="noreferrer" className="flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95">
-              <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp
             </a>
           ) : null}
         </div>
@@ -383,7 +377,10 @@ function StorefrontInner({
   };
 
   const availability = branch?.availability;
-  const whatsAppHref = branch?.channels?.whatsAppOrdering ? whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber) : null;
+  // Footer contact link only ("Message the shop") — never an ordering
+  // path. Orders are placed on this page first; WhatsApp then carries
+  // the placed order's message. Hidden when no usable number.
+  const whatsAppHref = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
   const noOnlineOrdering = !closed && options.length === 0;
   const phone = branch?.phone ?? profile.phone ?? null;
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
@@ -399,9 +396,7 @@ function StorefrontInner({
   const addDisabledReason = closed
     ? "Closed now"
     : noOnlineOrdering
-      ? whatsAppHref
-        ? "Order on WhatsApp"
-        : "Call the shop to order"
+      ? "Call the shop to order"
       : null;
 
   const plainQtyByCode = new Map<string, number>();
@@ -475,11 +470,6 @@ function StorefrontInner({
           {phone ? (
             <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
               <Phone className="h-5 w-5" aria-hidden /> Call us
-            </a>
-          ) : null}
-          {whatsAppHref ? (
-            <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95">
-              <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp
             </a>
           ) : null}
         </div>
@@ -581,7 +571,7 @@ function StorefrontInner({
           {closed ? (
             <p role="status" className="mt-3 flex items-center gap-2.5 rounded-[20px] bg-ink px-4 py-3.5 text-base font-bold text-white shadow-card ring-1 ring-border"><Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. You can see the menu now and order when we open.</p>
           ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
-            <p role="status" className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-border">This shop does not take online orders for delivery or pickup. Please call the shop{whatsAppHref ? " or message on WhatsApp" : ""}.</p>
+            <p role="status" className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-border">This shop does not take online orders for delivery or pickup. Please call the shop to order.</p>
           ) : null}
 
           {unavailable.length > 0 && choice ? (
@@ -599,16 +589,16 @@ function StorefrontInner({
           <div className="pt-3">
             {!profile.digitalMenuEnabled ? (
               <div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border">
-                <p className="text-base text-ink">This shop takes orders by phone or WhatsApp. Please call or message us.</p>
+                <p className="text-base text-ink">This shop takes orders by phone. Please call us to order.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
                   {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
-                  {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}
+
                 </div>
               </div>
             ) : menuLoading && !menu ? (
               <div role="status" aria-label="Loading…"><MenuSkeleton /></div>
             ) : menuMissing || (menuError && !menu) ? (
-              <div className="space-y-4"><div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}{whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp</a> : null}</div></div>
+              <div className="space-y-4"><div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}</div></div>
             ) : menu ? (
               <>
                 {totalItems > 8 ? (
@@ -661,13 +651,13 @@ function StorefrontInner({
           {statusLine ? <p className="mt-1 flex items-center gap-1.5 text-[15px] font-medium text-white/85"><Clock className="h-4 w-4" aria-hidden /> {statusLine}</p> : null}
           <div className="mt-5 max-w-md flex flex-wrap gap-2">
             {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2.5 text-base font-extrabold text-white transition hover:bg-white/20 active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
-            {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-base font-extrabold text-brand shadow-card transition hover:bg-brand-soft active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp</a> : null}
+            {whatsAppHref ? <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-base font-extrabold text-brand shadow-card transition hover:bg-brand-soft active:scale-95"><MessageCircle className="h-5 w-5" aria-hidden /> Message the shop</a> : null}
           </div>
           <p className="mt-8 border-t border-white/15 pt-4 text-sm font-medium text-white/70">Order online from {profile.name} — powered by Dastarkhwan</p>
         </div>
       </footer>
 
-      <OrderTypeSheet open={showSheet} shopName={profile.name} options={options} current={choice} deliveryFee={branch?.deliveryFeeAmount ?? undefined} dineInHint={!!branch?.channels?.dineIn} whatsAppHref={whatsAppHref} onChoose={choose} onJustBrowse={() => setSheetOpen(false)} onClose={() => setSheetOpen(false)} />
+      <OrderTypeSheet open={showSheet} shopName={profile.name} options={options} current={choice} deliveryFee={branch?.deliveryFeeAmount ?? undefined} dineInHint={!!branch?.channels?.dineIn} onChoose={choose} onJustBrowse={() => setSheetOpen(false)} onClose={() => setSheetOpen(false)} />
       <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => setSelectedItem(null)} disabledReason={addDisabledReason} onAdd={(line) => cart.add(line)} />
       <div className="lg:hidden"><CartBar count={cart.count} total={cart.displayTotal} onView={() => setDrawerOpen(true)} /></div>
       <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} checkoutBlockedReason={checkoutBlockedReason} onCheckout={goCheckout} checkoutLabel="Place order" />

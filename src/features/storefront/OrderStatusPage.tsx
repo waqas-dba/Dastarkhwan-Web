@@ -8,7 +8,13 @@ import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { cancelOrder, getOrderStatus, getOrderWhatsAppLink, getProfile, getReceipt } from "./api";
+import { cancelOrder, getOrderStatus, getProfile, getReceipt } from "./api";
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
+import {
+  openWhatsAppForPlacedOrder,
+  preOpenWhatsAppWindow,
+  type WhatsAppHandoffState,
+} from "./whatsappHandoff";
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import type { CSSProperties } from "react";
 import { isValidPkMobile } from "./orderType";
@@ -209,13 +215,23 @@ export default function OrderStatusPage() {
   const [cancelReason, setCancelReason] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelDone, setCancelDone] = useState(false);
+  const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
   const [cancelError, setCancelError] = useState<string | null>(null);
+  // M2: the phone that actually verified this order, captured at lookup
+  // success. The WhatsApp handoff (and receipt/cancel/refresh) use THIS,
+  // never the live field — editing the field afterwards must not turn a
+  // wrong-phone 404 into a permanent "shop has no WhatsApp" verdict.
+  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
+  // L1: ref guard — state flips only after a render, so a double-tap
+  // could otherwise open two windows and fetch two links.
+  const waRetryRef = useRef(false);
 
   const statusMutation = useMutation({
-    mutationFn: () => getOrderStatus(slug, orderNumber, phone.trim()),
-    onSuccess: (res) => {
+    mutationFn: (lookupPhone: string) => getOrderStatus(slug, orderNumber, lookupPhone),
+    onSuccess: (res, lookupPhone) => {
       setStatus(res);
       setLookupError(null);
+      setVerifiedPhone(lookupPhone);
     },
     onError: () => {
       setStatus(null);
@@ -224,7 +240,7 @@ export default function OrderStatusPage() {
   });
 
   const receiptMutation = useMutation({
-    mutationFn: () => getReceipt(slug, orderNumber, phone.trim()),
+    mutationFn: () => getReceipt(slug, orderNumber, verifiedPhone ?? phone.trim()),
     onSuccess: (res) => {
       setReceipt(res);
       setReceiptError(null);
@@ -232,21 +248,40 @@ export default function OrderStatusPage() {
     onError: () => setReceiptError(NOT_FOUND_DEFAULT),
   });
 
-  // Uses the phone number the customer already typed for the lookup above —
-  //  they are never asked for it twice. The shop composes the message;
-  //  WhatsApp opens and the customer presses send themselves.
-  const whatsAppMutation = useMutation({
-    mutationFn: () => getOrderWhatsAppLink(slug, orderNumber, phone.trim()),
-    onSuccess: (res) => window.open(res.url, "_blank", "noreferrer"),
-  });
+  // Same handoff mechanics as checkout (§5.3): pre-open synchronously in
+  // the tap, fetch the phone-verified link for this already-placed order,
+  // navigate the pre-opened window. Retry never touches the order.
+  const openWhatsApp = () => {
+    if (waState === "preparing" || waRetryRef.current) return;
+    waRetryRef.current = true;
+    const win = preOpenWhatsAppWindow();
+    setWaState("preparing");
+    void openWhatsAppForPlacedOrder({
+      slug,
+      orderNumber,
+      phone: verifiedPhone ?? phone.trim(),
+      preOpened: win,
+    })
+      .then(setWaState)
+      .finally(() => {
+        waRetryRef.current = false;
+      });
+  };
+  // Hide the WhatsApp action when the shop has no usable number (once
+  // the profile is known; while it loads, the server link is the truth).
+  const profile = profileQuery.data;
+  const usableWhatsApp = !profile
+    ? true
+    : hasUsableWhatsAppNumber(profile.whatsAppNumber) ||
+      profile.branches.some((b) => hasUsableWhatsAppNumber(b.whatsAppNumber));
 
   const cancelMutation = useMutation({
-    mutationFn: () => cancelOrder(slug, orderNumber, phone.trim(), cancelReason.trim() || undefined),
+    mutationFn: () => cancelOrder(slug, orderNumber, verifiedPhone ?? phone.trim(), cancelReason.trim() || undefined),
     onSuccess: () => {
       setConfirmCancel(false);
       setCancelDone(true);
       setCancelError(null);
-      statusMutation.mutate(); // refresh the status with the same phone
+      statusMutation.mutate(verifiedPhone ?? phone.trim()); // refresh with the verified phone
     },
     onError: () =>
       setCancelError("We could not cancel this order. Please call the shop."),
@@ -260,8 +295,19 @@ export default function OrderStatusPage() {
     }
     setPhoneError(null);
     setReceipt(null);
-    statusMutation.mutate();
+    statusMutation.mutate(phone.trim());
   };
+
+  // Auto-load when checkout stashed the phone from placement — the
+  // customer already proved it by placing the order in this tab.
+  const autoLoadedRef = useRef(false);
+  const autoLoad = statusMutation.mutate;
+  useEffect(() => {
+    if (autoLoadedRef.current) return;
+    autoLoadedRef.current = true;
+    if (phone && isValidPkMobile(phone)) autoLoad(phone.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const statusName = status ? enumName(status.status, ORDER_STATUS) : "";
   const fulfillmentName = status
@@ -272,12 +318,14 @@ export default function OrderStatusPage() {
   // well inside the public rate limit.
   const statusRef = useRef(status);
   statusRef.current = status;
+  const verifiedPhoneRef = useRef(verifiedPhone);
+  verifiedPhoneRef.current = verifiedPhone;
   const refreshStatus = statusMutation.mutate;
   useEffect(() => {
     if (!status) return;
     if (["Completed", "Rejected", "Cancelled"].includes(statusName)) return;
     const id = setInterval(() => {
-      if (statusRef.current) refreshStatus();
+      if (statusRef.current) refreshStatus(verifiedPhoneRef.current ?? phone.trim());
     }, 30_000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -300,7 +348,10 @@ export default function OrderStatusPage() {
             autoComplete="tel"
             placeholder="03XX XXXXXXX"
             value={phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => {
+              setPhone(e.target.value);
+              if (waState !== "preparing" && waState !== "idle") setWaState("idle");
+            }}
           />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={statusMutation.isPending}>
@@ -339,20 +390,37 @@ export default function OrderStatusPage() {
           </dl>
 
           <div className="mt-4 flex flex-col gap-2">
-            {statusName !== "Cancelled" && statusName !== "Rejected" ? (
+            {statusName !== "Cancelled" && statusName !== "Rejected" && usableWhatsApp && waState !== "no-number" ? (
             <>
-            <Button variant="accent" onClick={() => whatsAppMutation.mutate()} disabled={whatsAppMutation.isPending}>
+            <Button variant="accent" onClick={openWhatsApp} disabled={waState === "preparing"}>
               <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-              {whatsAppMutation.isPending
-                ? "Loading…"
-                : "Send order on WhatsApp"}
+              {waState === "preparing"
+                ? "Preparing WhatsApp message…"
+                : waState === "opened"
+                  ? "Open WhatsApp again"
+                  : waState === "blocked" || waState === "failed"
+                    ? "Try WhatsApp again"
+                    : "Send order on WhatsApp"}
             </Button>
-            {whatsAppMutation.isError ? (
+            {waState === "opened" ? (
+              <p role="status" className="text-sm text-muted">
+                WhatsApp has opened with your order message — press Send there.
+                Only open it again if you did not send it yet.
+              </p>
+            ) : null}
+            {waState === "blocked" || waState === "failed" ? (
               <p role="alert" className="text-sm font-medium text-danger">
-                {"WhatsApp could not open. Please try again, or call the shop."}
+                WhatsApp did not open. Your order is safe with the shop — please
+                try WhatsApp again, or call the shop.
               </p>
             ) : null}
             </>) : null}
+            {waState === "no-number" ? (
+              <p role="status" className="text-sm text-muted">
+                This shop has not set up WhatsApp ordering messages. Your order is
+                saved in the shop&apos;s system.
+              </p>
+            ) : null}
             <Button variant="outline" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
               <ReceiptText className="h-5 w-5" aria-hidden />{" "}
               {"See my bill"}

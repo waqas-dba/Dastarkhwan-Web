@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { CheckCircle2, MapPin, MessageCircle } from "lucide-react";
+import { CheckCircle2, MapPin, MessageCircle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
@@ -12,10 +12,17 @@ import { ApiProblem } from "@/lib/api/problem";
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
+import { getMenu, getProfile, placeOrder } from "./api";
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
+import {
+  closeWhatsAppWindow,
+  openWhatsAppForPlacedOrder,
+  preOpenWhatsAppWindow,
+  type WhatsAppHandoffState,
+} from "./whatsappHandoff";
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import type { CSSProperties } from "react";
-import { CartProvider, useCart, estimateTotals, lineDisplayPrice, pointInPolygon, repriceLines } from "./cart";
+import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, pointInPolygon, repriceLines } from "./cart";
 import {
   channelName,
   closedReason,
@@ -29,6 +36,10 @@ import {
   type OrderChoice,
 } from "./orderType";
 import type { PublicBranch, PublicOrderRequest, StoreProfile } from "./types";
+
+const MapPicker = lazy(() =>
+  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+);
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 const ORDER_TYPE_TAKEAWAY = 0;
@@ -58,7 +69,23 @@ function CheckoutForm({
   const queryClient = useQueryClient();
   const [placedNumber, setPlacedNumber] = useState<string | null>(null);
   const [placedPhone, setPlacedPhone] = useState("");
-  const [waBusy, setWaBusy] = useState(false);
+  const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
+  // Pre-opened WhatsApp window for the in-flight placement (§5.3): opened
+  // synchronously in the tap handler, navigated only after the order is
+  // saved, closed if placement fails.
+  const waWindowRef = useRef<{ attempted: boolean; win: Window | null }>({
+    attempted: false,
+    win: null,
+  });
+  const [mapOpen, setMapOpen] = useState(false);
+  // Synchronous double-tap guard: mutation.isPending only flips after a
+  // render, so two fast taps could both reach onSubmit. One placement
+  // attempt at a time; identical retries still reuse the idempotency key.
+  const submittingRef = useRef(false);
+  // L1: WhatsApp retry double-tap guard is a ref, like placement — the
+  // waState check alone flips only after a render.
+  const waRetryRef = useRef(false);
+  const [mapSeed, setMapSeed] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [locNote, setLocNote] = useState<string | null>(null);
@@ -72,7 +99,6 @@ function CheckoutForm({
   // claiming "prices updated, check the new total" then loops forever
   // (live-found: every order refused while the total never moved).
   const lastPriceChangedTotal = useRef<number | null>(null);
-  const [waFallback, setWaFallback] = useState(false);
 
   const channels = branch?.channels;
   const canTakeaway = channels?.takeaway ?? false;
@@ -105,7 +131,12 @@ function CheckoutForm({
           // silently (no error UI exists for these two fields) and the
           // order could never be placed. Coerce instead (found by the
           // completion-program Playwright battery, 2026-12-10).
-          orderType: z.coerce.number(),
+          orderType: z.coerce
+            .number()
+            .refine(
+              (v) => v === ORDER_TYPE_TAKEAWAY || v === ORDER_TYPE_DELIVERY,
+              "Please choose delivery or pickup",
+            ),
           deliveryAddress: z.string().max(1000, "That address is too long").optional(),
           deliveryInstructions: z.string().max(1000, "That is too long").optional(),
           notes: z.string().max(1000, "That is too long").optional(),
@@ -115,7 +146,7 @@ function CheckoutForm({
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               path: ["deliveryAddress"],
-              message: "Please write where we should deliver",
+              message: "Please write your delivery address so the rider can find you",
             });
           }
         }),
@@ -126,6 +157,8 @@ function CheckoutForm({
     register,
     handleSubmit,
     watch,
+    getValues,
+    setFocus,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -136,8 +169,25 @@ function CheckoutForm({
     },
   });
 
-  const orderType = watch("orderType");
+  // ROOT CAUSE FIX (2026-12-11): RHF stores the tapped radio's value as
+  // the STRING "2"/"0" (valueAsNumber is not applied to radios). The old
+  // strict `watch("orderType") === 2` was therefore false exactly when
+  // the customer tapped Delivery — the address block never rendered,
+  // payment options/fee/channel menu stayed on pickup, and submit failed
+  // validation on the hidden address field with no visible error and no
+  // request. Coerce ONCE here; every comparison below (highlight,
+  // payment options, channel menu, fee, location rules) and the submit
+  // body read this same number.
+  const orderType = Number(watch("orderType"));
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
+  // WhatsApp handoff is offered only when the shop has a number that can
+  // actually receive it (branch override, else store number).
+  const usableWhatsApp = hasUsableWhatsAppNumber(
+    // A whitespace-only branch override is "not set": fall back to the
+    // store number, matching how the server resolves it (M3 class).
+    branch?.whatsAppNumber?.trim() ? branch.whatsAppNumber : profile.whatsAppNumber,
+  );
+  const shopPhone = branch?.phone ?? profile.phone ?? null;
   // D-146B: the public profile now projects the branch's accepted payment
   // methods, so checkout offers only those and sends the chosen intent
   // (CashAtCounter=0, CashOnDelivery=1, ManualTransfer=2). Cash-at-counter
@@ -224,10 +274,54 @@ function CheckoutForm({
   const outsidePolygon =
     isDelivery && polygonArea && !!coords &&
     !pointInPolygon(coords.lat, coords.lng, branch?.deliveryPolygon);
+  // Radius hint, same discipline: warn before placement using the branch
+  // pin from the public profile; the server verdict is still final.
+  const outsideRadius =
+    isDelivery && !polygonArea && branch?.deliveryRadiusKm != null &&
+    branch.latitude != null && branch.longitude != null && !!coords &&
+    distanceKm(branch.latitude, branch.longitude, coords.lat, coords.lng) >
+      branch.deliveryRadiusKm;
+  const outsideArea = outsidePolygon || outsideRadius;
+
+  const fulfilmentOptions: { value: number; label: string; hint?: string }[] = [];
+  if (canDelivery)
+    fulfilmentOptions.push({
+      value: ORDER_TYPE_DELIVERY,
+      label: "Delivery — deliver it to me",
+      hint:
+        branch?.deliveryFeeAmount != null
+          ? branch.deliveryFeeAmount === 0
+            ? "Free delivery"
+            : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
+          : undefined,
+    });
+  if (canTakeaway)
+    fulfilmentOptions.push({
+      value: ORDER_TYPE_TAKEAWAY,
+      label: "Pickup — I will collect it from the shop",
+      hint: [profile.name, branch?.address?.locality, branch?.address?.city]
+        .filter(Boolean)
+        .join(", "),
+    });
+
+  // A disabled primary button always says why, directly above it —
+  // never a silent grey button (design §5.1).
+  const disabledReason = closed
+    ? `${closedReason(branch)}. You cannot place an order yet — please come back when we open, or call the shop.`
+    : fulfilmentOptions.length === 0
+      ? "This shop does not take online orders for delivery or pickup. Please call the shop."
+      : unavailable.length > 0
+        ? `Some food in your order is not available for ${isDelivery ? "delivery" : "pickup"}. Please remove it or choose the other way.`
+        : locationMissing
+          ? "Add your location pin so the shop can check you are inside its delivery area."
+          : outsideArea
+            ? "This pin looks outside the shop's delivery area. Move the pin, or choose pickup instead."
+            : null;
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
-    onSuccess: (res, body) => {
+    onSuccess: async (res, body) => {
+      submittingRef.current = false;
       idemRef.current = null; // next order is a new attempt
       lastPriceChangedTotal.current = null;
       try {
@@ -235,12 +329,36 @@ function CheckoutForm({
       } catch { /* storage blocked — status page will ask again */ }
       cart.clear();
       setServerError(null);
-      // Keep the phone the customer already typed so the WhatsApp button can
-      // use it — never ask for it again.
+      // Keep the phone the customer already typed so the WhatsApp handoff
+      // can use it — never ask for it again.
       setPlacedPhone(body.customerPhone);
       setPlacedNumber(res.orderNumber);
+      // The order is saved. Only now may WhatsApp open, with the
+      // server-composed message for THIS order; the customer presses
+      // Send there. No usable number → no WhatsApp action at all.
+      const win = waWindowRef.current.win;
+      waWindowRef.current = { attempted: false, win: null };
+      if (!usableWhatsApp) {
+        closeWhatsAppWindow(win);
+        setWaState("no-number");
+        return;
+      }
+      setWaState("preparing");
+      setWaState(
+        await openWhatsAppForPlacedOrder({
+          slug,
+          orderNumber: res.orderNumber,
+          phone: body.customerPhone,
+          preOpened: win,
+        }),
+      );
     },
     onError: (err, body) => {
+      submittingRef.current = false;
+      // Order not placed: the pre-opened window must never become a
+      // WhatsApp message for an order the shop does not have.
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
       if (err instanceof ApiProblem) {
         switch (err.code) {
           case "orders.price_changed": {
@@ -272,13 +390,13 @@ function CheckoutForm({
             // (e.g. profile changed after load). Name the fix instead of
             // a generic "check the details".
             if (isDelivery && !coords) {
-              setLocNote("This shop needs your location to check delivery. Please tap \u201cUse my location\u201d, then place your order again.");
+              setLocNote("This shop needs your location pin to check delivery. Please add your pin, then place your order again.");
               setServerError("Please add your location so the shop can check it delivers to you, then place your order again.");
               return;
             }
             break;
           case "orders.delivery_out_of_area":
-            setServerError("Sorry, we cannot deliver to this area. You can collect your order from the shop instead.");
+            setServerError("Sorry, the shop cannot deliver to this address — it is outside the delivery area. Your order was not placed. You can change the address or pin, or collect your order from the shop instead.");
             return;
           case "orders.payment_method_not_eligible":
             // The method was switched off after the page loaded; refetch
@@ -300,37 +418,106 @@ function CheckoutForm({
     },
   });
 
+  const openMap = () => {
+    setMapSeed((n) => n + 1);
+    setMapOpen(true);
+  };
+
   const useMyLocation = () => {
     setLocNote(null);
     if (!("geolocation" in navigator)) {
-      setLocNote("Your phone cannot share your location. Please write your address.");
+      setLocNote(
+        "Your phone cannot share your location. You can drop the pin yourself on the map — your address above is still needed.",
+      );
+      openMap();
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         // Both coordinates or neither — a half location is never sent.
         setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocNote("Location added. It helps the rider find you.");
+        setLocNote("Location added. You can move the pin on the map if it is not exact.");
+        if (mapOpen) setMapSeed((n) => n + 1);
       },
       () => {
-        setCoords(null);
-        setLocNote("Your phone cannot share your location. Please write your address.");
+        // Denied/unavailable is not a dead end: the address still counts
+        // and the pin can be dropped by hand. An existing pin is kept.
+        setLocNote(
+          "Location permission was not given. You can drop the pin yourself on the map — your address above is still needed.",
+        );
+        openMap();
       },
       { timeout: 10_000 },
     );
   };
 
+  // Primary tap (§5.3): validate synchronously first; only a valid form
+  // pre-opens the WhatsApp window, inside the tap's user gesture. An
+  // invalid form falls through to RHF validation, which shows and
+  // focuses the first error — no window is opened.
+  const handlePlaceOrderClick = () => {
+    if (mutation.isPending || waState === "preparing") return;
+    if (!usableWhatsApp || disabledReason || submittingRef.current) return;
+    if (waWindowRef.current.attempted) return;
+    if (!schema.safeParse(getValues()).success) return;
+    waWindowRef.current = { attempted: true, win: preOpenWhatsAppWindow() };
+  };
+
+  // Retry WhatsApp only — never resubmits the placed order.
+  const retryWhatsApp = () => {
+    if (!placedNumber || waState === "preparing" || waRetryRef.current) return;
+    waRetryRef.current = true;
+    const win = preOpenWhatsAppWindow();
+    setWaState("preparing");
+    void openWhatsAppForPlacedOrder({
+      slug,
+      orderNumber: placedNumber,
+      phone: placedPhone,
+      preOpened: win,
+    })
+      .then(setWaState)
+      .finally(() => {
+        waRetryRef.current = false;
+      });
+  };
+
+  const onInvalid = (fieldErrors: typeof errors) => {
+    const first = (["customerName", "customerPhone", "deliveryAddress"] as const).find(
+      (k) => fieldErrors[k],
+    );
+    if (first) {
+      setFocus(first);
+      document
+        .getElementById(
+          first === "customerName"
+            ? "co-name"
+            : first === "customerPhone"
+              ? "co-phone"
+              : "co-address",
+        )
+        ?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    }
+  };
+
   const onSubmit = (values: FormValues) => {
-    if (cart.lines.length === 0) return;
+    if (cart.lines.length === 0 || mutation.isPending || submittingRef.current) return;
+    submittingRef.current = true;
+    // Same coerced number the UI used — never the raw radio string.
+    const submitType = Number(values.orderType);
+    const submitIsDelivery = submitType === ORDER_TYPE_DELIVERY;
+    // Enter-key submit has no click pre-open; try synchronously here.
+    if (usableWhatsApp && !waWindowRef.current.attempted) {
+      waWindowRef.current = { attempted: true, win: preOpenWhatsAppWindow() };
+    }
     const fingerprint = JSON.stringify({
       lines: cart.lines.map((l) => [l.key, l.quantity]),
       name: values.customerName.trim(),
       phone: values.customerPhone.trim(),
-      type: values.orderType,
+      type: submitType,
       branch: branch?.code ?? "",
       address: values.deliveryAddress?.trim() ?? "",
       instructions: values.deliveryInstructions?.trim() ?? "",
-      coords: isDelivery && coords ? [coords.lat, coords.lng] : null,
+      coords: submitIsDelivery && coords ? [coords.lat, coords.lng] : null,
       notes: values.notes?.trim() ?? "",
       total: estimatedTotal,
       paymentIntent,
@@ -351,14 +538,14 @@ function CheckoutForm({
       })),
       customerName: values.customerName.trim(),
       customerPhone: values.customerPhone.trim(),
-      orderType: values.orderType,
+      orderType: submitType,
       idempotencyKey: idemRef.current.key,
       expectedTotal: estimatedTotal,
-      deliveryAddress: isDelivery ? (values.deliveryAddress?.trim() ?? null) : null,
-      deliveryInstructions: isDelivery ? (values.deliveryInstructions?.trim() || null) : null,
+      deliveryAddress: submitIsDelivery ? (values.deliveryAddress?.trim() ?? null) : null,
+      deliveryInstructions: submitIsDelivery ? (values.deliveryInstructions?.trim() || null) : null,
       notes: values.notes?.trim() || null,
-      deliveryLatitude: isDelivery && coords ? coords.lat : null,
-      deliveryLongitude: isDelivery && coords ? coords.lng : null,
+      deliveryLatitude: submitIsDelivery && coords ? coords.lat : null,
+      deliveryLongitude: submitIsDelivery && coords ? coords.lng : null,
       // D-146B: the customer's chosen method, from the branch's accepted
       // set only; null when no choice was offered (never refused).
       paymentIntent,
@@ -368,49 +555,76 @@ function CheckoutForm({
   };
 
   if (placedNumber) {
-    const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
     return (
       <div className="rounded-xl border border-line bg-surface p-6 text-center">
         <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-        <h1 className="text-2xl font-bold text-ink">Your order is placed!</h1>
+        <h1 className="text-2xl font-bold text-ink">Order placed</h1>
         <p className="mt-3 text-sm text-muted">Your order number</p>
         <p className="text-4xl font-bold tracking-wide text-brand-deep">
           <bdi>{placedNumber}</bdi>
         </p>
-        <p className="mx-auto mt-3 max-w-sm text-base text-ink">Save this number. You can check your order with this number and your mobile number.</p>
+        {waState === "opened" ? (
+          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
+            Your order is saved with {profile.name}. WhatsApp has opened with your
+            order message — press <strong>Send</strong> there so the shop also gets
+            it on WhatsApp.
+          </p>
+        ) : waState === "preparing" ? (
+          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
+            Your order is saved with {profile.name}. Preparing your WhatsApp
+            message…
+          </p>
+        ) : waState === "no-number" ? (
+          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
+            This shop has not set up WhatsApp ordering messages, so no WhatsApp
+            message could be prepared. Your order is saved in the shop&apos;s
+            system. Save this number — you can check your order with it and your
+            mobile number.
+          </p>
+        ) : (
+          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
+            Your order is saved with the shop, but WhatsApp did not open. Do not
+            place the order again — tap below to try WhatsApp again.
+          </p>
+        )}
         <div className="mt-5 flex flex-col gap-2">
+          {waState === "blocked" || waState === "failed" ? (
+            <Button variant="accent" size="lg" className="w-full" onClick={retryWhatsApp}>
+              <MessageCircle className="h-5 w-5" aria-hidden /> Try WhatsApp again
+            </Button>
+          ) : null}
+          {waState === "opened" ? (
+            <>
+              <Button variant="accent" size="lg" className="w-full" onClick={retryWhatsApp}>
+                <MessageCircle className="h-5 w-5" aria-hidden /> Open WhatsApp again
+              </Button>
+              <p className="text-sm text-muted">
+                Only if you did not send it yet — check WhatsApp first so the shop
+                does not get it twice.
+              </p>
+            </>
+          ) : null}
+          {waState === "preparing" ? (
+            <Button variant="accent" size="lg" className="w-full" disabled>
+              <MessageCircle className="h-5 w-5" aria-hidden /> Preparing WhatsApp
+              message…
+            </Button>
+          ) : null}
+          {waState === "no-number" && shopPhone ? (
+            <a href={`tel:${shopPhone}`} className="block">
+              <Button variant="accent" size="lg" className="w-full">
+                <Phone className="h-5 w-5" aria-hidden /> Call the shop
+              </Button>
+            </a>
+          ) : null}
           <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`}>
             <Button size="lg" className="w-full">
-              {"Check my order"}
+              Check my order
             </Button>
           </Link>
-          <Button
-            variant="accent"
-            size="lg"
-            className="w-full"
-            disabled={waBusy}
-            onClick={() => {
-              // The shop composes the order message; WhatsApp opens with it
-              // written out and the customer presses send themselves.
-              // If composing fails, fall back to a plain chat with the shop.
-              setWaBusy(true);
-              getOrderWhatsAppLink(slug, placedNumber, placedPhone)
-                .then((r) => window.open(r.url, "_blank", "noreferrer"))
-                .catch(() => {
-                  // Plain chat fallback: the shop receives nothing unless
-                  // the customer types it — label it honestly (S-11).
-                  setWaFallback(true);
-                  if (wa) window.open(wa, "_blank", "noreferrer");
-                })
-                .finally(() => setWaBusy(false));
-            }}
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-            {waBusy ? "Loading…" : waFallback ? "Message the shop on WhatsApp" : "Send order on WhatsApp"}
-          </Button>
           <Link to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}>
             <Button variant="outline" className="w-full">
-              {"Back to the menu"}
+              Back to the menu
             </Button>
           </Link>
         </div>
@@ -432,29 +646,9 @@ function CheckoutForm({
     );
   }
 
-  const fulfilmentOptions: { value: number; label: string; hint?: string }[] = [];
-  if (canDelivery)
-    fulfilmentOptions.push({
-      value: ORDER_TYPE_DELIVERY,
-      label: "Delivery — deliver it to me",
-      hint:
-        branch?.deliveryFeeAmount != null
-          ? branch.deliveryFeeAmount === 0
-            ? "Free delivery"
-            : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
-          : undefined,
-    });
-  if (canTakeaway)
-    fulfilmentOptions.push({
-      value: ORDER_TYPE_TAKEAWAY,
-      label: "Pickup — I will collect it from the shop",
-      hint: [profile.name, branch?.address?.locality, branch?.address?.city]
-        .filter(Boolean)
-        .join(", "),
-    });
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
+    <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
       {/* Fulfilment */}
       <fieldset>
         <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">
@@ -467,8 +661,8 @@ function CheckoutForm({
           </p>
         ) : fulfilmentOptions.length === 0 ? (
           <p className="text-base text-muted">
-            This shop does not take online orders for delivery or pickup. Please call the shop
-            or message on WhatsApp to order.
+            This shop does not take online orders for delivery or pickup. Please call
+            the shop to order.
           </p>
         ) : (
           <div className="space-y-2">
@@ -506,19 +700,6 @@ function CheckoutForm({
             ))}
           </div>
         )}
-        {channels?.whatsAppOrdering
-          ? (() => {
-              const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
-              return wa ? (
-                <a href={wa} target="_blank" rel="noreferrer" className="mt-3 block">
-                  <Button variant="accent" className="w-full">
-                    <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-                    {"Order on WhatsApp instead"}
-                  </Button>
-                </a>
-              ) : null;
-            })()
-          : null}
       </fieldset>
 
       {/* Contact */}
@@ -542,42 +723,142 @@ function CheckoutForm({
         </Field>
       </div>
 
-      {/* Delivery details */}
+      {/* Delivery details — absent for takeaway */}
       {isDelivery ? (
         <div>
           <Field
-            label="Where should we deliver?"
+            label="Delivery address"
             htmlFor="co-address"
+            helper="Write enough detail so the shop or rider can find you."
             error={errors.deliveryAddress?.message}
           >
             <Textarea
               id="co-address"
-              placeholder="House, street, area — and a nearby landmark, for example: near Jamia Masjid"
+              rows={3}
+              placeholder="House/flat, street, area, city and nearby landmark"
               {...register("deliveryAddress")}
             />
           </Field>
-          {locationRequired ? (
-            <p role="status" className="mb-3 text-base font-medium text-ink">
-              {polygonArea
-                ? "This shop delivers inside its delivery area. Please add your location so we can check we deliver to you."
-                : `This shop delivers within ${branch?.deliveryRadiusKm} km. Please add your location so we can check we deliver to you.`}
+
+          {/* Location pin (§5.5): optional with no delivery area set,
+              required when the branch set a distance or drew its area —
+              driven by the public branch profile, never hardcoded. */}
+          <div className="mb-4">
+            <p className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+              Location pin
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-xs font-extrabold",
+                  locationRequired
+                    ? "bg-warning/15 text-warning"
+                    : "bg-brand-soft text-brand-deep",
+                )}
+              >
+                {locationRequired ? "Required" : "Optional"}
+              </span>
             </p>
-          ) : null}
-          {outsidePolygon ? (
-            <p role="alert" className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-warning">
-              Sorry, this location is outside the shop&apos;s delivery area. You can collect your
-              order from the shop instead, or update your location if it is wrong.
+            <p className="mb-3 text-sm text-muted">
+              {locationRequired
+                ? "This shop delivers in a fixed area, so we need your pin to check your address is inside it."
+                : "A pin helps the rider find you. You can order with your address only."}
             </p>
-          ) : null}
-          <Button type="button" variant="outline" className="mb-4 w-full" onClick={useMyLocation}>
-            <MapPin className="h-5 w-5" aria-hidden />{" "}
-            {coords ? "Location added — tap to update" : "Use my location"}
-          </Button>
-          {locNote ? (
-            <p role="status" className="mb-4 text-sm text-muted">
-              {locNote}
-            </p>
-          ) : null}
+            {coords ? (
+              <p role="status" className="mb-3 text-base font-semibold text-success">
+                ✓ Location added
+              </p>
+            ) : null}
+            {outsideArea ? (
+              <p role="alert" className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">
+                This pin looks outside the shop&apos;s delivery area. Move the pin
+                if it is wrong, or choose pickup instead.
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-2">
+              <Button type="button" variant="outline" className="min-h-touch w-full" onClick={useMyLocation}>
+                <MapPin className="h-5 w-5" aria-hidden /> Use my current location
+              </Button>
+              <p className="text-center text-sm text-muted">
+                Your phone will ask permission first.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-touch w-full"
+                onClick={() => (mapOpen ? setMapOpen(false) : openMap())}
+                aria-expanded={mapOpen}
+              >
+                <MapPin className="h-5 w-5" aria-hidden />{" "}
+                {coords ? "Change location on map" : "Choose location on map"}
+              </Button>
+              {coords ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-touch w-full"
+                  onClick={() => {
+                    setCoords(null);
+                    setLocNote(null);
+                  }}
+                >
+                  Clear location pin
+                </Button>
+              ) : null}
+            </div>
+            {locNote ? (
+              <p role="status" className="mt-3 text-sm text-muted">
+                {locNote}
+              </p>
+            ) : null}
+            {mapOpen ? (
+              <div className="mt-3">
+                <Suspense fallback={<p role="status" className="text-base text-muted">Loading map…</p>}>
+                  <MapPicker
+                    key={`customer-pin-${mapSeed}`}
+                    pinOnly
+                    value={{
+                      latitude: coords?.lat ?? null,
+                      longitude: coords?.lng ?? null,
+                      radiusKm: null,
+                    }}
+                    onChange={(v) => {
+                      if (v.latitude != null && v.longitude != null) {
+                        setCoords({ lat: v.latitude, lng: v.longitude });
+                        setLocNote(null);
+                      }
+                    }}
+                    center={
+                      branch?.latitude != null && branch?.longitude != null
+                        ? { latitude: branch.latitude, longitude: branch.longitude }
+                        : null
+                    }
+                    overlayRadiusKm={polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
+                    overlayPolygon={
+                      polygonArea
+                        ? (branch?.deliveryPolygon?.map(
+                            (pt) => [pt.latitude, pt.longitude] as [number, number],
+                          ) ?? null)
+                        : null
+                    }
+                    hint="Tap the map to drop your pin where the food should come. Drag the pin to fix it. The shaded part is where the shop delivers."
+                  />
+                </Suspense>
+                <Button
+                  type="button"
+                  className="mt-3 min-h-touch w-full"
+                  disabled={!coords}
+                  onClick={() => setMapOpen(false)}
+                >
+                  Save location
+                </Button>
+                {!coords ? (
+                  <p className="mt-2 text-center text-sm text-muted">
+                    Tap the map to drop your pin first.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
           <Field
             label="Landmark or anything to help the rider?"
             htmlFor="co-delivery-notes"
@@ -703,14 +984,34 @@ function CheckoutForm({
         </p>
       ) : null}
 
-      <Button
-        type="submit"
-        size="lg"
-        className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
-        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0 || locationMissing || outsidePolygon}
-      >
-        {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
-      </Button>
+      {disabledReason && !mutation.isPending ? (
+        <p role="alert" className="rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">
+          {disabledReason}
+        </p>
+      ) : null}
+      <div>
+        <Button
+          type="submit"
+          size="lg"
+          className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
+          disabled={mutation.isPending || waState === "preparing" || disabledReason !== null}
+          onClick={handlePlaceOrderClick}
+        >
+          {mutation.isPending
+            ? "Placing your order…"
+            : waState === "preparing"
+              ? "Preparing WhatsApp message…"
+              : usableWhatsApp
+                ? `Place order & continue to WhatsApp · ${pkr(estimatedTotal)}`
+                : `Place order · ${pkr(estimatedTotal)}`}
+        </Button>
+        {usableWhatsApp && !disabledReason ? (
+          <p className="mt-2 text-center text-sm text-muted">
+            Your order is saved with the shop, then WhatsApp opens — just press
+            Send there.
+          </p>
+        ) : null}
+      </div>
     </form>
   );
 }
@@ -766,6 +1067,10 @@ function CheckoutInner({
           </Link>
         </div>
       ) : (
+        // Cart keyed by the RESOLVED branch code (same key the storefront
+        // used), so a direct checkout URL without ?branch= still finds
+        // the customer's cart instead of showing it empty.
+        <CartProvider slug={slug} branchCode={branch?.code ?? branchCode}>
         <CheckoutForm
           slug={slug}
           profile={profile}
@@ -776,6 +1081,7 @@ function CheckoutInner({
               : loadChoice(slug, branch?.code)
           }
         />
+        </CartProvider>
       )}
       </div>
     </main>
@@ -787,8 +1093,6 @@ export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
   const branchCode = searchParams.get("branch");
   return (
-    <CartProvider slug={slug} branchCode={branchCode}>
-      <CheckoutInner slug={slug} branchCode={branchCode} typeParam={searchParams.get("type")} />
-    </CartProvider>
+    <CheckoutInner slug={slug} branchCode={branchCode} typeParam={searchParams.get("type")} />
   );
 }

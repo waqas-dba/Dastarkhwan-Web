@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ReceiptText } from "lucide-react";
+import { MessageCircle, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -13,6 +13,13 @@ import { pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
+import {
+  closeWhatsAppWindow,
+  openWhatsAppForPlacedOrder,
+  preOpenWhatsAppWindow,
+  type WhatsAppHandoffState,
+} from "./whatsappHandoff";
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import {
   addLine,
@@ -118,12 +125,33 @@ function BillView({ bill }: { bill: TableBill }) {
  * send, because the order contract requires them.
  */
 export default function TablePage() {
-  const { token = "" } = useParams<{ token: string }>();
+  const { token: tokenParam = "" } = useParams<{ token: string }>();
+  // The QR token is a bearer secret in the URL. Once the table validates,
+  // it is kept in sessionStorage (this tab only, so reload still works)
+  // and stripped from the address bar/history below.
+  const [token] = useState(() => {
+    if (tokenParam) return tokenParam;
+    try {
+      return sessionStorage.getItem("dk.tableToken") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);
+  const [sentOrder, setSentOrder] = useState<{ number: string; phone: string } | null>(null);
+  const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
+  const sendingRef = useRef(false);
+  // L1: retry double-tap guard must be a ref — state flips only after a
+  // render, so two fast taps could open two windows / fetch two links.
+  const waRetryRef = useRef(false);
+  const waWindowRef = useRef<{ attempted: boolean; win: Window | null }>({
+    attempted: false,
+    win: null,
+  });
   const [sendError, setSendError] = useState<string | null>(null);
   const [bill, setBill] = useState<TableBill | null>(null);
   const [billError, setBillError] = useState<string | null>(null);
@@ -193,6 +221,36 @@ export default function TablePage() {
     queryFn: () => getProfile(slug ?? ""),
     enabled: !!slug, // also carries the published theme for .sf-root
   });
+  useEffect(() => {
+    if (!ctx || !token) return;
+    try {
+      sessionStorage.setItem("dk.tableToken", token);
+    } catch {
+      /* storage blocked — keep the URL token so reload still works */
+      return;
+    }
+    if (window.location.pathname !== "/t") {
+      window.history.replaceState(null, "", "/t");
+    }
+  }, [ctx, token]);
+
+  // WhatsApp handoff when the shop has a usable number (branch override
+  // for this table's branch, else the store number). While the profile
+  // is unknown — still loading, or errored because the store is not
+  // public while QR ordering still works — attempt the handoff and let
+  // the server's answer decide (a 404 becomes the no-number state);
+  // only a loaded profile with no usable number suppresses it (M1,
+  // same unknown→attempt posture as OrderStatusPage).
+  const profileBranch = profileQuery.data?.branches.find(
+    (b) => b.code === ctx?.branchCode,
+  );
+  const usableWhatsApp = !profileQuery.data
+    ? true
+    : hasUsableWhatsAppNumber(
+        profileBranch?.whatsAppNumber?.trim()
+          ? profileBranch.whatsAppNumber
+          : profileQuery.data.whatsAppNumber,
+      );
   const billAsked = hasValidateSession
     ? ctx?.sessionStatus === "BillRequested"
     : sessionProbe.data != null &&
@@ -214,19 +272,52 @@ export default function TablePage() {
         expectedTotal,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
+      sendingRef.current = false;
       idem.current = null;
       setLines([]);
       setOrderNotes("");
       setDrawerOpen(false);
       setGuestOpen(false);
       setSendError(null);
+      setSentOrder({ number: res.orderNumber, phone: guestPhone.trim() });
       setSentNote(
         `Sent! Your order number is ${res.orderNumber}. The shop will confirm it. You can order more any time — it all goes on your table's bill.`,
       );
       void tableQuery.refetch();
+      // Running bill auto-refreshes after every send (silently — a bill
+      // hiccup must not look like the order failed).
+      void getTableBill(token)
+        .then((fresh) => {
+          setBill(fresh);
+          setBillError(null);
+        })
+        .catch(() => undefined);
+      // WhatsApp handoff for the order just saved (§5.6): same mechanics
+      // as checkout — pre-opened in the tap, navigated only now, the
+      // guest presses Send. Retry never sends a second order.
+      const win = waWindowRef.current.win;
+      waWindowRef.current = { attempted: false, win: null };
+      if (!slug || !usableWhatsApp) {
+        closeWhatsAppWindow(win);
+        setWaState("no-number");
+        return;
+      }
+      setWaState("preparing");
+      setWaState(
+        await openWhatsAppForPlacedOrder({
+          slug,
+          orderNumber: res.orderNumber,
+          phone: guestPhone.trim(),
+          preOpened: win,
+        }),
+      );
     },
     onError: (err) => {
+      sendingRef.current = false;
+      // Order not sent: never navigate the pre-opened window.
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
       setGuestOpen(false);
       // S-5: only the collapsed not-found means "table not open / bill
       // asked"; validation, price and selection errors say what they are.
@@ -288,10 +379,18 @@ export default function TablePage() {
   const total = cartDisplayTotal(lines);
   const sections = useMemo(() => menuQuery.data?.sections ?? [], [menuQuery.data]);
 
+  const preOpenForSend = () => {
+    sendingRef.current = true;
+    if (usableWhatsApp && !waWindowRef.current.attempted) {
+      waWindowRef.current = { attempted: true, win: preOpenWhatsAppWindow() };
+    }
+  };
+
   const startSend = () => {
-    if (lines.length === 0 || billAsked) return;
+    if (lines.length === 0 || billAsked || orderMutation.isPending || sendingRef.current) return;
     setSendError(null);
-    if (guestName.trim() && guestPhone.trim()) {
+    if (guestName.trim() && isValidPkMobile(guestPhone)) {
+      preOpenForSend();
       orderMutation.mutate();
     } else {
       setDrawerOpen(false);
@@ -301,6 +400,7 @@ export default function TablePage() {
   };
 
   const confirmGuestAndSend = () => {
+    if (orderMutation.isPending || sendingRef.current) return;
     if (!guestName.trim() || guestName.trim().length > 160) {
       setGuestError("Please write your name.");
       return;
@@ -310,7 +410,26 @@ export default function TablePage() {
       return;
     }
     setGuestError(null);
+    preOpenForSend();
     orderMutation.mutate();
+  };
+
+  // Retry WhatsApp only — never sends a second table order.
+  const retryWhatsApp = () => {
+    if (!sentOrder || !slug || waState === "preparing" || waRetryRef.current) return;
+    waRetryRef.current = true;
+    const win = preOpenWhatsAppWindow();
+    setWaState("preparing");
+    void openWhatsAppForPlacedOrder({
+      slug,
+      orderNumber: sentOrder.number,
+      phone: sentOrder.phone,
+      preOpened: win,
+    })
+      .then(setWaState)
+      .finally(() => {
+        waRetryRef.current = false;
+      });
   };
 
   if (tableQuery.isLoading) return <SkeletonPage />;
@@ -383,6 +502,45 @@ export default function TablePage() {
       {sentNote ? (
         <div className="mb-4">
           <SuccessNote>{sentNote}</SuccessNote>
+          {sentOrder && waState !== "no-number" && waState !== "idle" ? (
+            <div className="mt-3 rounded-xl border border-line bg-surface p-4">
+              {waState === "opened" ? (
+                <p role="status" className="text-base text-ink">
+                  WhatsApp has opened with your order message — press{" "}
+                  <strong>Send</strong> there so the shop also gets it on WhatsApp.
+                </p>
+              ) : waState === "preparing" ? (
+                <p role="status" className="text-base text-ink">
+                  Preparing your WhatsApp message…
+                </p>
+              ) : (
+                <p role="status" className="text-base text-ink">
+                  Your order is with the kitchen and on your table bill, but
+                  WhatsApp did not open. Do not send the order again — tap below
+                  to try WhatsApp again.
+                </p>
+              )}
+              <Button
+                variant="accent"
+                className="mt-3 min-h-touch w-full"
+                disabled={waState === "preparing"}
+                onClick={retryWhatsApp}
+              >
+                <MessageCircle className="h-5 w-5" aria-hidden />{" "}
+                {waState === "preparing"
+                  ? "Preparing WhatsApp message…"
+                  : waState === "opened"
+                    ? "Open WhatsApp again"
+                    : "Try WhatsApp again"}
+              </Button>
+              {waState === "opened" ? (
+                <p className="mt-2 text-sm text-muted">
+                  Only if you did not send it yet — check WhatsApp first so the
+                  shop does not get it twice.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {sendError ? (
@@ -405,7 +563,7 @@ export default function TablePage() {
         </p>
       ) : null}
       {bill ? (
-        <div className="mb-5">
+        <div className="mb-5" id="table-bill">
           <BillView bill={bill} />
         </div>
       ) : null}
@@ -457,7 +615,7 @@ export default function TablePage() {
         lines={lines}
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
-        checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+        checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : usableWhatsApp ? "Send order & continue to WhatsApp" : "Send order"}
         totalNote="Food total — tax and service charge are added on your bill."
         checkoutBlockedReason={
           billAsked
@@ -503,7 +661,11 @@ export default function TablePage() {
           disabled={orderMutation.isPending}
           onClick={confirmGuestAndSend}
         >
-          {orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
+          {orderMutation.isPending
+            ? "Sending…"
+            : usableWhatsApp
+              ? "Send order & continue to WhatsApp"
+              : "Send order"}
         </Button>
       </Dialog>
     </main>

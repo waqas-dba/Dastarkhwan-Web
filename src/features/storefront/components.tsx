@@ -3,7 +3,6 @@ import {
   Bike,
   Check,
   ChevronDown,
-  MessageCircle,
   Minus,
   Plus,
   QrCode,
@@ -699,7 +698,6 @@ export function OrderTypeSheet({
   current,
   deliveryFee: _deliveryFee,
   dineInHint,
-  whatsAppHref,
   onChoose,
   onJustBrowse,
   onClose,
@@ -711,7 +709,6 @@ export function OrderTypeSheet({
   deliveryFee?: number | null;
   /** Shop has table ordering — hint only, never a dine-in card. */
   dineInHint: boolean;
-  whatsAppHref?: string | null;
   onChoose: (choice: OrderChoice) => void;
   onJustBrowse: () => void;
   onClose: () => void;
@@ -747,16 +744,9 @@ export function OrderTypeSheet({
           <>
             {/* Nothing to pick — go straight to the ways that DO work. */}
             <p className="text-base text-muted">
-              This shop does not take online orders for delivery or pickup. Please call the shop or
-              message on WhatsApp.
+              This shop does not take online orders for delivery or pickup. Please
+              call the shop to order.
             </p>
-            {whatsAppHref ? (
-              <a href={whatsAppHref} target="_blank" rel="noreferrer" className="block">
-                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
-                  <MessageCircle className="h-6 w-6" aria-hidden /> Order on WhatsApp
-                </Button>
-              </a>
-            ) : null}
             <Button variant="outline" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={onJustBrowse}>
               Just see the menu
             </Button>
@@ -807,16 +797,6 @@ export function OrderTypeSheet({
                 <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
                 Eating here? Scan the QR code on your table to order.
               </p>
-            ) : null}
-            {whatsAppHref ? (
-              <a
-                href={whatsAppHref}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-touch items-center justify-center gap-2 rounded-lg border border-strong bg-surface px-4 text-base font-semibold text-ink"
-              >
-                <MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp instead
-              </a>
             ) : null}
             <button
               type="button"

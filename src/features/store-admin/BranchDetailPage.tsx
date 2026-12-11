@@ -14,6 +14,7 @@ import { downloadQrPng, storeApi, type BranchDto } from "./api";
 import { TableSetup } from "@/features/tables/TableSetup";
 import { tablesApi } from "@/features/tables/api";
 import { ApiProblem } from "@/lib/api/problem";
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import { usePlanEntitlements } from "./planEntitlements";
 import {
   addressLengthError,
@@ -21,6 +22,7 @@ import {
   dayHoursError,
   emailError,
   phoneError,
+  whatsAppError,
   radiusError,
   specialDateError,
   weekHoursError,
@@ -135,7 +137,7 @@ export default function BranchDetailPage() {
       ) : null}
       {tab === "Address & place" ? <AddressTab b={b} canManage={canEdit} run={run} /> : null}
       {tab === "Opening hours" ? <HoursTab branchId={id} canManage={canEdit} run={run} /> : null}
-      {tab === "Ways to order" ? <ChannelsTab b={b} canManage={canEdit} run={run} /> : null}
+      {tab === "Ways to order" ? <ChannelsTab b={b} store={store.data} canManage={canEdit} run={run} /> : null}
       {tab === "Delivery & payment" ? <DeliveryTab b={b} canManage={canEdit} run={run} /> : null}
       {tab === "Tables" ? (
         <BranchTablesTab branchId={id} storeName={store.data?.name ?? "Our shop"} readOnly={!canEdit} />
@@ -147,7 +149,7 @@ export default function BranchDetailPage() {
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-function BasicsTab({ b, complete, canManage, run }: { b: BranchDto; store?: StoreDto; complete: boolean; canManage: boolean; run: Run }) {
+function BasicsTab({ b, store, complete, canManage, run }: { b: BranchDto; store?: StoreDto; complete: boolean; canManage: boolean; run: Run }) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
   const status = enumName(b.status, BRANCH_STATUS);
@@ -166,7 +168,7 @@ function BasicsTab({ b, complete, canManage, run }: { b: BranchDto; store?: Stor
         <Field label="Phone (this branch)" htmlFor="bphone" optional helper="Leave empty to use the shop's number.">
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional>
+        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="Leave empty to use the shop's WhatsApp number. Customers send their placed order to this number.">
           <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
         </Field>
         <Field label="Email (this branch)" htmlFor="bemail" optional>
@@ -182,6 +184,16 @@ function BasicsTab({ b, complete, canManage, run }: { b: BranchDto; store?: Stor
         </Field>
       </div>
       <p className="mb-3 text-sm text-muted">Customers currently reach this branch at: {b.resolvedPhone ?? "—"}</p>
+      {/* Any ordering channel needs the number — dine-in table orders get
+          the WhatsApp handoff too (M3). A whitespace-only branch field is
+          "not set", so it falls back to the shop number like an empty one. */}
+      {(b.deliveryEnabled || b.takeawayEnabled || b.dineInEnabled) &&
+      !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || store?.whatsAppNumber) ? (
+        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Customers will not get a WhatsApp message for their orders. Add a WhatsApp
+          number here or for the shop — orders still reach your portal without it.
+        </p>
+      ) : null}
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       {canManage ? (
         <div className="flex flex-wrap gap-2">
@@ -194,7 +206,7 @@ function BasicsTab({ b, complete, canManage, run }: { b: BranchDto; store?: Stor
                     ? "The branch name is too long — at most 160 letters."
                     : null) ??
                 phoneError("branch phone number", form.phone) ??
-                phoneError("branch WhatsApp number", form.whatsAppNumber) ??
+                whatsAppError("branch WhatsApp number", form.whatsAppNumber) ??
                 emailError(form.email);
               if (problem) {
                 setLocalErr(problem);
@@ -613,7 +625,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   );
 }
 
-function ChannelsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; run: Run }) {
+function ChannelsTab({ b, store, canManage, run }: { b: BranchDto; store?: StoreDto; canManage: boolean; run: Run }) {
   const [ch, setCh] = useState({
     dineIn: b.dineInEnabled,
     takeaway: b.takeawayEnabled,
@@ -664,7 +676,22 @@ function ChannelsTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
       {channelRow("delivery", "ordering.delivery", "Delivery — you deliver to the customer")}
       {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
-      {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers order on WhatsApp")}
+      {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers send their placed order on WhatsApp")}
+      {/* Dine-in counts too (table orders get the handoff), and a
+          whitespace-only stored value is "not set" — fall through to
+          the next number instead of treating it as an override (M3). */}
+      {(ch.delivery || ch.takeaway || ch.dineIn) &&
+      !hasUsableWhatsAppNumber(
+        [b.resolvedWhatsAppNumber, b.whatsAppNumber, store?.whatsAppNumber].find(
+          (n) => n?.trim(),
+        ),
+      ) ? (
+        <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Customers will not get a WhatsApp message for their orders. Add a WhatsApp
+          number for this branch (under Basics) or for the shop — orders still reach
+          your portal without it. This does not stop you saving.
+        </p>
+      ) : null}
       {canManage ? (
         <Button
           className="mt-3"
@@ -750,6 +777,13 @@ function DeliveryTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; 
             ? `Delivery orders are accepted only within ${area.radiusKm} km of your branch pin.`
             : "No delivery area is set yet — set a distance or draw your area. The branch cannot open with delivery on until one is set."}
       </p>
+      {areaType === "polygon" || (area.radiusKm != null && area.radiusKm > 0) ? (
+        <p className="mb-3 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Because a delivery area is set, customers ordering delivery must add a
+          location pin at checkout so the shop can check they are inside your
+          delivery area. Their written address is always required too.
+        </p>
+      ) : null}
       <div className="mb-3 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Delivery area kind">
         <button
           type="button"

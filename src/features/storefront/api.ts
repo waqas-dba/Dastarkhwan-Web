@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
+import { whatsAppContactLink } from "@/lib/whatsapp";
 import type {
   PublicMenu,
   PublicOrderPlaced,
@@ -133,11 +134,10 @@ export function getTableBill(token: string): Promise<TableBill> {
   return apiRequest<TableBill>(`/qr/table/bill`, { auth: "none", body: { token } });
 }
 
-/** wa.me chat link from a stored number (digits only). Plain chat link —
- *  never prefilled with cart text. */
+/** wa.me contact link from a stored number, normalized to international
+ *  form (0300… → 92300…); null when missing/unusable so the action is
+ *  hidden instead of broken. Plain chat link for contact only — never
+ *  an ordering path, never prefilled with cart text. */
 export function whatsAppLink(number: string | null | undefined): string | null {
-  if (!number) return null;
-  const digits = number.replace(/\D/g, "");
-  if (!digits) return null;
-  return `https://wa.me/${digits}`;
+  return whatsAppContactLink(number);
 }

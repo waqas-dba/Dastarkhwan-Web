@@ -1,0 +1,149 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import BranchDetailPage from "./BranchDetailPage";
+
+const fx = vi.hoisted(() => ({
+  storeWhatsApp: null as string | null,
+  branchWhatsApp: null as string | null,
+  dineIn: true,
+  takeaway: true,
+  delivery: true,
+}));
+
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({ can: () => true }),
+}));
+
+vi.mock("@/lib/api/client", () => ({
+  apiRequest: vi.fn(async (path: string) => {
+    if (path === "/store") {
+      return {
+        id: "s1",
+        name: "Shop",
+        slug: "shop",
+        phone: "+923001234567",
+        whatsAppNumber: fx.storeWhatsApp,
+        isPublic: true,
+        status: 1,
+        taxRatePercent: 0,
+        serviceChargeRatePercent: 0,
+      };
+    }
+    if (path === "/store/branches/b1") {
+      return {
+        id: "b1",
+        name: "Main",
+        code: "main",
+        isMain: true,
+        phone: null,
+        whatsAppNumber: fx.branchWhatsApp,
+        email: null,
+        resolvedPhone: "+923001234567",
+        resolvedWhatsAppNumber: fx.branchWhatsApp?.trim() ? fx.branchWhatsApp : fx.storeWhatsApp,
+        address: { province: "AJK", district: "Mirpur", city: "Mirpur", street: "Main Road" },
+        latitude: 33.7,
+        longitude: 73.0,
+        timezone: "Asia/Karachi",
+        dineInEnabled: fx.dineIn,
+        takeawayEnabled: fx.takeaway,
+        whatsAppOrderingEnabled: true,
+        deliveryEnabled: fx.delivery,
+        status: 1,
+        deliveryFeeAmount: 150,
+        deliveryRadiusKm: 5,
+        deliveryAreaType: "radius",
+        deliveryPolygon: null,
+        cashAtCounterEnabled: true,
+        cashOnDeliveryEnabled: true,
+        manualTransferEnabled: false,
+        tableSessionLifetimeHours: 12,
+      };
+    }
+    if (path === "/store/branches/b1/hours") {
+      return {
+        timezone: "Asia/Karachi",
+        weekly: [{ day: 1, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }],
+        specialDates: [],
+      };
+    }
+    if (path.startsWith("/subscription")) {
+      return {
+        entitlements: [
+          { featureKey: "ordering.takeaway", booleanValue: true },
+          { featureKey: "ordering.delivery", booleanValue: true },
+          { featureKey: "ordering.dine_in", booleanValue: true },
+          { featureKey: "ordering.whatsapp", booleanValue: true },
+        ],
+      };
+    }
+    throw new Error(`unexpected ${path}`);
+  }),
+}));
+
+function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/app/store/branches/b1"]}>
+        <Routes>
+          <Route path="/app/store/branches/:branchId" element={<BranchDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  fx.storeWhatsApp = null;
+  fx.branchWhatsApp = null;
+  fx.dineIn = true;
+  fx.takeaway = true;
+  fx.delivery = true;
+});
+
+describe("branch WhatsApp warning (warning only, never a hard block)", () => {
+  it("warns on Basics and Ways to order when delivery/takeaway on but no resolved number; save stays enabled", async () => {
+    renderPage();
+    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+    expect(screen.getByRole("button", { name: /^Save$/i })).not.toBeDisabled();
+  });
+
+  it("no warning when the shop number resolves as fallback", async () => {
+    fx.storeWhatsApp = "0300 1234567";
+    renderPage();
+    await screen.findByText(/Customers currently reach this branch/i);
+    expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
+  });
+
+  it("warns for a dine-in-only branch with no number (table orders get the handoff too)", async () => {
+    fx.delivery = false;
+    fx.takeaway = false;
+    fx.dineIn = true;
+    renderPage();
+    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+  });
+
+  it("whitespace-only branch WhatsApp field falls back to the shop number — no warning", async () => {
+    fx.branchWhatsApp = "   ";
+    fx.storeWhatsApp = "0300 1234567";
+    renderPage();
+    await screen.findByText(/Customers currently reach this branch/i);
+    expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    await screen.findByText(/Choose how customers can order/i);
+    expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
+  });
+
+  it("delivery tab hints that a set delivery area makes the customer pin required", async () => {
+    renderPage();
+    await screen.findByText(/Customers currently reach this branch/i);
+    fireEvent.click(screen.getByRole("tab", { name: /Delivery & payment/i }));
+    await screen.findByText(/must add a location pin at checkout/i);
+  });
+});

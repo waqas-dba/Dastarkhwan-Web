@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { firstItemPriceError, isPlausiblePhone, isReservedSlug } from "./validation";
+import {
+  firstItemPriceError,
+  isPlausiblePhone,
+  isReservedSlug,
+  isValidWhatsAppNumber,
+} from "./validation";
 
 describe("isPlausiblePhone (mirrors the backend plausible-contact rule)", () => {
   it("accepts Pakistani mobile formats", () => {
@@ -16,6 +21,25 @@ describe("isPlausiblePhone (mirrors the backend plausible-contact rule)", () => 
     expect(isPlausiblePhone("0300-123456789012345")).toBe(false);
     expect(isPlausiblePhone("call me")).toBe(false);
     expect(isPlausiblePhone("0300 12345a7")).toBe(false);
+  });
+});
+
+describe("isValidWhatsAppNumber (mirrors the backend WhatsApp save rule)", () => {
+  it("accepts Pakistani-mobile spellings only", () => {
+    expect(isValidWhatsAppNumber("0300 1234567")).toBe(true);
+    expect(isValidWhatsAppNumber("923001234567")).toBe(true);
+    expect(isValidWhatsAppNumber("+92 300 1234567")).toBe(true);
+    expect(isValidWhatsAppNumber("+92-300-1234567")).toBe(true);
+  });
+
+  it("rejects landlines and foreign numbers the contact-phone rule allows", () => {
+    expect(isPlausiblePhone("042 35781234")).toBe(true); // contact phone: fine
+    expect(isValidWhatsAppNumber("042 35781234")).toBe(false);
+    expect(isValidWhatsAppNumber("+92 42 35781234")).toBe(false);
+    expect(isPlausiblePhone("+1 555 123 4567")).toBe(true); // contact phone: fine
+    expect(isValidWhatsAppNumber("+1 555 123 4567")).toBe(false);
+    expect(isValidWhatsAppNumber("")).toBe(false);
+    expect(isValidWhatsAppNumber("0300 1234567 ext 5")).toBe(false);
   });
 });
 

@@ -31,6 +31,11 @@ export function MapPicker({
   areaMode,
   polygon,
   onPolygonChange,
+  pinOnly,
+  center,
+  overlayRadiusKm,
+  overlayPolygon,
+  hint,
 }: {
   value: MapValue;
   onChange: (v: MapValue) => void;
@@ -39,9 +44,21 @@ export function MapPicker({
   areaMode?: "radius" | "polygon";
   polygon?: LatLngPair[] | null;
   onPolygonChange?: (ring: LatLngPair[] | null) => void;
+  /** Customer checkout pin: tap/drag to place ONE pin, no drawing tools.
+   *  The delivery area is shown read-only (overlay*) around `center`
+   *  (the branch); no marker is shown until the customer places a pin,
+   *  so the branch/default view is never mistaken for their location. */
+  pinOnly?: boolean;
+  center?: { latitude: number; longitude: number } | null;
+  overlayRadiusKm?: number | null;
+  overlayPolygon?: LatLngPair[] | null;
+  hint?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const stateRef = useRef<{ map: { remove: () => void } } | null>(null);
+  const stateRef = useRef<{
+    map: { remove: () => void };
+    syncValue: (v: MapValue) => void;
+  } | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const valueRef = useRef(value);
@@ -51,28 +68,49 @@ export function MapPicker({
   const onPolygonChangeRef = useRef(onPolygonChange);
   onPolygonChangeRef.current = onPolygonChange;
 
-  const radiusMode = areaMode === "radius" || (areaMode === undefined && !!showRadius);
-  const polygonMode = areaMode === "polygon";
+  const radiusMode = !pinOnly && (areaMode === "radius" || (areaMode === undefined && !!showRadius));
+  const polygonMode = !pinOnly && areaMode === "polygon";
+  const centerRef = useRef(center);
+  centerRef.current = center;
+  const overlayRef = useRef({ overlayRadiusKm, overlayPolygon });
+  overlayRef.current = { overlayRadiusKm, overlayPolygon };
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const L = (await import("leaflet")).default;
-      await import("@geoman-io/leaflet-geoman-free");
-      await import("@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css");
+      if (!pinOnly) {
+        await import("@geoman-io/leaflet-geoman-free");
+        await import("@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css");
+      }
       if (cancelled || !containerRef.current || stateRef.current) return;
 
-      const start: [number, number] =
-        valueRef.current.latitude != null && valueRef.current.longitude != null
-          ? [valueRef.current.latitude, valueRef.current.longitude]
+      const hasPin = valueRef.current.latitude != null && valueRef.current.longitude != null;
+      const start: [number, number] = hasPin
+        ? [valueRef.current.latitude as number, valueRef.current.longitude as number]
+        : centerRef.current
+          ? [centerRef.current.latitude, centerRef.current.longitude]
           : [33.7294, 73.0931]; // Islamabad — a sensible Pakistan default view
-      const map = L.map(containerRef.current).setView(start, valueRef.current.latitude != null ? 14 : 6);
+      const map = L.map(containerRef.current).setView(start, hasPin || centerRef.current ? 14 : 6);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
-      const marker = L.marker(start, { draggable: true }).addTo(map);
+      // Admin modes always show the branch pin; customer pinOnly shows a
+      // marker only once the customer has actually placed one.
+      let marker: ReturnType<typeof L.marker> | null =
+        !pinOnly || hasPin ? L.marker(start, { draggable: true }).addTo(map) : null;
+      const ensureMarker = (lat: number, lng: number) => {
+        if (!marker) {
+          marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+          marker.on("dragend", () => {
+            const ll = (marker as { getLatLng: () => { lat: number; lng: number } }).getLatLng();
+            onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
+          });
+        }
+        return marker;
+      };
       let circle: { remove: () => void } | null = null;
       const drawCircle = () => {
         circle?.remove();
@@ -88,6 +126,29 @@ export function MapPicker({
         }
       };
       drawCircle();
+
+      // Customer pinOnly: read-only delivery-area overlay around the branch.
+      if (pinOnly) {
+        const { overlayRadiusKm: oRadius, overlayPolygon: oPolygon } = overlayRef.current;
+        if (oPolygon && oPolygon.length >= 3) {
+          L.polygon(oPolygon.map(([lat, lng]) => [lat, lng] as [number, number]), {
+            color: "#145A46", fillColor: "#145A46", fillOpacity: 0.12, interactive: false,
+          }).addTo(map);
+          if (!hasPin)
+            map.fitBounds(L.latLngBounds(oPolygon.map(([lat, lng]) => [lat, lng] as [number, number])).pad(0.1));
+        } else if (oRadius != null && oRadius > 0 && centerRef.current) {
+          L.circle([centerRef.current.latitude, centerRef.current.longitude], {
+            radius: oRadius * 1000, color: "#145A46", fillColor: "#145A46",
+            fillOpacity: 0.12, interactive: false,
+          }).addTo(map);
+          if (!hasPin) map.setZoom(oRadius <= 3 ? 13 : oRadius <= 8 ? 12 : 11);
+        }
+        if (centerRef.current) {
+          L.circleMarker([centerRef.current.latitude, centerRef.current.longitude], {
+            radius: 6, color: "#145A46", fillColor: "#145A46", fillOpacity: 1, interactive: false,
+          }).addTo(map);
+        }
+      }
 
       // --- Polygon state -------------------------------------------------
       let polygonLayer: LayerLike | null = null;
@@ -127,40 +188,43 @@ export function MapPicker({
         drawing = false;
       });
 
-      marker.on("dragend", () => {
+      marker?.on("dragend", () => {
         const ll = (marker as { getLatLng: () => { lat: number; lng: number } }).getLatLng();
         onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
       });
       map.on("click", (e: { latlng: { lat: number; lng: number } }) => {
         if (drawing) return;
-        (marker as { setLatLng: (v: [number, number]) => void }).setLatLng([e.latlng.lat, e.latlng.lng]);
+        const m = ensureMarker(e.latlng.lat, e.latlng.lng);
+        (m as { setLatLng: (v: [number, number]) => void }).setLatLng([e.latlng.lat, e.latlng.lng]);
         onChangeRef.current({ ...valueRef.current, latitude: e.latlng.lat, longitude: e.latlng.lng });
       });
 
-      const pm = (
-        map as unknown as {
-          pm: {
-            addControls: (o: object) => void;
-            disableDraw: () => void;
-          };
-        }
-      ).pm;
+      const pm = pinOnly
+        ? null
+        : (
+            map as unknown as {
+              pm: {
+                addControls: (o: object) => void;
+                disableDraw: () => void;
+              };
+            }
+          ).pm;
 
       if (radiusMode) {
-        pm.addControls({ position: "topleft", drawCircle: true, drawMarker: false, drawPolygon: false, drawPolyline: false, drawRectangle: false, drawCircleMarker: false, editMode: false, dragMode: false, cutPolygon: false, removalMode: false, rotateMode: false });
+        pm?.addControls({ position: "topleft", drawCircle: true, drawMarker: false, drawPolygon: false, drawPolyline: false, drawRectangle: false, drawCircleMarker: false, editMode: false, dragMode: false, cutPolygon: false, removalMode: false, rotateMode: false });
         mapEvents.on(
           "pm:create",
           (e: { layer: { getLatLng: () => { lat: number; lng: number }; getRadius: () => number } }) => {
             const c = e.layer.getLatLng();
             const radiusKm = Math.round((e.layer.getRadius() / 1000) * 10) / 10;
-            (marker as { setLatLng: (v: [number, number]) => void }).setLatLng([c.lat, c.lng]);
+            (ensureMarker(c.lat, c.lng) as { setLatLng: (v: [number, number]) => void }).setLatLng([c.lat, c.lng]);
             onChangeRef.current({ latitude: c.lat, longitude: c.lng, radiusKm });
           },
         );
       }
 
       if (polygonMode) {
-        pm.addControls({ position: "topleft", drawCircle: false, drawMarker: false, drawPolygon: true, drawPolyline: false, drawRectangle: false, drawCircleMarker: false, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
+        pm?.addControls({ position: "topleft", drawCircle: false, drawMarker: false, drawPolygon: true, drawPolyline: false, drawRectangle: false, drawCircleMarker: false, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
         mapEvents.on("pm:create", (e: { shape?: string; layer: LayerLike }) => {
           if (e.shape !== "Polygon") return;
           polygonLayer?.remove();
@@ -168,7 +232,7 @@ export function MapPicker({
           attachPolygonHandlers(polygonLayer);
           const ring = extractRing(polygonLayer);
           if (ring) onPolygonChangeRef.current?.(ring);
-          pm.disableDraw();
+          pm?.disableDraw();
         });
         mapEvents.on("pm:remove", (e: { layer: LayerLike }) => {
           if (polygonLayer && e.layer === polygonLayer) {
@@ -178,25 +242,61 @@ export function MapPicker({
         });
       }
 
-      stateRef.current = { map: map as unknown as { remove: () => void } };
+      stateRef.current = {
+        map: map as unknown as { remove: () => void },
+        // L4: keep the marker honest when the value changes from outside
+        // (e.g. checkout "Clear location pin" while the map is open).
+        // Cleared value in pinOnly mode removes the marker — no pin is
+        // shown until the customer places one again. Admin modes keep
+        // their draggable branch marker; a set value moves it.
+        syncValue: (v: MapValue) => {
+          if (v.latitude != null && v.longitude != null) {
+            const m = ensureMarker(v.latitude, v.longitude);
+            (m as { setLatLng: (p: [number, number]) => void }).setLatLng([
+              v.latitude,
+              v.longitude,
+            ]);
+          } else if (pinOnly && marker) {
+            marker.remove();
+            marker = null;
+          }
+          drawCircle();
+        },
+      };
     })();
     return () => {
       cancelled = true;
       stateRef.current?.map.remove();
       stateRef.current = null;
     };
-  }, [radiusMode, polygonMode]);
+  }, [radiusMode, polygonMode, pinOnly]);
+
+  // External value changes (clear pin, geolocation, radius edit) sync
+  // into the already-open map instead of waiting for a remount.
+  useEffect(() => {
+    stateRef.current?.syncValue(value);
+  }, [value]);
 
   return (
     <div>
       <div ref={containerRef} className="dk-map" role="application" aria-label="Map. Tap to place the pin." />
       <p className="mt-1 text-sm text-muted">
-        Tap the map or drag the pin to set the place.
+        {hint ?? "Tap the map or drag the pin to set the place."}
         {radiusMode ? " Use the circle tool to draw how far you deliver." : ""}
         {polygonMode
           ? " Use the shape tool to draw around the area you deliver to — tap points around the area, then tap the first point again to finish."
           : ""}
       </p>
+      {pinOnly && center ? (
+        <p className="mt-1 text-sm text-muted">
+          <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-[#145A46] align-middle" />
+          The green dot is the shop.
+          {overlayRadiusKm != null || (overlayPolygon && overlayPolygon.length >= 3)
+            ? " The shaded part is where the shop delivers."
+            : ""}{" "}
+          Your pin shows where the food should come.
+        </p>
+      ) : null}
     </div>
   );
 }

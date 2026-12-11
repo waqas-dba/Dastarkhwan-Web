@@ -23,6 +23,7 @@ import { useHasTenantScope } from "@/lib/auth/useSession";
 import {
   firstItemPriceError,
   isPlausiblePhone,
+  isValidWhatsAppNumber,
   isReservedSlug,
   PHONE_INVALID_MESSAGE,
   PHONE_REQUIRED_MESSAGE,
@@ -698,7 +699,7 @@ export default function OnboardingPage() {
                 const errs: Record<string, string> = {};
                 if (!phone.trim()) errs.obPhone = PHONE_REQUIRED_MESSAGE;
                 else if (!isPlausiblePhone(phone)) errs.obPhone = PHONE_INVALID_MESSAGE;
-                if (whatsApp.trim() && !isPlausiblePhone(whatsApp)) errs.obWa = WHATSAPP_INVALID_MESSAGE;
+                if (whatsApp.trim() && !isValidWhatsAppNumber(whatsApp)) errs.obWa = WHATSAPP_INVALID_MESSAGE;
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
                 void next(async () => {
@@ -709,7 +710,13 @@ export default function OnboardingPage() {
                     descriptionShort: s.descriptionShort ?? null,
                     descriptionFull: s.descriptionFull ?? null,
                     phone: phone.trim(),
-                    whatsAppNumber: whatsApp.trim() || phone.trim(),
+                    // Blank WhatsApp = "same as phone" only when the phone
+                    // can receive WhatsApp (Pakistani mobile); a landline
+                    // contact phone is never copied into the WhatsApp
+                    // field — the backend save rule would refuse it (L2).
+                    whatsAppNumber:
+                      whatsApp.trim() ||
+                      (isValidWhatsAppNumber(phone) ? phone.trim() : null),
                     email: s.email ?? null,
                     websiteUrl: s.websiteUrl ?? null,
                     defaultCurrency: s.defaultCurrency ?? "PKR",

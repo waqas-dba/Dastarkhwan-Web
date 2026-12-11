@@ -7,7 +7,11 @@
  * (CoreKit.Store StoreService.IsPlausibleContactNumber): only digits and
  * the separators + space - ( ) are allowed, 7–15 digits, at most 32
  * characters — so anything the wizard accepts, the server accepts too.
+ * That rule is for the plain contact phone (landlines allowed). The
+ * WhatsApp field has its own stricter rule below.
  */
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
+
 export function isPlausiblePhone(value: string): boolean {
   const clean = value.trim();
   if (!clean || clean.length > 32) return false;
@@ -51,6 +55,16 @@ export function firstItemPriceError(value: string): string | null {
   return null;
 }
 
+/** WhatsApp number (review L2): mirrors the backend WhatsApp save rule —
+ *  a Pakistani mobile only (0300 1234567 / 923001234567 /
+ *  +92 300 1234567, separators allowed). Landlines and foreign numbers
+ *  can never receive the order message. NOT for the plain contact
+ *  phone, where isPlausiblePhone above stays the rule. */
+export function isValidWhatsAppNumber(value: string): boolean {
+  return hasUsableWhatsAppNumber(value);
+}
+
 export const PHONE_REQUIRED_MESSAGE = "Please write a phone number customers can call.";
 export const PHONE_INVALID_MESSAGE = "That number does not look right — use digits like 0300 1234567.";
-export const WHATSAPP_INVALID_MESSAGE = "That WhatsApp number does not look right — use digits like 0300 1234567.";
+export const WHATSAPP_INVALID_MESSAGE =
+  "WhatsApp needs a Pakistani mobile number, like 0300 1234567 or +92 300 1234567. A landline or a number from another country cannot receive WhatsApp messages.";

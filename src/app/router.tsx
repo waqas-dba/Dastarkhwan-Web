@@ -121,6 +121,9 @@ export const router = createBrowserRouter([
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
       { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
       { path: "/t/:token", element: wrap(<TablePage />) },
+      // Token-stripped table URL (TablePage keeps the token in
+      // sessionStorage after validate; reload lands here).
+      { path: "/t", element: wrap(<TablePage />) },
     ],
   },
   {

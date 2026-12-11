@@ -9,6 +9,7 @@ import {
   slugError,
   slugifyBranchCode,
   websiteError,
+  whatsAppError,
 } from "./validate";
 
 describe("branding urls (D-146B)", () => {
@@ -93,6 +94,21 @@ describe("phone/website", () => {
     expect(websiteError("https://www.myrestaurant.pk")).toBeNull();
     expect(websiteError("http://www.myrestaurant.pk")).not.toBeNull();
     expect(websiteError("www.myrestaurant.pk")).not.toBeNull();
+  });
+
+  it("contact phone still allows landlines; WhatsApp accepts PK mobiles only", () => {
+    // Plain contact field: landline and foreign numbers stay allowed.
+    expect(phoneError("phone number", "042 35781234")).toBeNull();
+    expect(phoneError("phone number", "+1 555 123 4567")).toBeNull();
+    // WhatsApp field mirrors the backend save rule.
+    expect(whatsAppError("WhatsApp number", "")).toBeNull();
+    expect(whatsAppError("WhatsApp number", "0300 1234567")).toBeNull();
+    expect(whatsAppError("WhatsApp number", "923001234567")).toBeNull();
+    expect(whatsAppError("WhatsApp number", "+92-300-1234567")).toBeNull();
+    expect(whatsAppError("WhatsApp number", "042 35781234")).toMatch(/Pakistani mobile/);
+    expect(whatsAppError("WhatsApp number", "+92 42 35781234")).toMatch(/Pakistani mobile/);
+    expect(whatsAppError("WhatsApp number", "+1 555 123 4567")).toMatch(/Pakistani mobile/);
+    expect(whatsAppError("WhatsApp number", "0300 1234567 ext 5")).toMatch(/Pakistani mobile/);
   });
 });
 

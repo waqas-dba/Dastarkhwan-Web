@@ -4,6 +4,7 @@
  * message before a round-trip instead of a server 400 as first feedback.
  * The server stays the authority — these only fail earlier and clearer.
  */
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 
 /** The branding value to SAVE (D-146B): uploaded pictures keep their
  *  relative "/media/files/…" url exactly as the upload returned it — the
@@ -49,14 +50,31 @@ export function amountError(label: string, raw: string): string | null {
   return null;
 }
 
-/** Phone/WhatsApp plausibility, mirroring IsPlausibleContactNumber exactly:
- *  at most 32 characters, only digits/+ /space/-/()/ , 7–15 digits. */
+/** Plain contact-phone plausibility, mirroring IsPlausibleContactNumber
+ *  exactly: at most 32 characters, only digits/+ /space/-/()/ , 7–15
+ *  digits. Landlines are fine HERE — this is the number customers call.
+ *  WhatsApp fields use whatsAppError below, never this. */
 export function phoneError(label: string, raw: string): string | null {
   const v = raw.trim();
   if (!v) return null;
   const digits = v.replace(/\D/g, "");
   if (v.length > 32 || digits.length < 7 || digits.length > 15 || !/^\+?[\d\s()-]+$/.test(v))
     return `The ${label} does not look right. Write it with the country code, like +92 300 1234567.`;
+  return null;
+}
+
+/** WhatsApp number, mirroring the backend WhatsApp save rule (review L2):
+ *  a Pakistani mobile only — 0300 1234567, 923001234567 or
+ *  +92 300 1234567, separators allowed. A landline or a number from
+ *  another country can never receive the order message, so it is refused
+ *  here in plain words instead of failing the save (or worse, saving and
+ *  silently never working). Empty is fine: no WhatsApp number is a
+ *  warning elsewhere, never a hard block. */
+export function whatsAppError(label: string, raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  if (!hasUsableWhatsAppNumber(v))
+    return `The ${label} must be a Pakistani mobile number, like 0300 1234567 or +92 300 1234567. WhatsApp cannot use a landline or a number from another country.`;
   return null;
 }
 
