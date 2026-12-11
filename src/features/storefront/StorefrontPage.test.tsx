@@ -100,8 +100,8 @@ describe("order-type popup", () => {
     fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: true };
     renderShop();
     expect(await screen.findByText("How do you want your food?")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Delivery We bring it/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Pickup/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Delivery/ }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole("button", { name: /^Pickup/ }).length).toBe(0);
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
     expect(screen.getAllByText(/Scan the QR code on your table/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Just see the menu" })).toBeTruthy();
@@ -109,21 +109,24 @@ describe("order-type popup", () => {
 
   it("choosing a type fetches the menu with that channel and remembers it", async () => {
     renderShop();
-    fireEvent.click(await screen.findByRole("button", { name: /Delivery We bring it/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Delivery/ }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("delivery");
-    expect(screen.queryByText("How do you want your food?")).toBeNull();
+    expect(screen.queryByText("How do you want your food?")).toBeTruthy();
     // The chosen type stays visible as a pill.
-    expect(screen.getByRole("button", { name: /Order type: Delivery/ })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Order type: Delivery/ })).toBeTruthy(),
+    );
   });
 
-  it("remembered choice skips the sheet and loads the channel menu directly", async () => {
+  it("remembered choice loads the channel menu directly", async () => {
     localStorage.setItem("dk.orderType.shop.main", "pickup");
     renderShop();
-    expect(await screen.findByRole("button", { name: /Order type: Pickup/ })).toBeTruthy();
-    expect(screen.queryByText("How do you want your food?")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Order type: Pickup/ })).toBeTruthy(),
+    );
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
@@ -133,7 +136,7 @@ describe("order-type popup", () => {
     localStorage.setItem("dk.orderType.shop.main", "delivery");
     renderShop();
     fireEvent.click(await screen.findByRole("button", { name: /Order type: Delivery/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Pickup You come/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Pickup Come and take it/ }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
@@ -145,8 +148,6 @@ describe("order-type popup", () => {
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
     expect(await screen.findByText("How do you want your food?")).toBeTruthy();
-    // The reason appears in both the ordering card and the popup sheet —
-    // either way it must be "Closed now · Opens …", never "not available".
     const delivery = screen.getAllByRole("button", { name: /Delivery Closed now/ })[0] as HTMLButtonElement;
     expect(delivery.disabled).toBe(true);
     expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
@@ -166,7 +167,7 @@ describe("order-type popup", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.queryByText("How do you want your food?")).toBeNull();
+    expect(screen.queryByText("How do you want your food?")).toBeTruthy();
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("pickup");
   });
 

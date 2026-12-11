@@ -25,13 +25,14 @@ describe("named colour → design token mapping", () => {
   });
 
   it("every named colour maps to a distinct primary", () => {
-    const primaries = (["green", "teal", "maroon", "charcoal", "saffron-dark"] as const).map(
+    const primaries = (["green", "teal", "maroon", "charcoal", "saffron-dark", "saffron"] as const).map(
       (name) => themeTokens(cfg({ primaryColor: name })).primary,
     );
-    expect(new Set(primaries).size).toBe(5);
+    expect(new Set(primaries).size).toBe(6);
     expect(themeTokens(cfg({ primaryColor: "maroon" })).primary).toBe("#7F1D2D");
     expect(themeTokens(cfg({ primaryColor: "charcoal" })).primary).toBe("#374151");
     expect(themeTokens(cfg({ primaryColor: "teal" })).primary).toBe("#0F766E");
+    expect(themeTokens(cfg({ primaryColor: "saffron" })).primary).toBe("#B45309");
   });
 
   it("accent colour is independent of the primary colour", () => {
@@ -105,7 +106,7 @@ describe("sanitizeConfig (defensive parse of server values)", () => {
       sectionOrder: ["hours", "menu", "menu", "bogus"],
     });
     expect(out.template).toBe("classic");
-    expect(out.primaryColor).toBe("green");
+    expect(out.primaryColor).toBe("saffron");
     expect(out.accentColor).toBe("teal");
     expect(out.showCover).toBe(true);
     expect(out.showHours).toBe(false);

@@ -10,7 +10,7 @@
  */
 
 export type StorefrontTemplate = "classic" | "modern";
-export type ThemeColorName = "green" | "teal" | "maroon" | "charcoal" | "saffron-dark";
+export type ThemeColorName = "green" | "teal" | "maroon" | "charcoal" | "saffron-dark" | "saffron";
 export type StorefrontSectionKey = "menu" | "about" | "hours" | "branches" | "contact";
 
 export interface StorefrontConfig {
@@ -41,6 +41,7 @@ export const THEME_COLOR_LABELS: Record<ThemeColorName, string> = {
   maroon: "Dark red",
   charcoal: "Dark grey",
   "saffron-dark": "Dark yellow",
+  saffron: "Saffron",
 };
 
 export const ALL_SECTIONS: StorefrontSectionKey[] = [
@@ -63,8 +64,8 @@ export const SECTION_LABELS: Record<StorefrontSectionKey, string> = {
  *  (#145A46 family) + saffron accent (#D99A2B), everything shown. */
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   template: "classic",
-  primaryColor: "green",
-  accentColor: "saffron-dark",
+  primaryColor: "saffron",
+  accentColor: "saffron",
   showCover: true,
   showHours: true,
   showAbout: true,
@@ -87,6 +88,7 @@ const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; so
   maroon: { primary: "#7F1D2D", deep: "#5F1622", soft: "#F9E8EA" },
   charcoal: { primary: "#374151", deep: "#1F2937", soft: "#ECEEF1" },
   "saffron-dark": { primary: "#8A5A00", deep: "#6E4700", soft: "#FBF2DC" },
+  saffron: { primary: "#B45309", deep: "#92400E", soft: "#FEF3C7" },
 };
 
 /** Accent = the highlight colour (buttons/badges). Saffron keeps dark text
@@ -97,6 +99,7 @@ const ACCENT_TOKENS: Record<ThemeColorName, { accent: string; accentForeground: 
   maroon: { accent: "#7F1D2D", accentForeground: "#FFFFFF" },
   charcoal: { accent: "#374151", accentForeground: "#FFFFFF" },
   "saffron-dark": { accent: "#D99A2B", accentForeground: "#1F2933" },
+  saffron: { accent: "#B45309", accentForeground: "#FFFFFF" },
 };
 
 /** Named colour → design-token values. This is THE mapping the whole

@@ -680,7 +680,7 @@ export function OrderTypeSheet({
   shopName,
   options,
   current,
-  deliveryFee,
+  deliveryFee: _deliveryFee,
   dineInHint,
   whatsAppHref,
   onChoose,
