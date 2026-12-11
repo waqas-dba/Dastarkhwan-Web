@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Bike,
   Check,
@@ -12,6 +12,7 @@ import {
   Trash2,
   ArrowRight,
   UtensilsCrossed,
+  PhoneCall,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -631,6 +632,49 @@ const CHOICE_META: Record<OrderChoice, { title: string; line: string }> = {
   pickup: { title: "Pickup", line: "You come and take it" },
 };
 
+/** Big icon-only tap target for one order type (≥56px — usable with one
+ *  thumb, readable by someone who cannot read). The full label lives in
+ *  the caption row below both tiles. */
+function ChoiceTile({
+  choice,
+  selected,
+  disabled,
+  onClick,
+}: {
+  choice: OrderChoice;
+  selected: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const Icon = choice === "delivery" ? Bike : ShoppingBag;
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(
+        "flex min-h-[92px] flex-col items-center justify-center gap-1.5 rounded-[20px] border-2 transition active:scale-[0.98]",
+        selected
+          ? "border-brand bg-brand text-white shadow-bar"
+          : "border-strong bg-surface text-ink hover:border-brand",
+        disabled && "cursor-not-allowed opacity-50",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "flex h-14 w-14 items-center justify-center rounded-full",
+          selected ? "bg-white/20" : "bg-brand-soft text-brand-deep",
+        )}
+      >
+        <Icon className="h-7 w-7" />
+      </span>
+      <span className="text-lg font-extrabold leading-none">{CHOICE_META[choice].title}</span>
+    </button>
+  );
+}
+
 export function OrderTypeSheet({
   open,
   shopName,
@@ -655,77 +699,117 @@ export function OrderTypeSheet({
   onJustBrowse: () => void;
   onClose: () => void;
 }) {
+  /* One-tap flow: the first tap picks the type (big picture buttons), a
+   * separate big green button confirms. When exactly one type is offered
+   * there is nothing to compare — tapping it IS the decision, so choose
+   * immediately instead of making people hunt for a confirm button. */
+  const [draft, setDraft] = useState<OrderChoice | null>(current);
+  const single = options.filter((o) => o.available).length === 1 ? options.find((o) => o.available) : undefined;
+  useEffect(() => {
+    if (!open) return;
+    // Fresh visit (nothing remembered): highlight the recommended default
+    // — delivery when offered — so the confirm button works in one tap.
+    setDraft(
+      current ??
+        options.find((o) => o.choice === "delivery" && o.available)?.choice ??
+        options.find((o) => o.available)?.choice ??
+        null,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const unavailableReason =
+    options.length > 0 && options.every((o) => !o.available) ? (options[0]?.reason ?? null) : null;
+
   return (
     <Dialog open={open} onClose={onClose} title={shopName}>
-      <div className="space-y-3">
+      <div className="space-y-3 pb-1">
         <p className="text-2xl font-extrabold tracking-tight text-ink">How do you want your food?</p>
+
         {options.length === 0 ? (
-          <p className="text-base text-muted">
-            This shop does not take online orders for delivery or pickup. Please call the shop or
-            message on WhatsApp.
-          </p>
+          <>
+            {/* Nothing to pick — go straight to the ways that DO work. */}
+            <p className="text-base text-muted">
+              This shop does not take online orders for delivery or pickup. Please call the shop or
+              message on WhatsApp.
+            </p>
+            {whatsAppHref ? (
+              <a href={whatsAppHref} target="_blank" rel="noreferrer" className="block">
+                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
+                  <MessageCircle className="h-6 w-6" aria-hidden /> Order on WhatsApp
+                </Button>
+              </a>
+            ) : null}
+            <Button variant="outline" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={onJustBrowse}>
+              Just see the menu
+            </Button>
+          </>
         ) : (
-          options.map((opt) => {
-            const meta = CHOICE_META[opt.choice];
-            const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
-            const selected = current === opt.choice;
-            return (
-              <button
-                key={opt.choice}
-                type="button"
-                disabled={!opt.available}
-                onClick={() => onChoose(opt.choice)}
-                aria-pressed={selected}
-                className={cn(
-                  "flex w-full items-center gap-4 rounded-[20px] border-2 p-4 text-start shadow-card transition hover:shadow-pop active:scale-[0.99]",
-                  selected ? "border-brand bg-brand-soft" : "border-strong bg-surface",
-                  !opt.available && "cursor-not-allowed opacity-50",
-                )}
+          <>
+            {unavailableReason ? (
+              <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
+                {unavailableReason} — you can look at the menu now and order when we open.
+              </p>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Order type">
+              {(["delivery", "pickup"] as const).map((c) => {
+                const opt = options.find((o) => o.choice === c);
+                if (!opt) return null;
+                return (
+                  <ChoiceTile
+                    key={c}
+                    choice={c}
+                    selected={draft === c}
+                    disabled={!opt.available}
+                    onClick={() => (single ? onChoose(single.choice) : setDraft(c))}
+                  />
+                );
+              })}
+            </div>
+            {/* Plain-language caption for the highlighted tile — icons stay
+                the primary cue for non-readers. */}
+            <p aria-live="polite" className="min-h-6 text-center text-base font-semibold text-ink">
+              {draft
+                ? CHOICE_META[draft].line
+                : unavailableReason
+                  ? "Tap “Just see the menu” to look around"
+                  : "Tap the picture"}
+            </p>
+            {draft && !single && options.some((o) => o.available) ? (
+              <Button
+                size="lg"
+                className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
+                disabled={draft !== null && !options.some((o) => o.choice === draft && o.available)}
+                onClick={() => onChoose(draft)}
               >
-                <span className="sf-tile-pattern flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-brand text-white shadow-card">
-                  <Icon className="h-7 w-7" aria-hidden />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 text-lg font-bold text-ink">
-                    {meta.title}
-                    {selected ? <Check className="h-5 w-5 text-brand" aria-hidden /> : null}
-                  </span>
-                  <span className="block text-sm text-muted">
-                    {opt.available ? meta.line : opt.reason}
-                  </span>
-                  {opt.available && opt.choice === "delivery" && deliveryFee != null ? (
-                    <span className="block text-sm font-semibold text-brand-deep">
-                      {deliveryFee === 0 ? "Free delivery" : `Delivery fee ${pkr(deliveryFee)}`}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })
+                Continue <ArrowRight className="h-5 w-5" aria-hidden />
+              </Button>
+            ) : null}
+            {dineInHint ? (
+              <p className="flex items-center gap-2 rounded-lg bg-warm px-3 py-2 text-sm text-ink">
+                <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+                Eating here? Scan the QR code on your table to order.
+              </p>
+            ) : null}
+            {whatsAppHref ? (
+              <a
+                href={whatsAppHref}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-touch items-center justify-center gap-2 rounded-lg border border-strong bg-surface px-4 text-base font-semibold text-ink"
+              >
+                <MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp instead
+              </a>
+            ) : null}
+            <button
+              type="button"
+              onClick={onJustBrowse}
+              className="min-h-touch w-full text-center text-base font-semibold text-brand-deep underline"
+            >
+              Just see the menu
+            </button>
+          </>
         )}
-        {dineInHint ? (
-          <p className="flex items-center gap-2 rounded-lg bg-warm px-3 py-2 text-sm text-ink">
-            <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
-            Eating here? Scan the QR code on your table to order.
-          </p>
-        ) : null}
-        {whatsAppHref ? (
-          <a
-            href={whatsAppHref}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-h-touch items-center justify-center gap-2 rounded-lg border border-strong bg-surface px-4 text-base font-semibold text-ink"
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden /> Order on WhatsApp instead
-          </a>
-        ) : null}
-        <button
-          type="button"
-          onClick={onJustBrowse}
-          className="min-h-touch w-full text-center text-base font-semibold text-brand-deep underline"
-        >
-          Just see the menu
-        </button>
       </div>
     </Dialog>
   );
@@ -758,5 +842,149 @@ export function OrderTypePill({
       {choice ? choiceLabel(choice) : "Delivery or pickup?"}
       <ChevronDown className="h-4 w-4" aria-hidden />
     </button>
+  );
+}
+
+/* ---- Phone-confirm sheet -------------------------------------------------
+ * For customers who cannot use the app: one big button that calls the shop
+ * right now. Opened from the sticky cart bar; no typing involved. */
+
+export function CallToOrderSheet({
+  open,
+  onClose,
+  phone,
+  shopName,
+}: {
+  open: boolean;
+  onClose: () => void;
+  phone: string | null;
+  shopName: string;
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} title={`Call ${shopName}`}>
+      <div className="space-y-3 pb-1">
+        <p className="text-xl font-extrabold text-ink">Prefer to order by phone?</p>
+        <p className="text-base text-muted">
+          Tap the green button and your phone will dial the shop. Say what you want to eat — they
+          will note your order.
+        </p>
+        {phone ? (
+          <a href={`tel:${phone}`} className="block">
+            <Button
+              size="lg"
+              className="min-h-[64px] w-full rounded-full text-xl font-extrabold shadow-bar"
+              onClick={onClose}
+            >
+              <PhoneCall className="h-7 w-7" aria-hidden /> Call {phone}
+            </Button>
+          </a>
+        ) : (
+          <p className="rounded-lg bg-warm px-3 py-2 text-base text-ink">
+            This shop has no phone number yet. Please order from the menu.
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-touch w-full text-center text-base font-semibold text-muted underline"
+        >
+          Go back to my order
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/* ---- Checkout stepper ----------------------------------------------------
+ * Three big numbered steps (address → payment → confirm) so the form reads
+ * as a short path, not a wall of fields. Back/next are always one thumb away. */
+
+export function Stepper({ current }: { current: number }) {
+  const steps = ["Address", "Payment", "Confirm"];
+  return (
+    <ol className="mb-4 flex items-center gap-2" aria-label="Order progress">
+      {steps.map((label, i) => {
+        const state = i < current ? "done" : i === current ? "now" : "todo";
+        return (
+          <li key={label} className="flex flex-1 items-center gap-2">
+            <span
+              aria-current={state === "now" ? "step" : undefined}
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-extrabold",
+                state === "done" && "bg-brand text-white",
+                state === "now" && "bg-accent text-accent-foreground ring-2 ring-brand",
+                state === "todo" && "border-2 border-strong bg-surface text-muted",
+              )}
+            >
+              {state === "done" ? <Check className="h-5 w-5" aria-hidden /> : i + 1}
+            </span>
+            <span
+              className={cn(
+                "hidden text-sm font-bold sm:block",
+                state === "todo" ? "text-muted" : "text-ink",
+              )}
+            >
+              {label}
+            </span>
+            {i < steps.length - 1 ? <span aria-hidden className="h-0.5 flex-1 rounded bg-line" /> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A large radio card: whole row is tappable, thick border when picked. */
+export function BigRadioCard({
+  checked,
+  onSelect,
+  icon,
+  title,
+  hint,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  icon: ReactNode;
+  title: string;
+  hint?: string;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition active:scale-[0.99]",
+        checked ? "border-brand bg-brand-soft shadow-card" : "border-strong bg-surface",
+      )}
+    >
+      <input
+        type="radio"
+        className="sr-only"
+        checked={checked}
+        onChange={onSelect}
+      />
+      {icon ? (
+        <span
+          aria-hidden
+          className={cn(
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
+            checked ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
+          )}
+        >
+          {icon}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[17px] font-extrabold leading-tight text-ink">{title}</span>
+        {hint ? <span className="mt-0.5 block text-sm font-medium text-muted">{hint}</span> : null}
+      </span>
+      <span
+        aria-hidden
+        className={cn(
+          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2",
+          checked ? "border-brand bg-brand text-white" : "border-strong",
+        )}
+      >
+        {checked ? <Check className="h-4 w-4" /> : null}
+      </span>
+    </label>
   );
 }
