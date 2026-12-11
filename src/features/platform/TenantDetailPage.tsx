@@ -533,6 +533,9 @@ export default function TenantDetailPage() {
                 return (
                   <div key={f.key} className="rounded-lg border border-line p-3">
                     <Switch checked={row.on} onChange={(v) => set({ on: v })} label={`${f.name} (${f.key})`} />
+                    {f.mandatory ? (
+                      <Badge tone="brand" className="text-[10px]">Required in every plan</Badge>
+                    ) : null}
                     {row.on ? (
                       <div className="mt-2">
                         {isBoolean ? (

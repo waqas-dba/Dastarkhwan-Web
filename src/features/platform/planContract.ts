@@ -258,6 +258,12 @@ export function validatePlanChoices(form: PlanForm, features: FeatureDto[]): Pla
     }
     const n = Number(v);
     if (!Number.isFinite(n) || n < 0) choiceErrors[f.key] = "Limit must be 0 or more, or left empty.";
+    else if (isMandatory && n === 0)
+      // The backend counts 0 as satisfying a mandatory numeric feature,
+      // but a required limit of 0 means shops get none of it — meaningless
+      // as "required", so the designer blocks it (backend gap, reported).
+      choiceErrors[f.key] =
+        "Required feature — a limit of 0 gives shops none of this, so it does not count as included. Enter 1 or more, or mark it unlimited.";
   }
   return Object.keys(choiceErrors).length ? { choices: choiceErrors } : {};
 }
@@ -267,19 +273,34 @@ export function mandatoryFeatures(features: FeatureDto[]): FeatureDto[] {
   return features.filter((f) => f.active && f.mandatory === true);
 }
 
+/** Mandatory features that are switched off in the catalogue. They cannot
+ *  be included in a plan until reactivated, so the designer must say so
+ *  instead of silently dropping the requirement. */
+export function deactivatedMandatoryFeatures(features: FeatureDto[]): FeatureDto[] {
+  return features.filter((f) => !f.active && f.mandatory === true);
+}
+
+/** Is this choice a real inclusion of the feature? For a mandatory
+ *  numeric feature a limit of 0 does not count (see validatePlanChoices). */
+export function choiceIncludes(
+  feature: FeatureDto,
+  choice: EntitlementChoice | undefined,
+): boolean {
+  if (!choice) return false;
+  if (featureTypeName(feature.type) !== "Numeric") return choice.included === true;
+  if (choice.unlimited) return true;
+  const v = choice.limit.trim();
+  if (!v) return false;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) return false;
+  return !(feature.mandatory === true && n === 0);
+}
+
 /** Feature keys that are mandatory and still missing from the plan's choices. */
 export function missingMandatoryKeys(form: PlanForm, features: FeatureDto[]): string[] {
-  const missing: string[] = [];
-  for (const f of mandatoryFeatures(features)) {
-    const choice = form.choices[f.key];
-    const hasChoice =
-      !!choice &&
-      (featureTypeName(f.type) === "Numeric"
-        ? (choice.unlimited || choice.limit.trim().length > 0)
-        : choice.included === true);
-    if (!hasChoice) missing.push(f.key);
-  }
-  return missing;
+  return mandatoryFeatures(features)
+    .filter((f) => !choiceIncludes(f, form.choices[f.key]))
+    .map((f) => f.key);
 }
 
 export function hasErrors(errors: PlanFormErrors): boolean {
@@ -379,14 +400,19 @@ export const FEATURE_KEY_PATTERN = /^[a-z0-9]+([._-][a-z0-9]+)*$/;
 
 export function validateFeatureForm(
   form: FeatureForm,
-  opts: { keyRequired?: boolean } = {},
+  opts: { keyRequired?: boolean; existingKeys?: Iterable<string> } = {},
 ): Partial<Record<keyof FeatureForm, string>> {
   const errors: Partial<Record<keyof FeatureForm, string>> = {};
   if (opts.keyRequired !== false) {
-    if (!form.key.trim()) errors.key = "Feature key is needed, for example ordering.delivery.";
+    if (!form.key.trim()) errors.key = "Pick a feature from the list above, or type a custom key.";
     else if (form.key.trim().length > 100) errors.key = "Feature key is too long (100 characters at most).";
     else if (!FEATURE_KEY_PATTERN.test(form.key.trim().toLowerCase()))
-      errors.key = "Use letters, numbers, dots or underscores, for example ordering.delivery.";
+      errors.key = "Use small letters, numbers, dots or underscores, for example ordering.delivery. No spaces.";
+    else if (
+      opts.existingKeys &&
+      [...opts.existingKeys].some((k) => k.toLowerCase() === form.key.trim().toLowerCase())
+    )
+      errors.key = "A feature with this key already exists. Pick it from the list instead of creating it again.";
   }
   if (!form.name.trim()) errors.name = "Name is needed. This is what people read.";
   else if (form.name.trim().length > 160) errors.name = "Name is too long (160 characters at most).";

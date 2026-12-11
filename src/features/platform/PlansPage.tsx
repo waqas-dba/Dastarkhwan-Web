@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Rocket,
+  Search,
   Settings2,
   Star,
 } from "lucide-react";
@@ -33,11 +35,15 @@ import {
   updatePlanDraft,
 } from "./api";
 import {
+  choiceIncludes,
   createPlanBody,
+  deactivatedMandatoryFeatures,
   emptyPlanForm,
   featureTypeName,
   formFromPlan,
   hasErrors,
+  mandatoryFeatures,
+  missingMandatoryKeys,
   planStatusName,
   planVisibilityName,
   suggestCode,
@@ -51,33 +57,10 @@ import {
   type PlanForm,
   type PlanFormErrors,
 } from "./planContract";
+import { FeatureFormDialog } from "./FeatureFormDialog";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 const STEPS = ["Plan basics", "Price & trial", "Features & limits", "Check & save"] as const;
-
-/**
- * Remote mandatory-feature helpers, carried locally: planContract.ts in
- * this tree does not export them yet. Semantics match the remote
- * planContract versions exactly — a Boolean mandatory feature must be
- * switched on, a Numeric one must carry a limit or unlimited.
- */
-function mandatoryFeatures(features: FeatureDto[]): FeatureDto[] {
-  return features.filter((f) => f.active && f.mandatory === true);
-}
-
-function missingMandatoryKeys(form: PlanForm, features: FeatureDto[]): string[] {
-  const missing: string[] = [];
-  for (const f of mandatoryFeatures(features)) {
-    const choice = form.choices[f.key];
-    const hasChoice =
-      !!choice &&
-      (featureTypeName(f.type) === "Numeric"
-        ? choice.unlimited || choice.limit.trim().length > 0
-        : choice.included === true);
-    if (!hasChoice) missing.push(f.key);
-  }
-  return missing;
-}
 
 type WizardMode = { kind: "create" } | { kind: "edit"; plan: PlanDto };
 
@@ -94,6 +77,9 @@ export default function PlansPage() {
   const [selected, setSelected] = useState<string>("");
   const [wizard, setWizard] = useState<WizardMode | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => void } | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
 
   const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans });
   const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures });
@@ -146,6 +132,12 @@ export default function PlansPage() {
     onError: failed,
   });
 
+  const shownPlans = (plans.data?.items ?? []).filter((p) => {
+    if (statusFilter !== "all" && planStatusName(p.status) !== statusFilter) return false;
+    const q = search.trim().toLowerCase();
+    return !q || `${p.name} ${p.code} ${p.category}`.toLowerCase().includes(q);
+  });
+  const featureNameByKey = new Map((features.data?.items ?? []).map((f) => [f.key, f.name]));
   const selectedPlan = (plans.data?.items ?? []).find((p) => p.id === selected);
   const selectedStatus = selectedPlan ? planStatusName(selectedPlan.status) : null;
   const hasDraft = !!selectedPlan?.draftVersion;
@@ -164,6 +156,14 @@ export default function PlansPage() {
           </Button>
         }
       />
+      <p className="text-sm text-muted">
+        A plan includes features from the catalogue.{" "}
+        <Link to="/platform/features" className="font-medium text-brand underline">
+          Go to Features
+        </Link>{" "}
+        to see or create them — or create one from inside the plan designer, on the Features &amp;
+        limits step, without losing your place.
+      </p>
       <Feedback success={success} error={error} />
 
       {plans.isLoading ? (
@@ -173,6 +173,27 @@ export default function PlansPage() {
       ) : (plans.data?.items ?? []).length === 0 ? (
         <EmptyState title="No plans yet" body="Create the first subscription plan with the New plan button." />
       ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-[1fr_220px]">
+            <Field label="Search plans" htmlFor="plans-search">
+              <span className="relative block">
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                <Input id="plans-search" className="ps-9" placeholder="Search by name, code or category…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              </span>
+            </Field>
+            <Field label="Show" htmlFor="plans-filter">
+              <Select id="plans-filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="all">All plans</option>
+                <option value="Published">Published</option>
+                <option value="Draft">Draft</option>
+                <option value="Inactive">Paused (inactive)</option>
+                <option value="Archived">Archived</option>
+              </Select>
+            </Field>
+          </div>
+          {shownPlans.length === 0 ? (
+            <EmptyState title="No plans match" body="Try a different search or filter." />
+          ) : (
         <TableShell>
           <thead>
             <tr className="border-b border-line">
@@ -183,7 +204,7 @@ export default function PlansPage() {
             </tr>
           </thead>
           <tbody>
-            {(plans.data?.items ?? []).map((p) => {
+            {shownPlans.map((p) => {
               const status = planStatusName(p.status);
               return (
                 <tr key={p.id} className="border-b border-line/60 last:border-0">
@@ -244,6 +265,8 @@ export default function PlansPage() {
             })}
           </tbody>
         </TableShell>
+          )}
+        </>
       )}
 
       {selectedPlan ? (
@@ -366,10 +389,19 @@ export default function PlansPage() {
                 </tr>
               </thead>
               <tbody>
-                {(versions.data ?? []).map((v) => (
+                {(versions.data ?? []).flatMap((v) => [
                   <tr key={v.id} className="border-b border-line/60 last:border-0">
                     <td className={tdCls}>v{v.versionNumber}<span className="block text-xs text-muted">{v.name}</span></td>
-                    <td className={tdCls}>{v.entitlements?.length ?? 0} included</td>
+                    <td className={tdCls}>
+                      <button
+                        type="button"
+                        className="font-medium text-brand underline"
+                        aria-expanded={expandedVersion === v.id}
+                        onClick={() => setExpandedVersion(expandedVersion === v.id ? null : v.id)}
+                      >
+                        {v.entitlements?.length ?? 0} included — {expandedVersion === v.id ? "hide" : "see which"}
+                      </button>
+                    </td>
                     <td className={tdCls}>
                       {money(v.monthlyPrice, v.currency)} / month
                       <span className="block text-xs text-muted">{money(v.annualPrice, v.currency)} / year</span>
@@ -384,8 +416,38 @@ export default function PlansPage() {
                       </Badge>
                     </td>
                     <td className={tdCls}>{v.effectiveAtUtc ? formatDate(v.effectiveAtUtc) : "—"}</td>
-                  </tr>
-                ))}
+                  </tr>,
+                  ...(expandedVersion === v.id
+                    ? [
+                        <tr key={`${v.id}-features`} className="border-b border-line/60 bg-brand-soft/30">
+                          <td className={tdCls} colSpan={6}>
+                            {(v.entitlements ?? []).length === 0 ? (
+                              <span className="text-muted">This version includes no features.</span>
+                            ) : (
+                              <ul className="space-y-1">
+                                {(v.entitlements ?? []).map((e) => (
+                                  <li key={e.featureKey} className="text-sm">
+                                    <span className="font-medium">
+                                      {e.featureName || featureNameByKey.get(e.featureKey) || featureLabel(e.featureKey)}
+                                    </span>{" "}
+                                    <span className="font-mono text-xs text-muted">{e.featureKey}</span>
+                                    {" — "}
+                                    {e.unlimited
+                                      ? "unlimited"
+                                      : e.numericValue != null
+                                        ? `up to ${e.numericValue}`
+                                        : e.booleanValue
+                                          ? "included"
+                                          : "not included"}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </td>
+                        </tr>,
+                      ]
+                    : []),
+                ])}
               </tbody>
             </TableShell>
           )}
@@ -398,9 +460,10 @@ export default function PlansPage() {
           mode={wizard}
           features={features.data?.items ?? []}
           featuresLoading={features.isLoading}
+          featuresError={features.isError}
+          onRetryFeatures={() => void features.refetch()}
           onClose={() => setWizard(null)}
           onDone={done}
-          onError={(msg) => setError(msg)}
         />
       ) : null}
 
@@ -417,40 +480,35 @@ export default function PlansPage() {
   );
 }
 
-function PlanWizard({
+export function PlanWizard({
   mode,
   features,
   featuresLoading,
+  featuresError = false,
+  onRetryFeatures,
   onClose,
   onDone,
-  onError,
 }: {
   mode: WizardMode;
   features: FeatureDto[];
   featuresLoading: boolean;
+  featuresError?: boolean;
+  onRetryFeatures?: () => void;
   onClose: () => void;
   onDone: (msg: string) => void;
-  onError: (msg: string) => void;
 }) {
   const isCreate = mode.kind === "create";
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState<PlanForm>(() => {
-    const base = isCreate ? emptyPlanForm() : formFromPlan(mode.plan);
-    // Pre-populate mandatory features: Boolean features switched on,
-    // Numeric features left for the owner to set a limit on.
-    if (isCreate) {
-      const mand = mandatoryFeatures(features);
-      for (const f of mand) {
-        if (featureTypeName(f.type) === "Boolean") {
-          base.choices[f.key] = { included: true, limit: "", unlimited: false };
-        }
-      }
-    }
-    return base;
-  });
+  const [form, setForm] = useState<PlanForm>(() =>
+    isCreate ? emptyPlanForm() : formFromPlan(mode.plan),
+  );
   const [codeTouched, setCodeTouched] = useState(!isCreate);
   const [errors, setErrors] = useState<PlanFormErrors>({});
   const [publishNow, setPublishNow] = useState(isCreate);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [dialogSuccess, setDialogSuccess] = useState<string | null>(null);
+  const [newFeatureOpen, setNewFeatureOpen] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const activeFeatures = useMemo(() => features.filter((f) => f.active), [features]);
   const inactiveInDraft = useMemo(
     () => features.filter((f) => {
@@ -459,10 +517,72 @@ function PlanWizard({
     }),
     [features, form.choices],
   );
+  const deactivatedMandatory = useMemo(
+    () => deactivatedMandatoryFeatures(features),
+    [features],
+  );
+  const missingMandatory = useMemo(
+    () => missingMandatoryKeys(form, activeFeatures),
+    [form, activeFeatures],
+  );
+  // The features step cannot be passed until the catalogue is known:
+  // while it loads or fails, "no required features" would be a guess.
+  const featuresBlocked = featuresLoading || featuresError;
+  const step3Blocked = featuresBlocked || missingMandatory.length > 0;
+
+  // Required on/off features are always included. Pre-check them whenever
+  // the catalogue arrives (the wizard may open before it loads, or a
+  // required feature may be created mid-plan) — including when editing a
+  // draft that predates the requirement. The switch stays usable to turn
+  // one on; it only refuses to turn a required feature off.
+  useEffect(() => {
+    const toSwitchOn = mandatoryFeatures(features).filter(
+      (f) => featureTypeName(f.type) === "Boolean",
+    );
+    if (toSwitchOn.length === 0) return;
+    setForm((f) => {
+      const missing = toSwitchOn.filter((feat) => f.choices[feat.key]?.included !== true);
+      if (missing.length === 0) return f;
+      const choices = { ...f.choices };
+      for (const feat of missing)
+        choices[feat.key] = { included: true, limit: "", unlimited: false };
+      return { ...f, choices };
+    });
+  }, [features]);
+
+  // Dirty = anything typed differs from how the wizard opened.
+  // Pre-checked required on/off features are not the owner's typing,
+  // so they are left out of both sides of the comparison.
+  const initialFormRef = useRef<PlanForm | null>(null);
+  if (initialFormRef.current === null)
+    initialFormRef.current = isCreate ? emptyPlanForm() : formFromPlan(mode.plan);
+  const withoutPrechecked = (f: PlanForm): string => {
+    const prechecked = new Set(
+      mandatoryFeatures(features)
+        .filter((feat) => featureTypeName(feat.type) === "Boolean")
+        .map((feat) => feat.key),
+    );
+    return JSON.stringify({
+      ...f,
+      choices: Object.fromEntries(
+        Object.entries(f.choices).filter(([k]) => !prechecked.has(k)),
+      ),
+    });
+  };
+  const dirty = withoutPrechecked(form) !== withoutPrechecked(initialFormRef.current);
+
+  function requestClose() {
+    // A nested dialog (new feature / discard confirm) owns Escape and the
+    // backdrop while it is open; the wizard must not close underneath it.
+    if (newFeatureOpen || confirmClose) return;
+    if (dirty) setConfirmClose(true);
+    else onClose();
+  }
 
   const set = <K extends keyof PlanForm>(key: K, value: PlanForm[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
+    setDialogError(null);
   };
   const setChoice = (key: string, patch: Partial<EntitlementChoice>) => {
     setForm((f) => ({
@@ -473,19 +593,40 @@ function PlanWizard({
       },
     }));
     setErrors((e) => ({ ...e, choices: { ...e.choices, [key]: "" } }));
+    setDialogError(null);
   };
 
+  function stepErrors(s: number): PlanFormErrors {
+    return s === 0
+      ? validatePlanBasics(form, isCreate)
+      : s === 1
+        ? validatePlanPricing(form)
+        : s === 2
+          ? validatePlanChoices(form, activeFeatures)
+          : {};
+  }
+
   function validateStep(s: number): boolean {
-    const errs =
-      s === 0
-        ? validatePlanBasics(form, isCreate)
-        : s === 1
-          ? validatePlanPricing(form)
-          : s === 2
-            ? validatePlanChoices(form, activeFeatures)
-            : {};
+    if (s === 2 && featuresBlocked) return false;
+    const errs = stepErrors(s);
     setErrors(errs);
     return !hasErrors(errs);
+  }
+
+  /** Step pills: go back freely; go forward only through valid steps. */
+  function goToStep(target: number) {
+    if (target === step) return;
+    if (target < step) {
+      setStep(target);
+      return;
+    }
+    for (let s = step; s < target; s++) {
+      if (!validateStep(s)) {
+        setStep(s);
+        return;
+      }
+    }
+    setStep(target);
   }
 
   const saveMut = useMutation({
@@ -513,34 +654,33 @@ function PlanWizard({
             ? `Plan "${form.name.trim()}" saved as a draft. Publish it when ready.`
             : "Draft saved. Publish it when ready.",
       ),
-    onError: (err) => onError(errText(err)),
+    onError: (err) => setDialogError(errText(err)),
   });
 
-  const includedCount = activeFeatures.filter((f) => {
-    const c = form.choices[f.key];
-    if (!c) return false;
-    return featureTypeName(f.type) === "Boolean" ? c.included : c.unlimited || !!c.limit.trim();
-  }).length;
+  const includedCount = activeFeatures.filter((f) => choiceIncludes(f, form.choices[f.key])).length;
 
   return (
     <Dialog
       open
       wide
-      onClose={onClose}
+      onClose={requestClose}
       title={isCreate ? "New plan" : `Edit draft: ${mode.plan.name}`}
     >
+      <Feedback success={dialogSuccess} error={dialogError} />
       <ol className="mb-4 flex flex-wrap gap-1" aria-label="Plan steps">
         {STEPS.map((label, i) => (
           <li key={label}>
-            <span
+            <button
+              type="button"
               aria-current={i === step ? "step" : undefined}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
+              onClick={() => goToStep(i)}
+              className={`inline-flex min-h-touch items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
                 i === step ? "bg-brand text-on-brand" : i < step ? "bg-success/10 text-success" : "bg-line/60 text-muted"
               }`}
             >
               {i < step ? <Check className="h-3 w-3" aria-hidden /> : null}
               {i + 1}. {label}
-            </span>
+            </button>
           </li>
         ))}
       </ol>
@@ -705,10 +845,24 @@ function PlanWizard({
       {step === 2 ? (
         <div>
           <p className="mb-3 text-sm text-muted">
-            Switch on what this plan includes. For a limit, type the number — leave it empty if the plan does not
-            include it. Features come from the Features page; only features marked “shown on pricing” appear on
-            the public pricing page.
+            Switch on what this plan includes. For a limit, type the number — leave it empty if the
+            plan does not include it. Only features marked “shown on pricing” appear on the public
+            pricing page. Need a feature that is not here? Create it now and you will come straight
+            back to this step — or see the whole catalogue on the{" "}
+            <Link to="/platform/features" className="font-medium text-brand underline">
+              Features page
+            </Link>
+            .
           </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mb-3"
+            onClick={() => setNewFeatureOpen(true)}
+          >
+            <Plus className="h-4 w-4" aria-hidden /> New feature
+          </Button>
           {inactiveInDraft.length > 0 ? (
             <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               This draft includes deactivated feature(s): {inactiveInDraft.map((f) => f.name || f.key).join(", ")}.
@@ -716,22 +870,51 @@ function PlanWizard({
               them. Reactivate the feature on the Features page first if the plan should keep it.
             </p>
           ) : null}
+          {deactivatedMandatory.length > 0 ? (
+            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              Required feature(s) switched off in the catalogue:{" "}
+              {deactivatedMandatory.map((f) => f.name || f.key).join(", ")}. A required feature
+              cannot be included while it is off, so this plan cannot meet the requirement until it
+              is switched back on on the Features page.
+            </p>
+          ) : null}
           {featuresLoading ? (
-            <Skeleton className="h-20 w-full" />
+            <>
+              <Skeleton className="h-20 w-full" />
+              <p className="mt-2 text-sm text-muted" role="status">
+                Loading features… You can continue once they are loaded, so required features are
+                not missed.
+              </p>
+            </>
+          ) : featuresError ? (
+            <div role="alert" className="rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+              <p className="mb-2">
+                Features could not be loaded, so this step cannot be checked — a required feature
+                might be missing. Try again before continuing.
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={() => onRetryFeatures?.()}>
+                Try loading features again
+              </Button>
+            </div>
           ) : activeFeatures.length === 0 ? (
             <EmptyState
               title="No features in the catalogue yet"
-              body="Add features on the Features page first, then they can be included in plans. You can still save this plan without features."
+              body={
+                features.length === 0
+                  ? "There are no features to include yet. Use New feature above to create the first one from the list of keys the system reads — for example Delivery ordering or Branches — then include it here. A plan saved with no features gives shops none of these abilities."
+                  : "Every feature in the catalogue is switched off, so none can be included. Switch one back on on the Features page, or create a new feature above."
+              }
             />
           ) : (
             <>
-              {missingMandatoryKeys(form, activeFeatures).length > 0 ? (
+              {missingMandatory.length > 0 ? (
                 <p role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
-                  Required feature(s) not yet included:
-                  {" "}
-                  {missingMandatoryKeys(form, activeFeatures)
+                  Required feature(s) not yet included:{" "}
+                  {missingMandatory
                     .map((k) => activeFeatures.find((f) => f.key === k)?.name || k)
-                    .join(", ")}. Switch them on before continuing.
+                    .join(", ")}
+                  . Include them before continuing — a plan cannot be saved without them. For a
+                  limit, enter 1 or more (0 gives shops none of it).
                 </p>
               ) : null}
               <ul className="space-y-2">
@@ -739,6 +922,12 @@ function PlanWizard({
                   const choice = form.choices[f.key] ?? { included: false, limit: "", unlimited: false };
                   const isBoolean = featureTypeName(f.type) === "Boolean";
                   const isMandatory = f.mandatory === true;
+                  const mandatoryZero =
+                    isMandatory &&
+                    !isBoolean &&
+                    !choice.unlimited &&
+                    choice.limit.trim() !== "" &&
+                    Number(choice.limit) === 0;
                   return (
                     <li key={f.key} className="rounded-lg border border-line px-3 py-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -753,13 +942,20 @@ function PlanWizard({
                           <span className="block text-xs text-muted">
                             {f.publiclyDisplayed ? "Shown on pricing page" : "Not shown on pricing page"}
                             {f.description ? ` · ${f.description}` : ""}
+                            {isMandatory && isBoolean ? " · Required — always included" : ""}
+                            {isMandatory && !isBoolean ? " · Required — enter a limit of 1 or more, or unlimited" : ""}
                           </span>
                         </span>
                         {isBoolean ? (
                           <Switch
                             checked={choice.included}
-                            disabled={isMandatory}
-                            onChange={isMandatory ? () => {} : (v) => setChoice(f.key, { included: v })}
+                            disabled={isMandatory && choice.included}
+                            onChange={(v) => {
+                              // Required features can always be switched ON;
+                              // they only refuse to be switched off.
+                              if (isMandatory && !v) return;
+                              setChoice(f.key, { included: v });
+                            }}
                             label={choice.included ? "Included" : "Not included"}
                           />
                         ) : (
@@ -775,7 +971,7 @@ function PlanWizard({
                               aria-label={`Limit for ${f.name || f.key}${f.unit ? ` (${f.unit})` : ""}`}
                               className="w-28"
                               type="number"
-                              min="0"
+                              min={isMandatory ? "1" : "0"}
                               inputMode="decimal"
                               placeholder={f.unit ? `Max ${f.unit}` : "Max"}
                               disabled={choice.unlimited}
@@ -785,7 +981,12 @@ function PlanWizard({
                           </span>
                         )}
                       </div>
-                      {errors.choices?.[f.key] ? (
+                      {mandatoryZero ? (
+                        <p className="mt-1 text-sm font-medium text-danger" role="alert">
+                          A limit of 0 gives shops none of this, so this required feature does not
+                          count as included. Enter 1 or more, or mark it unlimited.
+                        </p>
+                      ) : errors.choices?.[f.key] ? (
                         <p className="mt-1 text-sm font-medium text-danger" role="alert">
                           {errors.choices[f.key]}
                         </p>
@@ -810,10 +1011,7 @@ function PlanWizard({
               ["Free trial", `${form.trialDays || 0} days`],
               ["Grace period", `${form.gracePeriodDays || 0} days`],
               ["Features included", `${includedCount} of ${activeFeatures.length}`],
-              ["Mandatory included", `${mandatoryFeatures(activeFeatures).filter((f) => {
-    const c = form.choices[f.key];
-    return !!c && (featureTypeName(f.type) === "Boolean" ? c.included : c.unlimited || !!c.limit.trim());
-  }).length} of ${mandatoryFeatures(activeFeatures).length}`],
+              ["Required features included", `${mandatoryFeatures(activeFeatures).filter((f) => choiceIncludes(f, form.choices[f.key])).length} of ${mandatoryFeatures(activeFeatures).length}`],
               ["Recommended", form.recommended ? "Yes" : "No"],
             ].map(([k, v]) => (
               <div key={k} className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
@@ -845,7 +1043,7 @@ function PlanWizard({
           variant="outline"
           className="w-full sm:w-auto"
           disabled={saveMut.isPending}
-          onClick={() => (step === 0 ? onClose() : setStep(step - 1))}
+          onClick={() => (step === 0 ? requestClose() : setStep(step - 1))}
         >
           <ArrowLeft className="h-4 w-4" aria-hidden /> {step === 0 ? "Cancel" : "Back"}
         </Button>
@@ -853,8 +1051,13 @@ function PlanWizard({
           <Button
             type="button"
             className="w-full sm:w-auto"
-            disabled={
-              step === 2 && missingMandatoryKeys(form, activeFeatures).length > 0
+            disabled={step === 2 && step3Blocked}
+            title={
+              step === 2 && featuresBlocked
+                ? "Wait for features to load first"
+                : step === 2 && missingMandatory.length > 0
+                  ? "Include the required features first"
+                  : undefined
             }
             onClick={() => {
               if (validateStep(step)) setStep(step + 1);
@@ -866,7 +1069,8 @@ function PlanWizard({
           <Button
             type="button"
             className="w-full sm:w-auto"
-            disabled={saveMut.isPending}
+            disabled={saveMut.isPending || featuresBlocked}
+            title={featuresBlocked ? "Wait for features to load first" : undefined}
             onClick={() => {
               const ok = [validateStep(0), validateStep(1), validateStep(2)];
               const firstBad = ok.findIndex((v) => !v);
@@ -879,6 +1083,43 @@ function PlanWizard({
           </Button>
         )}
       </div>
+
+      {newFeatureOpen ? (
+        <FeatureFormDialog
+          existingFeatures={features}
+          onClose={() => setNewFeatureOpen(false)}
+          onSaved={(feature) => {
+            setNewFeatureOpen(false);
+            // Back to this step with the plan untouched; the refreshed
+            // catalogue now lists the new feature. A required on/off
+            // feature is switched on automatically (effect above, and
+            // here too in case the list refresh lags).
+            if (feature.mandatory === true && featureTypeName(feature.type) === "Boolean")
+              setChoice(feature.key, { included: true });
+            setDialogSuccess(
+              `Feature "${feature.name}" created and added to the list below${
+                feature.mandatory === true
+                  ? featureTypeName(feature.type) === "Boolean"
+                    ? " — it is required, so it is switched on for this plan"
+                    : " — it is required, so enter its limit before continuing"
+                  : ""
+              }. Your plan details are unchanged.`,
+            );
+          }}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={confirmClose}
+        title="Discard this plan?"
+        body="You have typed plan details that are not saved yet. Closing now throws them away."
+        confirmLabel="Discard plan details"
+        destructive
+        onClose={() => setConfirmClose(false)}
+        onConfirm={() => {
+          setConfirmClose(false);
+          onClose();
+        }}
+      />
     </Dialog>
   );
 }

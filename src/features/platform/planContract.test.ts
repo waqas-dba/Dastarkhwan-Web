@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  choiceIncludes,
   choicesToEntitlements,
+  deactivatedMandatoryFeatures,
   createFeatureBody,
   createPlanBody,
   emptyPlanForm,
   entitlementsToChoices,
+  mandatoryFeatures,
+  missingMandatoryKeys,
   suggestCode,
   updateFeatureBody,
   updateDraftBody,
@@ -195,5 +199,85 @@ describe("feature edit contract (Lane D)", () => {
       publiclyDisplayed: false, unlimitedAllowed: false,
       mandatory: false,
     });
+  });
+});
+
+describe("mandatory (required) features gate the plan designer", () => {
+  const mandatory: FeatureDto[] = [
+    { key: "ordering.delivery", name: "Delivery", type: 0, publiclyDisplayed: true, unlimitedAllowed: false, active: true, mandatory: true },
+    { key: "store.max_branches", name: "Branches", type: 1, unit: "branches", publiclyDisplayed: true, unlimitedAllowed: true, active: true, mandatory: true },
+    { key: "ordering.whatsapp", name: "WhatsApp", type: 0, publiclyDisplayed: true, unlimitedAllowed: false, active: true, mandatory: false },
+    { key: "store.digital_menu", name: "Menu", type: 0, publiclyDisplayed: true, unlimitedAllowed: false, active: false, mandatory: true },
+  ];
+
+  it("only active mandatory features are required; deactivated ones are reported separately", () => {
+    expect(mandatoryFeatures(mandatory).map((f) => f.key)).toEqual([
+      "ordering.delivery",
+      "store.max_branches",
+    ]);
+    expect(deactivatedMandatoryFeatures(mandatory).map((f) => f.key)).toEqual(["store.digital_menu"]);
+  });
+
+  it("missing mandatory boolean and numeric both block", () => {
+    const form = { ...emptyPlanForm(), choices: {} };
+    expect(missingMandatoryKeys(form, mandatory)).toEqual([
+      "ordering.delivery",
+      "store.max_branches",
+    ]);
+    expect(validatePlanChoices(form, mandatory).choices?.["ordering.delivery"]).toBeTruthy();
+    expect(validatePlanChoices(form, mandatory).choices?.["store.max_branches"]).toBeTruthy();
+  });
+
+  it("switched-off mandatory boolean does not count as included", () => {
+    const form = {
+      ...emptyPlanForm(),
+      choices: {
+        "ordering.delivery": { included: false, limit: "", unlimited: false },
+        "store.max_branches": { included: false, limit: "3", unlimited: false },
+      },
+    };
+    expect(missingMandatoryKeys(form, mandatory)).toEqual(["ordering.delivery"]);
+  });
+
+  it("mandatory numeric limit of 0 is blocked as meaningless, 1 and unlimited pass", () => {
+    const base = {
+      ...emptyPlanForm(),
+      choices: {
+        "ordering.delivery": { included: true, limit: "", unlimited: false },
+        "store.max_branches": { included: false, limit: "0", unlimited: false },
+      },
+    };
+    expect(missingMandatoryKeys(base, mandatory)).toEqual(["store.max_branches"]);
+    expect(validatePlanChoices(base, mandatory).choices?.["store.max_branches"]).toMatch(/0 gives shops none/);
+    expect(choiceIncludes(mandatory[1]!, base.choices["store.max_branches"])).toBe(false);
+
+    const one = { ...base, choices: { ...base.choices, "store.max_branches": { included: false, limit: "1", unlimited: false } } };
+    expect(missingMandatoryKeys(one, mandatory)).toEqual([]);
+    expect(validatePlanChoices(one, mandatory)).toEqual({});
+
+    const unlimited = { ...base, choices: { ...base.choices, "store.max_branches": { included: false, limit: "", unlimited: true } } };
+    expect(missingMandatoryKeys(unlimited, mandatory)).toEqual([]);
+  });
+
+  it("non-mandatory numeric 0 is still a plain limit, not an error", () => {
+    const optional = mandatory.map((f) => ({ ...f, mandatory: false }));
+    const form = {
+      ...emptyPlanForm(),
+      choices: { "store.max_branches": { included: false, limit: "0", unlimited: false } },
+    };
+    expect(validatePlanChoices(form, optional)).toEqual({});
+    expect(missingMandatoryKeys(form, optional)).toEqual([]);
+  });
+
+  it("duplicate feature key is caught before submit", () => {
+    const errors = validateFeatureForm(
+      {
+        key: "Ordering.Delivery", name: "Delivery again", description: "",
+        type: "Boolean", unit: "", publiclyDisplayed: true,
+        unlimitedAllowed: false, mandatory: false,
+      },
+      { existingKeys: ["ordering.delivery"] },
+    );
+    expect(errors.key).toMatch(/already exists/);
   });
 });
