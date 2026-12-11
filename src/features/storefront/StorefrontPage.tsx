@@ -851,8 +851,12 @@ function StorefrontInner({ slug, branchCode }: { slug: string; branchCode?: stri
                               selected ? "text-white/85" : "text-muted",
                             )}
                           >
+                            {/* Backend contract (orderOptions): when the branch
+                                is closed every channel boolean is false, so the
+                                reason IS the availability signal — show
+                                "Closed now · Opens …", never "not available". */}
                             {!opt.available
-                              ? "Not available now"
+                              ? opt.reason ?? "Not available now"
                               : opt.choice === "delivery"
                                 ? deliveryFact ?? "To your home"
                                 : "Come and take it"}
