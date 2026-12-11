@@ -136,6 +136,18 @@ export function mobileNav(can: (permission: string) => boolean): NavItem[] {
     .slice(0, 5);
 }
 
+/** Mobile header menu ("more"): every destination the person may open that
+ *  did not fit the five-slot bottom quick menu — Plan & bills for the
+ *  owner, My shop / Branches / Your team, and so on. Without this a phone
+ *  owner could not reach Plan & bills from navigation at all (G1): the
+ *  bottom bar is daily-work destinations and stays capped at five, so
+ *  occasional owner screens live one tap away in the header menu instead
+ *  of displacing Orders/Tables/Kitchen. Permission-true like all nav. */
+export function mobileMenuNav(can: (permission: string) => boolean): NavItem[] {
+  const quick = new Set(mobileNav(can).map((i) => i.to));
+  return visibleNav(can).filter((i) => !quick.has(i.to));
+}
+
 /**
  * Route guard map: the same requirements as the nav, applied to direct URLs
  * (including sub-routes) so an unassigned screen shows a plain

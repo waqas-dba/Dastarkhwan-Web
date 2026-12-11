@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, mobileNav, routeRequirement, visibleNav } from "./nav";
+import { meetsRequirement, mobileMenuNav, mobileNav, routeRequirement, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -99,5 +99,32 @@ describe("route guards", () => {
     expect(meetsRequirement(can, routeRequirement("/app/menu/import") ?? undefined)).toBe(true);
     expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(false);
     expect(meetsRequirement(can, routeRequirement("/app/subscription") ?? undefined)).toBe(false);
+  });
+});
+
+
+describe("mobile header menu (G1 — Plan & bills reachable on a phone)", () => {
+  it("owner: bottom bar stays five daily items, menu carries Plan & bills and the rest", () => {
+    const quick = mobileNav(() => true).map((i) => i.label);
+    expect(quick).toHaveLength(5);
+    const menu = mobileMenuNav(() => true).map((i) => i.label);
+    expect(menu).toContain("Plan & bills");
+    expect(menu).toContain("My shop");
+    expect(menu).toContain("Your team");
+    // No destination is in both, and together they cover the whole nav.
+    expect(menu.filter((l) => quick.includes(l))).toEqual([]);
+    expect([...quick, ...menu].sort()).toEqual(visibleNav(() => true).map((i) => i.label).sort());
+  });
+
+  it("subscription.view alone is enough to reach Plan & bills on mobile", () => {
+    const can = canFor(["subscription.view"]);
+    expect(mobileMenuNav(can).map((i) => i.label)).toContain("Plan & bills");
+  });
+
+  it("staff without subscription.view never see Plan & bills anywhere on mobile", () => {
+    for (const perms of [MANAGER, CASHIER, WAITER, KITCHEN, []]) {
+      const labels = [...mobileNav(canFor(perms)), ...mobileMenuNav(canFor(perms))].map((i) => i.label);
+      expect(labels).not.toContain("Plan & bills");
+    }
   });
 });

@@ -123,31 +123,51 @@ export interface TenantAuditEntry {
 
 const base = "/subscription";
 
+/** List page size for Plan & bills "Show more" paging (spec §7.4): the
+ *  backend default, small enough for a phone, with totalCount driving the
+ *  button so nothing is silently cut off. */
+export const SUBSCRIPTION_PAGE_SIZE = 20;
+
+const paged = <T,>(path: string, page: number): Promise<Page<T>> =>
+  apiRequest(`${base}/${path}?page=${page}&pageSize=${SUBSCRIPTION_PAGE_SIZE}`).then(toPage<T>);
+
 export const subscriptionApi = {
   // GET /subscription/plans answers a PAGE ({items:[...]}), not a bare
   // array — reading it as PlanDto[] crashed /pricing with
   // "(plans.data ?? []).map is not a function" (live-found 2026-12-10).
-  plans: (): Promise<PlanDto[]> =>
-    apiRequest(`${base}/plans?page=1&pageSize=50`, { auth: "none" }).then(
-      (raw) => toPage<PlanDto>(raw).items,
-    ),
+  // Every page is fetched so a catalogue larger than one page is never
+  // silently truncated (the endpoint is rate-limited, but a plan catalogue
+  // is a handful of rows — one request in practice).
+  plans: async (): Promise<PlanDto[]> => {
+    const first = toPage<PlanDto>(
+      await apiRequest(`${base}/plans?page=1&pageSize=50`, { auth: "none" }),
+    );
+    const items = [...first.items];
+    let page = 1;
+    while (items.length < first.totalCount) {
+      page += 1;
+      const next = toPage<PlanDto>(
+        await apiRequest(`${base}/plans?page=${page}&pageSize=50`, { auth: "none" }),
+      );
+      if (next.items.length === 0) break;
+      items.push(...next.items);
+    }
+    return items;
+  },
   current: () => apiRequest<CurrentSubscription>(`${base}/current`),
-  invoices: (): Promise<Page<InvoiceDto>> => apiRequest(`${base}/invoices?page=1&pageSize=50`).then(toPage<InvoiceDto>),
-  invoice: (id: string) => apiRequest<InvoiceDto>(`${base}/invoices/${id}`),
-  payments: (): Promise<Page<ManualPayment>> => apiRequest(`${base}/payments?page=1&pageSize=50`).then(toPage<ManualPayment>),
+  invoices: (page = 1): Promise<Page<InvoiceDto>> => paged("invoices", page),
+  payments: (page = 1): Promise<Page<ManualPayment>> => paged("payments", page),
   instructions: () => apiRequest<PaymentInstruction[]>(`${base}/payment-instructions`),
-  alerts: (): Promise<Page<TenantAlert>> => apiRequest(`${base}/alerts?page=1&pageSize=50`).then(toPage<TenantAlert>),
+  alerts: (page = 1): Promise<Page<TenantAlert>> => paged("alerts", page),
   alertsUnread: async (): Promise<number> => {
     const raw = (await apiRequest<unknown>(`${base}/alerts/unread-count`)) as Record<string, unknown> | number;
     return typeof raw === "number" ? raw : Number(raw?.count ?? raw?.unreadCount ?? 0);
   },
   markAlertRead: (id: string) => apiRequest(`${base}/alerts/${id}/read`, { method: "POST", body: {} }),
-  audit: (): Promise<Page<TenantAuditEntry>> =>
-    apiRequest(`${base}/audit?page=1&pageSize=50`).then(toPage<TenantAuditEntry>),
+  audit: (page = 1): Promise<Page<TenantAuditEntry>> => paged("audit", page),
   /** GET /subscription/history returns subscription EPISODES
    *  (SubscriptionSummaryDto), not audit rows (S-5). */
-  history: (): Promise<Page<CurrentSubscription>> =>
-    apiRequest(`${base}/history?page=1&pageSize=50`).then(toPage<CurrentSubscription>),
+  history: (page = 1): Promise<Page<CurrentSubscription>> => paged("history", page),
   submitPayment: (body: {
     invoiceId: string;
     method: string;
@@ -174,6 +194,17 @@ export const subscriptionApi = {
       method: "POST",
       body: { planVersionId, billingCycle, atNextRenewal: true, reason },
     }),
+  /** DELETE /subscription/plan-change (subscription.manage) — withdraws a
+   *  pending plan change before it applies. 200 summary; 409
+   *  subscription.no_pending_change when there is nothing to withdraw;
+   *  404 subscription.not_found when there is no current subscription. */
+  withdrawPlanChange: () =>
+    apiRequest<CurrentSubscription>(`${base}/plan-change`, { method: "DELETE" }),
   cancel: (reason: string | null) =>
     apiRequest(`${base}/cancellation`, { method: "POST", body: { atPeriodEnd: true, reason } }),
+  /** POST /subscription/cancellation/undo (subscription.manage, no body) —
+   *  undoes a scheduled cancellation while the plan is still running.
+   *  200 summary; 409 subscription.no_scheduled_cancellation otherwise. */
+  undoCancellation: () =>
+    apiRequest<CurrentSubscription>(`${base}/cancellation/undo`, { method: "POST" }),
 };

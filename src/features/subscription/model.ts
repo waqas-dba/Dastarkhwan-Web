@@ -9,6 +9,7 @@
  */
 import { ApiProblem } from "@/lib/api/problem";
 import { enumName } from "@/lib/utils";
+import { formatDate } from "@/lib/format";
 
 export const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
@@ -240,4 +241,340 @@ export function alertBillPaid(
   if (!alert.invoiceNumber) return false;
   const bill = invoices.find((i) => i.number === alert.invoiceNumber);
   return !!bill && (Number(bill.outstanding) <= 0 || enumName(bill.status, INVOICE_STATUS) === "Paid");
+}
+
+/* ------------------------------------------------------------------ */
+/* Status + next-action panel (Plan & bills Phase 2, spec §7.2/§7.3).  */
+/* Every state below is derived ONLY from backend state (subscription  */
+/* status, payment status, dates the backend sent). The clock is used  */
+/* solely to phrase "how many days" — never to invent a status: a      */
+/* Trialing row past its trial-end date still reads as a free trial    */
+/* until the backend sweep moves it.                                   */
+/* ------------------------------------------------------------------ */
+
+export type StatusPanelKind =
+  | "trial"
+  | "active"
+  | "past-due"
+  | "pending"
+  | "payment-pending"
+  | "payment-rejected"
+  | "payment-expired"
+  | "no-subscription"
+  | "ended"
+  | "suspended"
+  | "cancel-scheduled"
+  | "pending-change"
+  | "no-plans"
+  | "error"
+  | "no-view";
+
+export type StatusPanelCtaAction =
+  | "choose-plan"
+  | "how-to-pay"
+  | "see-payment"
+  | "tell-again"
+  | "view-plans"
+  | "view-plan"
+  | "retry"
+  | "contact";
+
+export interface StatusPanel {
+  kind: StatusPanelKind;
+  tone: "success" | "warning" | "danger" | "info";
+  heading: string;
+  body: string;
+  /** Whole days until the relevant backend date, floored, never negative;
+   *  null when there is no future date to count to. */
+  daysLeft: number | null;
+  /** Trial/active ending within a week — same backend state, plainer nudge. */
+  expiringSoon: boolean;
+  cta: { label: string; action: StatusPanelCtaAction } | null;
+}
+
+export interface StatusPanelSubscription {
+  planName: string;
+  status: string | number;
+  agreedPrice?: number;
+  currency?: string;
+  currentPeriodEndsAtUtc?: string | null;
+  trialEndsAtUtc?: string | null;
+  graceEndsAtUtc?: string | null;
+  cancelAtUtc?: string | null;
+  pendingPlanName?: string | null;
+  pendingChangeAtUtc?: string | null;
+  pendingPlanChangeStatus?: string | null;
+  trialAlreadyUsed?: boolean;
+}
+
+export interface StatusPanelPayment {
+  status: string | number;
+  submittedAtUtc: string;
+  rejectionReason?: string | null;
+  amount?: number;
+  currency?: string;
+}
+
+export interface StatusPanelInput {
+  /** Current subscription, or null when GET /current answered 404. */
+  sub: StatusPanelSubscription | null;
+  /** Payments the page has loaded (any order; newest wins). */
+  payments?: StatusPanelPayment[];
+  /** A bill that can still be paid exists (Issued/Overdue, outstanding > 0). */
+  hasPayableBill?: boolean;
+  /** Amount of the bill waiting to be paid, for the Pending state. */
+  payableAmount?: { amount: number; currency: string } | null;
+  /** Latest past episode ended (Expired/Cancelled) — from /history. */
+  endedEpisode?: boolean;
+  /** Plans catalogue loaded and nothing can be chosen. null = not known yet. */
+  noPlansAvailable?: boolean | null;
+  /** Current-subscription load failed for a reason other than 404. */
+  loadError?: boolean;
+  canView: boolean;
+  canManage: boolean;
+  canSubmitPayment: boolean;
+  /** A verified support phone/WhatsApp is configured (never invented). */
+  supportAvailable?: boolean;
+  now?: Date;
+}
+
+/** Floored, non-negative whole days from now until a backend date.
+ *  Null when the date is missing/invalid or already past — the panel then
+ *  shows the date alone and lets the backend status speak. */
+export function wholeDaysUntil(iso: string | null | undefined, now = new Date()): number | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t) || t <= now.getTime()) return null;
+  return Math.floor((t - now.getTime()) / 86_400_000);
+}
+
+function daysPhrase(days: number | null): string {
+  if (days == null) return "";
+  if (days === 0) return " — less than a day left";
+  if (days === 1) return " — 1 day left";
+  return ` — ${days} days left`;
+}
+
+export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
+  const now = input.now ?? new Date();
+  const base = { daysLeft: null as number | null, expiringSoon: false, cta: null as StatusPanel["cta"] };
+  // A read-only person (view but no manage/submit) still sees the full
+  // status; only the action they cannot take is replaced with plain words.
+  const restrictedNote =
+    !input.canManage && !input.canSubmitPayment
+      ? " Ask the shop owner if this needs changing — your job does not include managing the plan."
+      : "";
+  const manageCta = (label: string, action: StatusPanelCtaAction): StatusPanel["cta"] =>
+    input.canManage ? { label, action } : null;
+  const payCta = (label: string, action: StatusPanelCtaAction): StatusPanel["cta"] =>
+    input.canSubmitPayment || input.canManage ? { label, action } : null;
+
+  if (input.loadError) {
+    return {
+      ...base,
+      kind: "error",
+      tone: "danger",
+      heading: "We could not load your plan",
+      body: "Something went wrong while loading. Your plan has not changed — please try again.",
+      cta: { label: "Try again", action: "retry" },
+    };
+  }
+  if (!input.canView) {
+    return {
+      ...base,
+      kind: "no-view",
+      tone: "info",
+      heading: "Plan & bills is not part of your job",
+      body: "Ask the shop owner about the plan and bills.",
+    };
+  }
+
+  const sub = input.sub;
+  if (!sub) {
+    if (input.endedEpisode) {
+      return {
+        ...base,
+        kind: "ended",
+        tone: "warning",
+        heading: "Your plan has ended",
+        body: `Your shop is paused — menu, opening and orders need a plan. Choose a plan to open again.${restrictedNote}`,
+        cta: manageCta("Choose a plan", "choose-plan"),
+      };
+    }
+    if (input.noPlansAvailable) {
+      return {
+        ...base,
+        kind: "no-plans",
+        tone: "warning",
+        heading: "No plans are available right now",
+        body: "Plans may still be getting ready. Please contact Dastarkhwan and we will set your shop up.",
+        cta: input.supportAvailable ? { label: "Contact Dastarkhwan", action: "contact" } : null,
+      };
+    }
+    return {
+      ...base,
+      kind: "no-subscription",
+      tone: "warning",
+      heading: "Your shop has no plan yet",
+      body: `Menu, opening your shop and taking orders need a plan. Choose a plan below to get started.${restrictedNote}`,
+      cta: manageCta("Choose a plan", "choose-plan"),
+    };
+  }
+
+  const status = subscriptionStatusName(sub.status);
+  const plan = sub.planName;
+
+  if (status === "Suspended") {
+    return {
+      ...base,
+      kind: "suspended",
+      tone: "danger",
+      heading: `Your shop is paused — ${plan}`,
+      body: "Your plan is paused by Dastarkhwan, so menu, opening and orders are paused too. Please contact us to restart it.",
+      cta: input.supportAvailable ? { label: "Contact Dastarkhwan", action: "contact" } : null,
+    };
+  }
+
+  // The newest payment decides the payment states: an older rejection that
+  // was already re-told (now waiting) or confirmed must not alarm again.
+  const latestPayment = [...(input.payments ?? [])].sort(
+    (a, b) => new Date(b.submittedAtUtc).getTime() - new Date(a.submittedAtUtc).getTime(),
+  )[0];
+  const latestName = latestPayment ? enumName(latestPayment.status, PAYMENT_STATUS) : "";
+  if (latestName === "PendingReview") {
+    return {
+      ...base,
+      kind: "payment-pending",
+      tone: "info",
+      heading: "Payment waiting for checking",
+      body: "We got your payment details and are checking them now. It is not confirmed yet — your plan starts or continues once we confirm.",
+      cta: { label: "See payment", action: "see-payment" },
+    };
+  }
+  const paymentStillMatters =
+    input.hasPayableBill || status === "Pending" || status === "PastDue";
+  if (latestName === "Rejected" && paymentStillMatters) {
+    const reason = latestPayment?.rejectionReason?.trim();
+    return {
+      ...base,
+      kind: "payment-rejected",
+      tone: "danger",
+      heading: "Payment not accepted",
+      body: `${reason ? `Why: ${reason}. ` : ""}Please check the details and tell us again.${restrictedNote}`,
+      cta: payCta("Tell us again", "tell-again"),
+    };
+  }
+  if (latestName === "Expired" && paymentStillMatters) {
+    return {
+      ...base,
+      kind: "payment-expired",
+      tone: "warning",
+      heading: "That payment submission expired",
+      body: `We did not finish checking it in time, so it no longer counts. If you paid, please tell us again.${restrictedNote}`,
+      cta: payCta("Tell us again", "tell-again"),
+    };
+  }
+
+  if (status === "PastDue") {
+    const days = wholeDaysUntil(sub.graceEndsAtUtc, now);
+    return {
+      ...base,
+      kind: "past-due",
+      tone: "warning",
+      heading: `Payment due — ${plan}`,
+      body: sub.graceEndsAtUtc
+        ? `Pay by ${formatDate(sub.graceEndsAtUtc)}${daysPhrase(days)} to keep your shop open. After that date your shop pauses until payment is confirmed.${restrictedNote}`
+        : `A renewal bill is due. Pay it to keep your shop open.${restrictedNote}`,
+      daysLeft: days,
+      cta: payCta("See how to pay", "how-to-pay"),
+    };
+  }
+  if (status === "Pending") {
+    const due = input.payableAmount
+      ? ` The bill is ${money(input.payableAmount.amount, input.payableAmount.currency)}.`
+      : "";
+    return {
+      ...base,
+      kind: "pending",
+      tone: "warning",
+      heading: `${plan} is waiting to start`,
+      body: `Choose how to pay to start ${plan}.${due} Your plan starts when we confirm your payment.${restrictedNote}`,
+      cta: payCta("See how to pay", "how-to-pay"),
+    };
+  }
+
+  // Scheduled endings/changes outrank the plain trial/active summary, but
+  // never a payment that is due (handled above).
+  if (sub.cancelAtUtc && status !== "Cancelled") {
+    const days = wholeDaysUntil(sub.cancelAtUtc, now);
+    return {
+      ...base,
+      kind: "cancel-scheduled",
+      tone: "warning",
+      heading: `Your plan cancels on ${formatDate(sub.cancelAtUtc)}`,
+      body: `${plan} stays on until then${daysPhrase(days)}. After that date your shop stops taking orders.${input.canManage ? " Changed your mind? You can keep your plan below." : restrictedNote}`,
+      daysLeft: days,
+      cta: { label: "See your plan", action: "view-plan" },
+    };
+  }
+  if (sub.pendingPlanChangeStatus) {
+    const when = sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc;
+    return {
+      ...base,
+      kind: "pending-change",
+      tone: "info",
+      heading: `Changing to ${sub.pendingPlanName ?? "another plan"}${when ? ` on ${formatDate(when)}` : " at renewal"}`,
+      body: `${plan} stays your plan until then. The new plan starts at renewal — there is no charge today.${input.canManage ? " Changed your mind? You can keep your current plan below." : restrictedNote}`,
+      daysLeft: wholeDaysUntil(when, now),
+      cta: { label: "See your plan", action: "view-plan" },
+    };
+  }
+
+  if (status === "Trialing") {
+    const end = sub.trialEndsAtUtc ?? sub.currentPeriodEndsAtUtc;
+    const days = wholeDaysUntil(end, now);
+    const expiringSoon = days != null && days <= 7;
+    return {
+      ...base,
+      kind: "trial",
+      tone: expiringSoon ? "warning" : "success",
+      heading: `Free trial — ${plan}`,
+      body: end
+        ? `Your free trial ends ${formatDate(end)}${daysPhrase(days)}. ${expiringSoon ? "To keep your shop open after that, pay the renewal bill or choose a plan." : "Your shop is open — enjoy it."}${restrictedNote}`
+        : `Your free trial is running and your shop is open.${restrictedNote}`,
+      daysLeft: days,
+      expiringSoon,
+      cta: input.hasPayableBill
+        ? payCta("See how to pay", "how-to-pay")
+        : manageCta("View plans", "view-plans"),
+    };
+  }
+  if (status === "Active") {
+    const days = wholeDaysUntil(sub.currentPeriodEndsAtUtc, now);
+    const expiringSoon = days != null && days <= 7;
+    return {
+      ...base,
+      kind: "active",
+      tone: expiringSoon ? "warning" : "success",
+      heading: `Your plan is active — ${plan}`,
+      body: sub.currentPeriodEndsAtUtc
+        ? `Paid until ${formatDate(sub.currentPeriodEndsAtUtc)}${daysPhrase(days)}.${expiringSoon ? " Get your renewal bill below so your shop stays open." : ""}${restrictedNote}`
+        : `Your shop is open.${restrictedNote}`,
+      daysLeft: days,
+      expiringSoon,
+      cta: input.hasPayableBill
+        ? payCta("See how to pay", "how-to-pay")
+        : { label: "See your plan", action: "view-plan" },
+    };
+  }
+  // Expired/Cancelled rows are not returned by /current (404 instead), but
+  // if one ever arrives, say so plainly rather than guessing.
+  return {
+    ...base,
+    kind: "ended",
+    tone: "warning",
+    heading: "Your plan has ended",
+    body: `Choose a plan to open your shop again.${restrictedNote}`,
+    cta: manageCta("Choose a plan", "choose-plan"),
+  };
 }

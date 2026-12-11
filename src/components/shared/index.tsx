@@ -63,6 +63,12 @@ export function problemMessage(err: unknown): string {
     if (err.code.startsWith("network.")) return err.detail;
     if (err.code === "subscription.cancellation_scheduled")
       return "This plan is set to cancel, so it cannot be renewed or changed. Please contact Dastarkhwan if you want to keep your shop running.";
+    if (err.code === "subscription.no_pending_change")
+      return "There is no plan change waiting, so there is nothing to withdraw. Your current plan stays as it is.";
+    if (err.code === "subscription.no_scheduled_cancellation")
+      return "This plan is not set to cancel, so there is nothing to undo.";
+    if (err.code === "subscription.payment_pending")
+      return "A payment for the renewal bill is being checked, so the plan change cannot be withdrawn until that payment is decided.";
     if (err.code === "subscription.mandatory_feature_missing")
       return "A required feature is missing from this plan. Please add every required feature and try again.";
     if (err.code === "catalog.menu_not_published")

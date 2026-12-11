@@ -7,13 +7,20 @@ import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
  * (D-146F): exactly the subscription operations are paused, everything
  * else stays usable, and the way back is one tap. Hidden on the
  * Plan & bills page itself, where the choice is made.
+ *
+ * G6: staff without subscription.view are never linked to a screen the
+ * route guard will refuse — they get the same plain explanation plus
+ * "ask the shop owner", with no link. While permissions are still
+ * loading the banner waits rather than flashing the wrong version.
  */
 export function PlanGateBanner() {
   const location = useLocation();
-  const { can } = usePermissions();
+  const { can, isLoading: permissionsLoading } = usePermissions();
   const gate = usePlanGate();
   if (gate.state === "loading" || gate.state === "entitled") return null;
+  if (permissionsLoading) return null;
   if (location.pathname.startsWith("/app/subscription")) return null;
+  const canViewPlan = can("subscription.view");
   return (
     <div
       role="status"
@@ -21,16 +28,22 @@ export function PlanGateBanner() {
     >
       <p className="font-semibold">Your shop is paused — a plan is needed</p>
       <p className="mt-1 text-sm text-muted">{PLAN_GATE_MESSAGE[gate.state]}</p>
-      <Link
-        to="/app/subscription"
-        className="mt-2 inline-block font-semibold text-brand"
-      >
-        {!can("subscription.manage")
-          ? "See plan & bills"
-          : gate.state === "pending-payment"
-            ? "See how to pay"
-            : "Choose a plan"}
-      </Link>
+      {canViewPlan ? (
+        <Link
+          to="/app/subscription"
+          className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand underline"
+        >
+          {!can("subscription.manage")
+            ? "See plan & bills"
+            : gate.state === "pending-payment"
+              ? "See how to pay"
+              : "Choose a plan"}
+        </Link>
+      ) : (
+        <p className="mt-1 flex min-h-touch items-center text-sm font-medium">
+          Please ask the shop owner to sort out the plan.
+        </p>
+      )}
     </div>
   );
 }

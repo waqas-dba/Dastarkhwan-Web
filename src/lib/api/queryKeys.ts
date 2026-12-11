@@ -28,6 +28,8 @@ export const qk = {
   subscriptionPayments: ["subscription", "payments"] as const,
   subscriptionInstructions: ["subscription", "payment-instructions"] as const,
   subscriptionAlerts: ["subscription", "alerts"] as const,
+  subscriptionHistory: ["subscription", "history"] as const,
+  subscriptionAudit: ["subscription", "audit"] as const,
   plans: ["subscription", "plans"] as const,
   publicProfile: (slug: string) => ["public", "profile", slug] as const,
   publicMenu: (slug: string, branchCode: string | null, channel: string | null) =>

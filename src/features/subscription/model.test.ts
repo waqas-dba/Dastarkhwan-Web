@@ -21,6 +21,9 @@ import {
   pendingReviewInvoiceIds,
   planPriceForCycle,
   subscriptionStatusLabel,
+  deriveStatusPanel,
+  wholeDaysUntil,
+  type StatusPanelInput,
 } from "./model";
 
 describe("plain-word status labels (S-9)", () => {
@@ -151,5 +154,193 @@ describe("payable bills, reference and date validation", () => {
     expect(alertBillPaid({ invoiceNumber: "DK-1" }, bills)).toBe(true);
     expect(alertBillPaid({ invoiceNumber: "DK-2" }, bills)).toBe(false);
     expect(alertBillPaid({ invoiceNumber: null }, bills)).toBe(false);
+  });
+});
+
+
+describe("status panel derivation (spec §7.3 — backend state only)", () => {
+  const now = new Date("2026-12-11T10:00:00Z");
+  const owner: StatusPanelInput = {
+    sub: null, canView: true, canManage: true, canSubmitPayment: true, now,
+  };
+  const sub = (over: Record<string, unknown> = {}) => ({
+    planName: "Growth", status: "Active", agreedPrice: 2999, currency: "PKR",
+    currentPeriodEndsAtUtc: "2027-01-10T00:00:00Z", ...over,
+  });
+
+  it("trialing: heading, floored days, view-plans CTA", () => {
+    const p = deriveStatusPanel({ ...owner, sub: sub({ status: "Trialing", trialEndsAtUtc: "2026-12-20T22:00:00Z" }) });
+    expect(p.kind).toBe("trial");
+    expect(p.heading).toContain("Free trial — Growth");
+    expect(p.daysLeft).toBe(9); // 9.5 days floored
+    expect(p.expiringSoon).toBe(false);
+    expect(p.cta).toEqual({ label: "View plans", action: "view-plans" });
+  });
+
+  it("trial expiring within a week warns; payable bill switches CTA to pay", () => {
+    const p = deriveStatusPanel({
+      ...owner, hasPayableBill: true,
+      sub: sub({ status: "Trialing", trialEndsAtUtc: "2026-12-15T10:00:00Z" }),
+    });
+    expect(p.expiringSoon).toBe(true);
+    expect(p.tone).toBe("warning");
+    expect(p.cta?.action).toBe("how-to-pay");
+  });
+
+  it("active: paid-until wording; expiring active nudges renewal", () => {
+    const p = deriveStatusPanel({ ...owner, sub: sub() });
+    expect(p.kind).toBe("active");
+    expect(p.body).toContain("Paid until");
+    const soon = deriveStatusPanel({ ...owner, sub: sub({ currentPeriodEndsAtUtc: "2026-12-17T10:00:00Z" }) });
+    expect(soon.expiringSoon).toBe(true);
+    expect(soon.daysLeft).toBe(6);
+  });
+
+  it("past due: exact grace date + days, pay CTA, no invented urgency", () => {
+    const p = deriveStatusPanel({ ...owner, sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z" }) });
+    expect(p.kind).toBe("past-due");
+    expect(p.daysLeft).toBe(3);
+    expect(p.body).toContain("3 days left");
+    expect(p.cta?.action).toBe("how-to-pay");
+  });
+
+  it("pending unpaid: bill amount shown, how-to-pay CTA", () => {
+    const p = deriveStatusPanel({
+      ...owner, sub: sub({ status: "Pending" }),
+      hasPayableBill: true, payableAmount: { amount: 2999, currency: "PKR" },
+    });
+    expect(p.kind).toBe("pending");
+    expect(p.body).toContain("2,999");
+    expect(p.cta?.action).toBe("how-to-pay");
+  });
+
+  it("payment pending review outranks the subscription status", () => {
+    const p = deriveStatusPanel({
+      ...owner, sub: sub({ status: "Pending" }),
+      payments: [{ status: "PendingReview", submittedAtUtc: "2026-12-11T09:00:00Z" }],
+    });
+    expect(p.kind).toBe("payment-pending");
+    expect(p.body).toContain("not confirmed yet");
+    expect(p.cta?.action).toBe("see-payment");
+  });
+
+  it("payment rejected shows the backend reason and tell-again CTA", () => {
+    const p = deriveStatusPanel({
+      ...owner, sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z" }),
+      hasPayableBill: true,
+      payments: [{ status: "Rejected", submittedAtUtc: "2026-12-10T09:00:00Z", rejectionReason: "Reference not found" }],
+    });
+    expect(p.kind).toBe("payment-rejected");
+    expect(p.body).toContain("Reference not found");
+    expect(p.cta?.action).toBe("tell-again");
+  });
+
+  it("an older rejection re-told as pending does not alarm again", () => {
+    const p = deriveStatusPanel({
+      ...owner, sub: sub({ status: "Pending" }), hasPayableBill: true,
+      payments: [
+        { status: "Rejected", submittedAtUtc: "2026-12-09T09:00:00Z", rejectionReason: "x" },
+        { status: "PendingReview", submittedAtUtc: "2026-12-11T09:00:00Z" },
+      ],
+    });
+    expect(p.kind).toBe("payment-pending");
+  });
+
+  it("payment expired offers tell-again only while a bill is still payable", () => {
+    const p = deriveStatusPanel({
+      ...owner, sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z" }),
+      hasPayableBill: true,
+      payments: [{ status: "Expired", submittedAtUtc: "2026-12-04T09:00:00Z" }],
+    });
+    expect(p.kind).toBe("payment-expired");
+    const settled = deriveStatusPanel({
+      ...owner, sub: sub(),
+      payments: [{ status: "Expired", submittedAtUtc: "2026-12-04T09:00:00Z" }],
+    });
+    expect(settled.kind).toBe("active");
+  });
+
+  it("no subscription: choose-a-plan; ended episode says ended", () => {
+    expect(deriveStatusPanel(owner).kind).toBe("no-subscription");
+    expect(deriveStatusPanel(owner).cta?.action).toBe("choose-plan");
+    const ended = deriveStatusPanel({ ...owner, endedEpisode: true });
+    expect(ended.kind).toBe("ended");
+    expect(ended.heading).toContain("has ended");
+  });
+
+  it("no plans available: honest panel, contact CTA only when configured", () => {
+    const p = deriveStatusPanel({ ...owner, noPlansAvailable: true });
+    expect(p.kind).toBe("no-plans");
+    expect(p.cta).toBeNull();
+    const withSupport = deriveStatusPanel({ ...owner, noPlansAvailable: true, supportAvailable: true });
+    expect(withSupport.cta?.action).toBe("contact");
+  });
+
+  it("suspended: paused by Dastarkhwan, contact only when configured", () => {
+    const p = deriveStatusPanel({ ...owner, sub: sub({ status: "Suspended" }) });
+    expect(p.kind).toBe("suspended");
+    expect(p.cta).toBeNull();
+    expect(deriveStatusPanel({ ...owner, sub: sub({ status: "Suspended" }), supportAvailable: true }).cta?.action).toBe("contact");
+  });
+
+  it("cancel scheduled and pending change outrank plain active", () => {
+    const cancel = deriveStatusPanel({ ...owner, sub: sub({ cancelAtUtc: "2027-01-10T00:00:00Z" }) });
+    expect(cancel.kind).toBe("cancel-scheduled");
+    expect(cancel.heading).toContain("cancels on");
+    const change = deriveStatusPanel({
+      ...owner,
+      sub: sub({ pendingPlanChangeStatus: "Pending", pendingPlanName: "Pro", pendingChangeAtUtc: "2027-01-10T00:00:00Z" }),
+    });
+    expect(change.kind).toBe("pending-change");
+    expect(change.heading).toContain("Changing to Pro");
+    expect(change.body).toContain("no charge today");
+  });
+
+  it("payment due outranks a scheduled cancellation", () => {
+    const p = deriveStatusPanel({
+      ...owner,
+      sub: sub({ status: "PastDue", graceEndsAtUtc: "2026-12-14T10:00:00Z", cancelAtUtc: "2026-12-20T00:00:00Z" }),
+    });
+    expect(p.kind).toBe("past-due");
+  });
+
+  it("API error and no-view rows never fake a status", () => {
+    const err = deriveStatusPanel({ ...owner, loadError: true });
+    expect(err.kind).toBe("error");
+    expect(err.cta?.action).toBe("retry");
+    const noView = deriveStatusPanel({ ...owner, canView: false, canManage: false, canSubmitPayment: false });
+    expect(noView.kind).toBe("no-view");
+    expect(noView.cta).toBeNull();
+  });
+
+  it("restricted view-only user: full status, no manage CTA, ask-owner words", () => {
+    const p = deriveStatusPanel({
+      sub: null, canView: true, canManage: false, canSubmitPayment: false, now,
+    });
+    expect(p.kind).toBe("no-subscription");
+    expect(p.cta).toBeNull();
+    expect(p.body).toContain("Ask the shop owner");
+    const active = deriveStatusPanel({
+      sub: sub(), canView: true, canManage: false, canSubmitPayment: false, now,
+    });
+    expect(active.kind).toBe("active");
+    expect(active.body).toContain("Ask the shop owner");
+  });
+
+  it("status is never inferred from the clock; days floor and never go negative", () => {
+    // Trial end already past but backend still says Trialing (unswept).
+    const p = deriveStatusPanel({ ...owner, sub: sub({ status: "Trialing", trialEndsAtUtc: "2026-12-01T00:00:00Z" }) });
+    expect(p.kind).toBe("trial");
+    expect(p.daysLeft).toBeNull();
+    expect(p.body).not.toContain("days left");
+    expect(wholeDaysUntil("2026-12-11T22:00:00Z", now)).toBe(0);
+    expect(wholeDaysUntil("2026-12-10T00:00:00Z", now)).toBeNull();
+    expect(wholeDaysUntil(null, now)).toBeNull();
+    expect(wholeDaysUntil("not-a-date", now)).toBeNull();
+  });
+
+  it("numeric backend enums derive identically", () => {
+    const p = deriveStatusPanel({ ...owner, sub: sub({ status: 1, trialEndsAtUtc: "2026-12-20T10:00:00Z" }) });
+    expect(p.kind).toBe("trial");
   });
 });

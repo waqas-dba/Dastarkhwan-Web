@@ -1,0 +1,67 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TenantShell } from "./shells";
+import { setTenantSession } from "@/lib/auth/session";
+
+const state = vi.hoisted(() => ({ permissions: [] as string[] }));
+
+vi.mock("@/lib/api/client", () => ({
+  apiRequest: vi.fn(async (path: string) => {
+    if (path === "/tenants/me") return [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }];
+    if (path === "/access/me")
+      return { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"] };
+    if (path === "/orders/notifications/unread-count") return 0;
+    if (path === "/subscription/current") {
+      const { ApiProblem } = await import("@/lib/api/problem");
+      throw new ApiProblem(404, "subscription.not_found", "No current subscription.");
+    }
+    throw new Error(`unexpected ${path}`);
+  }),
+}));
+
+function renderShell() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/app"]}>
+        <Routes>
+          <Route path="/app" element={<TenantShell />}>
+            <Route index element={<div>Dashboard body</div>} />
+            <Route path="subscription" element={<div>Plan and bills body</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
+});
+
+describe("TenantShell mobile menu (G1)", () => {
+  it("owner reaches Plan & bills from the mobile header menu", async () => {
+    state.permissions = ["orders.view", "subscription.view", "subscription.manage", "store.manage"];
+    renderShell();
+    const button = await screen.findByRole("button", { name: "Open menu" });
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(button);
+    // Desktop sidebar is also in the DOM; the mobile menu entry is last.
+    const links = await screen.findAllByRole("link", { name: /Plan & bills/ });
+    const link = links[links.length - 1] as HTMLElement;
+    expect(link.getAttribute("href")).toBe("/app/subscription");
+    fireEvent.click(link);
+    expect(await screen.findByText("Plan and bills body")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("staff without subscription.view get no Plan & bills entry in the menu", async () => {
+    state.permissions = ["orders.view", "orders.create", "tables.view"];
+    renderShell();
+    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Plan & bills/ })).not.toBeInTheDocument();
+  });
+});
