@@ -93,6 +93,9 @@ export interface FeatureDto {
   publiclyDisplayed: boolean;
   unlimitedAllowed: boolean;
   active: boolean;
+  /** When true, every published plan must include this feature.
+   *  Mandatory in the plan designer — pre-checked, cannot be left out. */
+  mandatory?: boolean;
   [key: string]: unknown;
 }
 
@@ -216,23 +219,67 @@ export function validatePlanPricing(form: PlanForm): PlanFormErrors {
   return errors;
 }
 
-/** Step 3 (features & limits) validation against the catalogue. */
+/** Step 3 (features & limits) validation against the catalogue.
+ *  Mandatory features must be included in the plan — a Boolean mandatory
+ *  feature must be switched on, a Numeric mandatory feature must carry a
+ *  limit (or unlimited when the feature allows it). */
 export function validatePlanChoices(form: PlanForm, features: FeatureDto[]): PlanFormErrors {
   const choiceErrors: Record<string, string> = {};
   for (const f of features) {
     if (!f.active) continue;
     const choice = form.choices[f.key];
-    if (!choice || featureTypeName(f.type) !== "Numeric") continue;
+    const isMandatory = f.mandatory === true;
+
+    if (isMandatory && !choice) {
+      choiceErrors[f.key] = "Required feature — must be included in this plan.";
+      continue;
+    }
+    if (!choice) continue;
+
+    if (featureTypeName(f.type) !== "Numeric") {
+      // Boolean: mandatory means included must be true.
+      if (isMandatory && !choice.included) {
+        choiceErrors[f.key] = "Required feature — switch it on to include it in this plan.";
+      }
+      continue;
+    }
+
+    // Numeric: mandatory means a limit or unlimited must be set.
     if (choice.unlimited) {
       if (!f.unlimitedAllowed) choiceErrors[f.key] = "This limit cannot be unlimited.";
       continue;
     }
     const v = choice.limit.trim();
-    if (!v) continue; // empty = not included in this plan
+    if (!v) {
+      if (isMandatory) {
+        choiceErrors[f.key] = "Required feature — enter a limit, or mark it unlimited.";
+      }
+      continue;
+    }
     const n = Number(v);
     if (!Number.isFinite(n) || n < 0) choiceErrors[f.key] = "Limit must be 0 or more, or left empty.";
   }
   return Object.keys(choiceErrors).length ? { choices: choiceErrors } : {};
+}
+
+/** All active features flagged mandatory — every plan must include them. */
+export function mandatoryFeatures(features: FeatureDto[]): FeatureDto[] {
+  return features.filter((f) => f.active && f.mandatory === true);
+}
+
+/** Feature keys that are mandatory and still missing from the plan's choices. */
+export function missingMandatoryKeys(form: PlanForm, features: FeatureDto[]): string[] {
+  const missing: string[] = [];
+  for (const f of mandatoryFeatures(features)) {
+    const choice = form.choices[f.key];
+    const hasChoice =
+      !!choice &&
+      (featureTypeName(f.type) === "Numeric"
+        ? (choice.unlimited || choice.limit.trim().length > 0)
+        : choice.included === true);
+    if (!hasChoice) missing.push(f.key);
+  }
+  return missing;
 }
 
 export function hasErrors(errors: PlanFormErrors): boolean {
@@ -324,6 +371,7 @@ export interface FeatureForm {
   unit: string;
   publiclyDisplayed: boolean;
   unlimitedAllowed: boolean;
+  mandatory: boolean;
 }
 
 /** Backend feature-key rule (FeatureInputValidator): dot/underscore segments. */
@@ -358,6 +406,7 @@ export function createFeatureBody(form: FeatureForm) {
       unit: form.type === "Numeric" ? form.unit.trim() || null : null,
       publiclyDisplayed: form.publiclyDisplayed,
       unlimitedAllowed: form.type === "Numeric" && form.unlimitedAllowed,
+      mandatory: form.mandatory,
     },
   };
 }
@@ -370,5 +419,6 @@ export function updateFeatureBody(form: FeatureForm) {
     unit: form.type === "Numeric" ? form.unit.trim() || null : null,
     publiclyDisplayed: form.publiclyDisplayed,
     unlimitedAllowed: form.type === "Numeric" && form.unlimitedAllowed,
+    mandatory: form.mandatory,
   };
 }

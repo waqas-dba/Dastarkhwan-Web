@@ -38,6 +38,8 @@ import {
   featureTypeName,
   formFromPlan,
   hasErrors,
+  mandatoryFeatures,
+  missingMandatoryKeys,
   planStatusName,
   planVisibilityName,
   suggestCode,
@@ -396,7 +398,20 @@ function PlanWizard({
 }) {
   const isCreate = mode.kind === "create";
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState<PlanForm>(() => (isCreate ? emptyPlanForm() : formFromPlan(mode.plan)));
+  const [form, setForm] = useState<PlanForm>(() => {
+    const base = isCreate ? emptyPlanForm() : formFromPlan(mode.plan);
+    // Pre-populate mandatory features: Boolean features switched on,
+    // Numeric features left for the owner to set a limit on.
+    if (isCreate) {
+      const mand = mandatoryFeatures(features);
+      for (const f of mand) {
+        if (featureTypeName(f.type) === "Boolean") {
+          base.choices[f.key] = { included: true, limit: "", unlimited: false };
+        }
+      }
+    }
+    return base;
+  });
   const [codeTouched, setCodeTouched] = useState(!isCreate);
   const [errors, setErrors] = useState<PlanFormErrors>({});
   const [publishNow, setPublishNow] = useState(isCreate);
@@ -673,59 +688,77 @@ function PlanWizard({
               body="Add features on the Features page first, then they can be included in plans. You can still save this plan without features."
             />
           ) : (
-            <ul className="space-y-2">
-              {activeFeatures.map((f) => {
-                const choice = form.choices[f.key] ?? { included: false, limit: "", unlimited: false };
-                const isBoolean = featureTypeName(f.type) === "Boolean";
-                return (
-                  <li key={f.key} className="rounded-lg border border-line px-3 py-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-medium text-ink">{f.name || featureLabel(f.key)}</span>
-                        <span className="block break-all font-mono text-xs text-muted">{f.key}</span>
-                        <span className="block text-xs text-muted">
-                          {f.publiclyDisplayed ? "Shown on pricing page" : "Not shown on pricing page"}
-                          {f.description ? ` · ${f.description}` : ""}
+            <>
+              {missingMandatoryKeys(form, activeFeatures).length > 0 ? (
+                <p role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+                  Required feature(s) not yet included:
+                  {" "}
+                  {missingMandatoryKeys(form, activeFeatures)
+                    .map((k) => activeFeatures.find((f) => f.key === k)?.name || k)
+                    .join(", ")}. Switch them on before continuing.
+                </p>
+              ) : null}
+              <ul className="space-y-2">
+                {activeFeatures.map((f) => {
+                  const choice = form.choices[f.key] ?? { included: false, limit: "", unlimited: false };
+                  const isBoolean = featureTypeName(f.type) === "Boolean";
+                  const isMandatory = f.mandatory === true;
+                  return (
+                    <li key={f.key} className="rounded-lg border border-line px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium text-ink">
+                            {f.name || featureLabel(f.key)}
+                            {isMandatory ? (
+                              <Badge tone="brand" className="ml-2 text-[10px]">Required</Badge>
+                            ) : null}
+                          </span>
+                          <span className="block break-all font-mono text-xs text-muted">{f.key}</span>
+                          <span className="block text-xs text-muted">
+                            {f.publiclyDisplayed ? "Shown on pricing page" : "Not shown on pricing page"}
+                            {f.description ? ` · ${f.description}` : ""}
+                          </span>
                         </span>
-                      </span>
-                      {isBoolean ? (
-                        <Switch
-                          checked={choice.included}
-                          onChange={(v) => setChoice(f.key, { included: v })}
-                          label={choice.included ? "Included" : "Not included"}
-                        />
-                      ) : (
-                        <span className="flex items-center gap-2">
-                          {f.unlimitedAllowed ? (
-                            <Switch
-                              checked={choice.unlimited}
-                              onChange={(v) => setChoice(f.key, { unlimited: v })}
-                              label="Unlimited"
-                            />
-                          ) : null}
-                          <Input
-                            aria-label={`Limit for ${f.name || f.key}${f.unit ? ` (${f.unit})` : ""}`}
-                            className="w-28"
-                            type="number"
-                            min="0"
-                            inputMode="decimal"
-                            placeholder={f.unit ? `Max ${f.unit}` : "Max"}
-                            disabled={choice.unlimited}
-                            value={choice.limit}
-                            onChange={(e) => setChoice(f.key, { limit: e.target.value })}
+                        {isBoolean ? (
+                          <Switch
+                            checked={choice.included}
+                            disabled={isMandatory}
+                            onChange={isMandatory ? () => {} : (v) => setChoice(f.key, { included: v })}
+                            label={choice.included ? "Included" : "Not included"}
                           />
-                        </span>
-                      )}
-                    </div>
-                    {errors.choices?.[f.key] ? (
-                      <p className="mt-1 text-sm font-medium text-danger" role="alert">
-                        {errors.choices[f.key]}
-                      </p>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                        ) : (
+                          <span className="flex items-center gap-2">
+                            {f.unlimitedAllowed ? (
+                              <Switch
+                                checked={choice.unlimited}
+                                onChange={(v) => setChoice(f.key, { unlimited: v })}
+                                label="Unlimited"
+                              />
+                            ) : null}
+                            <Input
+                              aria-label={`Limit for ${f.name || f.key}${f.unit ? ` (${f.unit})` : ""}`}
+                              className="w-28"
+                              type="number"
+                              min="0"
+                              inputMode="decimal"
+                              placeholder={f.unit ? `Max ${f.unit}` : "Max"}
+                              disabled={choice.unlimited}
+                              value={choice.limit}
+                              onChange={(e) => setChoice(f.key, { limit: e.target.value })}
+                            />
+                          </span>
+                        )}
+                      </div>
+                      {errors.choices?.[f.key] ? (
+                        <p className="mt-1 text-sm font-medium text-danger" role="alert">
+                          {errors.choices[f.key]}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </div>
       ) : null}
@@ -741,6 +774,10 @@ function PlanWizard({
               ["Free trial", `${form.trialDays || 0} days`],
               ["Grace period", `${form.gracePeriodDays || 0} days`],
               ["Features included", `${includedCount} of ${activeFeatures.length}`],
+              ["Mandatory included", `${mandatoryFeatures(activeFeatures).filter((f) => {
+    const c = form.choices[f.key];
+    return !!c && (featureTypeName(f.type) === "Boolean" ? c.included : c.unlimited || !!c.limit.trim());
+  }).length} of ${mandatoryFeatures(activeFeatures).length}`],
               ["Recommended", form.recommended ? "Yes" : "No"],
             ].map(([k, v]) => (
               <div key={k} className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
@@ -780,6 +817,9 @@ function PlanWizard({
           <Button
             type="button"
             className="w-full sm:w-auto"
+            disabled={
+              step === 2 && missingMandatoryKeys(form, activeFeatures).length > 0
+            }
             onClick={() => {
               if (validateStep(step)) setStep(step + 1);
             }}

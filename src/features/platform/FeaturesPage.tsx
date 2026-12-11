@@ -26,6 +26,7 @@ const emptyForm: FeatureForm = {
   unit: "",
   publiclyDisplayed: true,
   unlimitedAllowed: false,
+  mandatory: false,
 };
 
 /**
@@ -101,6 +102,7 @@ export default function FeaturesPage() {
       unit: f.unit ?? "",
       publiclyDisplayed: f.publiclyDisplayed,
       unlimitedAllowed: f.unlimitedAllowed,
+      mandatory: f.mandatory === true,
     });
   }
 
@@ -130,6 +132,7 @@ export default function FeaturesPage() {
               <th className={thCls}>Feature</th>
               <th className={thCls}>Kind</th>
               <th className={thCls}>Shown on pricing</th>
+              <th className={thCls}>Required in plans</th>
               <th className={thCls}>Active</th><th className={thCls}>Edit</th>
             </tr>
           </thead>
@@ -158,6 +161,13 @@ export default function FeaturesPage() {
                     )}
                   </td>
                   <td className={tdCls}>{f.publiclyDisplayed ? "Yes" : "No"}</td>
+                  <td className={tdCls}>
+                    {f.mandatory ? (
+                      <Badge tone="brand" className="text-[10px]">Required in every plan</Badge>
+                    ) : (
+                      <span className="text-[10px] text-muted">No</span>
+                    )}
+                  </td>
                   <td className={tdCls}>
                     <Switch
                       checked={f.active}
@@ -233,6 +243,18 @@ export default function FeaturesPage() {
               onChange={(v) => set("publiclyDisplayed", v)}
               label="Shown on pricing page"
             />
+          </div>
+          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
+            <span className="text-sm">Required in every plan</span>
+            <Switch
+              checked={form.mandatory}
+              onChange={(v) => set("mandatory", v)}
+              label="Mandatory feature"
+            />
+            <span className="text-[10px] text-muted">
+              Plans must include this feature — the plan designer will not let
+              a shop owner skip it.
+            </span>
           </div>
           <Button type="submit" className="w-full" disabled={createMut.isPending || editMut.isPending}>
             <Check className="h-4 w-4" aria-hidden />{" "}

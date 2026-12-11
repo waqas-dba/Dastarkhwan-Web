@@ -145,6 +145,7 @@ describe("feature contract", () => {
       unit: "",
       publiclyDisplayed: true,
       unlimitedAllowed: false,
+      mandatory: false,
     });
     expect(errors.key).toBeTruthy();
     expect(errors.name).toBeTruthy();
@@ -159,6 +160,7 @@ describe("feature contract", () => {
       unit: "ignored",
       publiclyDisplayed: true,
       unlimitedAllowed: true,
+      mandatory: false,
     });
     expect(body).toEqual({
       feature: {
@@ -169,6 +171,7 @@ describe("feature contract", () => {
         unit: null,
         publiclyDisplayed: true,
         unlimitedAllowed: false,
+        mandatory: false,
       },
     });
   });
@@ -178,6 +181,7 @@ describe("feature edit contract (Lane D)", () => {
   const form = {
     key: "ordering.delivery", name: "Rider delivery", description: "By rider",
     type: "Boolean" as const, unit: "ignored", publiclyDisplayed: false, unlimitedAllowed: true,
+    mandatory: false,
   };
   it("rejects keys with spaces/symbols and oversized unit/description", () => {
     expect(validateFeatureForm({ ...form, key: "bad key!" }).key).toBeTruthy();
@@ -189,6 +193,7 @@ describe("feature edit contract (Lane D)", () => {
     expect(updateFeatureBody(form)).toEqual({
       name: "Rider delivery", description: "By rider", unit: null,
       publiclyDisplayed: false, unlimitedAllowed: false,
+      mandatory: false,
     });
   });
 });
