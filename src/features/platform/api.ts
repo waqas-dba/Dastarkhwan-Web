@@ -161,6 +161,9 @@ export interface RoleDto {
   createdAt?: string;
   updatedAt?: string | null;
   concurrencyStamp: string;
+  /** B8: built-in protected role (platform Administrator / tenant Owner)
+   *  — use this flag, never the role name. */
+  isProtected?: boolean;
   scopeType?: string;
   scopeId?: string;
 }
@@ -264,15 +267,15 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 // Auth
 // ---------------------------------------------------------------------------
 
-export function platformLogin(body: { email: string; password: string; code?: string }) {
+export function platformLogin(body: { email: string; password: string; code?: string; captchaToken?: string }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/login", { auth: "platform", body });
 }
 
-export function platformMfaSetup(body: { email: string; password: string }) {
+export function platformMfaSetup(body: { email: string; password: string; captchaToken?: string }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup", { auth: "platform", body });
 }
 
-export function platformMfaConfirm(body: { email: string; password: string; code: string }) {
+export function platformMfaConfirm(body: { email: string; password: string; code: string; captchaToken?: string }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/confirm", { auth: "platform", body });
 }
 
@@ -740,11 +743,18 @@ export function userMfaEnrollmentToken(id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Custom domains oversight (read-only; plain array, no paging params)
+// Custom domains oversight (read-only; B8 paged StorePage)
 // ---------------------------------------------------------------------------
 
-export async function listPlatformDomains(): Promise<Page<PlatformDomainDto>> {
-  return list<PlatformDomainDto>(await apiRequest<unknown>("/platform/domains", { auth: "platform" }));
+export async function listPlatformDomains(page = 1, pageSize = PAGE_SIZE): Promise<Page<PlatformDomainDto>> {
+  return list<PlatformDomainDto>(
+    await apiRequest<unknown>(`/platform/domains${qs({ page, pageSize })}`, { auth: "platform" }),
+  );
+}
+
+/** Every domain (paged through) — search must cover all, not page 1. */
+export function listAllPlatformDomains(): Promise<Page<PlatformDomainDto>> {
+  return allPages((page) => listPlatformDomains(page, PAGE_SIZE));
 }
 
 // ---------------------------------------------------------------------------

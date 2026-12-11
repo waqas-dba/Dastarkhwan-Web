@@ -178,9 +178,9 @@ export default function MembersPage() {
             <tbody>
               {(roles.data?.items ?? []).map((r) => {
                 const perms = r.permissions ?? [];
-                // Backend: the built-in platform "Administrator" role cannot
-                // be renamed, re-permissioned or deleted — don't offer it.
-                const isBuiltIn = r.name.trim().toLowerCase() === "administrator";
+                // B8: backend flags the built-in protected role
+                // (isProtected) — name match only as old-backend fallback.
+                const isBuiltIn = r.isProtected ?? r.name.trim().toLowerCase() === "administrator";
                 return (
                   <tr key={r.id} className="border-b border-line/60 last:border-0">
                     <td className={`${tdCls} font-medium`}>{r.name}{isBuiltIn ? <span className="block text-xs font-normal text-muted">Built-in — managed by the system</span> : null}</td>

@@ -96,6 +96,13 @@ export interface KitchenOrder {
   createdAtUtc: string;
   items: OrderItem[];
 }
+/** B7 kitchen queue: bounded oldest-first page + truncation signal. */
+export interface KitchenQueue {
+  orders: KitchenOrder[];
+  totalCount: number;
+  hasMore: boolean;
+  cap: number;
+}
 export interface OrderNotification {
   id: string;
   kind: string | number;
@@ -206,7 +213,7 @@ export const ordersApi = {
     apiRequest<OrderDetail>(`${base}/${id}/payments`, { method: "POST", body }),
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
-  kitchenQueue: (branchId: string) => apiRequest<KitchenOrder[]>(`${base}/kitchen/queue?branchId=${branchId}`),
+  kitchenQueue: (branchId: string) => apiRequest<KitchenQueue>(`${base}/kitchen/queue?branchId=${branchId}`),
   notifications: (page = 1): Promise<Page<OrderNotification>> =>
     apiRequest(`${base}/notifications?page=${page}&pageSize=50`).then(toPage<OrderNotification>),
   unreadCount: async (): Promise<number> => {

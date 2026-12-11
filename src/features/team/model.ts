@@ -66,8 +66,12 @@ export function setUserRolesPayload(selected: string[]): { roleIds: string[] } {
  *  never through the assign-jobs dialog. */
 export const OWNER_ROLE_NAME = "Owner";
 
-export function isOwnerRole(role: { name: string }): boolean {
-  return role.name === OWNER_ROLE_NAME;
+/** B8: the backend flags the protected built-in role (isProtected) — a
+ *  custom role that merely shares the name "Owner" is not protected, and
+ *  the real one stays protected whatever it is called. Name match is only
+ *  a fallback for a backend that predates the flag. */
+export function isOwnerRole(role: { name: string; isProtected?: boolean }): boolean {
+  return role.isProtected ?? role.name === OWNER_ROLE_NAME;
 }
 
 /** Escalation rule (T-4): you can only add OR remove a role whose

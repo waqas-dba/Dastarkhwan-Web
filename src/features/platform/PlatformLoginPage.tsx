@@ -8,6 +8,7 @@ import { setPlatformToken } from "@/lib/auth/session";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { PasswordInput } from "@/features/auth/pages";
+import { CaptchaWidget, useCaptcha } from "@/features/auth/captcha";
 import { platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
 import { Feedback } from "./shared";
 import { qrSvgPath } from "@/features/tables/qr";
@@ -37,6 +38,8 @@ export default function PlatformLoginPage() {
   /** Set when enrollmentUri came from platformLogin (MFA optional during sign-in),
    *  not from enroll/token flows where setup is required. */
   const [mfaOptionalFromLogin, setMfaOptionalFromLogin] = useState(false);
+  const captcha = useCaptcha();
+  const captchaToken = captcha.token ?? undefined;
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
 
@@ -58,7 +61,11 @@ export default function PlatformLoginPage() {
 
   function failureMessage(e: unknown): string {
     if (e instanceof ApiProblem && e.code.includes("captcha")) {
-      return "Sign-in needs an extra security check that is not available here yet. Please contact the platform owner.";
+      captcha.require();
+      captcha.reset();
+      return captcha.config?.enabled
+        ? "Please complete the security check below, then try again."
+        : "Sign-in needs an extra security check that could not load here. Please reload this page, or contact the platform owner.";
     }
     if (e instanceof ApiProblem && e.isRateLimited) {
       return "Too many tries. Please wait a few minutes and try again.";
@@ -82,7 +89,7 @@ export default function PlatformLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined });
+      const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined, captchaToken });
       if (result?.accessToken) {
         setPlatformToken(result.accessToken);
         navigate("/platform", { replace: true });
@@ -96,7 +103,17 @@ export default function PlatformLoginPage() {
         setError(genericError);
       }
     } catch (err) {
-      setError(failureMessage(err));
+      if (err instanceof ApiProblem && err.code === "auth.mfa_enrollment_required") {
+        // B8: password + platform membership already proven; this server
+        // requires an authenticator, so go straight to setup — truthfully,
+        // not as a generic sign-in failure.
+        setView("enroll");
+        setError(
+          "Your password is correct. This server requires an authenticator app for platform sign-in — set yours up below, then you will be signed in.",
+        );
+      } else {
+        setError(failureMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -108,7 +125,7 @@ export default function PlatformLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await platformMfaSetup({ email: email.trim(), password });
+      const result = await platformMfaSetup({ email: email.trim(), password, captchaToken });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);
         setCode("");
@@ -137,7 +154,7 @@ export default function PlatformLoginPage() {
       const result = await apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup-with-token", {
         auth: "platform",
         body: {
-          auth: { email: email.trim(), password },
+          auth: { email: email.trim(), password, captchaToken },
           enrollmentToken: enrollmentToken.trim(),
         },
       });
@@ -168,7 +185,7 @@ export default function PlatformLoginPage() {
       // Confirm answers with a signed-in token directly. Never replay the
       // same one-time code into a second login call — replay protection
       // would refuse it.
-      const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim() });
+      const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim(), captchaToken });
       if (!finish(result)) setError(genericError);
     } catch (err) {
       setError(failureMessage(err));
@@ -237,8 +254,11 @@ export default function PlatformLoginPage() {
                 onChange={(e) => setCode(e.target.value)}
               />
             </Field>
-            <Button type="submit" className="w-full" disabled={busy}>
-              {busy ? "Please wait…" : "Confirm and sign in"}
+            {captcha.showWidget ? (
+              <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
+            ) : null}
+            <Button type="submit" className="w-full" disabled={busy || captcha.blocked}>
+              {busy ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Confirm and sign in"}
             </Button>
             {mfaOptionalFromLogin ? (
               <div className="mt-3 border-t border-line pt-3">
@@ -327,12 +347,17 @@ export default function PlatformLoginPage() {
                 authenticator app; after you confirm the code it shows, you are signed in.
               </p>
             ) : null}
-            <Button type="submit" className="w-full" disabled={busy}>
+            {captcha.showWidget ? (
+              <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
+            ) : null}
+            <Button type="submit" className="w-full" disabled={busy || captcha.blocked}>
               {busy
                 ? "Please wait…"
-                : view === "enroll" || view === "token"
-                  ? "Start authenticator setup"
-                  : "Sign in"}
+                : captcha.blocked
+                  ? "Complete the security check first"
+                  : view === "enroll" || view === "token"
+                    ? "Start authenticator setup"
+                    : "Sign in"}
             </Button>
             {view === "login" ? (
               <>

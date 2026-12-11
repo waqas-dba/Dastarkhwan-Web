@@ -60,6 +60,8 @@ export interface TopProductRow {
 }
 export interface StaffRow {
   userId: string;
+  /** B7: composed server-side; null only when the user no longer resolves. */
+  displayName?: string | null;
   ordersCreated: number;
   ordersCompleted: number;
   paymentsRecorded: number;

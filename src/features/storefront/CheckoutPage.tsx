@@ -13,7 +13,7 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
-import { CartProvider, useCart, estimateTotals, lineDisplayPrice, repriceLines } from "./cart";
+import { CartProvider, useCart, estimateTotals, lineDisplayPrice, pointInPolygon, repriceLines } from "./cart";
 import {
   channelName,
   closedReason,
@@ -211,13 +211,17 @@ function CheckoutForm({
   const taxEstimate = estimate.tax;
   const serviceEstimate = estimate.serviceCharge;
   const estimatedTotal = estimate.total;
-  // A branch with a delivery radius refuses location-less delivery orders
-  // server-side (orders.validation, D-120) — ask for the location BEFORE
-  // submit, not after a failed placement. (Polygon areas need it too, but
-  // the public profile does not project the area type — backend gap; the
-  // validation-error mapping below covers that path honestly.)
-  const locationRequired = isDelivery && branch?.deliveryRadiusKm != null;
+  // A branch with a delivery area (radius or B9 polygon) refuses
+  // location-less delivery orders server-side — ask for the location
+  // BEFORE submit, and for a polygon branch check the point against the
+  // published ring here so out-of-area is said before placement, not
+  // after a failed one. The server re-checks; its verdict wins.
+  const polygonArea = branch?.deliveryAreaType === "polygon";
+  const locationRequired = isDelivery && (branch?.deliveryRadiusKm != null || polygonArea);
   const locationMissing = locationRequired && !coords;
+  const outsidePolygon =
+    isDelivery && polygonArea && !!coords &&
+    !pointInPolygon(coords.lat, coords.lng, branch?.deliveryPolygon);
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
@@ -262,10 +266,9 @@ function CheckoutForm({
             setServerError("This order was already sent once with different details. Please press Place order once more.");
             return;
           case "orders.validation":
-            // The one validation failure the form cannot pre-check: a
-            // polygon-area branch (not projected publicly) also requires
-            // the customer's location. Name the fix instead of a generic
-            // "check the details".
+            // Location-required validation the form could not pre-check
+            // (e.g. profile changed after load). Name the fix instead of
+            // a generic "check the details".
             if (isDelivery && !coords) {
               setLocNote("This shop needs your location to check delivery. Please tap \u201cUse my location\u201d, then place your order again.");
               setServerError("Please add your location so the shop can check it delivers to you, then place your order again.");
@@ -553,8 +556,15 @@ function CheckoutForm({
           </Field>
           {locationRequired ? (
             <p role="status" className="mb-3 text-base font-medium text-ink">
-              This shop delivers within {branch?.deliveryRadiusKm} km. Please add your
-              location so we can check we deliver to you.
+              {polygonArea
+                ? "This shop delivers inside its delivery area. Please add your location so we can check we deliver to you."
+                : `This shop delivers within ${branch?.deliveryRadiusKm} km. Please add your location so we can check we deliver to you.`}
+            </p>
+          ) : null}
+          {outsidePolygon ? (
+            <p role="alert" className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-warning">
+              Sorry, this location is outside the shop&apos;s delivery area. You can collect your
+              order from the shop instead, or update your location if it is wrong.
             </p>
           ) : null}
           <Button type="button" variant="outline" className="mb-4 w-full" onClick={useMyLocation}>
@@ -695,7 +705,7 @@ function CheckoutForm({
         type="submit"
         size="lg"
         className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
-        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0 || locationMissing}
+        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0 || locationMissing || outsidePolygon}
       >
         {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
       </Button>

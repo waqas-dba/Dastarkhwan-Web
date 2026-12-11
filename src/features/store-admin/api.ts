@@ -69,6 +69,16 @@ export interface BranchDto {
   tableSessionLifetimeHours: number;
 }
 
+/** B6 slim branch identity (GET /store/branches/summary): id/name/code/
+ *  main/status only — readable with catalog.view, no store settings. */
+export interface BranchSummaryDto {
+  id: string;
+  name: string;
+  code: string;
+  isMain: boolean;
+  status: string | number;
+}
+
 export interface BranchList {
   items: BranchDto[];
   totalCount: number;
@@ -141,6 +151,7 @@ export const storeApi = {
       isOverLimit: Boolean(raw.isOverLimit),
     };
   },
+  listBranchSummaries: () => apiRequest<BranchSummaryDto[]>(`${base}/branches/summary`),
   getBranch: (id: string) => apiRequest<BranchDto>(`${base}/branches/${id}`),
   createBranch: (body: Record<string, unknown>) =>
     apiRequest<BranchDto>(`${base}/branches`, { method: "POST", body }),

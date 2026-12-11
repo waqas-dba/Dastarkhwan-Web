@@ -8,7 +8,7 @@ import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ErrorState, Field, PageHeader, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { storeApi, type BranchDto } from "@/features/store-admin/api";
+import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
@@ -58,7 +58,7 @@ export default function MenuBuilderPage() {
   const canManage = can("catalog.manage") && !planBlocked;
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const menuId = selectedId ?? defaultMenu.data?.id ?? null;
   const detail = useQuery({
@@ -211,7 +211,7 @@ export default function MenuBuilderPage() {
           archived={archived}
           canManage={canManage && !archived}
           planBlocked={planBlocked}
-          branches={branches.data?.items ?? []}
+          branches={branches.data ?? []}
           branchesError={branches.isError}
           accessLoading={accessLoading}
           run={run}
@@ -301,7 +301,7 @@ function Builder({
   archived: boolean;
   canManage: boolean;
   planBlocked: boolean;
-  branches: BranchDto[];
+  branches: BranchSummaryDto[];
   branchesError: boolean;
   accessLoading: boolean;
   run: RunFn;
@@ -522,7 +522,7 @@ function Builder({
         <BranchView
           detail={detail}
           menuId={menuId}
-          branch={branches.find((b) => b.id === branchViewId) as BranchDto}
+          branch={branches.find((b) => b.id === branchViewId) as BranchSummaryDto}
           sections={sectionsSorted}
           productById={productById}
           variantFromByProduct={variantFromByProduct}
@@ -1560,7 +1560,7 @@ function ItemEditPanel({
   detail: MenuDetail;
   menuId: string;
   sections: MenuSectionDto[];
-  branches: BranchDto[];
+  branches: BranchSummaryDto[];
   run: RunFn;
   onDone: () => void;
 }) {
@@ -1844,7 +1844,7 @@ function BranchOverrides({
   item: MenuItemDto;
   detail: MenuDetail;
   menuId: string;
-  branches: BranchDto[];
+  branches: BranchSummaryDto[];
   run: RunFn;
   hasSizes: boolean;
 }) {
@@ -1865,7 +1865,7 @@ function BranchOverrides({
     };
   };
 
-  const saveBranch = (branch: BranchDto) => {
+  const saveBranch = (branch: BranchSummaryDto) => {
     const draft = draftFor(branch.id);
     const parsed = parseMoney(draft.price, { allowEmpty: true, label: `price at ${branch.name}` });
     if ("error" in parsed) {
@@ -2125,7 +2125,7 @@ function BranchView({
 }: {
   detail: MenuDetail;
   menuId: string;
-  branch: BranchDto;
+  branch: BranchSummaryDto;
   sections: MenuSectionDto[];
   productById: Map<string, ProductDto>;
   variantFromByProduct: Map<string, number>;
@@ -2292,7 +2292,7 @@ function BranchItemRow({
 }: {
   item: MenuItemDto;
   product?: ProductDto;
-  branch: BranchDto;
+  branch: BranchSummaryDto;
   soldHere: boolean;
   sharedOff: string | null;
   variantFrom?: number;

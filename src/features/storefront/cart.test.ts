@@ -7,6 +7,7 @@ import {
   estimateTotals,
   lineDisplayPrice,
   lineUnitDisplayPrice,
+  pointInPolygon,
   removeLine,
   setQty,
   type CartLine,
@@ -121,5 +122,23 @@ describe("estimateTotals (backend decimal parity)", () => {
       serviceCharge: 8.33,
       total: 357.98,
     });
+  });
+});
+
+describe("pointInPolygon (B9 checkout validate-first)", () => {
+  const square = [
+    { latitude: 33.7, longitude: 73.0 },
+    { latitude: 33.7, longitude: 73.1 },
+    { latitude: 33.8, longitude: 73.1 },
+    { latitude: 33.8, longitude: 73.0 },
+  ];
+  it("inside point is in, outside point is out", () => {
+    expect(pointInPolygon(33.75, 73.05, square)).toBe(true);
+    expect(pointInPolygon(33.9, 73.05, square)).toBe(false);
+    expect(pointInPolygon(33.75, 72.9, square)).toBe(false);
+  });
+  it("missing or degenerate ring is never inside", () => {
+    expect(pointInPolygon(33.75, 73.05, null)).toBe(false);
+    expect(pointInPolygon(33.75, 73.05, square.slice(0, 2))).toBe(false);
   });
 });

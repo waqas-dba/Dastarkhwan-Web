@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
-import { listPlatformDomains } from "./api";
+import { listAllPlatformDomains } from "./api";
+import { Button } from "@/components/ui/button";
 import { domainStatusView, shortId } from "./contract";
 import { TableShell, tdCls, thCls } from "./shared";
 
@@ -15,15 +16,20 @@ import { TableShell, tdCls, thCls } from "./shared";
  *  the badge is mapped here because the shared domain helper only matched
  *  string names. */
 export default function PlatformDomainsPage() {
-  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listPlatformDomains });
-  // The backend returns every domain in one list (no search/paging
-  // params), so filtering happens here over the full list.
+  // B8: the endpoint is paged now; page through ALL of it so search
+  // covers every domain, then page the display.
+  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listAllPlatformDomains });
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const all = domains.data?.items ?? [];
   const q = search.trim().toLowerCase();
-  const items = q
+  const filtered = q
     ? all.filter((d) => d.host.toLowerCase().includes(q) || d.storeSlug.toLowerCase().includes(q))
     : all;
+  const PAGE = 50;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const safePage = Math.min(page, pageCount);
+  const items = filtered.slice((safePage - 1) * PAGE, safePage * PAGE);
   return (
     <div>
       <PageHeader title="Domains" subtitle="Custom web addresses tenants have connected to their shops. Read-only — tenants manage these themselves." />
@@ -31,7 +37,7 @@ export default function PlatformDomainsPage() {
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input aria-label="Search domains" placeholder="Search by web address or shop slug" className="ps-9"
-            value={search} onChange={(e) => setSearch(e.target.value)} />
+            value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </div>
       ) : null}
       {domains.isLoading ? (
@@ -72,6 +78,17 @@ export default function PlatformDomainsPage() {
           </tbody>
         </TableShell>
       )}
+      {filtered.length > PAGE ? (
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <p className="text-sm text-muted">
+            Showing {(safePage - 1) * PAGE + 1}–{Math.min(safePage * PAGE, filtered.length)} of {filtered.length} domains
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</Button>
+            <Button size="sm" variant="outline" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>Next</Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

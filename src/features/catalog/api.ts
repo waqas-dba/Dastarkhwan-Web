@@ -98,7 +98,63 @@ export interface MenuItemDto {
   whatsAppOrdering: boolean;
   delivery: boolean;
   concurrencyStamp?: string;
+  /** B7 frozen published legs when this item came from the staff
+   *  published menu; the line dialog uses these instead of draft detail. */
+  staffVariants?: StaffMenuVariant[];
+  staffModifierGroups?: StaffMenuModifierGroup[];
 }
+/** B7 staff published-menu DTOs (GET /catalog/published-menu). Price is the
+ *  branch display price checkout composes from; variants/modifier groups
+ *  are the frozen published legs with their Guids. */
+export interface StaffMenuVariant { variantId: string; name: string; nameUrdu?: string | null; price: number }
+export interface StaffMenuModifier { modifierId: string; name: string; nameUrdu?: string | null; priceDelta: number }
+export interface StaffMenuModifierGroup {
+  groupId: string; name: string; nameUrdu?: string | null;
+  isRequired: boolean; minSelections: number; maxSelections: number;
+  modifiers: StaffMenuModifier[];
+}
+export interface StaffMenuItem {
+  menuItemId: string; productId: string; name: string; nameUrdu?: string | null;
+  description?: string | null; descriptionUrdu?: string | null; imageUrl?: string | null;
+  price?: number | null; currency: string; isAvailable: boolean;
+  dineIn: boolean; takeaway: boolean; whatsAppOrdering: boolean; delivery: boolean;
+  variants: StaffMenuVariant[]; modifierGroups: StaffMenuModifierGroup[];
+}
+export interface StaffPublishedMenu {
+  menuId: string; publishedVersion: number; publishedAtUtc?: string | null;
+  branchId?: string | null;
+  sections: { name: string | null; nameUrdu?: string | null; items: StaffMenuItem[] }[];
+}
+
+/** Flatten the staff published menu into the MenuItemDto shape staff
+ *  order entry already consumes, carrying the frozen variants/groups so
+ *  the line dialog never re-reads draft product detail. */
+export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
+  return menu.sections.flatMap((section) =>
+    section.items.map((item, index) => ({
+      id: item.menuItemId,
+      menuId: menu.menuId,
+      productId: item.productId,
+      productName: item.name,
+      productNameUrdu: item.nameUrdu ?? null,
+      productIsActive: true,
+      displayOrder: index,
+      price: item.price ?? null,
+      resolvedPrice: item.price ?? null,
+      currency: item.currency,
+      description: item.description ?? null,
+      descriptionUrdu: item.descriptionUrdu ?? null,
+      isAvailable: item.isAvailable,
+      dineIn: item.dineIn,
+      takeaway: item.takeaway,
+      whatsAppOrdering: item.whatsAppOrdering,
+      delivery: item.delivery,
+      staffVariants: item.variants,
+      staffModifierGroups: item.modifierGroups,
+    })),
+  );
+}
+
 export interface BranchOverrideDto {
   id: string;
   menuItemId: string;
@@ -209,6 +265,10 @@ export const catalogApi = {
     return all;
   },
   getMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}`),
+  /** B7 staff published menu, branch-resolved (catalog.view / orders.create
+   *  / orders.update). 404 catalog.menu_not_published when unpublished. */
+  getPublishedMenu: (branchId?: string | null) =>
+    apiRequest<StaffPublishedMenu>(`${base}/published-menu${branchId ? `?branchId=${branchId}` : ""}`),
   createMenu: (body: Record<string, unknown>) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
   updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number; concurrencyStamp?: string | null }) =>
     apiRequest<MenuDto>(`${base}/menus/${id}`, { method: "PUT", body }),

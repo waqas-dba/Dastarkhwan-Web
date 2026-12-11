@@ -46,22 +46,45 @@ export function StaffLineDialog({
   onClose: () => void;
   onAdd: (line: StaffLine) => void;
 }) {
+  // B7: items from the staff published menu carry their frozen variants/
+  // groups — use those (what checkout charges), never draft detail.
+  const hasStaffLegs = item.staffVariants !== undefined || item.staffModifierGroups !== undefined;
   const detail = useQuery({
     queryKey: ["catalog", "product", item.productId, "detail"],
     queryFn: () => catalogApi.getProductDetail(item.productId),
+    enabled: !hasStaffLegs,
   });
   const variants = useMemo(
-    () => (detail.data?.variants ?? []).filter((v) => v.isActive).sort((a, b) => a.displayOrder - b.displayOrder),
-    [detail.data],
+    () =>
+      hasStaffLegs
+        ? (item.staffVariants ?? []).map((v) => ({ id: v.variantId, name: v.name, price: v.price }))
+        : (detail.data?.variants ?? [])
+            .filter((v) => v.isActive)
+            .sort((a, b) => a.displayOrder - b.displayOrder)
+            .map((v) => ({ id: v.id, name: v.name, price: v.price })),
+    [detail.data, hasStaffLegs, item.staffVariants],
   );
   const groups = useMemo(
     () =>
-      (detail.data?.modifierGroups ?? [])
-        .filter((g) => g.isActive)
-        .sort((a, b) => a.displayOrder - b.displayOrder)
-        .map((g) => ({ ...g, modifiers: g.modifiers.filter((m) => m.isActive) }))
-        .filter((g) => g.modifiers.length > 0),
-    [detail.data],
+      hasStaffLegs
+        ? (item.staffModifierGroups ?? [])
+            .map((g) => ({
+              id: g.groupId, name: g.name, isRequired: g.isRequired,
+              minSelections: g.minSelections, maxSelections: g.maxSelections,
+              modifiers: g.modifiers.map((m) => ({ id: m.modifierId, name: m.name, priceDelta: m.priceDelta })),
+            }))
+            .filter((g) => g.modifiers.length > 0)
+        : (detail.data?.modifierGroups ?? [])
+            .filter((g) => g.isActive)
+            .sort((a, b) => a.displayOrder - b.displayOrder)
+            .map((g) => ({
+              id: g.id, name: g.name, isRequired: g.isRequired,
+              minSelections: g.minSelections, maxSelections: g.maxSelections,
+              modifiers: g.modifiers.filter((m) => m.isActive)
+                .map((m) => ({ id: m.id, name: m.name, priceDelta: m.priceDelta })),
+            }))
+            .filter((g) => g.modifiers.length > 0),
+    [detail.data, hasStaffLegs, item.staffModifierGroups],
   );
   const [variantId, setVariantId] = useState<string | null>(null);
   const [modifierIds, setModifierIds] = useState<string[]>([]);
@@ -193,7 +216,7 @@ export function StaffLineDialog({
         {confirmLabel}
         {unitPrice != null ? ` · about ${pkr(unitPrice * quantity)}` : ""}
       </Button>
-      <p className="mt-2 text-xs text-muted">Menu price for guidance — a branch price may differ; the final total is set when saved.</p>
+      <p className="mt-2 text-xs text-muted">{hasStaffLegs ? "Published menu price for this branch — the final total is set when saved." : "Menu price for guidance — a branch price may differ; the final total is set when saved."}</p>
     </Dialog>
   );
 }

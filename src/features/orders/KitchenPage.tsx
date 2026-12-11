@@ -154,21 +154,22 @@ export default function KitchenPage() {
       {discovering && !activeBranch ? (
         <p role="status" className="rounded-xl bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
       ) : null}
-      {(queue.data?.length ?? 0) >= 100 ? (
+      {queue.data?.hasMore ? (
         <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
-          Showing the oldest 100 orders. Finish some and newer orders will appear.
+          Showing the oldest {queue.data.orders.length} of {queue.data.totalCount} orders. Finish
+          some and newer orders will appear.
         </p>
       ) : null}
-      {queue.data && queue.data.length === 0 ? (
+      {queue.data && queue.data.orders.length === 0 ? (
         <p className="rounded-xl bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
       ) : null}
-      {!canAct && (queue.data?.length ?? 0) > 0 ? (
+      {!canAct && (queue.data?.orders.length ?? 0) > 0 ? (
         <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
           You can see the queue, but your access does not include starting or finishing orders.
         </p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {(queue.data ?? []).map((o) => {
+        {(queue.data?.orders ?? []).map((o) => {
           const status = enumName(o.status, ORDER_STATUS);
           return (
             <article key={o.id} className="rounded-2xl bg-surface p-4 text-ink shadow">

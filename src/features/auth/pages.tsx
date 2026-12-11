@@ -24,6 +24,7 @@ import {
   type LoginInput,
   type RegisterInput,
 } from "./schemas";
+import { CaptchaWidget, useCaptcha } from "./captcha";
 
 /** forwardRef is load-bearing: react-hook-form's register() hands the field
  *  a ref, and without forwarding it the form never sees the typed value —
@@ -262,6 +263,7 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const [serverError, setServerError] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState<string | null>(null);
+  const captcha = useCaptcha();
   const {
     register,
     handleSubmit,
@@ -272,7 +274,7 @@ export function LoginPage() {
     setServerError(null);
     setNeedsVerification(null);
     try {
-      await login(values.identifier, values.password);
+      await login(values.identifier, values.password, captcha.token ?? undefined);
       const returnTo = params.get("returnTo");
       const expired = params.get("expired");
       void expired;
@@ -281,10 +283,14 @@ export function LoginPage() {
       if (e instanceof ApiProblem && e.code.includes("email_not_confirmed")) {
         setNeedsVerification(values.identifier);
       } else if (e instanceof ApiProblem && e.code.includes("captcha")) {
-        // The server is asking for a captcha this page cannot show yet —
-        // say so truthfully instead of blaming the password forever.
+        // B4: reveal the provider widget (onSuspicious mode) and let the
+        // person solve it, then sign in again with the token attached.
+        captcha.require();
+        captcha.reset();
         setServerError(
-          "Sign-in needs an extra security check that is not available here yet. Please contact support for help signing in.",
+          captcha.config?.enabled
+            ? "Please complete the security check below, then sign in again."
+            : "Sign-in needs an extra security check that could not load here. Please reload this page, or contact support for help signing in.",
         );
       } else if (e instanceof ApiProblem && e.isRateLimited) {
         setServerError("Too many tries. Please wait a few minutes and try again.");
@@ -343,8 +349,11 @@ export function LoginPage() {
             {"Forgot your password?"}
           </Link>
         </p>
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? "Please wait…" : "Sign in"}
+        {captcha.showWidget ? (
+          <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
+        ) : null}
+        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting || captcha.blocked}>
+          {isSubmitting ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Sign in"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">

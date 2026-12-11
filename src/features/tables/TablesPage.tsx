@@ -23,7 +23,8 @@ import type { MenuItemDto } from "@/features/catalog/api";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { storeApi } from "@/features/store-admin/api";
-import { catalogApi } from "@/features/catalog/api";
+import { catalogApi, staffMenuItems } from "@/features/catalog/api";
+import { ApiProblem } from "@/lib/api/problem";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { tablesApi, type BranchTableDto, type TableSession } from "./api";
 import {
@@ -407,19 +408,17 @@ export function SessionDetailPage() {
     queryFn: () => tablesApi.listTables(branchId),
     enabled: !!branchId && canReadTables,
   });
-  // Staff add-food reads the catalog menu (catalog.view, held by the
-  // Waiter/Manager templates); do not fire the call without it.
-  const canReadCatalog = can("catalog.view");
-  const defaultMenu = useQuery({
-    queryKey: ["catalog", "menus", "default"],
-    queryFn: catalogApi.getDefaultMenu,
-    enabled: canReadCatalog,
-  });
+  // B7 staff add-food reads the PUBLISHED menu for this table's branch
+  // (catalog.view / orders.create / orders.update may read it).
+  const canReadCatalog = can("catalog.view") || can("orders.create") || can("orders.update");
   const menu = useQuery({
-    queryKey: ["catalog", "menu", defaultMenu.data?.id],
-    queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
-    enabled: canReadCatalog && !!defaultMenu.data,
+    queryKey: ["catalog", "published-menu", branchId],
+    queryFn: () => catalogApi.getPublishedMenu(branchId),
+    enabled: canReadCatalog && !!branchId,
+    retry: false,
   });
+  const menuNotPublished =
+    menu.error instanceof ApiProblem && menu.error.code === "catalog.menu_not_published";
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -514,7 +513,7 @@ export function SessionDetailPage() {
     }, `${line.name} added to the table's bill.`);
   };
   const serviceCharge = bill.serviceChargeAmount ?? 0;
-  const menuItems = (menu.data?.items ?? []).filter(
+  const menuItems = (menu.data ? staffMenuItems(menu.data) : []).filter(
     (i) =>
       i.isAvailable &&
       i.productIsActive &&
@@ -651,14 +650,10 @@ export function SessionDetailPage() {
         ) : status === "Open" && can("orders.create") && canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
-            {defaultMenu.data && !defaultMenu.data.isPublished ? (
+            {menuNotPublished ? (
               <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-                The menu is not published yet, so food cannot be added. Publish the menu first.
-              </p>
-            ) : defaultMenu.data?.hasUnpublishedChanges ? (
-              <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-                The menu has unpublished changes. Orders use the last published menu, so new or
-                changed items may not add until the menu is published.
+                The menu is not published yet for this branch, so food cannot be added. Publish
+                the menu first.
               </p>
             ) : null}
             {needsGuestPhone || needsGuestName ? (
@@ -722,15 +717,12 @@ export function SessionDetailPage() {
                 </Button>
               </div>
             ) : null}
-            {menu.isLoading || defaultMenu.isLoading ? (
+            {menu.isLoading ? (
               <p role="status" className="text-sm text-muted">Loading the menu…</p>
-            ) : menu.isError || defaultMenu.isError ? (
+            ) : menu.isError && !menuNotPublished ? (
               <ErrorState
                 message="The menu could not load."
-                onRetry={() => {
-                  void defaultMenu.refetch();
-                  void menu.refetch();
-                }}
+                onRetry={() => void menu.refetch()}
               />
             ) : (
               <>

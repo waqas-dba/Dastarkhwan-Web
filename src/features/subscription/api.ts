@@ -49,6 +49,9 @@ export interface CurrentSubscription {
   pendingChangeAtUtc?: string | null;
   pendingChangeRequestedAtUtc?: string | null;
   pendingPlanChangeStatus?: string | null;
+  /** B3: this shop already used its one free trial in an earlier episode,
+   *  so no trial starts on this one — copy must not promise one. */
+  trialAlreadyUsed?: boolean;
   [key: string]: unknown;
 }
 export interface InvoiceDto {

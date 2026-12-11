@@ -10,7 +10,8 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
-import { catalogApi, type MenuItemDto } from "@/features/catalog/api";
+import { catalogApi, staffMenuItems, type MenuItemDto } from "@/features/catalog/api";
+import { ApiProblem } from "@/lib/api/problem";
 import { ordersApi } from "./api";
 import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
 import { deliveryPinRequired, discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
@@ -24,17 +25,18 @@ const MapPicker = lazy(() =>
  * Staff order entry (counter / phone / WhatsApp). Saving needs
  * orders.create — the only permission the backend enforces here (B2:
  * sales.create is enforced by no endpoint and must not open this page).
- * Prices shown are menu prices for guidance — a branch price may differ,
- * and the SERVER prices the order; its total is the only one that counts.
+ * B7: food comes from the staff PUBLISHED menu for the chosen branch
+ * (GET /catalog/published-menu — orders.create alone may read it), so
+ * prices/availability shown are the branch-resolved published legs the
+ * SERVER prices from; its total is still the only one that counts.
  */
 export default function NewOrderPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const canCreate = can("orders.create");
-  // Branch/menu reads enforce store.view / catalog.view only — the
-  // manage permissions do not substitute (backend reads are view-gated).
+  // Branch list enforces store.view; the published menu (B7) accepts
+  // orders.create itself, so no catalog.view is needed here any more.
   const canReadStore = can("store.view");
-  const canReadCatalog = can("catalog.view");
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -44,16 +46,6 @@ export default function NewOrderPage() {
     queryKey: ["store"],
     queryFn: storeApi.getStore,
     enabled: canCreate && canReadStore,
-  });
-  const defaultMenu = useQuery({
-    queryKey: ["catalog", "menus", "default"],
-    queryFn: catalogApi.getDefaultMenu,
-    enabled: canCreate && canReadCatalog,
-  });
-  const menu = useQuery({
-    queryKey: ["catalog", "menu", defaultMenu.data?.id],
-    queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
-    enabled: canCreate && canReadCatalog && !!defaultMenu.data,
   });
   const [branchId, setBranchId] = useState("");
   const [channel, setChannel] = useState("1"); // Staff
@@ -77,7 +69,18 @@ export default function NewOrderPage() {
   const failedPayload = useRef<string | null>(null);
 
   const branch = (branches.data?.items ?? []).find((b) => b.id === (branchId || branches.data?.items[0]?.id));
-  const allItems: MenuItemDto[] = useMemo(() => menu.data?.items ?? [], [menu.data]);
+  const menu = useQuery({
+    queryKey: ["catalog", "published-menu", branch?.id ?? ""],
+    queryFn: () => catalogApi.getPublishedMenu(branch!.id),
+    enabled: canCreate && !!branch,
+    retry: false,
+  });
+  const menuNotPublished =
+    menu.error instanceof ApiProblem && menu.error.code === "catalog.menu_not_published";
+  const allItems: MenuItemDto[] = useMemo(
+    () => (menu.data ? staffMenuItems(menu.data) : []),
+    [menu.data],
+  );
   const visibleItems = allItems.filter(
     (i) =>
       i.isAvailable &&
@@ -205,17 +208,17 @@ export default function NewOrderPage() {
         />
       </div>
     );
-  if (!canReadStore || !canReadCatalog)
+  if (!canReadStore)
     return (
       <div>
         <PageHeader title="New order" />
         <EmptyState
           title="Your access is missing a piece needed for order entry"
-          body={`This page needs to read your ${!canReadStore ? "branches" : "menu"} to take an order, and your role does not include that yet. Ask the owner or manager to complete your access.`}
+          body="This page needs to read your branches to take an order, and your role does not include that yet. Ask the owner or manager to complete your access."
         />
       </div>
     );
-  if (branches.isLoading || defaultMenu.isLoading || menu.isLoading) return <SkeletonPage />;
+  if (branches.isLoading) return <SkeletonPage />;
 
   const threshold = store.data?.discountApprovalThresholdPercent;
 
@@ -224,21 +227,10 @@ export default function NewOrderPage() {
       <PageHeader title="New order" subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
-      {defaultMenu.isError ? <div className="mb-4"><ErrorState message={problemMessage(defaultMenu.error)} onRetry={() => void defaultMenu.refetch()} /></div> : null}
-      {menu.isError ? <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div> : null}
-      {defaultMenu.data && !defaultMenu.data.isPublished ? (
-        <div className="mb-4"><ErrorState message="The menu is not published yet, so orders cannot be saved. Publish the menu first." /></div>
-      ) : defaultMenu.data?.hasUnpublishedChanges ? (
-        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-          The menu has changes that are not published. Orders are priced from the last published
-          menu, so new or changed items below may not save until the menu is published.
-        </p>
-      ) : null}
-      {branch && (menu.data?.branchIds.length ?? 0) > 0 && !menu.data!.branchIds.includes(branch.id) ? (
-        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-          This branch uses a different menu from the one shown below, so some items may not save
-          for this branch. The final total is always set by the shop system.
-        </p>
+      {menuNotPublished ? (
+        <div className="mb-4"><ErrorState message="The menu is not published yet for this branch, so orders cannot be taken. Publish the menu first." /></div>
+      ) : menu.isError ? (
+        <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
@@ -259,16 +251,18 @@ export default function NewOrderPage() {
               </li>
             ))}
           </ul>
-          {visibleItems.length === 0 ? (
+          {menu.isLoading ? (
+            <p role="status" className="text-sm text-muted">Loading the published menu…</p>
+          ) : visibleItems.length === 0 && !menuNotPublished ? (
             <p className="text-sm text-muted">
               No food is offered for this kind of order. Check the menu is set up and each item is
               turned on for {channel === "2" ? "WhatsApp" : isDelivery ? "delivery" : "takeaway"}.
             </p>
           ) : null}
           <p className="mt-3 text-xs text-muted">
-            Only food offered for the chosen kind of order is shown. Prices are menu prices for
-            guidance — a branch price may differ, and the final total is set when saved. Tap Add to
-            choose size, extras, quantity and a note.
+            Only food offered for the chosen kind of order is shown, at this branch&apos;s published
+            prices. The final total is set when saved. Tap Add to choose size, extras, quantity
+            and a note.
           </p>
         </section>
 

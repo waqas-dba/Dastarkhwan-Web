@@ -24,6 +24,8 @@ export interface RoleDto {
    *  role write: update and set-permissions reject an empty/stale stamp
    *  (access.concurrency_stamp_required / save conflict) — T-1. */
   concurrencyStamp: string;
+  /** B8: built-in protected role (tenant Owner) — use this, not the name. */
+  isProtected?: boolean;
 }
 export interface PermissionDto {
   name: string;

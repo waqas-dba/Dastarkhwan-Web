@@ -61,6 +61,12 @@ export function Field({
 export function problemMessage(err: unknown): string {
   if (err instanceof ApiProblem) {
     if (err.code.startsWith("network.")) return err.detail;
+    if (err.code === "subscription.cancellation_scheduled")
+      return "This plan is set to cancel, so it cannot be renewed or changed. Please contact Dastarkhwan if you want to keep your shop running.";
+    if (err.code === "subscription.mandatory_feature_missing")
+      return "A required feature is missing from this plan. Please add every required feature and try again.";
+    if (err.code === "catalog.menu_not_published")
+      return "The menu is not published yet. Publish the menu first, then try again.";
     return err.detail || "Something went wrong. Please try again.";
   }
   return "Something went wrong. Please try again.";

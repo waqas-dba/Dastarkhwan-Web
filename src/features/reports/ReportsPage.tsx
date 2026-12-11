@@ -83,8 +83,8 @@ export default function ReportsPage() {
     queryFn: () => ordersApi.report("staff-activity", from, to, branch) as Promise<StaffRow[]>,
     enabled: rangeValid,
   });
-  // Staff-activity rows carry userId only (Identity owns names); join the
-  // team list when this person may read it, else keep the short id.
+  // B7: staff-activity rows carry displayName from the server; the team
+  // list join stays as fallback, then the short id.
   const tenant = useCurrentTenant();
   const members = useQuery({
     queryKey: ["tenants", tenant?.tenantId ?? "", "members"],
@@ -353,7 +353,7 @@ export default function ReportsPage() {
           <ul className="space-y-1.5 text-sm">
             {(staff.data ?? []).map((p) => (
               <li key={p.userId}>
-                <bdi>{memberName(p.userId)}</bdi>: {p.ordersCreated} orders made,{" "}
+                <bdi>{p.displayName?.trim() || memberName(p.userId)}</bdi>: {p.ordersCreated} orders made,{" "}
                 {p.ordersCompleted} finished, {pkr(Number(p.paymentsCollectedAmount ?? 0))} collected
                 {p.paymentsRecorded ? ` (${p.paymentsRecorded} payments recorded)` : ""}
                 {Number(p.refundsRecordedAmount ?? 0) !== 0

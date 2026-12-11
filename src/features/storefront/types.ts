@@ -57,6 +57,10 @@ export interface PublicBranch {
   deliveryRadiusKm?: number | null;
   /** Accepted payment methods (D-146B); absent on older backends. */
   paymentMethods?: PublicPaymentMethods | null;
+  /** B9 delivery service-area shape: "radius" | "polygon"; the ring is
+   *  projected only in polygon mode, as {latitude, longitude} points. */
+  deliveryAreaType?: string | null;
+  deliveryPolygon?: { latitude: number; longitude: number }[] | null;
 }
 
 export interface StoreProfile {
@@ -202,6 +206,8 @@ export interface PublicReceiptItem {
 export interface PublicReceipt {
   orderNumber: string;
   branchName?: string | null;
+  /** B9 stable public branch identity (match by code, never name). */
+  branchCode?: string | null;
   storeName?: string | null;
   items: PublicReceiptItem[];
   subtotal: number;
@@ -234,6 +240,12 @@ export interface TableContext {
   branchCode?: string | null;
   tableName?: string | null;
   sectionName?: string | null;
+  /** B9 validate truth: live session state + applicable rates/fees. */
+  sessionStatus?: string | null;
+  hasOpenSession?: boolean;
+  taxRatePercent?: number | null;
+  serviceChargeRatePercent?: number | null;
+  deliveryFeeAmount?: number | null;
 }
 
 export interface TableBillOrder {

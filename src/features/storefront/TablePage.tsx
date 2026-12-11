@@ -148,6 +148,9 @@ export default function TablePage() {
     queryKey: ["public", "table", token],
     queryFn: () => validateTable(token),
     retry: 0,
+    // B9: validate carries live session state — poll it (the /qr/table
+    // partition now allows 120/min/IP) instead of probing the bill.
+    refetchInterval: 30_000,
   });
   const ctx = tableQuery.data;
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
@@ -162,49 +165,46 @@ export default function TablePage() {
     enabled: !!slug,
   });
 
-  // Probe for a live session: the bill read succeeds only while staff have
-  // the table open. Failure = "not opened yet" (or bill already asked for
-  // and settled) — shown as a plain instruction, never a dead error.
+  // B9: session state comes from validate (sessionStatus/hasOpenSession),
+  // not from probing the bill. Older backends omit it — then fall back to
+  // the bill probe so the page still tells the truth.
+  const hasValidateSession = ctx?.sessionStatus != null;
   const sessionProbe = useQuery({
     queryKey: ["public", "table", token, "bill-probe"],
     queryFn: () => getTableBill(token),
-    enabled: !!ctx,
+    enabled: !!ctx && !hasValidateSession,
     retry: 0,
     refetchInterval: 30_000,
   });
-  const sessionOpen = sessionProbe.isSuccess;
+  const sessionOpen = hasValidateSession
+    ? ctx?.hasOpenSession === true || ctx?.sessionStatus === "Open"
+    : sessionProbe.isSuccess;
 
-  // Keep an already-open bill view current with the 30s probe instead of
-  // freezing it at the moment "See my bill" was tapped.
   const probeBill = sessionProbe.data;
   useEffect(() => {
     if (probeBill) setBill((prev) => (prev ? probeBill : prev));
   }, [probeBill]);
 
-  // Tax/service rates for the guest's expected total: the validate
-  // response carries no rates, so read them from the public profile
-  // (same query key as the storefront). Without them the order is sent
-  // with no expectedTotal rather than a wrong one.
+  // Tax/service rates for the guest's expected total: B9 validate carries
+  // them; the public profile is only the old-backend fallback.
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug ?? ""),
-    enabled: !!slug,
+    enabled: !!slug && ctx?.taxRatePercent == null,
   });
-  const billAsked =
-    sessionProbe.data != null &&
-    enumName(sessionProbe.data.status, SESSION_STATUS) === "BillRequested";
+  const billAsked = hasValidateSession
+    ? ctx?.sessionStatus === "BillRequested"
+    : sessionProbe.data != null &&
+      enumName(sessionProbe.data.status, SESSION_STATUS) === "BillRequested";
 
   const orderMutation = useMutation({
     mutationFn: () => {
-      const profile = profileQuery.data;
-      const expectedTotal = profile
-        ? estimateTotals(
-            cartDisplayTotal(lines),
-            0,
-            profile.taxRatePercent ?? 0,
-            profile.serviceChargeRatePercent ?? 0,
-          ).total
-        : null;
+      const taxRate = ctx?.taxRatePercent ?? profileQuery.data?.taxRatePercent;
+      const serviceRate = ctx?.serviceChargeRatePercent ?? profileQuery.data?.serviceChargeRatePercent;
+      const expectedTotal =
+        taxRate != null || serviceRate != null
+          ? estimateTotals(cartDisplayTotal(lines), 0, taxRate ?? 0, serviceRate ?? 0).total
+          : null;
       return placeTableOrder(token, toOrderLines(lines), {
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
@@ -223,7 +223,7 @@ export default function TablePage() {
       setSentNote(
         `Sent! Your order number is ${res.orderNumber}. The shop will confirm it. You can order more any time — it all goes on your table's bill.`,
       );
-      void sessionProbe.refetch();
+      void tableQuery.refetch();
     },
     onError: (err) => {
       setGuestOpen(false);
@@ -269,7 +269,7 @@ export default function TablePage() {
           "We could not send your order. Please ask our staff to open your table, then try again.",
         );
       }
-      void sessionProbe.refetch();
+      void tableQuery.refetch();
     },
   });
 
@@ -349,7 +349,7 @@ export default function TablePage() {
         ) : null}
       </header>
 
-      {!sessionProbe.isLoading && !sessionOpen ? (
+      {!tableQuery.isLoading && !sessionOpen && !billAsked ? (
         <div className="mb-5 rounded-xl border border-warning/60 bg-warning/10 p-4" role="status">
           <p className="text-base font-semibold text-ink">
             Please ask our staff to open your table.
@@ -363,7 +363,7 @@ export default function TablePage() {
             variant="outline"
             className="mt-3"
             onClick={() => void sessionProbe.refetch()}
-            disabled={sessionProbe.isFetching}
+            disabled={tableQuery.isFetching}
           >
             {sessionProbe.isFetching ? "Checking…" : "Check again"}
           </Button>
@@ -461,7 +461,7 @@ export default function TablePage() {
         checkoutBlockedReason={
           billAsked
             ? "Your bill has been asked for. Please tell our staff if you want to order more."
-            : !sessionProbe.isLoading && !sessionOpen
+            : !tableQuery.isLoading && !sessionOpen
               ? "Please ask our staff to open your table first, then you can send your order."
               : null
         }

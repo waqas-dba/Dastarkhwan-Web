@@ -289,3 +289,24 @@ export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult
     newTotal: cartDisplayTotal(next.filter((l) => !missing.includes(l))),
   };
 }
+
+/** B9 checkout validate-first: ray-casting point-in-polygon over the
+ *  branch's published delivery ring ({latitude, longitude} points, no
+ *  closing duplicate). Display-side only — the server re-checks at
+ *  placement and its verdict wins. */
+export function pointInPolygon(
+  lat: number,
+  lng: number,
+  polygon: { latitude: number; longitude: number }[] | null | undefined,
+): boolean {
+  if (!polygon || polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i]!.longitude;
+    const yi = polygon[i]!.latitude;
+    const xj = polygon[j]!.longitude;
+    const yj = polygon[j]!.latitude;
+    if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}

@@ -272,7 +272,9 @@ export default function SubscriptionPage() {
                       ? `Your free trial of ${created.planName} has started${created.trialEndsAtUtc ? ` — it ends on ${formatDate(created.trialEndsAtUtc)}` : ""}.`
                       : createdStatus === "Active"
                         ? `Your ${created.planName} plan is active.`
-                        : `Plan chosen. Pay the bill below and tell us — your ${created.planName} plan starts when we confirm your payment.`,
+                        : created.trialAlreadyUsed
+                          ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — pay the bill below and tell us, and your ${created.planName} plan starts when we confirm your payment.`
+                          : `Plan chosen. Pay the bill below and tell us — your ${created.planName} plan starts when we confirm your payment.`,
                   );
                   await queryClient.invalidateQueries({ queryKey: ["subscription"] });
                 } catch (e) {
@@ -364,6 +366,12 @@ export default function SubscriptionPage() {
           </>
         )}
         {sub.cancelAtUtc ? <div className="flex justify-between"><dt>Cancels on</dt><dd>{formatDate(sub.cancelAtUtc)}</dd></div> : null}
+        {status === "Pending" && sub.trialAlreadyUsed ? (
+          <p className="pt-1 text-sm text-warning">
+            Your shop already had its free trial, so this plan has no trial — it starts when we
+            confirm your payment.
+          </p>
+        ) : null}
         {sub.graceExtensionDays > 0 ? (
           <div className="flex justify-between"><dt>Extra time to pay granted</dt><dd>+{sub.graceExtensionDays} days</dd></div>
         ) : null}
@@ -698,7 +706,7 @@ export default function SubscriptionPage() {
         title="Cancel your plan?"
         body={
           status === "Pending"
-            ? `This plan has not started because it is not paid yet. Cancelling sets it to end on ${formatDate(sub?.currentPeriodEndsAtUtc)} — until then you cannot choose a different plan, and if you pay the bill it will start and then end on that date.`
+            ? "This plan has not started because it is not paid yet. Cancelling ends it straight away and cancels its bill — nothing is due. You can choose a plan again whenever you are ready." 
             : status === "Trialing"
               ? `Your free trial will end on ${formatDate(sub?.trialEndsAtUtc ?? sub?.currentPeriodEndsAtUtc)} and will not turn into a paid plan. Your shop will stop taking orders after that.`
               : status === "PastDue"
@@ -712,7 +720,12 @@ export default function SubscriptionPage() {
         onClose={() => setCancelOpen(false)}
         onConfirm={() => {
           setCancelOpen(false);
-          void run(() => subscriptionApi.cancel(null), "Cancellation saved — the end date is shown on your plan above.");
+          void run(
+            () => subscriptionApi.cancel(null),
+            status === "Pending"
+              ? "Cancelled. The plan and its bill are closed — nothing is due."
+              : "Cancellation saved — the end date is shown on your plan above.",
+          );
         }}
       />
     </div>

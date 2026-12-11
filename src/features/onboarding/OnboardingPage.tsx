@@ -1404,7 +1404,12 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
     setNotice(null);
     try {
       if (!current) {
-        await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, true);
+        const created = await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, true);
+        if (created.trialAlreadyUsed) {
+          setNotice(
+            "Your shop already had its free trial, so there is no trial this time — your shop opens after your payment is checked and confirmed under “Plan & bills”.",
+          );
+        }
       } else if (!isCurrentChoice) {
         await subscriptionApi.planChange(chosen.publishedVersionId, cycle, null);
         setNotice(
@@ -1459,8 +1464,9 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
         <div className="mb-4 rounded-xl border border-line bg-surface p-4">
           <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
           <p className="mt-1 text-sm text-muted">
-            This plan has no free trial, so your shop opens after your payment is checked and
-            confirmed. Pay under “Plan &amp; bills”, then come back here.
+            {current.trialAlreadyUsed
+              ? "Your shop already had its free trial, so there is no trial this time. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
+              : "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link to="/app/subscription">
@@ -1545,9 +1551,11 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                     <span className="mt-1 block text-sm text-muted">{plan.description}</span>
                   ) : null}
                   <span className="mt-1 block text-sm font-medium">
-                    {trialDays > 0
-                      ? `Free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
-                      : "No free trial — your shop opens after your first payment is confirmed."}
+                    {trialDays > 0 && current?.trialAlreadyUsed
+                      ? `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
+                      : trialDays > 0
+                        ? `Free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
+                        : "No free trial — your shop opens after your first payment is confirmed."}
                   </span>
                   {plan.entitlements && plan.entitlements.length > 0 ? (
                     <span className="mt-2 block text-sm text-muted">

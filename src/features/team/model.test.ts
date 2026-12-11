@@ -69,6 +69,9 @@ describe("owner-role and escalation rules (T-2/T-4)", () => {
     expect(isOwnerRole({ name: "Owner" })).toBe(true);
     expect(isOwnerRole({ name: "Manager" })).toBe(false);
     expect(isOwnerRole({ name: "owner" })).toBe(false);
+    // B8: the backend flag wins over the name, both ways.
+    expect(isOwnerRole({ name: "Owner", isProtected: false })).toBe(false);
+    expect(isOwnerRole({ name: "Boss", isProtected: true })).toBe(true);
   });
   it("a job is assignable only when its permissions are a subset of mine", () => {
     expect(canAssignRole(["orders.view"], ["orders.view", "orders.create"])).toBe(true);
