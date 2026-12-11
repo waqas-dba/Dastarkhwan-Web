@@ -145,7 +145,9 @@ describe("order-type popup", () => {
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
     expect(await screen.findByText("How do you want your food?")).toBeTruthy();
-    const delivery = screen.getByRole("button", { name: /Delivery Closed now/ }) as HTMLButtonElement;
+    // The reason appears in both the ordering card and the popup sheet —
+    // either way it must be "Closed now · Opens …", never "not available".
+    const delivery = screen.getAllByRole("button", { name: /Delivery Closed now/ })[0] as HTMLButtonElement;
     expect(delivery.disabled).toBe(true);
     expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Just see the menu" }));
