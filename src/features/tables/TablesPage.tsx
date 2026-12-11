@@ -63,7 +63,8 @@ export function TablesPage() {
   // section reads accept tables.view or store.view; table setup accepts
   // tables.manage or store.manage; sessions need orders.*. A Manager
   // (tables.manage, no store.manage) can therefore set up tables.
-  const canReadStore = can("store.view") || can("store.manage");
+  const canReadStore = can("store.view");
+  const canReadTables = can("tables.view") || can("store.view");
   const canManageTables = can("tables.manage") || can("store.manage");
   // Permission-true UI (owner directive 2026-12-10): visibility is driven
   // by backend-reported permissions only — never role names. Floor staff
@@ -94,13 +95,13 @@ export function TablesPage() {
   const tables = useQuery({
     queryKey: ["store", "tables", activeBranch],
     queryFn: () => tablesApi.listTables(activeBranch),
-    enabled: !!activeBranch && canReadStore,
+    enabled: !!activeBranch && canReadTables,
     refetchInterval: 30_000,
   });
   const sections = useQuery({
     queryKey: ["store", "sections", activeBranch],
     queryFn: () => tablesApi.listSections(activeBranch),
-    enabled: !!activeBranch && canReadStore,
+    enabled: !!activeBranch && canReadTables,
   });
 
   const [view, setView] = useState<"mine" | "all" | null>(null);
@@ -225,6 +226,18 @@ export function TablesPage() {
           ) : null}
 
           {err && !openFor ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+          {branches.isError ? (
+            <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
+          ) : null}
+          {branches.data && branches.data.items.length === 0 ? (
+            <EmptyState title="No branch yet" body="Add a branch first, then its tables will show here." />
+          ) : null}
+          {activeBranch && branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled === false ? (
+            <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+              Eating in is turned off at this branch, so tables cannot be opened here. Turn on
+              dine-in for the branch to use tables.
+            </p>
+          ) : null}
           {branches.isLoading || tables.isLoading || sessions.isLoading ? <SkeletonPage /> : null}
           {tables.isError ? (
             <ErrorState message={problemMessage(tables.error)} onRetry={() => void tables.refetch()} />
@@ -302,7 +315,8 @@ export function TablesPage() {
                       ) : (
                         <div className={`rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
-                          {state === "free" && can("orders.create") ? (
+                          {state === "free" && can("orders.create") &&
+                          branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
                             <Button size="sm" className="mt-3" onClick={() => startOpen(table)}>
                               <Plus className="h-4 w-4" aria-hidden /> Open table
                             </Button>
@@ -385,13 +399,13 @@ export function SessionDetailPage() {
     refetchInterval: 30_000,
   });
   const branchId = detail.data?.session.branchId ?? "";
-  // Table name needs the store table list (store.view); without it the bill
-  // still works and is simply titled "Table bill".
-  const canReadStore = can("store.view") || can("store.manage");
+  // Table name needs the table list (tables.view or store.view); without
+  // it the bill still works and is simply titled "Table bill".
+  const canReadTables = can("tables.view") || can("store.view");
   const tables = useQuery({
     queryKey: ["store", "tables", branchId],
     queryFn: () => tablesApi.listTables(branchId),
-    enabled: !!branchId && canReadStore,
+    enabled: !!branchId && canReadTables,
   });
   // Staff add-food reads the catalog menu (catalog.view, held by the
   // Waiter/Manager templates); do not fire the call without it.
@@ -449,7 +463,12 @@ export function SessionDetailPage() {
   const isLive = status === "Open" || status === "BillRequested";
   const blockers = closeBlockers(bill.orders);
   const needsGuestPhone = !session.customerPhone;
-  const guestPhoneOk = !needsGuestPhone || isPakistaniMobile(guestPhone);
+  const needsGuestName = !session.customerName;
+  // Every session order needs a guest name AND mobile (from the session
+  // or supplied here) — the backend funnel refuses either missing.
+  const guestPhoneOk =
+    (!needsGuestPhone || isPakistaniMobile(guestPhone)) &&
+    (!needsGuestName || guestName.trim().length > 0);
   const discProblem = can("orders.discount")
     ? discountProblem(discountType, discountValue, discountReason, pendingLine ? (pendingLine.unitPrice ?? 0) * pendingLine.quantity : Number.MAX_SAFE_INTEGER)
     : null;
@@ -576,7 +595,22 @@ export function SessionDetailPage() {
               >
                 Close table
               </Button>
-              <Button variant="ghost" onClick={() => setCancelOpen(true)}>
+              <Button
+                variant="ghost"
+                disabled={bill.orders.some((o) => {
+                  const s = enumName(o.status, ORDER_STATUS);
+                  return s !== "Cancelled" && s !== "Rejected";
+                })}
+                title={
+                  bill.orders.some((o) => {
+                    const s = enumName(o.status, ORDER_STATUS);
+                    return s !== "Cancelled" && s !== "Rejected";
+                  })
+                    ? "A table with orders on it cannot be cancelled — finish or cancel those orders first."
+                    : undefined
+                }
+                onClick={() => setCancelOpen(true)}
+              >
                 Cancel table
               </Button>
               {blockers.length > 0 ? (
@@ -593,7 +627,7 @@ export function SessionDetailPage() {
 
           {isLive && can("orders.update") ? (
             <div className="mt-6 border-t border-line pt-4">
-              <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”. The team list does not carry names yet, so members other than you show as account numbers.">
+              <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”.">
                 <TeamMemberPicker id="waiterId" value={waiterValue} onChange={setWaiterId} nobodyLabel="No waiter" />
               </Field>
               <Button
@@ -617,24 +651,38 @@ export function SessionDetailPage() {
         ) : status === "Open" && can("orders.create") && canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
-            {needsGuestPhone ? (
+            {defaultMenu.data && !defaultMenu.data.isPublished ? (
+              <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+                The menu is not published yet, so food cannot be added. Publish the menu first.
+              </p>
+            ) : defaultMenu.data?.hasUnpublishedChanges ? (
+              <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+                The menu has unpublished changes. Orders use the last published menu, so new or
+                changed items may not add until the menu is published.
+              </p>
+            ) : null}
+            {needsGuestPhone || needsGuestName ? (
               <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
                 <p className="mb-2 text-sm">
-                  This table was opened without a guest mobile. An order needs one — write it here
+                  This table was opened without the guest&apos;s{" "}
+                  {needsGuestName && needsGuestPhone ? "name and mobile" : needsGuestName ? "name" : "mobile"}.
+                  An order needs both — write {needsGuestName && needsGuestPhone ? "them" : "it"} here
                   and it will be used for food you add.
                 </p>
-                {!session.customerName ? (
-                  <Field label="Guest name" htmlFor="guestName" optional>
+                {needsGuestName ? (
+                  <Field label="Guest name" htmlFor="guestName">
                     <Input id="guestName" value={guestName} maxLength={160} onChange={(e) => setGuestName(e.target.value)} />
                   </Field>
                 ) : null}
-                <Field
-                  label="Guest mobile"
-                  htmlFor="guestPhone"
-                  helper={guestPhone.trim() && !isPakistaniMobile(guestPhone) ? "Write a Pakistani mobile number, like 0300 1234567." : "For example: 0300 1234567"}
-                >
-                  <Input id="guestPhone" type="tel" inputMode="tel" autoComplete="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
-                </Field>
+                {needsGuestPhone ? (
+                  <Field
+                    label="Guest mobile"
+                    htmlFor="guestPhone"
+                    helper={guestPhone.trim() && !isPakistaniMobile(guestPhone) ? "Write a Pakistani mobile number, like 0300 1234567." : "For example: 0300 1234567"}
+                  >
+                    <Input id="guestPhone" type="tel" inputMode="tel" autoComplete="tel" value={guestPhone} onChange={(e) => setGuestPhone(e.target.value)} />
+                  </Field>
+                ) : null}
               </div>
             ) : null}
             {can("orders.discount") ? (
@@ -708,7 +756,9 @@ export function SessionDetailPage() {
                   ))}
                 </ul>
                 {!guestPhoneOk ? (
-                  <p className="mt-2 text-sm font-medium text-warning">Write the guest mobile above to add food.</p>
+                  <p className="mt-2 text-sm font-medium text-warning">
+                    Write the guest {needsGuestName && needsGuestPhone ? "name and mobile" : needsGuestName ? "name" : "mobile"} above to add food.
+                  </p>
                 ) : null}
                 {menuItems.length === 0 ? (
                   <p className="text-sm text-muted">No dine-in food matches. Check the menu is published for dine-in.</p>

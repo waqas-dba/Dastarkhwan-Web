@@ -31,6 +31,7 @@ describe("guest table order payload", () => {
         customerName: "Guest One",
         customerPhone: "0300 1234567",
         idempotencyKey: "idem-abc",
+        expectedTotal: 1150,
       },
     );
     expect(calls.requests).toHaveLength(1);
@@ -52,6 +53,7 @@ describe("guest table order payload", () => {
       customerName: "Guest One",
       customerPhone: "0300 1234567",
       idempotencyKey: "idem-abc",
+      expectedTotal: 1150,
     });
   });
 

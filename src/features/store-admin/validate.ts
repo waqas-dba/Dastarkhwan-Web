@@ -81,11 +81,23 @@ export function websiteError(raw: string): string | null {
     : "The website must be a full secure link starting with https:// — for example https://www.myrestaurant.pk.";
 }
 
-/** Slug: 3–80 chars of lowercase letters, numbers and dashes. */
+/** Words the backend reserves for the platform (StoreService ReservedSlugs):
+ *  refused both as a store slug (store.slug_reserved) and as a branch code
+ *  (store.branch_code_reserved), so both checks below mirror it. */
+export const RESERVED_SLUGS = new Set([
+  "account", "admin", "api", "app", "assets", "dashboard", "health", "help",
+  "login", "mail", "onboarding", "platform", "public", "qr", "register", "s",
+  "settings", "signup", "static", "store", "stores", "subscription",
+  "subscriptions", "support", "tenants", "users", "www",
+]);
+
+/** Slug: 3–80 chars of lowercase letters, numbers and dashes, not reserved. */
 export function slugError(raw: string): string | null {
   const v = raw.trim().toLowerCase();
   if (v.length < 3 || v.length > 80 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(v))
     return "The address name must be 3 to 80 letters, numbers or dashes, like my-restaurant. It cannot start or end with a dash.";
+  if (RESERVED_SLUGS.has(v))
+    return "That address name is kept for the platform. Please add a word, like your city.";
   return null;
 }
 
@@ -107,6 +119,8 @@ export function branchCodeError(raw: string): string | null {
   const v = raw.trim().toLowerCase();
   if (v.length < 3 || v.length > 80 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(v))
     return "The branch code must be 3 to 80 small letters, numbers or dashes, like main-branch or dha-2.";
+  if (RESERVED_SLUGS.has(v))
+    return "That branch code is kept for the platform. Please add a word, like your city.";
   return null;
 }
 

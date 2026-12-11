@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Check, Pencil, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -18,7 +18,15 @@ import {
 } from "./planContract";
 import { Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
-const emptyForm: FeatureForm = {
+/**
+ * Remote mandatory-feature UI, carried locally: planContract.ts in this
+ * tree has no `mandatory` on FeatureForm yet, so the page extends the
+ * form type and stamps the flag onto the create/update bodies itself.
+ * If planContract gains the field, this stays correct (same value).
+ */
+type FeatureFormWithMandatory = FeatureForm & { mandatory: boolean };
+
+const emptyForm: FeatureFormWithMandatory = {
   key: "",
   name: "",
   description: "",
@@ -43,8 +51,9 @@ export default function FeaturesPage() {
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<FeatureDto | null>(null);
-  const [form, setForm] = useState<FeatureForm>(emptyForm);
-  const [errors, setErrors] = useState<Partial<Record<keyof FeatureForm, string>>>({});
+  const [form, setForm] = useState<FeatureFormWithMandatory>(emptyForm);
+  const [errors, setErrors] = useState<Partial<Record<keyof FeatureFormWithMandatory, string>>>({});
+  const [deactivating, setDeactivating] = useState<FeatureDto | null>(null);
 
   const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures });
 
@@ -58,19 +67,32 @@ export default function FeaturesPage() {
     void qc.invalidateQueries({ queryKey: ["platform", "features"] });
   }
 
-  const set = <K extends keyof FeatureForm>(key: K, value: FeatureForm[K]) => {
+  const set = <K extends keyof FeatureFormWithMandatory>(key: K, value: FeatureFormWithMandatory[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
   const createMut = useMutation({
-    mutationFn: () => createFeature(createFeatureBody(form)),
+    mutationFn: () => {
+      const body = createFeatureBody(form);
+      return createFeature(
+        { feature: { ...body.feature, mandatory: form.mandatory } } as ReturnType<
+          typeof createFeatureBody
+        >,
+      );
+    },
     onSuccess: () => done(`Feature "${form.name.trim()}" created. Plans can include it now.`),
     onError: (e) => setError(errText(e)),
   });
 
   const editMut = useMutation({
-    mutationFn: () => updateFeature(editing!.key, updateFeatureBody(form)),
+    mutationFn: () =>
+      updateFeature(
+        editing!.key,
+        { ...updateFeatureBody(form), mandatory: form.mandatory } as ReturnType<
+          typeof updateFeatureBody
+        >,
+      ),
     onSuccess: () => done(`Feature "${form.name.trim()}" saved.`),
     onError: (e) => setError(errText(e)),
   });
@@ -172,7 +194,7 @@ export default function FeaturesPage() {
                     <Switch
                       checked={f.active}
                       disabled={toggleMut.isPending}
-                      onChange={(v) => toggleMut.mutate({ key: f.key, active: v })}
+                      onChange={(v) => (v ? toggleMut.mutate({ key: f.key, active: true }) : setDeactivating(f))}
                       label={f.active ? "Active" : "Inactive"}
                     />
                   </td>
@@ -188,6 +210,16 @@ export default function FeaturesPage() {
         </TableShell>
       )}
 
+      <ConfirmDialog
+        open={!!deactivating}
+        title={`Deactivate ${deactivating?.name ?? "this feature"}?`}
+        body="Plans cannot include it in new drafts, drafts already referencing it cannot be published, and any tenant override for it stops counting while it is off. Deactivation is refused while a published plan version uses it."
+        confirmLabel="Deactivate feature"
+        destructive
+        busy={toggleMut.isPending}
+        onClose={() => setDeactivating(null)}
+        onConfirm={() => { if (deactivating) toggleMut.mutate({ key: deactivating.key, active: false }); setDeactivating(null); }}
+      />
       <Dialog open={createOpen || !!editing} onClose={() => { setCreateOpen(false); setEditing(null); }} title={editing ? `Edit feature: ${editing.name}` : "New feature"}>
         <form onSubmit={submit}>
           <Field

@@ -33,6 +33,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api/client";
+import { getPlatformToken } from "@/lib/auth/session";
 
 export const P = {
   tenantsPlatform: "tenants.platform",
@@ -67,6 +68,10 @@ export function usePlatformAccess() {
   const query = useQuery({
     queryKey: ["platform", "access", "me"],
     queryFn: () => apiRequest<PlatformMe>("/platform/access/me", { auth: "platform" }),
+    // The platform token is memory-only by design (session.ts §17.1), so a
+    // reload/direct URL has none: don't fire a tokenless call that can only
+    // 401 — the shell guard sends the user to login instead.
+    enabled: !!getPlatformToken(),
     staleTime: 30_000,
   });
   const permissions = new Set(query.data?.permissions ?? []);

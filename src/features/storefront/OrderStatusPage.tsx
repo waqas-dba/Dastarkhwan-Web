@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { MessageCircle, Printer, ReceiptText, XCircle } from "lucide-react";
@@ -9,6 +9,7 @@ import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { cancelOrder, getOrderStatus, getOrderWhatsAppLink, getReceipt } from "./api";
+import { isValidPkMobile } from "./orderType";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 
 /** One identical message for a wrong phone and an unknown order — the lookup
@@ -16,7 +17,7 @@ import type { PublicOrderStatus, PublicReceipt } from "./types";
 const NOT_FOUND_DEFAULT =
   "We could not find this order. Please check the order number and your mobile number, then try again.";
 
-function orderStatusText(name: string): string {
+function orderStatusText(name: string, fulfillmentName?: string): string {
   switch (name) {
     case "PendingConfirmation":
       return "Waiting — the shop has your order";
@@ -25,7 +26,9 @@ function orderStatusText(name: string): string {
     case "Preparing":
       return "Your food is being made";
     case "Ready":
-      return "Ready — please come and collect it";
+      return fulfillmentName === "AwaitingDispatch" || fulfillmentName === "Dispatched"
+        ? "Ready — the rider will bring it to you"
+        : "Ready — please come and collect it";
     case "Completed":
       return "Done — order finished";
     case "Rejected":
@@ -85,9 +88,18 @@ function fulfillmentText(name: string): string {
 function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
   const rows: { label: string; value: number }[] = [];
   if (receipt.discountAmount) rows.push({ label: "Discount", value: -receipt.discountAmount });
-  if (receipt.taxAmount) rows.push({ label: "Tax", value: receipt.taxAmount });
+  if (receipt.taxAmount)
+    rows.push({
+      label: receipt.taxRatePercent ? `Tax (${receipt.taxRatePercent}%)` : "Tax",
+      value: receipt.taxAmount,
+    });
   if (receipt.serviceChargeAmount)
-    rows.push({ label: "Service charge", value: receipt.serviceChargeAmount });
+    rows.push({
+      label: receipt.serviceChargeRatePercent
+        ? `Service charge (${receipt.serviceChargeRatePercent}%)`
+        : "Service charge",
+      value: receipt.serviceChargeAmount,
+    });
   if (receipt.deliveryCharge)
     rows.push({ label: "Delivery fee", value: receipt.deliveryCharge });
   return (
@@ -96,21 +108,19 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
       {receipt.branchName ? <p className="text-sm text-muted">{receipt.branchName}</p> : null}
       <p className="text-sm text-muted">
         {"Your order number"}: <bdi>{receipt.orderNumber}</bdi>
+        {receipt.createdAtUtc ? <> · {formatDateTime(receipt.createdAtUtc)}</> : null}
       </p>
       <ul className="mt-3 divide-y divide-line">
         {receipt.items.map((item, i) => (
           <li key={`${item.productName}-${i}`} className="py-2">
             <div className="flex justify-between gap-3 text-base">
               <span>
-                {item.productName} × {item.quantity}
-                {item.productNameUrdu ? (
-                  <span className="ms-2 font-urdu text-sm text-muted">
-                    <bdi>{item.productNameUrdu}</bdi>
-                  </span>
-                ) : null}
+                {item.productName}
+                {item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
               </span>
               <span className="font-semibold">{pkr(item.lineTotal)}</span>
             </div>
+            {item.notes ? <p className="text-sm text-muted">\u201c{item.notes}\u201d</p> : null}
             {item.modifiers && item.modifiers.length > 0 ? (
               <p className="text-sm text-muted">
                 {item.modifiers
@@ -241,8 +251,8 @@ export default function OrderStatusPage() {
 
   const submitLookup = (e: React.FormEvent) => {
     e.preventDefault();
-    if (phone.trim().length < 10) {
-      setPhoneError("Please write your mobile number");
+    if (!isValidPkMobile(phone)) {
+      setPhoneError("Please write a Pakistani mobile number, for example 0300 1234567");
       return;
     }
     setPhoneError(null);
@@ -251,6 +261,24 @@ export default function OrderStatusPage() {
   };
 
   const statusName = status ? enumName(status.status, ORDER_STATUS) : "";
+  const fulfillmentName = status
+    ? enumName(status.fulfillmentStatus, FULFILLMENT_STATUS)
+    : "";
+  // Tracking: refresh every 30s while the order is still moving, so the
+  // customer does not have to keep tapping. Stops at a terminal status;
+  // well inside the public rate limit.
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const refreshStatus = statusMutation.mutate;
+  useEffect(() => {
+    if (!status) return;
+    if (["Completed", "Rejected", "Cancelled"].includes(statusName)) return;
+    const id = setInterval(() => {
+      if (statusRef.current) refreshStatus();
+    }, 30_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusName, status !== null]);
   const canCancel = status !== null && statusName === "PendingConfirmation" && !cancelDone;
 
   return (
@@ -285,7 +313,7 @@ export default function OrderStatusPage() {
 
       {status ? (
         <section className="mt-5 rounded-xl border border-line bg-surface p-4" aria-label="Check my order">
-          <p className="text-xl font-bold text-brand-deep">{orderStatusText(statusName)}</p>
+          <p className="text-xl font-bold text-brand-deep">{orderStatusText(statusName, fulfillmentName)}</p>
           <dl className="mt-3 space-y-1 text-base">
             <div className="flex justify-between">
               <dt className="text-muted">Total</dt>
@@ -296,7 +324,7 @@ export default function OrderStatusPage() {
               <dd>{paymentStatusText(enumName(status.paymentStatus, PAYMENT_STATUS) )}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-muted">Delivery</dt>
+              <dt className="text-muted">Progress</dt>
               <dd>{fulfillmentText(enumName(status.fulfillmentStatus, FULFILLMENT_STATUS) )}</dd>
             </div>
             {status.createdAtUtc ? (
@@ -308,6 +336,8 @@ export default function OrderStatusPage() {
           </dl>
 
           <div className="mt-4 flex flex-col gap-2">
+            {statusName !== "Cancelled" && statusName !== "Rejected" ? (
+            <>
             <Button variant="accent" onClick={() => whatsAppMutation.mutate()} disabled={whatsAppMutation.isPending}>
               <MessageCircle className="h-5 w-5" aria-hidden />{" "}
               {whatsAppMutation.isPending
@@ -319,6 +349,7 @@ export default function OrderStatusPage() {
                 {"WhatsApp could not open. Please try again, or call the shop."}
               </p>
             ) : null}
+            </>) : null}
             <Button variant="outline" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
               <ReceiptText className="h-5 w-5" aria-hidden />{" "}
               {"See my bill"}
@@ -333,6 +364,7 @@ export default function OrderStatusPage() {
                 <Field label="Why do you want to cancel?" htmlFor="os-cancel-reason" optional>
                   <Textarea
                     id="os-cancel-reason"
+                    maxLength={500}
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
                   />

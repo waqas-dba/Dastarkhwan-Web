@@ -4,6 +4,7 @@ import {
   buildCartLine,
   cartCount,
   cartDisplayTotal,
+  estimateTotals,
   lineDisplayPrice,
   lineUnitDisplayPrice,
   removeLine,
@@ -97,5 +98,28 @@ describe("cart display math (server recalculates — these are display only)", (
     const lines = removeLine([a, b], a.key);
     expect(lines).toHaveLength(1);
     expect(lines[0]?.key).toBe(b.key);
+  });
+});
+
+describe("estimateTotals (backend decimal parity)", () => {
+  it("rounds tax/service half-up in paisa where float math was a paisa off", () => {
+    // Rs 1.90 at 15% = 0.285 -> backend AwayFromZero 0.29; the old float
+    // formula produced 0.28 and bounced expectedTotal as price_changed.
+    expect(estimateTotals(1.9, 0, 15, 0)).toEqual({ tax: 0.29, serviceCharge: 0, total: 2.19 });
+    expect(estimateTotals(5.75, 0, 18, 0).tax).toBe(1.04);
+    expect(estimateTotals(8.2, 0, 12.5, 0).tax).toBe(1.03);
+  });
+
+  it("composes subtotal + untaxed delivery fee + tax + service on one base", () => {
+    expect(estimateTotals(1000, 150, 5, 10)).toEqual({
+      tax: 50,
+      serviceCharge: 100,
+      total: 1300,
+    });
+    expect(estimateTotals(333, 0, 5, 2.5)).toEqual({
+      tax: 16.65,
+      serviceCharge: 8.33,
+      total: 357.98,
+    });
   });
 });

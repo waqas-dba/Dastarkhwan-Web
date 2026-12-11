@@ -59,13 +59,17 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
         <ErrorState message={problemMessage(profile.error)} onRetry={() => void profile.refetch()} />
       ) : (
         <>
-          <Field label="Business name" htmlFor="tenantName">
+          <Field
+            label="Business name"
+            htmlFor="tenantName"
+            error={name.trim().length > 200 ? "Your business name can be at most 200 characters." : undefined}
+          >
             <Input id="tenantName" value={name} onChange={(e) => setName(e.target.value)} disabled={!canUpdate} />
           </Field>
           {canUpdate ? (
             <Button
               variant="outline"
-              disabled={!name.trim() || name.trim() === (profile.data?.name ?? "")}
+              disabled={!name.trim() || name.trim().length > 200 || name.trim() === (profile.data?.name ?? "")}
               onClick={() =>
                 void (async () => {
                   setErr(null);
@@ -88,6 +92,16 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
     </section>
   );
 }
+
+const settingProblem = (key: string, value: string): string | null => {
+  const k = key.trim().toLowerCase();
+  if (!k) return "Please write the setting name.";
+  if (k.length > 100) return "The setting name is too long — at most 100 characters.";
+  if (!/^[a-z0-9]+([._-][a-z0-9]+)*$/.test(k))
+    return "The setting name may only use small letters, numbers and . _ - between them, like general.timezone.";
+  if (value.length > 4000) return "The setting value is too long — at most 4000 characters.";
+  return null;
+};
 
 function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpdate: boolean }) {
   const queryClient = useQueryClient();
@@ -145,7 +159,14 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
                   <Button
                     variant="outline"
                     disabled={(drafts[s.key] ?? s.value) === s.value}
-                    onClick={() => void run(() => tenantApi.setSetting(tenantId, s.key, drafts[s.key] ?? s.value), "Setting saved.")}
+                    onClick={() => {
+                      const problem = settingProblem(s.key, drafts[s.key] ?? s.value);
+                      if (problem) {
+                        setErr(problem);
+                        return;
+                      }
+                      void run(() => tenantApi.setSetting(tenantId, s.key, drafts[s.key] ?? s.value), "Setting saved.");
+                    }}
                   >
                     Save
                   </Button>
@@ -177,13 +198,18 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
           <Button
             variant="outline"
             disabled={!newKey.trim()}
-            onClick={() =>
+            onClick={() => {
+              const problem = settingProblem(newKey, newValue);
+              if (problem) {
+                setErr(problem);
+                return;
+              }
               void run(async () => {
                 await tenantApi.setSetting(tenantId, newKey.trim(), newValue);
                 setNewKey("");
                 setNewValue("");
-              }, "Setting saved.")
-            }
+              }, "Setting saved.");
+            }}
           >
             Add setting
           </Button>

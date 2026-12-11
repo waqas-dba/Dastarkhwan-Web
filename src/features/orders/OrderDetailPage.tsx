@@ -223,12 +223,16 @@ export default function OrderDetailPage() {
               <div className="space-y-2">
                 {actions.map((a) => {
                   const completeBlocked = a.to === 4 && !fulfillmentDone;
+                  // Backend refuses refuse/cancel while collected money is
+                  // unrefunded (orders.refund_required) — do not offer a
+                  // button that must fail; the hint below names the step.
+                  const refundBlocked = (a.to === 5 || a.to === 6) && refundable > 0;
                   return (
                     <Button
                       key={a.to}
                       variant={a.danger ? "destructive" : "primary"}
                       className="w-full"
-                      disabled={completeBlocked}
+                      disabled={completeBlocked || refundBlocked}
                       onClick={() => {
                         if (a.reason) {
                           setReason("");
@@ -253,8 +257,9 @@ export default function OrderDetailPage() {
                 ) : null}
                 {refundable > 0 && !terminal ? (
                   <p className="text-sm text-muted">
-                    Money was taken for this order ({pkr(refundable)}). Give a refund below before
-                    refusing or cancelling — the system will not cancel a paid order.
+                    Money was taken for this order ({pkr(refundable)}). Give a refund{" "}
+                    {can("payments.confirm") ? "below" : "(ask a team member who can take payments)"}{" "}
+                    before refusing or cancelling — the system will not cancel a paid order.
                   </p>
                 ) : null}
               </div>
@@ -301,7 +306,7 @@ export default function OrderDetailPage() {
               ) : null}
               {typeName === "Delivery" && !terminal && fulfillmentName !== "Delivered" ? (
                 <div className="mt-4">
-                  <Field label="Who will deliver?" htmlFor="rider" helper="Pick one of your team members, or choose “No rider” to remove the rider. The team list does not carry names yet, so members other than you show as account numbers.">
+                  <Field label="Who will deliver?" htmlFor="rider" helper="Pick one of your team members, or choose “No rider” to remove the rider.">
                     <TeamMemberPicker id="rider" value={riderValue} onChange={setRiderId} nobodyLabel="No rider" />
                   </Field>
                   <Button variant="outline" onClick={() => void run(() => ordersApi.assignRider(o.id, riderValue || null), "Rider updated.")}>
@@ -337,6 +342,7 @@ export default function OrderDetailPage() {
                 You can give back part or all of the {pkr(refundable)} taken.
               </p>
               <PaymentForm
+                key={refundable}
                 amount={refundable}
                 editableAmount
                 submitLabel="Give refund"

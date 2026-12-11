@@ -18,20 +18,17 @@ const LAST_BRANCH_KEY = "dk-kitchen-branch";
  * GET /orders/kitchen/queue — a need-to-know projection (no prices, no phone
  * numbers). Polls every 30s and pauses while the tab is hidden.
  *
- * B1 workaround (contract audit 04): the queue needs a branchId, but the
- * only branch list (GET /store/branches) needs store.view, which the
- * Kitchen role template does not hold — a kitchen-only login used to get a
- * permanently empty screen. Without store.view we therefore derive
- * candidate branchIds from live orders (Kitchen holds orders.view:
- * Confirmed + Preparing) and remember the last-used branch on this device.
- * Honest limit: branch *names* and a branch with zero live orders cannot be
- * discovered this way. BACKEND DEFECT (template): grant Kitchen store.view
- * or add a kitchen-scoped branch read; then this derivation can go.
+ * The queue needs a branchId; the branch list (GET /store/branches)
+ * needs store.view, which the Kitchen template now holds (D-146A). For a
+ * custom role without store.view we still derive candidate branchIds from
+ * live orders (orders.view: Confirmed + Preparing) and remember the
+ * last-used branch on this device. Honest limit: branch *names* and a
+ * branch with zero live orders cannot be discovered that way.
  */
 export default function KitchenPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canReadStore = can("store.view") || can("store.manage");
+  const canReadStore = can("store.view");
   const canAct = can("kitchen.update");
   const branches = useQuery({
     queryKey: ["store", "branches"],
@@ -149,13 +146,18 @@ export default function KitchenPage() {
       {queue.isError ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
       {!activeBranch && !discovering && !discoveryError ? (
         <p className="rounded-xl bg-white/10 p-8 text-center text-xl">
-          No branch found yet. This screen finds your branch from live orders — when an order is
-          accepted, it will appear here. If orders are waiting and nothing shows, ask the owner to
-          check your kitchen access.
+          {canReadStore
+            ? "No branch yet. Once the owner adds a branch, its kitchen orders will appear here."
+            : "No branch found yet. This screen finds your branch from live orders — when an order is accepted, it will appear here. If orders are waiting and nothing shows, ask the owner to check your kitchen access."}
         </p>
       ) : null}
       {discovering && !activeBranch ? (
         <p role="status" className="rounded-xl bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
+      ) : null}
+      {(queue.data?.length ?? 0) >= 100 ? (
+        <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
+          Showing the oldest 100 orders. Finish some and newer orders will appear.
+        </p>
       ) : null}
       {queue.data && queue.data.length === 0 ? (
         <p className="rounded-xl bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>

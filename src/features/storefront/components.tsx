@@ -23,6 +23,7 @@ import {
   buildCartLine,
   lineDisplayPrice,
   lineUnitDisplayPrice,
+  MAX_LINE_QUANTITY,
   type CartLine,
   type CartModifierSelection,
 } from "./cart";
@@ -57,8 +58,9 @@ export function QtyStepper({
       <button
         type="button"
         onClick={() => onChange(quantity + 1)}
+        disabled={quantity >= MAX_LINE_QUANTITY}
         aria-label="More"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
       >
         <Plus className="h-5 w-5" aria-hidden />
       </button>
@@ -149,11 +151,12 @@ export function ItemCard({
         ) : null}
       </div>
       <div className="order-1 flex min-w-0 flex-1 flex-col sm:order-none sm:p-4">
+        {/* The name always opens the detail sheet — a closed shop's menu
+            is still browsable; only Add (and the sheet's Add) is gated. */}
         <button
           type="button"
           onClick={() => onSelect(item)}
-          disabled={addDisabled}
-          className="block w-full text-start disabled:cursor-not-allowed"
+          className="block w-full text-start"
         >
           <span className="block text-[17px] font-extrabold leading-snug tracking-tight text-ink">
             {item.name}
@@ -244,11 +247,15 @@ export function ItemSheet({
   open,
   onClose,
   onAdd,
+  disabledReason,
 }: {
   item: PublicMenuItem | null;
   open: boolean;
   onClose: () => void;
   onAdd: (line: CartLine) => void;
+  /** When set (shop closed, bill asked for), the sheet is browse-only:
+   *  Add is disabled and the reason is shown in plain words. */
+  disabledReason?: string | null;
 }) {
   const [sel, setSel] = useState<SheetSelection | null>(null);
   const [showError, setShowError] = useState(false);
@@ -416,7 +423,11 @@ export function ItemSheet({
                         <span className="text-base text-ink">{m.name}</span>
                       </span>
                       <span className="font-semibold text-ink">
-                        {m.priceDelta === 0 ? "Free" : `+ ${pkr(m.priceDelta)}`}
+                        {m.priceDelta === 0
+                          ? "Free"
+                          : m.priceDelta > 0
+                            ? `+ ${pkr(m.priceDelta)}`
+                            : `\u2212 ${pkr(-m.priceDelta)}`}
                       </span>
                     </label>
                   );
@@ -432,6 +443,7 @@ export function ItemSheet({
           </label>
           <Textarea
             id="line-note"
+            maxLength={500}
             value={sel.notes}
             onChange={(e) => setSel({ ...sel, notes: e.target.value })}
             placeholder="For example: less spicy"
@@ -453,7 +465,12 @@ export function ItemSheet({
             />
             <span className="text-lg font-bold text-ink">{pkr(lineDisplayPrice(draft))}</span>
           </div>
-          <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd}>
+          {disabledReason ? (
+            <p role="status" className="text-center text-base font-semibold text-muted">
+              {disabledReason}
+            </p>
+          ) : null}
+          <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!disabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> Add · {pkr(lineDisplayPrice(draft))}
           </Button>
         </div>

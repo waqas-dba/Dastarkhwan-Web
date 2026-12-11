@@ -84,17 +84,25 @@ export function lineDisplayPrice(line: CartLine): number {
   return lineUnitDisplayPrice(line) * line.quantity;
 }
 
+/** Backend cap (OrderService.MaxLineQuantity): a line over this is refused
+ *  at placement, so the cart never builds one. */
+export const MAX_LINE_QUANTITY = 1000;
+
 export function addLine(lines: CartLine[], line: CartLine): CartLine[] {
   const existing = lines.find((l) => l.key === line.key);
-  if (!existing) return [...lines, line];
+  if (!existing)
+    return [...lines, { ...line, quantity: Math.min(line.quantity, MAX_LINE_QUANTITY) }];
   return lines.map((l) =>
-    l.key === line.key ? { ...l, quantity: l.quantity + line.quantity } : l,
+    l.key === line.key
+      ? { ...l, quantity: Math.min(l.quantity + line.quantity, MAX_LINE_QUANTITY) }
+      : l,
   );
 }
 
 export function setQty(lines: CartLine[], key: string, quantity: number): CartLine[] {
   if (quantity <= 0) return lines.filter((l) => l.key !== key);
-  return lines.map((l) => (l.key === key ? { ...l, quantity } : l));
+  const capped = Math.min(quantity, MAX_LINE_QUANTITY);
+  return lines.map((l) => (l.key === key ? { ...l, quantity: capped } : l));
 }
 
 export function removeLine(lines: CartLine[], key: string): CartLine[] {
@@ -108,6 +116,40 @@ export function cartCount(lines: CartLine[]): number {
 /** DISPLAY total only — the server recalculates at placement. */
 export function cartDisplayTotal(lines: CartLine[]): number {
   return lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
+}
+
+export interface EstimatedTotals {
+  tax: number;
+  serviceCharge: number;
+  total: number;
+}
+
+/**
+ * The checkout estimate in INTEGER PAISA, mirroring the backend's decimal
+ * composition exactly (OrderService.CreateOrderAsync): tax and service
+ * charge each round half-up (AwayFromZero) to 2dp on the same subtotal
+ * base, delivery fee untaxed. Float math diverged by a paisa on real
+ * combinations (e.g. Rs 1.90 at 15%: float 0.28, backend 0.29), and since
+ * the estimate is sent as expectedTotal, every such order bounced with
+ * orders.price_changed and resubmitting the same wrong total looped
+ * forever. Rates carry at most 2dp (Store validators), prices 2dp, so
+ * paisa integers are exact.
+ */
+export function estimateTotals(
+  subtotal: number,
+  deliveryFee: number,
+  taxRatePercent: number,
+  serviceChargeRatePercent: number,
+): EstimatedTotals {
+  const subtotalPaisa = Math.round(subtotal * 100);
+  const ratePaisa = (ratePercent: number) => {
+    const rateBasis = Math.round(ratePercent * 100); // hundredths of a percent
+    return Math.floor((subtotalPaisa * rateBasis + 5000) / 10000);
+  };
+  const taxPaisa = ratePaisa(taxRatePercent);
+  const servicePaisa = ratePaisa(serviceChargeRatePercent);
+  const totalPaisa = subtotalPaisa + Math.round(deliveryFee * 100) + taxPaisa + servicePaisa;
+  return { tax: taxPaisa / 100, serviceCharge: servicePaisa / 100, total: totalPaisa / 100 };
 }
 
 function storageKey(slug: string, branchCode?: string | null): string {

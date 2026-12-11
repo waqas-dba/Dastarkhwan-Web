@@ -37,7 +37,7 @@ export default function OrdersPage() {
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: can("store.view") || can("store.manage"),
+    enabled: can("store.view"),
   });
 
   const range = dateRangeWindow(params.get("from") ?? "", params.get("to") ?? "");
@@ -90,7 +90,16 @@ export default function OrdersPage() {
       return;
     }
     if (!res.ok) {
-      setExportErr(res.status === 400 ? "Too many orders to download at once. Choose a smaller time period below, then try again." : "Could not download the file.");
+      // Surface the backend's own problem (e.g. the 10,000-row cap,
+      // orders.export_limit_exceeded) instead of guessing from the status.
+      const problem = (await res.json().catch(() => null)) as
+        | { code?: string; detail?: string; title?: string }
+        | null;
+      setExportErr(
+        problem?.code === "orders.export_limit_exceeded"
+          ? "Too many orders to download at once (over 10,000). Choose a smaller time period or tighter filters, then try again."
+          : problem?.detail || problem?.title || "Could not download the file.",
+      );
       return;
     }
     const blob = await res.blob();
@@ -191,6 +200,9 @@ export default function OrdersPage() {
           <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-auto" />
         </label>
       </div>
+      {params.get("from") && params.get("to") && params.get("from")! > params.get("to")! ? (
+        <div className="mb-4"><ErrorState message="The From date is after the To date, so no orders can match. Please swap the dates." /></div>
+      ) : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
       {orders.isLoading ? <SkeletonPage /> : null}

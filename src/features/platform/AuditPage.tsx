@@ -21,6 +21,7 @@ export default function AuditPage() {
   // sees only that tab (and never fires the refused request).
   const canSubs = can(P.subscriptionsAudit);
   const canAccess = can(P.accessAuditRead);
+  const canOpenTenant = can(P.supportRead);
   const [tab, setTab] = useState<"subscriptions" | "access">(canSubs ? "subscriptions" : "access");
   const [shown, setShown] = useState(PAGE);
   const subs = useQuery({ queryKey: ["platform", "audit", "subscriptions"], queryFn: listSubscriptionAudit, enabled: tab === "subscriptions" && canSubs });
@@ -50,7 +51,7 @@ export default function AuditPage() {
                   <td className={tdCls}>{formatDateTime(a.occurredAtUtc)}</td>
                   <td className={`${tdCls} font-medium`}>{a.operation}</td>
                   <td className={`${tdCls} font-mono text-xs`}>{shortId(a.actorId)}</td>
-                  <td className={tdCls}>{a.tenantId ? <Link className="font-mono text-xs text-brand underline" to={`/platform/tenants/${a.tenantId}`}>{shortId(a.tenantId)}</Link> : "—"}</td>
+                  <td className={tdCls}>{a.tenantId ? (canOpenTenant ? <Link className="font-mono text-xs text-brand underline" to={`/platform/tenants/${a.tenantId}`}>{shortId(a.tenantId)}</Link> : <span className="font-mono text-xs">{shortId(a.tenantId)}</span>) : "—"}</td>
                   <td className={tdCls}>{a.reason ?? "—"}<span className="block text-xs text-muted">{a.entityType} · {shortId(a.entityId)}</span></td>
                 </tr>
               ))}
@@ -77,11 +78,11 @@ export default function AuditPage() {
       )}
       {active.data && active.data.items.length > shown ? (
         <div className="flex items-center justify-between text-sm text-muted">
-          <span>Showing {shown} of {active.data.items.length} entries, newest first.</span>
+          <span>Showing {shown} of {active.data.totalCount} entries, newest first.</span>
           <Button size="sm" variant="outline" onClick={() => setShown((n) => n + PAGE)}>Show more</Button>
         </div>
       ) : active.data && active.data.items.length > 0 ? (
-        <p className="text-sm text-muted">{active.data.items.length} entr{active.data.items.length === 1 ? "y" : "ies"}, newest first.</p>
+        <p className="text-sm text-muted">{active.data.items.length} of {active.data.totalCount} entr{active.data.totalCount === 1 ? "y" : "ies"} loaded, newest first.</p>
       ) : null}
     </div>
   );

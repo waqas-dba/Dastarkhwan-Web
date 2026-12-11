@@ -480,6 +480,13 @@ function StorefrontInner({
             </a>
           ) : null}
         </div>
+        {profile.websiteUrl && /^https?:\/\//i.test(profile.websiteUrl) ? (
+          <p className="mt-3 text-base">
+            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-extrabold text-amber-700 underline">
+              Visit our website
+            </a>
+          </p>
+        ) : null}
       </div>
       {profile.descriptionFull ? (
         <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border sm:col-span-3">
@@ -498,9 +505,9 @@ function StorefrontInner({
       <Hero profile={profile} branch={branch} />
 
       <div className="mx-auto w-full max-w-6xl px-4">
-        {options.length > 0 || branchesBlock ? (
+        {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
           <section aria-label="How to order" className="relative z-10 mx-auto -mt-10 w-full max-w-3xl rounded-[28px] bg-surface p-5 shadow-pop ring-1 ring-border">
-            {options.length > 0 ? (
+            {options.length > 0 && profile.digitalMenuEnabled ? (
               <>
                 <p className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-muted">How do you want your food?</p>
                 <div className="grid grid-cols-2 gap-3" role="group" aria-label="Order type">
@@ -649,7 +656,7 @@ function StorefrontInner({
       </footer>
 
       <OrderTypeSheet open={showSheet} shopName={profile.name} options={options} current={choice} deliveryFee={branch?.deliveryFeeAmount ?? undefined} dineInHint={!!branch?.channels?.dineIn} whatsAppHref={whatsAppHref} onChoose={choose} onJustBrowse={() => setSheetOpen(false)} onClose={() => setSheetOpen(false)} />
-      <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => setSelectedItem(null)} onAdd={(line) => cart.add(line)} />
+      <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => setSelectedItem(null)} disabledReason={addDisabledReason} onAdd={(line) => cart.add(line)} />
       <div className="lg:hidden"><CartBar count={cart.count} total={cart.displayTotal} onView={() => setDrawerOpen(true)} /></div>
       <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} checkoutBlockedReason={checkoutBlockedReason} onCheckout={goCheckout} checkoutLabel="Place order" />
     </main>

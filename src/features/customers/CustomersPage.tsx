@@ -40,7 +40,10 @@ export function CustomersPage() {
       {customers.isLoading ? <SkeletonPage /> : null}
       {customers.isError ? <ErrorState message={problemMessage(customers.error)} onRetry={() => void customers.refetch()} /> : null}
       {customers.data && customers.data.items.length === 0 ? (
-        <EmptyState title="No customers yet" body="Customers appear here after their first order." />
+        <EmptyState
+          title={search.trim() ? "No customer matches" : "No customers yet"}
+          body={search.trim() ? "Try a different name or phone number." : "Customers appear here after their first order."}
+        />
       ) : null}
       <ul className="space-y-2">
         {(customers.data?.items ?? []).map((c) => (
@@ -264,6 +267,7 @@ export function CustomerDetailPage() {
                     .then(async () => {
                       setNewAddress("");
                       setNewInstructions("");
+                      setNewDefault(false);
                       await queryClient.invalidateQueries({ queryKey: ["orders", "customers", id] });
                     })
                     .catch((e: unknown) => setErr(problemMessage(e)))

@@ -13,7 +13,7 @@ import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getOrderWhatsAppLink, getProfile, placeOrder, whatsAppLink } from "./api";
-import { CartProvider, useCart, lineDisplayPrice, repriceLines } from "./cart";
+import { CartProvider, useCart, estimateTotals, lineDisplayPrice, repriceLines } from "./cart";
 import {
   channelName,
   closedReason,
@@ -65,6 +65,11 @@ function CheckoutForm({
   // lost attempt mints a new key instead of idempotency_conflict.
   const idemRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const [priceNote, setPriceNote] = useState<string | null>(null);
+  // Total of the last orders.price_changed refusal. A second refusal at
+  // the SAME total means the refetched menu did not change anything —
+  // claiming "prices updated, check the new total" then loops forever
+  // (live-found: every order refused while the total never moved).
+  const lastPriceChangedTotal = useRef<number | null>(null);
   const [waFallback, setWaFallback] = useState(false);
 
   const channels = branch?.channels;
@@ -146,7 +151,7 @@ function CheckoutForm({
     if (isDelivery && paymentMethods.cashOnDelivery)
       paymentOptions.push({ value: 1, label: "Cash on delivery", hint: "Pay the rider when your order arrives" });
     if (paymentMethods.manualTransfer)
-      paymentOptions.push({ value: 2, label: "Bank transfer", hint: "The shop will share its account details" });
+      paymentOptions.push({ value: 2, label: "Bank transfer", hint: "Ask the shop for its account details" });
   }
   const [paymentIntent, setPaymentIntent] = useState<number | null>(null);
   const paymentOptionValues = paymentOptions.map((o) => o.value).join(",");
@@ -195,19 +200,30 @@ function CheckoutForm({
   const subtotal = cart.displayTotal;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
   const taxRate = profile.taxRatePercent ?? 0;
-  const taxEstimate = Math.round(subtotal * (taxRate / 100) * 100) / 100;
   // Service charge applies to every order type server-side; omitting it
   // here made every placement from a service-charging shop fail with
-  // orders.price_changed (live-found 2026-12-10).
+  // orders.price_changed (live-found 2026-12-10). Integer-paisa math
+  // (estimateTotals) mirrors the backend's decimal rounding exactly —
+  // float rounding was a paisa off on real rate/subtotal combinations,
+  // which bounced expectedTotal into a price_changed loop.
   const serviceRate = profile.serviceChargeRatePercent ?? 0;
-  const serviceEstimate = Math.round(subtotal * (serviceRate / 100) * 100) / 100;
-  const estimatedTotal =
-    Math.round((subtotal + deliveryFee + taxEstimate + serviceEstimate) * 100) / 100;
+  const estimate = estimateTotals(subtotal, deliveryFee, taxRate, serviceRate);
+  const taxEstimate = estimate.tax;
+  const serviceEstimate = estimate.serviceCharge;
+  const estimatedTotal = estimate.total;
+  // A branch with a delivery radius refuses location-less delivery orders
+  // server-side (orders.validation, D-120) — ask for the location BEFORE
+  // submit, not after a failed placement. (Polygon areas need it too, but
+  // the public profile does not project the area type — backend gap; the
+  // validation-error mapping below covers that path honestly.)
+  const locationRequired = isDelivery && branch?.deliveryRadiusKm != null;
+  const locationMissing = locationRequired && !coords;
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
     onSuccess: (res, body) => {
       idemRef.current = null; // next order is a new attempt
+      lastPriceChangedTotal.current = null;
       try {
         sessionStorage.setItem(`dk.orderPhone.${slug}.${res.orderNumber}`, body.customerPhone);
       } catch { /* storage blocked — status page will ask again */ }
@@ -218,21 +234,44 @@ function CheckoutForm({
       setPlacedPhone(body.customerPhone);
       setPlacedNumber(res.orderNumber);
     },
-    onError: (err) => {
+    onError: (err, body) => {
       if (err instanceof ApiProblem) {
         switch (err.code) {
-          case "orders.price_changed":
+          case "orders.price_changed": {
             // Fresh menu/profile refetch reprices the cart (effect above);
-            // the customer then sees old -> new before resubmitting.
+            // the customer then sees old -> new before resubmitting. But
+            // if the same total is refused again, nothing actually
+            // changed — say so honestly instead of looping the customer
+            // through "check the new total" with the same total.
             idemRef.current = null;
-            setServerError("Prices changed. We updated your order with the new prices — please check the new total and place your order again.");
+            const refusedTotal = body.expectedTotal ?? null;
+            if (refusedTotal !== null && lastPriceChangedTotal.current === refusedTotal) {
+              setServerError(
+                "The shop could not accept this order, and your total has not changed. Please wait a little and try again, or call the shop to order.",
+              );
+            } else {
+              lastPriceChangedTotal.current = refusedTotal;
+              setServerError("Prices changed. We updated your order with the new prices — please check the new total and place your order again.");
+            }
             void queryClient.invalidateQueries({ queryKey: ["public", "menu", slug] });
             void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
             return;
+          }
           case "orders.idempotency_conflict":
             idemRef.current = null;
             setServerError("This order was already sent once with different details. Please press Place order once more.");
             return;
+          case "orders.validation":
+            // The one validation failure the form cannot pre-check: a
+            // polygon-area branch (not projected publicly) also requires
+            // the customer's location. Name the fix instead of a generic
+            // "check the details".
+            if (isDelivery && !coords) {
+              setLocNote("This shop needs your location to check delivery. Please tap \u201cUse my location\u201d, then place your order again.");
+              setServerError("Please add your location so the shop can check it delivers to you, then place your order again.");
+              return;
+            }
+            break;
           case "orders.delivery_out_of_area":
             setServerError("Sorry, we cannot deliver to this area. You can collect your order from the shop instead.");
             return;
@@ -283,7 +322,10 @@ function CheckoutForm({
       name: values.customerName.trim(),
       phone: values.customerPhone.trim(),
       type: values.orderType,
+      branch: branch?.code ?? "",
       address: values.deliveryAddress?.trim() ?? "",
+      instructions: values.deliveryInstructions?.trim() ?? "",
+      coords: isDelivery && coords ? [coords.lat, coords.lng] : null,
       notes: values.notes?.trim() ?? "",
       total: estimatedTotal,
       paymentIntent,
@@ -509,9 +551,15 @@ function CheckoutForm({
               {...register("deliveryAddress")}
             />
           </Field>
+          {locationRequired ? (
+            <p role="status" className="mb-3 text-base font-medium text-ink">
+              This shop delivers within {branch?.deliveryRadiusKm} km. Please add your
+              location so we can check we deliver to you.
+            </p>
+          ) : null}
           <Button type="button" variant="outline" className="mb-4 w-full" onClick={useMyLocation}>
             <MapPin className="h-5 w-5" aria-hidden />{" "}
-            {"Use my location"}
+            {coords ? "Location added — tap to update" : "Use my location"}
           </Button>
           {locNote ? (
             <p role="status" className="mb-4 text-sm text-muted">
@@ -647,7 +695,7 @@ function CheckoutForm({
         type="submit"
         size="lg"
         className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
-        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0}
+        disabled={mutation.isPending || fulfilmentOptions.length === 0 || closed || unavailable.length > 0 || locationMissing}
       >
         {mutation.isPending ? "Loading…" : `${"Place order"} · ${pkr(estimatedTotal)}`}
       </Button>
@@ -678,7 +726,7 @@ function CheckoutInner({
       <div className="bg-brand-deep text-white">
         <div className="mx-auto w-full max-w-3xl px-4 py-6">
           <Link
-            to={`/s/${slug}`}
+            to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
             className="inline-flex min-h-touch items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-extrabold transition hover:bg-white/20"
           >
             ← Back to menu

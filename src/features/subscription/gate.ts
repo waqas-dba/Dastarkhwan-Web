@@ -21,6 +21,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { subscriptionApi, type CurrentSubscription } from "./api";
+import { useHasTenantScope } from "@/lib/auth/useSession";
 import { isNoCurrentSubscription, subscriptionStatusName } from "./model";
 
 export type PlanGateState =
@@ -36,6 +37,14 @@ export function planGateState(
   now = new Date(),
 ): Exclude<PlanGateState, "loading"> {
   if (!sub) return "no-plan";
+  // Backend IsEntitled also refuses before the start date and once a
+  // scheduled cancellation date has passed, even if the stored status
+  // has not been swept yet — mirror both so the UI never promises
+  // operations the server will refuse.
+  const startsAt = sub.startsAtUtc ? new Date(sub.startsAtUtc).getTime() : NaN;
+  if (Number.isFinite(startsAt) && startsAt > now.getTime()) return "pending-payment";
+  const cancelAt = sub.cancelAtUtc ? new Date(sub.cancelAtUtc).getTime() : NaN;
+  if (Number.isFinite(cancelAt) && cancelAt <= now.getTime()) return "ended";
   switch (subscriptionStatusName(sub.status)) {
     case "Trialing":
     case "Active":
@@ -83,13 +92,18 @@ export interface PlanGate {
  * a false entitlement claim — the server still refuses).
  */
 export function usePlanGate(enabled = true): PlanGate {
+  // No tenant scope yet (fresh sign-up, or bootstrap switch still running):
+  // GET /subscription/current would only answer access.scope_required.
+  // Stay "loading" — banner hidden, nothing falsely locked or entitled —
+  // and the query starts itself once the scoped token lands.
+  const hasScope = useHasTenantScope();
   const query = useQuery({
     queryKey: ["subscription", "current"],
     queryFn: subscriptionApi.current,
-    enabled,
+    enabled: enabled && hasScope,
     retry: false,
   });
-  if (!enabled || query.isLoading) {
+  if (!enabled || !hasScope || query.isLoading) {
     return { state: "loading", entitled: false, subscription: null, refetch: () => void query.refetch() };
   }
   if (query.isError) {

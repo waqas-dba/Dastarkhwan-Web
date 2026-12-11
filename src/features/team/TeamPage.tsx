@@ -12,6 +12,7 @@ import { teamApi, type AuditEntryDto, type RoleDto } from "./api";
 import {
   auditActionLabel,
   canAssignRole,
+  canEditRole,
   isOwnerRole,
   normalizeAccountNumber,
   memberLabel,
@@ -125,7 +126,7 @@ export default function TeamPage() {
             const jobIds = jobsKnown ? roleIdsFromResponse(memberRoles[i]?.data) : null;
             return (
               <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span>
+                <span className="min-w-0 break-words">
                   <span className="font-semibold">
                     {isMe && me?.displayName ? me.displayName : memberLabel(m)}
                   </span>{" "}
@@ -134,7 +135,7 @@ export default function TeamPage() {
                   <span className="block text-sm text-muted">
                     {m.email ? <>{m.email}{m.mobile ? <> · {m.mobile}</> : null} · </> : null}
                     Joined {new Date(m.joinedAt).toLocaleDateString("en-PK")} ·{" "}
-                    <bdi className="font-mono text-xs">{m.userId}</bdi>
+                    <bdi className="break-all font-mono text-xs">{m.userId}</bdi>
                   </span>
                   {jobIds !== null ? (
                     jobIds.length > 0 ? (
@@ -167,7 +168,9 @@ export default function TeamPage() {
                       {m.isOwner ? "Remove owner" : "Make owner"}
                     </Button>
                   ) : null}
-                  {can("tenants.members.manage") && !m.isOwner && !isMe ? (
+                  {/* Backend: an owner may remove another owner when more
+                      than one owner remains; the last owner never. */}
+                  {can("tenants.members.manage") && !isMe && (!m.isOwner || (access?.isOwner && ownerCount > 1)) ? (
                     <Button size="sm" variant="ghost" onClick={() => setRemoveMemberId(m.userId)}>
                       Remove
                     </Button>
@@ -211,13 +214,21 @@ export default function TeamPage() {
               </span>
               {can("access.roles.manage") ? (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditingRole(r)}>
-                    Change
-                  </Button>
+                  {canEditRole(r.permissions, access?.permissions ?? []) ? (
+                    <Button size="sm" variant="outline" onClick={() => setEditingRole(r)}>
+                      Change
+                    </Button>
+                  ) : (
+                    <span className="text-sm text-muted">
+                      This job has permissions you do not have, so only someone with them can change it.
+                    </span>
+                  )}
                   {/* T-2: the Owner job can never be deleted, and a job people
                       still hold is refused (409) — say what to do instead. */}
                   {isOwnerRole(r) ? (
                     <span className="text-sm text-muted">The Owner job cannot be deleted.</span>
+                  ) : !canEditRole(r.permissions, access?.permissions ?? []) ? (
+                    <span className="text-sm text-muted">Only someone with all its permissions can delete it.</span>
                   ) : r.memberCount > 0 ? (
                     <span className="text-sm text-muted">
                       Remove this job from {r.memberCount} {r.memberCount === 1 ? "person" : "people"} first to delete it.
@@ -297,6 +308,7 @@ export default function TeamPage() {
       {editingRole ? (
         <RoleEditor
           role={editingRole}
+          myPermissions={access?.permissions ?? []}
           onClose={() => setEditingRole(null)}
           onSaved={(ok) => {
             setEditingRole(null);
@@ -310,6 +322,10 @@ export default function TeamPage() {
       {assignFor ? (
         <AssignRoles
           userId={assignFor}
+          personName={(() => {
+            const m = memberList.find((x) => x.userId === assignFor);
+            return m ? memberLabel(m) : personLabel(assignFor);
+          })()}
           roles={roles.data ?? []}
           rolesLoaded={roles.isSuccess}
           rolesError={roles.isError ? problemMessage(roles.error) : null}
@@ -441,11 +457,13 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
 
 function RoleEditor({
   role,
+  myPermissions,
   onClose,
   onSaved,
   onError,
 }: {
   role: RoleDto;
+  myPermissions: string[];
   onClose: () => void;
   onSaved: (msg: string) => void;
   onError: (msg: string | null) => void;
@@ -460,11 +478,15 @@ function RoleEditor({
   // description may change.
   const isOwner = !isNew && isOwnerRole(role);
 
-  const allPerms = useMemo(() => {
-    const fromApi = (catalogue.data ?? []).map((p) => p.name);
-    const known = new Set([...fromApi, ...PERMISSIONS.map((p) => p.name)]);
-    return [...known].sort();
-  }, [catalogue.data]);
+  // The backend catalogue is scope-filtered and authoritative: when it
+  // loads, offer exactly it (a static union could offer a permission the
+  // server will refuse). The static labels only name/group them; before
+  // load / on error the editor says so and Save stays closed.
+  const allPerms = useMemo(
+    () => [...new Set((catalogue.data ?? []).map((p) => p.name))].sort(),
+    [catalogue.data],
+  );
+  const catalogueReady = catalogue.isSuccess;
   const labelFor = (name_: string) =>
     PERMISSIONS.find((p) => p.name === name_)?.label ??
     catalogue.data?.find((p) => p.name === name_)?.description ??
@@ -547,29 +569,49 @@ function RoleEditor({
       ) : (
         <>
           <p className="mb-2 font-semibold">What may this person do?</p>
+          {catalogue.isLoading ? <p className="mb-2 text-sm text-muted">Loading permissions…</p> : null}
+          {catalogue.isError ? (
+            <div className="mb-2">
+              <ErrorState message={problemMessage(catalogue.error)} onRetry={() => void catalogue.refetch()} />
+            </div>
+          ) : null}
+          {allPerms.some((perm) => !myPermissions.includes(perm)) ? (
+            <p className="mb-2 text-sm text-muted">
+              You can only give permissions you have yourself — the others are locked.
+            </p>
+          ) : null}
           <div className="max-h-[40vh] space-y-4 overflow-auto pe-1">
             {groups.map(([group, names]) => (
               <fieldset key={group}>
                 <legend className="mb-1 text-sm font-semibold text-muted">{group}</legend>
-                {names.map((p) => (
+                {names.map((p) => {
+                  const locked = !myPermissions.includes(p);
+                  return (
                   <label key={p} className="flex min-h-touch items-center gap-2">
                     <input
                       type="checkbox"
                       className="h-5 w-5"
+                      disabled={locked}
                       checked={perms.includes(p)}
                       onChange={(e) => setPerms((s) => (e.target.checked ? [...s, p] : s.filter((x) => x !== p)))}
                     />
-                    <span>
+                    <span className="min-w-0 break-words">
                       {labelFor(p)} <span className="text-xs text-muted">({p})</span>
+                      {locked ? <span className="text-sm text-muted"> (you do not have this)</span> : null}
                     </span>
                   </label>
-                ))}
+                  );
+                })}
               </fieldset>
             ))}
           </div>
         </>
       )}
-      <Button className="mt-4 w-full" disabled={!name.trim() || busy} onClick={() => void save()}>
+      <Button
+        className="mt-4 w-full"
+        disabled={!name.trim() || busy || (!isOwner && !catalogueReady)}
+        onClick={() => void save()}
+      >
         Save job
       </Button>
     </Dialog>
@@ -578,6 +620,7 @@ function RoleEditor({
 
 function AssignRoles({
   userId,
+  personName,
   roles,
   rolesLoaded,
   rolesError,
@@ -587,6 +630,7 @@ function AssignRoles({
   onError,
 }: {
   userId: string;
+  personName: string;
   roles: RoleDto[];
   rolesLoaded: boolean;
   rolesError: string | null;
@@ -612,7 +656,7 @@ function AssignRoles({
   return (
     <Dialog open onClose={onClose} title="Give jobs to this person">
       <p className="mb-3 text-sm text-muted">
-        {personLabel(userId)} · <bdi className="font-mono text-xs">{userId}</bdi>
+        {personName} · <bdi className="break-all font-mono text-xs">{userId}</bdi>
         <span className="block">Tick every job this person should have. Jobs work for the whole shop.</span>
         {hasOwnerJob ? (
           <span className="block">This person is an owner. Owner powers are changed with Make owner / Remove owner, not here.</span>

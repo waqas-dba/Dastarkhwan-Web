@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,12 +12,14 @@ import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { getMenu, getTableBill, placeTableOrder, validateTable } from "./api";
+import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
 import {
   addLine,
   cartCount,
   cartDisplayTotal,
+  estimateTotals,
   removeLine,
+  repriceLines,
   setQty,
   type CartLine,
 } from "./cart";
@@ -53,6 +55,7 @@ function BillView({ bill }: { bill: TableBill }) {
     rows.push({ label: "Service charge", value: bill.serviceChargeAmount });
   rows.push({ label: "Total", value: grand, strong: true });
   if (bill.amountPaid) rows.push({ label: "Paid", value: bill.amountPaid });
+  if (bill.amountRefunded) rows.push({ label: "Refunded", value: -bill.amountRefunded });
   if (bill.outstandingAmount != null && bill.outstandingAmount > 0)
     rows.push({ label: "Still to pay", value: bill.outstandingAmount, strong: true });
   return (
@@ -63,17 +66,26 @@ function BillView({ bill }: { bill: TableBill }) {
       ) : (
         <>
           <ul className="divide-y divide-line">
-            {bill.orders.map((o) => (
-              <li key={o.orderNumber} className="flex items-center justify-between py-2">
-                <span className="text-base">
-                  <bdi>{o.orderNumber}</bdi>
-                  <span className="ms-2 text-sm text-muted">
-                    {enumName(o.status, ORDER_STATUS)}
+            {bill.orders.map((o) => {
+              const oStatus = enumName(o.status, ORDER_STATUS);
+              const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
+              return (
+                <li key={o.orderNumber} className="flex items-center justify-between py-2">
+                  <span className="text-base">
+                    <bdi>{o.orderNumber}</bdi>
+                    <span className="ms-2 text-sm text-muted">
+                      {oStatus === "PendingConfirmation" ? "Waiting for staff to accept" : oStatus}
+                    </span>
+                    {excluded ? (
+                      <span className="block text-sm text-muted">not counted in the total</span>
+                    ) : null}
                   </span>
-                </span>
-                <span className="font-semibold">{pkr(o.total)}</span>
-              </li>
-            ))}
+                  <span className={`font-semibold ${excluded ? "text-muted line-through" : ""}`}>
+                    {pkr(o.total)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
           <dl className="mt-3 space-y-1 border-t border-line pt-3">
             {rows.map((row) => (
@@ -106,6 +118,7 @@ function BillView({ bill }: { bill: TableBill }) {
  */
 export default function TablePage() {
   const { token = "" } = useParams<{ token: string }>();
+  const queryClient = useQueryClient();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -160,18 +173,46 @@ export default function TablePage() {
     refetchInterval: 30_000,
   });
   const sessionOpen = sessionProbe.isSuccess;
+
+  // Keep an already-open bill view current with the 30s probe instead of
+  // freezing it at the moment "See my bill" was tapped.
+  const probeBill = sessionProbe.data;
+  useEffect(() => {
+    if (probeBill) setBill((prev) => (prev ? probeBill : prev));
+  }, [probeBill]);
+
+  // Tax/service rates for the guest's expected total: the validate
+  // response carries no rates, so read them from the public profile
+  // (same query key as the storefront). Without them the order is sent
+  // with no expectedTotal rather than a wrong one.
+  const profileQuery = useQuery({
+    queryKey: ["public", "profile", slug],
+    queryFn: () => getProfile(slug ?? ""),
+    enabled: !!slug,
+  });
   const billAsked =
     sessionProbe.data != null &&
     enumName(sessionProbe.data.status, SESSION_STATUS) === "BillRequested";
 
   const orderMutation = useMutation({
-    mutationFn: () =>
-      placeTableOrder(token, toOrderLines(lines), {
+    mutationFn: () => {
+      const profile = profileQuery.data;
+      const expectedTotal = profile
+        ? estimateTotals(
+            cartDisplayTotal(lines),
+            0,
+            profile.taxRatePercent ?? 0,
+            profile.serviceChargeRatePercent ?? 0,
+          ).total
+        : null;
+      return placeTableOrder(token, toOrderLines(lines), {
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
         idempotencyKey: idemKey(),
         notes: orderNotes,
-      }),
+        expectedTotal,
+      });
+    },
     onSuccess: (res) => {
       idem.current = null;
       setLines([]);
@@ -180,7 +221,7 @@ export default function TablePage() {
       setGuestOpen(false);
       setSendError(null);
       setSentNote(
-        `Sent! Your order number is ${res.orderNumber}. The kitchen is making it. You can order more any time — it all goes on your table's bill.`,
+        `Sent! Your order number is ${res.orderNumber}. The shop will confirm it. You can order more any time — it all goes on your table's bill.`,
       );
       void sessionProbe.refetch();
     },
@@ -188,7 +229,37 @@ export default function TablePage() {
       setGuestOpen(false);
       // S-5: only the collapsed not-found means "table not open / bill
       // asked"; validation, price and selection errors say what they are.
-      if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
+      if (err instanceof ApiProblem && err.code === "orders.price_changed") {
+        // Prices moved since the menu was read: refetch menu + rates,
+        // reprice the guest's lines from the fresh menu, and let them
+        // check the new total before sending again — never resubmit the
+        // stale snapshot (the checkout S-3 discipline).
+        idem.current = null;
+        void (async () => {
+          const [freshMenu] = await Promise.all([
+            queryClient.fetchQuery({
+              queryKey: ["public", "menu", slug, ctx?.branchCode ?? null, "DineIn"],
+              queryFn: () => getMenu(slug ?? "", ctx?.branchCode ?? null, "DineIn"),
+            }).catch(() => null),
+            queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] }),
+          ]);
+          if (freshMenu) {
+            const result = repriceLines(lines, freshMenu);
+            setLines(result.lines);
+            setSendError(
+              result.missing.length > 0
+                ? `Prices changed, and ${result.missing.map((l) => l.name).join(", ")} is no longer on the menu. Please check your order and send again.`
+                : result.newTotal !== result.oldTotal
+                  ? `Prices changed: your food total is now ${pkr(result.newTotal)} (was ${pkr(result.oldTotal)}). Please check and send again.`
+                  : // Refused again at the same total: nothing changed, so
+                    // do not claim new prices — that only loops the guest.
+                    "The shop could not accept this order, and your total has not changed. Please tell our staff — they can take your order.",
+            );
+          } else {
+            setSendError("Prices changed. Please check your order and send again.");
+          }
+        })();
+      } else if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
         idem.current = null;
         setSendError("This order was already sent once with different details. Please press Send once more.");
       } else if (err instanceof ApiProblem && err.code !== "orders.not_found") {
@@ -375,6 +446,7 @@ export default function TablePage() {
         item={selectedItem}
         open={selectedItem !== null}
         onClose={() => setSelectedItem(null)}
+        disabledReason={billAsked ? "Your bill has been asked for — please tell our staff to order more" : null}
         onAdd={(line) => setLines((prev) => addLine(prev, line))}
       />
       <CartBar count={count} total={total} onView={() => setDrawerOpen(true)} />
@@ -386,7 +458,13 @@ export default function TablePage() {
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
         checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : "Send to the kitchen"}
         totalNote="Food total — tax and service charge are added on your bill."
-        checkoutBlockedReason={billAsked ? "Your bill has been asked for. Please tell our staff if you want to order more." : null}
+        checkoutBlockedReason={
+          billAsked
+            ? "Your bill has been asked for. Please tell our staff if you want to order more."
+            : !sessionProbe.isLoading && !sessionOpen
+              ? "Please ask our staff to open your table first, then you can send your order."
+              : null
+        }
         onCheckout={startSend}
       />
 

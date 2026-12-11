@@ -44,6 +44,12 @@ describe("planGateState (D-146F: no plan, no operations)", () => {
     expect(planGateState(sub(3, { graceEndsAtUtc: null }), now)).toBe("ended");
   });
 
+  it("a passed cancellation date or future start is not entitled (backend IsEntitled)", () => {
+    expect(planGateState(sub(2, { cancelAtUtc: "2026-12-01T00:00:00Z" }), now)).toBe("ended");
+    expect(planGateState(sub(2, { cancelAtUtc: "2027-01-01T00:00:00Z" }), now)).toBe("entitled");
+    expect(planGateState(sub(2, { startsAtUtc: "2027-01-01T00:00:00Z" }), now)).toBe("pending-payment");
+  });
+
   it("suspended, expired and cancelled are not entitled", () => {
     expect(planGateState(sub(4), now)).toBe("suspended");
     expect(planGateState(sub(5), now)).toBe("ended");

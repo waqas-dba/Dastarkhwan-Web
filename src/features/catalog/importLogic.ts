@@ -26,6 +26,16 @@ export interface ImportSourceRow {
   formulaHeaders: string[];
 }
 
+export interface ImportModifierGroupSpec {
+  name: string;
+  nameUrdu: string | null;
+  isRequired: boolean;
+  minSelections: number;
+  maxSelections: number;
+  displayOrder: number;
+  modifiers: { name: string; nameUrdu: string | null; priceDelta: number; displayOrder: number }[];
+}
+
 export interface MappedImportRow {
   sheetName: string;
   sectionName: string | null;
@@ -36,8 +46,61 @@ export interface MappedImportRow {
   priceIsFormula: boolean;
   variantCandidates: { columnName: string; price: number | null }[];
   imageUrl: string | null;
-  modifierGroups: null;
+  modifierGroups: ImportModifierGroupSpec[] | null;
   prepNotes: string | null;
+}
+
+/**
+ * Our own export writes extras as a JSON spec in a "Modifiers" column
+ * (backend D-146B, PascalCase keys); the server CSV reader parses it back.
+ * The client path must too, or the primary import silently drops every
+ * extra from our own export. A cell that cannot be read returns null and
+ * is named via `unreadableModifierRows` — never a silent drop.
+ */
+export function parseModifiersCell(raw: string | undefined): ImportModifierGroupSpec[] | null | "unreadable" {
+  const text = (raw ?? "").trim().replace(/^'(?=[=+@-])/, "");
+  if (text === "") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return "unreadable";
+  }
+  if (!Array.isArray(parsed)) return "unreadable";
+  const pick = (obj: Record<string, unknown>, camel: string) =>
+    obj[camel] ?? obj[camel.charAt(0).toUpperCase() + camel.slice(1)];
+  const groups: ImportModifierGroupSpec[] = [];
+  for (const g of parsed) {
+    if (!g || typeof g !== "object") return "unreadable";
+    const group = g as Record<string, unknown>;
+    const name = pick(group, "name");
+    const modifiers = pick(group, "modifiers");
+    if (typeof name !== "string" || !Array.isArray(modifiers)) return "unreadable";
+    const mods: ImportModifierGroupSpec["modifiers"] = [];
+    for (const m of modifiers) {
+      if (!m || typeof m !== "object") return "unreadable";
+      const mod = m as Record<string, unknown>;
+      const modName = pick(mod, "name");
+      const delta = pick(mod, "priceDelta");
+      if (typeof modName !== "string" || typeof delta !== "number" || !Number.isFinite(delta)) return "unreadable";
+      mods.push({
+        name: modName,
+        nameUrdu: typeof pick(mod, "nameUrdu") === "string" ? (pick(mod, "nameUrdu") as string) : null,
+        priceDelta: delta,
+        displayOrder: typeof pick(mod, "displayOrder") === "number" ? (pick(mod, "displayOrder") as number) : mods.length,
+      });
+    }
+    groups.push({
+      name,
+      nameUrdu: typeof pick(group, "nameUrdu") === "string" ? (pick(group, "nameUrdu") as string) : null,
+      isRequired: pick(group, "isRequired") === true,
+      minSelections: typeof pick(group, "minSelections") === "number" ? (pick(group, "minSelections") as number) : 0,
+      maxSelections: typeof pick(group, "maxSelections") === "number" ? (pick(group, "maxSelections") as number) : 1,
+      displayOrder: typeof pick(group, "displayOrder") === "number" ? (pick(group, "displayOrder") as number) : groups.length,
+      modifiers: mods,
+    });
+  }
+  return groups;
 }
 
 export const MAX_IMPORT_ROWS = 10_000;
@@ -105,6 +168,10 @@ export interface MappedImport {
   variantColumns: string[];
   /** Columns that look like extras — a flat sheet cannot carry them. */
   modifierColumns: string[];
+  /** Rows whose exported Modifiers JSON was read back as extras. */
+  modifierGroupRowCount: number;
+  /** Rows whose Modifiers cell could not be read (extras not added). */
+  unreadableModifierRowCount: number;
   /** Other unmapped columns with data, named so nothing vanishes quietly. */
   ignoredColumns: string[];
 }
@@ -116,14 +183,19 @@ export function mapImportRows(
 ): MappedImport {
   const mappedHeaders = new Set(Object.values(mapping).filter(Boolean));
   const unmapped = headers.filter((h) => h.trim() !== "" && !mappedHeaders.has(h));
-  const modifierColumns = unmapped.filter((h) => MODIFIER_HINT.test(h));
+  // The exporter's own Modifiers column is read back as extras (below),
+  // not warned about as an unreadable extras column.
+  const modifiersHeader = unmapped.find((h) => h.trim().toLowerCase() === "modifiers");
+  const modifierColumns = unmapped.filter((h) => h !== modifiersHeader && MODIFIER_HINT.test(h));
   const candidateColumns = unmapped.filter(
-    (h) => !MODIFIER_HINT.test(h) && !VARIANT_DENY.has(h.trim().toLowerCase()),
+    (h) => h !== modifiersHeader && !MODIFIER_HINT.test(h) && !VARIANT_DENY.has(h.trim().toLowerCase()),
   );
 
   const variantColumns = new Set<string>();
   const ignored = new Set<string>(unmapped.filter((h) => VARIANT_DENY.has(h.trim().toLowerCase())));
   let blankNameCount = 0;
+  let modifierGroupRowCount = 0;
+  let unreadableModifierRowCount = 0;
 
   const rows = sourceRows
     .filter((r) => Object.values(r.cells).some((v) => v.trim() !== ""))
@@ -143,6 +215,9 @@ export function mapImportRows(
           ignored.add(column);
         }
       }
+      const parsedModifiers = modifiersHeader ? parseModifiersCell(r.cells[modifiersHeader]) : null;
+      if (parsedModifiers === "unreadable") unreadableModifierRowCount += 1;
+      else if (parsedModifiers && parsedModifiers.length > 0) modifierGroupRowCount += 1;
       return {
         sheetName: r.sheetName,
         sectionName: get("sectionName") || null,
@@ -153,7 +228,7 @@ export function mapImportRows(
         priceIsFormula: !!mapping.price && r.formulaHeaders.includes(mapping.price),
         variantCandidates,
         imageUrl: get("imageUrl") || null,
-        modifierGroups: null,
+        modifierGroups: parsedModifiers === "unreadable" ? null : parsedModifiers,
         prepNotes: get("prepNotes") || null,
       };
     });
@@ -163,6 +238,8 @@ export function mapImportRows(
     blankNameCount,
     variantColumns: [...variantColumns],
     modifierColumns,
+    modifierGroupRowCount,
+    unreadableModifierRowCount,
     ignoredColumns: [...ignored].filter((h) => !variantColumns.has(h)),
   };
 }

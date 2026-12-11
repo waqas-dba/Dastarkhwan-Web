@@ -13,7 +13,7 @@ import { storeApi } from "@/features/store-admin/api";
 import { catalogApi, type MenuItemDto } from "@/features/catalog/api";
 import { ordersApi } from "./api";
 import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
-import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
+import { deliveryPinRequired, discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
 const MapPicker = lazy(() =>
@@ -31,8 +31,10 @@ export default function NewOrderPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const canCreate = can("orders.create");
-  const canReadStore = can("store.view") || can("store.manage");
-  const canReadCatalog = can("catalog.view") || can("catalog.manage");
+  // Branch/menu reads enforce store.view / catalog.view only — the
+  // manage permissions do not substitute (backend reads are view-gated).
+  const canReadStore = can("store.view");
+  const canReadCatalog = can("catalog.view");
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -86,12 +88,7 @@ export default function NewOrderPage() {
   const subtotalPreview = lines.reduce((sum, l) => sum + (l.unitPrice ?? 0) * l.quantity, 0);
   const totalPreview = discountedPreview(subtotalPreview, discountType, discountValue);
   const isDelivery = orderType === "2";
-  const branchHasDeliveryArea = !!branch && (
-    branch.deliveryRadiusKm != null ||
-    (branch.deliveryPolygon?.length ?? 0) >= 3 ||
-    branch.deliveryAreaType === "radius" ||
-    branch.deliveryAreaType === "polygon"
-  );
+  const branchHasDeliveryArea = !!branch && deliveryPinRequired(branch);
   const pinMissing = isDelivery && branchHasDeliveryArea && (pin.latitude == null || pin.longitude == null);
   const discProblem = can("orders.discount")
     ? discountProblem(discountType, discountValue, discountReason, subtotalPreview)
@@ -135,9 +132,15 @@ export default function NewOrderPage() {
         : ls.map((l) => (staffLineKey(l) === key ? { ...l, quantity: Math.min(1000, qty) } : l)),
     );
 
+  const channelOffAtBranch =
+    !!branch &&
+    ((channel === "2" && !branch.whatsAppOrderingEnabled) ||
+      (orderType === "2" && !branch.deliveryEnabled) ||
+      (orderType !== "2" && !branch.takeawayEnabled));
   const canSave =
     !busy &&
     !!branch &&
+    !channelOffAtBranch &&
     lines.length > 0 &&
     customerName.trim().length > 0 &&
     isPakistaniMobile(customerPhone) &&
@@ -223,6 +226,20 @@ export default function NewOrderPage() {
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {defaultMenu.isError ? <div className="mb-4"><ErrorState message={problemMessage(defaultMenu.error)} onRetry={() => void defaultMenu.refetch()} /></div> : null}
       {menu.isError ? <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div> : null}
+      {defaultMenu.data && !defaultMenu.data.isPublished ? (
+        <div className="mb-4"><ErrorState message="The menu is not published yet, so orders cannot be saved. Publish the menu first." /></div>
+      ) : defaultMenu.data?.hasUnpublishedChanges ? (
+        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+          The menu has changes that are not published. Orders are priced from the last published
+          menu, so new or changed items below may not save until the menu is published.
+        </p>
+      ) : null}
+      {branch && (menu.data?.branchIds.length ?? 0) > 0 && !menu.data!.branchIds.includes(branch.id) ? (
+        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+          This branch uses a different menu from the one shown below, so some items may not save
+          for this branch. The final total is always set by the shop system.
+        </p>
+      ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
           <div className="relative mb-3">
@@ -403,7 +420,9 @@ export default function NewOrderPage() {
             <p className="mt-2 text-sm text-muted">
               To save: choose food, write the customer&apos;s name and mobile
               {isDelivery ? ", the delivery address" : ""}
-              {pinMissing ? ", mark the delivery place on the map" : ""}.
+              {pinMissing ? ", mark the delivery place on the map" : ""}
+              {channelOffAtBranch ? ". This kind of order is turned off at the chosen branch — pick another branch or kind" : ""}
+              {!intentValid ? ". The payment choice is not accepted at this branch — choose another" : ""}.
             </p>
           ) : null}
         </section>

@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { ApiProblem } from "@/lib/api/problem";
 import {
+  alertBillPaid,
   auditOperationLabel,
   canChangePlan,
   canRequestRenewalBill,
   daysLeftText,
+  effectivePaymentMethod,
   invoiceStatusLabel,
   isGraceEndingAlert,
+  isPayableInvoice,
+  isPlatformRecorded,
   isNoCurrentSubscription,
   money,
   paidAtUtcFromInput,
+  paidDateError,
+  paymentReferenceError,
   paymentMethodLabel,
   paymentStatusLabel,
   pendingReviewInvoiceIds,
@@ -110,5 +116,40 @@ describe("audit plain words (Lane D)", () => {
     expect(auditOperationLabel("subscription.plan_change_requested")).toBe("Plan change asked for");
     expect(auditOperationLabel("payment.rejected")).toBe("Payment not accepted");
     expect(auditOperationLabel("something.new_here")).toBe("Something new here");
+  });
+});
+
+describe("payable bills, reference and date validation", () => {
+  it("only Issued/Overdue bills with outstanding are payable — never Voided", () => {
+    expect(isPayableInvoice({ status: 1, outstanding: 100 })).toBe(true);
+    expect(isPayableInvoice({ status: "Overdue", outstanding: 100 })).toBe(true);
+    expect(isPayableInvoice({ status: 4, outstanding: 100 })).toBe(false);
+    expect(isPayableInvoice({ status: "Paid", outstanding: 0 })).toBe(false);
+    expect(isPayableInvoice({ status: 0, outstanding: 100 })).toBe(false);
+  });
+  it("rejects empty and CASH- references before submit", () => {
+    expect(paymentReferenceError("")).not.toBeNull();
+    expect(paymentReferenceError("cash-123")).not.toBeNull();
+    expect(paymentReferenceError("FT12345")).toBeNull();
+  });
+  it("rejects empty, future and too-old payment dates", () => {
+    const now = new Date("2026-12-10T10:00:00");
+    expect(paidDateError("", now)).not.toBeNull();
+    expect(paidDateError("2026-12-11", now)).not.toBeNull();
+    expect(paidDateError("2025-01-01", now)).not.toBeNull();
+    expect(paidDateError("2026-12-10", now)).toBeNull();
+  });
+  it("submitted method is always an offered method", () => {
+    expect(effectivePaymentMethod("BankTransfer", ["JazzCash"])).toBe("JazzCash");
+    expect(effectivePaymentMethod("JazzCash", ["BankTransfer", "JazzCash"])).toBe("JazzCash");
+  });
+  it("recognises platform-recorded cash and paid alert bills", () => {
+    expect(isPlatformRecorded(1)).toBe(true);
+    expect(isPlatformRecorded("PlatformRecorded")).toBe(true);
+    expect(isPlatformRecorded(0)).toBe(false);
+    const bills = [{ number: "DK-1", outstanding: 0, status: 2 }];
+    expect(alertBillPaid({ invoiceNumber: "DK-1" }, bills)).toBe(true);
+    expect(alertBillPaid({ invoiceNumber: "DK-2" }, bills)).toBe(false);
+    expect(alertBillPaid({ invoiceNumber: null }, bills)).toBe(false);
   });
 });

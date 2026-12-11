@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, PartyPopper } from "lucide-react";
@@ -18,6 +18,8 @@ import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { money, planPriceForCycle } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
+import { firstIncompleteBranchStep } from "./resume";
+import { useHasTenantScope } from "@/lib/auth/useSession";
 import {
   firstItemPriceError,
   isPlausiblePhone,
@@ -26,6 +28,10 @@ import {
   PHONE_REQUIRED_MESSAGE,
   WHATSAPP_INVALID_MESSAGE,
 } from "./validation";
+
+const MapPicker = lazy(() =>
+  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+);
 
 const TOTAL_STEPS = 9;
 const BUSINESS_LABELS: Record<string, string> = {
@@ -66,8 +72,25 @@ export default function OnboardingPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: ["onboarding", "status"], queryFn: onboardingApi.status });
-  const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
-  const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
+  // Tenant-scoped reads wait for a scoped token: a fresh sign-up (no
+  // business yet) or the bootstrap switch still running would only answer
+  // access.scope_required. They start themselves once the scope lands.
+  const hasScope = useHasTenantScope();
+  const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore, enabled: hasScope });
+  const branches = useQuery({
+    queryKey: ["store", "branches"],
+    queryFn: storeApi.listBranches,
+    enabled: hasScope,
+  });
+  // Saved opening hours for the first branch: resume decides step 6 from
+  // this answer, and the prefill below shows the saved times. A query
+  // (not a fire-and-forget fetch) so resume can wait for it to settle.
+  const firstBranchId = branches.data?.items[0]?.id;
+  const hours = useQuery({
+    queryKey: ["store", "branches", firstBranchId, "hours"],
+    queryFn: () => storeApi.getHours(firstBranchId!),
+    enabled: !!firstBranchId,
+  });
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
@@ -113,6 +136,16 @@ export default function OnboardingPage() {
   const [openTime, setOpenTime] = useState("09:00");
   const [closeTime, setCloseTime] = useState("23:00");
   const [channels, setChannels] = useState({ takeaway: true, delivery: false, dineIn: false, whatsApp: false });
+  // Completeness-before-public (backend store.incomplete): the branch pin
+  // and, when delivery is on, a delivery distance are REQUIRED before the
+  // branch may open — the wizard collects both instead of letting the
+  // finish step fail on pieces it never asked for.
+  const [pin, setPin] = useState<{ latitude: number | null; longitude: number | null; radiusKm: number | null }>({
+    latitude: null,
+    longitude: null,
+    radiusKm: null,
+  });
+  const [deliveryRadius, setDeliveryRadius] = useState("");
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   // The product created by step 7 in this session: if a later call in the
@@ -200,6 +233,12 @@ export default function OnboardingPage() {
       setStreet(a.street ?? "");
       // Channels too: without this, re-entering step 6 showed the defaults
       // (takeaway only) and Save silently turned saved channels off.
+      setPin({
+        latitude: branch.latitude ?? null,
+        longitude: branch.longitude ?? null,
+        radiusKm: branch.deliveryRadiusKm ?? null,
+      });
+      setDeliveryRadius(branch.deliveryRadiusKm == null ? "" : String(branch.deliveryRadiusKm));
       setChannels({
         takeaway: branch.takeawayEnabled,
         delivery: branch.deliveryEnabled,
@@ -211,23 +250,18 @@ export default function OnboardingPage() {
   // Hours likewise: show the saved first interval, not the 09:00–23:00
   // defaults, so Back → Save cannot silently overwrite real hours.
   useEffect(() => {
-    if (prefilled.current.hours || !branch) return;
+    if (prefilled.current.hours || !hours.data) return;
     prefilled.current.hours = true;
-    void storeApi
-      .getHours(branch.id)
-      .then((h) => {
-        setSavedWeekly(h.weekly);
-        const first = h.weekly.find((d) => d.intervals.length > 0)?.intervals[0];
-        if (first) {
-          const open = first.opensAt.slice(0, 5);
-          const close = first.closesAt.slice(0, 5);
-          setOpenTime(open);
-          setCloseTime(close);
-          prefilledTimes.current = { open, close };
-        }
-      })
-      .catch(() => undefined);
-  }, [branch]);
+    setSavedWeekly(hours.data.weekly);
+    const first = hours.data.weekly.find((d) => d.intervals.length > 0)?.intervals[0];
+    if (first) {
+      const open = first.opensAt.slice(0, 5);
+      const close = first.closesAt.slice(0, 5);
+      setOpenTime(open);
+      setCloseTime(close);
+      prefilledTimes.current = { open, close };
+    }
+  }, [hours.data]);
 
   // Tenant bootstrap, same as TenantShell: sign-in/refresh issue UNSCOPED
   // tokens, so a returning owner landing directly on /onboarding would
@@ -268,6 +302,26 @@ export default function OnboardingPage() {
     else if (!gate.entitled) setStep(4);
     else if (!branches.data) return; // wait for the branch list before deciding
     else if (branches.data.items.length === 0) setStep(5);
+    // A branch row existing is NOT branch setup being done: leaving at
+    // step 7 with channels never saved (or hours never saved, or the
+    // pin/address unfinished) must resume at that step — jumping to the
+    // first-item step stranded the finish step on store.incomplete.
+    // Wait for the hours answer to settle before judging step 6; an
+    // hours error is treated as "unknown", not "complete", and lands on
+    // step 6 where Save re-asks (never silently past it).
+    else if (!hours.isFetched && !hours.isError) return;
+    else if (
+      firstIncompleteBranchStep(
+        branches.data.items[0]!,
+        hours.isError ? [] : (hours.data?.weekly ?? null),
+      ) !== null
+    )
+      setStep(
+        firstIncompleteBranchStep(
+          branches.data.items[0]!,
+          hours.isError ? [] : (hours.data?.weekly ?? null),
+        )!,
+      );
     // Wait until the menu queries have SETTLED (fetched or errored) before
     // deciding between steps 8 and 9: a disabled/not-yet-started query
     // reports isLoading=false with no data, and reading it early would
@@ -276,7 +330,7 @@ export default function OnboardingPage() {
     else if (defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError) return;
     else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
     else setStep(8);
-  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data]);
+  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data]);
 
   const fail = (e: unknown) => {
     setErr(problemMessage(e));
@@ -677,8 +731,16 @@ export default function OnboardingPage() {
         <PlanStep
           onBack={() => setStep(3)}
           onDone={() => {
-            // Continue at the first unfinished step (re-enterable wizard).
+            // Continue at the first unfinished step (re-enterable wizard),
+            // hours/channels included — never past an unfinished branch.
             if (!branch) setStep(5);
+            else if (
+              firstIncompleteBranchStep(branch, hours.isError ? [] : (hours.data?.weekly ?? null)) !==
+              null
+            )
+              setStep(
+                firstIncompleteBranchStep(branch, hours.isError ? [] : (hours.data?.weekly ?? null))!,
+              );
             else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
             else setStep(8);
           }}
@@ -688,7 +750,7 @@ export default function OnboardingPage() {
       {step === 5 ? (
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Your main branch</h1>
-          <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one.</p>
+          <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one. Your branch needs its full address and its place on the map before it can open for customers.</p>
           <Field label="Branch name" htmlFor="obBranch" error={errors.obBranch}>
             <Input
               id="obBranch"
@@ -705,6 +767,28 @@ export default function OnboardingPage() {
             <Field label="Province / Region" htmlFor="obProvince" error={errors.obProvince}><Input id="obProvince" value={province} onChange={(e) => { setProvince(e.target.value); clearError("obProvince"); }} placeholder="e.g. Punjab, AJK" /></Field>
             <Field label="Street" htmlFor="obStreet" error={errors.obStreet}><Input id="obStreet" value={street} onChange={(e) => { setStreet(e.target.value); clearError("obStreet"); }} /></Field>
           </div>
+          <p className="mb-1 mt-2 font-medium">Where is your branch on the map?</p>
+          <p className="mb-2 text-sm text-muted">
+            Tap the map where your branch is. The pin is needed before your branch can open, and
+            delivery distance is measured from it.
+          </p>
+          {pin.latitude == null ? (
+            <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+              No pin yet — tap the map where your branch is.
+            </p>
+          ) : null}
+          <Suspense fallback={<p className="text-muted">Loading map…</p>}>
+            <MapPicker
+              value={pin}
+              onChange={(v) => {
+                setPin(v);
+                clearError("obPin");
+              }}
+            />
+          </Suspense>
+          {errors.obPin ? (
+            <p className="mb-2 mt-2 text-sm font-medium text-danger" role="alert">{errors.obPin}</p>
+          ) : null}
           <div className="flex gap-2">
             <Button size="lg" variant="outline" onClick={() => setStep(4)}>Back</Button>
             <Button
@@ -730,43 +814,39 @@ export default function OnboardingPage() {
                   else if (isReservedSlug(code))
                     errs.obBranch = "That branch name is kept for the platform. Please add a word, like your city.";
                 }
-                const addressTouched = Boolean(city || district || province || street);
-                const savedAddress = branch?.address;
-                const hadSavedAddress = Boolean(
-                  savedAddress?.city || savedAddress?.district || savedAddress?.province || savedAddress?.street,
-                );
-                if (!addressTouched && hadSavedAddress) {
-                  // The backend cannot clear a saved address (the full set
-                  // is required) — say so instead of silently keeping it.
-                  errs.obCity = "A saved address cannot be removed here. Write the new address, or keep the saved one.";
-                }
-                if (addressTouched) {
-                  const need = "Please complete the address, or clear all four boxes.";
-                  if (!city.trim()) errs.obCity = need;
-                  else if (city.trim().length > 80) errs.obCity = "City can be at most 80 characters.";
-                  if (!district.trim()) errs.obDistrict = need;
-                  else if (district.trim().length > 80) errs.obDistrict = "District can be at most 80 characters.";
-                  if (!province.trim()) errs.obProvince = need;
-                  else if (province.trim().length > 80) errs.obProvince = "Province / Region can be at most 80 characters.";
-                  if (!street.trim()) errs.obStreet = need;
-                  else if (street.trim().length > 200) errs.obStreet = "Street can be at most 200 characters.";
-                }
+                // The completeness gate refuses to open a branch without
+                // the full address set and the map pin, so both are
+                // required HERE, at their own step — not discovered as a
+                // refused opening on the last step.
+                const need = "Please complete the address — all four boxes are needed before your branch can open.";
+                if (!city.trim()) errs.obCity = need;
+                else if (city.trim().length > 80) errs.obCity = "City can be at most 80 characters.";
+                if (!district.trim()) errs.obDistrict = need;
+                else if (district.trim().length > 80) errs.obDistrict = "District can be at most 80 characters.";
+                if (!province.trim()) errs.obProvince = need;
+                else if (province.trim().length > 80) errs.obProvince = "Province / Region can be at most 80 characters.";
+                if (!street.trim()) errs.obStreet = need;
+                else if (street.trim().length > 200) errs.obStreet = "Street can be at most 200 characters.";
+                if (pin.latitude == null || pin.longitude == null)
+                  errs.obPin = "Please tap the map where your branch is — the pin is needed before it can open.";
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
                 void next(async () => {
-                  const address = addressTouched
-                    ? {
-                        country: "PK",
-                        province: province.trim(),
-                        district: district.trim(),
-                        city: city.trim(),
-                        locality: null,
-                        street: street.trim(),
-                        building: null,
-                        landmark: null,
-                        postalCode: null,
-                      }
-                    : null;
+                  const address = {
+                    // Preserve address parts the wizard does not ask for
+                    // (locality/building/landmark/postal code/country set
+                    // later in branch settings) instead of wiping them on
+                    // a Back → Continue re-entry.
+                    country: branch?.address?.country ?? "PK",
+                    province: province.trim(),
+                    district: district.trim(),
+                    city: city.trim(),
+                    locality: branch?.address?.locality ?? null,
+                    street: street.trim(),
+                    building: branch?.address?.building ?? null,
+                    landmark: branch?.address?.landmark ?? null,
+                    postalCode: branch?.address?.postalCode ?? null,
+                  };
                   if (branch) {
                     // Re-entering the step: update the saved branch instead
                     // of creating a second one.
@@ -777,7 +857,8 @@ export default function OnboardingPage() {
                       email: branch.email ?? null,
                       timezone: branch.timezone || "Asia/Karachi",
                     });
-                    if (address) await storeApi.updateAddress(branch.id, address);
+                    await storeApi.updateAddress(branch.id, address);
+                    await storeApi.updateLocation(branch.id, pin.latitude, pin.longitude);
                   } else {
                     await storeApi.createBranch({
                       name: branchName.trim(),
@@ -786,8 +867,8 @@ export default function OnboardingPage() {
                       whatsAppNumber: null,
                       email: null,
                       address,
-                      latitude: null,
-                      longitude: null,
+                      latitude: pin.latitude,
+                      longitude: pin.longitude,
                       timezone: "Asia/Karachi",
                     });
                   }
@@ -811,7 +892,6 @@ export default function OnboardingPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="lg" variant="outline" onClick={() => setStep(5)}>Back</Button>
-            <Button size="lg" variant="ghost" onClick={() => setStep(7)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
@@ -845,13 +925,16 @@ export default function OnboardingPage() {
                           intervals: [{ opensAt: openTime, closesAt: closeTime }],
                         })),
                   );
+                  await queryClient.invalidateQueries({
+                    queryKey: ["store", "branches", branch.id, "hours"],
+                  });
                 }, 7);
               }}
             >
               {busy ? "Please wait…" : "Save and continue"}
             </Button>
           </div>
-          <p className="mt-2 text-sm text-warning">If you skip, customers will see your shop as closed until you set hours.</p>
+          <p className="mt-2 text-sm text-muted">Opening hours are needed before your branch can open — without them customers always see your shop as closed.</p>
           {savedWeekly &&
           new Set(savedWeekly.map((d) => JSON.stringify(d.intervals))).size > 1 ? (
             <p className="mt-2 text-sm text-muted">
@@ -866,18 +949,60 @@ export default function OnboardingPage() {
         <section>
           <h1 className="mb-2 text-2xl font-semibold">How can customers order?</h1>
           <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, we will tell you here.</p>
-          <Switch checked={channels.takeaway} onChange={(v) => setChannels((c) => ({ ...c, takeaway: v }))} label="Takeaway — order and collect" />
-          <Switch checked={channels.delivery} onChange={(v) => setChannels((c) => ({ ...c, delivery: v }))} label="Delivery — you deliver" />
-          <Switch checked={channels.dineIn} onChange={(v) => setChannels((c) => ({ ...c, dineIn: v }))} label="Dine-in — order at the table" />
-          <Switch checked={channels.whatsApp} onChange={(v) => setChannels((c) => ({ ...c, whatsApp: v }))} label="WhatsApp — customers can message you" />
+          <Switch checked={channels.takeaway} onChange={(v) => { setChannels((c) => ({ ...c, takeaway: v })); clearError("obChannels"); }} label="Takeaway — order and collect" />
+          <Switch checked={channels.delivery} onChange={(v) => { setChannels((c) => ({ ...c, delivery: v })); clearError("obChannels"); }} label="Delivery — you deliver" />
+          <Switch checked={channels.dineIn} onChange={(v) => { setChannels((c) => ({ ...c, dineIn: v })); clearError("obChannels"); }} label="Dine-in — order at the table" />
+          <Switch checked={channels.whatsApp} onChange={(v) => { setChannels((c) => ({ ...c, whatsApp: v })); clearError("obChannels"); }} label="WhatsApp — customers can message you" />
+          {channels.delivery && branch?.deliveryAreaType !== "polygon" ? (
+            <Field
+              label="How far do you deliver? (km)"
+              htmlFor="obRadius"
+              helper="Delivery orders farther than this from your branch pin are refused. Needed before your branch can open with delivery on."
+              error={errors.obRadius}
+            >
+              <Input
+                id="obRadius"
+                type="number"
+                inputMode="decimal"
+                min={0.1}
+                step="0.5"
+                value={deliveryRadius}
+                onChange={(e) => {
+                  setDeliveryRadius(e.target.value);
+                  clearError("obRadius");
+                }}
+                placeholder="e.g. 5"
+              />
+            </Field>
+          ) : null}
+          {errors.obChannels ? (
+            <p className="mb-2 text-sm font-medium text-danger" role="alert">{errors.obChannels}</p>
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="lg" variant="outline" onClick={() => setStep(6)}>Back</Button>
-            <Button size="lg" variant="ghost" onClick={() => setStep(8)}>Skip for now</Button>
             <Button
               size="lg"
               className="flex-1"
               disabled={busy || !branch}
-              onClick={() =>
+              onClick={() => {
+                // Validate first: at least one way to order, and delivery
+                // needs its distance — both are completeness-gate
+                // requirements for opening, so they are settled here.
+                const errs: Record<string, string> = {};
+                if (!channels.takeaway && !channels.delivery && !channels.dineIn && !channels.whatsApp)
+                  errs.obChannels =
+                    "Please turn on at least one way for customers to order — your branch cannot open without one.";
+                const radius = Number(deliveryRadius);
+                if (channels.delivery && branch?.deliveryAreaType !== "polygon") {
+                  if (!deliveryRadius.trim() || !Number.isFinite(radius) || radius <= 0)
+                    errs.obRadius = "Please write how far you deliver, like 5 km.";
+                  else if (radius > 20000)
+                    errs.obRadius = "The delivery distance cannot be more than 20,000 km.";
+                  else if (!/^\d+(\.\d{1,2})?$/.test(deliveryRadius.trim()))
+                    errs.obRadius = "Write the distance as a number, like 5 or 5.5.";
+                }
+                setErrors((p) => ({ ...p, ...errs }));
+                if (Object.keys(errs).length > 0) return;
                 void next(async () => {
                   if (!branch) return;
                   await storeApi.updateChannels(branch.id, {
@@ -886,8 +1011,18 @@ export default function OnboardingPage() {
                     whatsAppOrderingEnabled: channels.whatsApp,
                     deliveryEnabled: channels.delivery,
                   });
-                }, 8)
-              }
+                  if (channels.delivery && branch.deliveryAreaType !== "polygon") {
+                    // Keep the saved fee; only the distance is set here.
+                    await storeApi.updateDeliverySettings(branch.id, {
+                      deliveryFeeAmount: branch.deliveryFeeAmount ?? 0,
+                      deliveryRadiusKm: radius,
+                      deliveryAreaType: "radius",
+                      deliveryPolygon: null,
+                    });
+                  }
+                  await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
+                }, 8);
+              }}
             >
               {busy ? "Please wait…" : "Save and continue"}
             </Button>
@@ -1163,6 +1298,16 @@ function FinishStep({
           <p className="mb-4 text-sm text-muted">
             You can also open it later from My shop (Start shop) and Branches (Open branch).
           </p>
+          <div className="mb-4 flex flex-col gap-2">
+            {branch ? (
+              <Link to={`/app/store/branches/${branch.id}`}>
+                <Button variant="outline" className="w-full">Finish my branch details</Button>
+              </Link>
+            ) : null}
+            <Link to="/app/store">
+              <Button variant="outline" className="w-full">Go to My shop</Button>
+            </Link>
+          </div>
         </>
       )}
       {s && subState === "trial" ? (
@@ -1244,6 +1389,11 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
 
   const purchasable = (plans.data ?? []).filter((p) => p.publishedVersionId);
   const current = gate.subscription;
+  // Choosing is only possible with NO subscription (POST /subscription/plans
+  // refuses when one exists) or changing at renewal from an entitled one
+  // (plan-change refuses Pending/Suspended/ended rows). Offering "Change to
+  // X" for an unpaid/paused plan promised what the backend always refuses.
+  const canChoose = !current || gate.entitled;
   const chosen = purchasable.find((p) => p.publishedVersionId === selected) ?? null;
   const isCurrentChoice = !!chosen && !!current && chosen.id === current.planId;
 
@@ -1287,6 +1437,23 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
             You can continue with this plan, or pick a different one below — a different plan
             starts when the current period ends.
           </p>
+        </div>
+      ) : current && !gate.entitled && gate.state !== "pending-payment" ? (
+        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+          <p className="font-semibold">Your plan ({current.planName}) is not on right now</p>
+          <p className="mt-1 text-sm text-muted">
+            {gate.state === "suspended"
+              ? "Your plan is paused, so your shop cannot open yet. Please contact support, or see “Plan & bills”."
+              : "Your plan has ended. Renew it under “Plan & bills” to open your shop — a new plan cannot be picked here while this one is on your account."}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link to="/app/subscription">
+              <Button size="lg">Go to Plan &amp; bills</Button>
+            </Link>
+            <Button size="lg" variant="outline" onClick={() => gate.refetch()}>
+              Check again
+            </Button>
+          </div>
         </div>
       ) : gate.state === "pending-payment" && current ? (
         <div className="mb-4 rounded-xl border border-line bg-surface p-4">
@@ -1402,7 +1569,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
         <Button size="lg" variant="outline" onClick={onBack}>
           Back
         </Button>
-        {chosen && !isCurrentChoice ? (
+        {chosen && !isCurrentChoice && canChoose ? (
           <Button size="lg" variant="outline" disabled={busy} onClick={() => void choose()}>
             {busy
               ? "Please wait…"
@@ -1424,7 +1591,9 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
         <p className="mt-2 text-sm text-muted">
           {gate.state === "pending-payment"
             ? "Continue opens when your payment is confirmed."
-            : "Choose a plan above to continue. Without a plan, your branch, menu and shop opening stay paused."}
+            : canChoose
+              ? "Choose a plan above to continue. Without a plan, your branch, menu and shop opening stay paused."
+              : "Continue opens when your plan is on again. Without a plan, your branch, menu and shop opening stay paused."}
         </p>
       ) : null}
     </section>

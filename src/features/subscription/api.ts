@@ -77,6 +77,9 @@ export interface ManualPayment {
   status: string | number;
   submittedAtUtc: string;
   remarks?: string | null;
+  /** PaymentSource: TenantSubmitted | PlatformRecorded (cash our team
+   *  recorded) | Gateway — numeric on the wire. */
+  source?: string | number | null;
   /** Tenant-visible reason when Rejected (S-6) — shown so they can fix and resubmit. */
   rejectionReason?: string | null;
   proofUrl?: string | null;
@@ -156,12 +159,12 @@ export const subscriptionApi = {
   }) => apiRequest(`${base}/payments`, { method: "POST", body }),
   /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
   choosePlan: (planVersionId: string, billingCycle: number, startTrial = true) =>
-    apiRequest(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
+    apiRequest<CurrentSubscription>(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;
    *  nothing renews until that invoice is paid and verified. Also the path
    *  back for an Expired subscription (S-1). */
-  renew: () => apiRequest(`${base}/renewals`, { method: "POST" }),
+  renew: () => apiRequest<InvoiceDto>(`${base}/renewals`, { method: "POST" }),
   /** ChangePlanRequest — changes apply at the next renewal, never mid-period. */
   planChange: (planVersionId: string, billingCycle: number, reason: string | null) =>
     apiRequest(`${base}/plan-change`, {

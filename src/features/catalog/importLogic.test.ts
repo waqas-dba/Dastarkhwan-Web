@@ -70,6 +70,51 @@ describe("mapImportRows", () => {
     expect(mapped.rows).toHaveLength(2);
   });
 
+  it("reads back our own export's Modifiers JSON as extras (round-trip)", () => {
+    const exportHeaders = ["Section", "Product", "Urdu Name", "Description", "Price", "Currency", "Modifiers", "Large"];
+    const spec = JSON.stringify([
+      {
+        Name: "Extras",
+        NameUrdu: null,
+        IsRequired: false,
+        MinSelections: 0,
+        MaxSelections: 2,
+        DisplayOrder: 0,
+        Modifiers: [{ Name: "Extra cheese", NameUrdu: null, PriceDelta: 50, DisplayOrder: 0 }],
+      },
+    ]);
+    const mapped = mapImportRows(
+      exportHeaders,
+      [row({ Section: "Burgers", Product: "Burger", Price: "450", Currency: "PKR", Modifiers: spec, Large: "600" })],
+      guessImportMapping(exportHeaders),
+    );
+    expect(mapped.modifierColumns).toEqual([]);
+    expect(mapped.modifierGroupRowCount).toBe(1);
+    expect(mapped.rows[0]?.modifierGroups).toEqual([
+      {
+        name: "Extras",
+        nameUrdu: null,
+        isRequired: false,
+        minSelections: 0,
+        maxSelections: 2,
+        displayOrder: 0,
+        modifiers: [{ name: "Extra cheese", nameUrdu: null, priceDelta: 50, displayOrder: 0 }],
+      },
+    ]);
+    expect(mapped.rows[0]?.variantCandidates).toEqual([{ columnName: "Large", price: 600 }]);
+  });
+
+  it("names an unreadable Modifiers cell instead of dropping extras silently", () => {
+    const exportHeaders = ["Product", "Price", "Modifiers"];
+    const mapped = mapImportRows(
+      exportHeaders,
+      [row({ Product: "Burger", Price: "450", Modifiers: "not json" })],
+      guessImportMapping(exportHeaders),
+    );
+    expect(mapped.unreadableModifierRowCount).toBe(1);
+    expect(mapped.rows[0]?.modifierGroups).toBeNull();
+  });
+
   it("keeps the sheet name per row for multi-sheet files", () => {
     const mapped = mapImportRows(
       headers,

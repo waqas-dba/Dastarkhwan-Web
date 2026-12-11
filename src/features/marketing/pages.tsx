@@ -31,7 +31,7 @@ export function HomePage() {
       <section className="grid gap-4 pb-10 md:grid-cols-3">
         {[
           { icon: QrCode, title: "QR code on every table", body: "Customers scan, see your menu and order. No app to install." },
-          { icon: MessageCircle, title: "WhatsApp, the simple way", body: "Customers can message you on WhatsApp, and send you their order there with one tap. You enter it like any other order — nothing is sent automatically." },
+          { icon: MessageCircle, title: "WhatsApp, the simple way", body: "Customers order on your page, then can send you the order on WhatsApp with one tap — the message is written for them and they press send. Nothing is sent automatically." },
           { icon: Bike, title: "Delivery, your way", body: "Set your own delivery fee and area. Your riders, your rules." },
         ].map((f) => (
           <div key={f.title} className="rounded-xl border border-line bg-surface p-5">
@@ -171,7 +171,15 @@ export function PricingPage() {
       <h1 className="mb-2 text-3xl font-bold text-brand-deep">Simple prices</h1>
       <p className="mb-6 text-muted">Monthly (30 days) or yearly (365 days) price. No commission on your orders, ever. Free trial on eligible plans, once per shop.</p>
       {plans.isLoading ? <Skeleton className="h-48 w-full" /> : null}
-      {plans.isError ? <p className="text-muted">Prices could not load right now. Please try again in a little while.</p> : null}
+      {plans.isError ? (
+        <div>
+          <p className="mb-3 text-muted">Prices could not load right now. Please try again in a little while.</p>
+          <Button variant="outline" onClick={() => void plans.refetch()}>Try again</Button>
+        </div>
+      ) : null}
+      {!plans.isLoading && !plans.isError && (plans.data ?? []).length === 0 ? (
+        <p className="text-muted">Prices are being updated. Please check again in a little while, or talk to us.</p>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-3">
         {(plans.data ?? []).map((p) => (
           <PlanCard key={p.id} plan={p} />
@@ -307,7 +315,7 @@ const PRIVACY_SECTIONS: { title: string; body: string[] }[] = [
     title: "What we collect, and why",
     body: [
       "Restaurant accounts: your name, email address and mobile number when you sign up. We check your email address with a confirmation link. Your email or your mobile number can be used to sign in. We also keep your shop's details — name, address, phone and WhatsApp numbers, menu, prices, opening hours — so customers can see them and order.",
-      "Customer orders: when a customer orders, we collect their name, mobile number, the food they ordered, and — for delivery orders — the delivery address and any instructions they write. The restaurant needs this to prepare and deliver the order. Customers do not need an account to order.",
+      "Customer orders: when a customer orders, we collect their name, mobile number, the food they ordered, and — for delivery orders — the delivery address, any instructions they write, and their location pin if they choose to share it. The restaurant needs this to prepare and deliver the order. Customers do not need an account to order.",
       "Payments: restaurants pay for Dastarkhwan by bank transfer, JazzCash, Easypaisa or cash, and tell us the transaction reference so we can confirm the payment. We never ask for, receive or store bank card numbers or mobile-wallet passwords.",
       "Technical information: we use one cookie (called dk_refresh) that keeps you signed in. It is only used for signing in, never for advertising. Our servers also keep ordinary logs (for example, when a page was opened) to keep the service working and safe.",
     ],
@@ -360,7 +368,7 @@ const TERMS_SECTIONS: { title: string; body: string[] }[] = [
   {
     title: "Plans and payment",
     body: [
-      "Dastarkhwan is paid by subscription: a plan price per month or per year, shown on the Prices page and in your account. There is no commission on your orders. You may start with a free trial. You pay by bank transfer, JazzCash, Easypaisa or cash, and tell us the payment reference in your account; your plan starts or renews once the payment is confirmed. If payment is not confirmed by the end of the extra time (grace period) shown in your account, your shop pauses until payment is confirmed. Plan changes take effect at the next renewal, never in the middle of a paid period. You can cancel so that your plan ends when the current paid period ends.",
+      "Dastarkhwan is paid by subscription: a plan price per month or per year, shown on the Prices page and in your account. There is no commission on your orders. Eligible plans may start with a free trial, once per shop. You pay by bank transfer, JazzCash, Easypaisa or cash, and tell us the payment reference in your account; your plan starts or renews once the payment is confirmed. If payment is not confirmed by the end of the extra time (grace period) shown in your account, your shop pauses until payment is confirmed. Plan changes take effect at the next renewal, never in the middle of a paid period. You can cancel so that your plan ends when the current paid period ends.",
     ],
   },
   {

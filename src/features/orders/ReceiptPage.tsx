@@ -30,7 +30,7 @@ export default function ReceiptPage() {
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
-    enabled: can("store.view") || can("store.manage"),
+    enabled: can("store.view"),
   });
   if (receipt.isLoading) return <SkeletonPage />;
   if (receipt.isError || !receipt.data)

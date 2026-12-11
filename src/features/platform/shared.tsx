@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Dict as ApiDict } from "./api";
 import { shortId } from "./contract";
+import { P, usePlatformAccess } from "./platformAccess";
 import { AlertTriangle } from "lucide-react";
 import { SuccessNote, problemMessage } from "@/components/shared";
 type Dict = ApiDict;
@@ -106,11 +107,16 @@ export function Card({ title, children, action }: { title?: string; children: Re
  * to the tenant.
  */
 export function TenantCell({ tenantId, tenantName }: { tenantId?: string | null; tenantName?: string | null }) {
+  // Tenant detail is a support read; without that permission the name is
+  // plain text, never a link into a screen the role cannot open.
+  const { can } = usePlatformAccess();
   if (!tenantId) return <>—</>;
   const name = tenantName ?? undefined;
+  const label = name ?? <span className="font-mono text-xs">{shortId(tenantId)}</span>;
+  if (!can(P.supportRead)) return <span className="font-medium">{label}</span>;
   return (
     <Link to={`/platform/tenants/${tenantId}`} className="font-medium text-brand underline">
-      {name ?? <span className="font-mono text-xs">{shortId(tenantId)}</span>}
+      {label}
     </Link>
   );
 }

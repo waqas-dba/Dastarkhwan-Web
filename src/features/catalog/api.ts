@@ -210,7 +210,7 @@ export const catalogApi = {
   },
   getMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}`),
   createMenu: (body: Record<string, unknown>) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
-  updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number }) =>
+  updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number; concurrencyStamp?: string | null }) =>
     apiRequest<MenuDto>(`${base}/menus/${id}`, { method: "PUT", body }),
   copyMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}/copy`, { method: "POST", body: {} }),
   archiveMenu: (id: string) => apiRequest(`${base}/menus/${id}/archive`, { method: "POST", body: {} }),
@@ -312,18 +312,17 @@ export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): P
  * One honest sentence for a product-level save: live only where a publish
  * actually happened, naming menus that failed or are not live yet.
  */
-export function publishOutcomeNote(outcome: PublishOutcome, opts?: { digitalMenu?: boolean | null }): string {
+export function publishOutcomeNote(outcome: PublishOutcome): string {
   const parts: string[] = [];
   if (outcome.published.length > 0) {
-    if (opts?.digitalMenu === false) {
-      parts.push("Saved and put live, but your plan does not include the online menu yet, so customers cannot see it. See plans to add it.");
-    } else {
-      parts.push(
-        outcome.published.length === 1
-          ? "Customers see it now."
-          : `Customers see it now on: ${outcome.published.join(", ")}.`,
-      );
-    }
+    // A publish only succeeds when the plan carries the online-menu
+    // feature (D-146F gates the write itself), so a published menu here
+    // really is what customers see — never claim otherwise.
+    parts.push(
+      outcome.published.length === 1
+        ? "Customers see it now."
+        : `Customers see it now on: ${outcome.published.join(", ")}.`,
+    );
   }
   for (const f of outcome.failed) {
     parts.push(`“${f.name}”: ${publishFailureMessage(f.error, f.wasPublished)}`);

@@ -1,11 +1,41 @@
 /** Pure helpers mirroring backend order rules (contract audit 04).
  *  Display/validation only — the server remains the authority. */
 
-/** Pakistani mobile as the backend normalizer accepts it: 03xxxxxxxxx,
- *  92xxxxxxxxxx, +92… or 0092… (spaces/dashes ignored). */
+/** Pakistani mobile exactly as the backend normalizer (OrdersPhone)
+ *  accepts it: 03xxxxxxxxx, 923xxxxxxxxx or +923xxxxxxxxx, with spaces,
+ *  dashes, parentheses or dots ignored. 0092… and a bare 3xxxxxxxxx are
+ *  refused by the backend, so they are refused here too. */
 export function isPakistaniMobile(raw: string): boolean {
-  const compact = raw.replace(/[\s\-()]/g, "");
-  return /^(\+92|0092|92|0)?3\d{9}$/.test(compact);
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50) return false;
+  let hasPlus = false;
+  let digitSeen = false;
+  let digits = "";
+  for (const c of trimmed) {
+    if (c >= "0" && c <= "9") { digits += c; digitSeen = true; continue; }
+    if (c === "+") {
+      if (hasPlus || digitSeen) return false;
+      hasPlus = true;
+      continue;
+    }
+    if (c === " " || c === "-" || c === "(" || c === ")" || c === ".") continue;
+    return false;
+  }
+  let national: string | null = null;
+  if (digits.length === 12 && digits.startsWith("92")) national = digits.slice(2);
+  else if (!hasPlus && digits.length === 11 && digits[0] === "0") national = digits.slice(1);
+  return national !== null && national.length === 10 && national[0] === "3";
+}
+
+/** Backend delivery-location rule: coordinates are required only when the
+ *  branch opted into geo-validation — a polygon area, or a radius. The
+ *  area TYPE defaults to "radius" even with no radius set (null = no
+ *  restriction), so the type alone must never force a map pin. */
+export function deliveryPinRequired(branch: {
+  deliveryAreaType?: string | null;
+  deliveryRadiusKm?: number | null;
+}): boolean {
+  return branch.deliveryAreaType === "polygon" || branch.deliveryRadiusKm != null;
 }
 
 /** Discount triplet validation mirroring the backend: value > 0, at most

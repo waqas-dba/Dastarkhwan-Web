@@ -1,0 +1,32 @@
+import { Link } from "react-router-dom";
+import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
+
+/**
+ * Backend truth (D-146F): EVERY catalog write — foods, sizes, extras,
+ * prices, branch overrides, publish, import — requires the plan's
+ * store.digital_menu entitlement and is refused fail-closed without it.
+ * Reads and menu CSV export stay open. When the plan is readable and the
+ * feature is absent, catalog screens must pause their write actions up
+ * front with the upgrade path instead of letting every save fail.
+ * When the plan cannot be read (e.g. a manager without billing
+ * permission) nothing is pre-gated; the server's refusal still surfaces.
+ */
+export function useMenuPlanBlocked(): boolean {
+  const plan = usePlanEntitlements();
+  return plan.known && !plan.has("store.digital_menu");
+}
+
+export function PlanMenuNote() {
+  const blocked = useMenuPlanBlocked();
+  if (!blocked) return null;
+  return (
+    <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+      Your plan does not include the online menu, so menu changes are paused — adding or changing foods, sizes,
+      extras and prices, and putting the menu live, need a plan with the online menu. You can still look at
+      everything here.{" "}
+      <Link className="font-semibold underline" to="/app/subscription">
+        See plans
+      </Link>
+    </div>
+  );
+}

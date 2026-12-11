@@ -4,15 +4,12 @@ import { toPage, type Page } from "@/lib/utils";
 /**
  * Tables + waiters API.
  *
- * Backend truth (audit D, 2026-12-10): table/section CRUD lives under
- * /store/branches/{id}/… and is enforced by tables.view|store.view /
- * tables.manage|store.manage (D-146A);
- * sessions live under /orders/table-sessions and are enforced by
- * orders.view / orders.create / orders.update. The tables.view /
- * tables.manage permissions exist in the catalogue and gate the nav, but
- * NO backend endpoint enforces them. Callers gate store reads on
- * store.view and catalog reads on catalog.view (the Waiter/Manager
- * templates do hold both today; custom roles may not).
+ * Backend truth: table/section CRUD lives under /store/branches/{id}/…
+ * and is enforced by tables.view|store.view / tables.manage|store.manage
+ * (D-146A); sessions live under /orders/table-sessions and are enforced
+ * by orders.view / orders.create / orders.update. Branch/store reads
+ * enforce store.view only, catalog reads catalog.view only — the manage
+ * permissions do not substitute there.
  */
 
 export interface TableSession {

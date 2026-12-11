@@ -7,6 +7,7 @@ describe("entitlementView", () => {
       label: "Shop page colours and style",
       state: "included",
       text: "Included",
+      isOverride: false,
     });
     expect(entitlementView({ featureKey: "ordering.delivery", booleanValue: false }).state).toBe(
       "not-included",
@@ -33,5 +34,13 @@ describe("entitlementView", () => {
 
   it("numeric 0 is not included, never 'up to 0' (Lane D)", () => {
     expect(entitlementView({ featureKey: "store.max_branches", numericValue: 0 }).state).toBe("not-included");
+  });
+});
+
+describe("override vs plan source (D-146C)", () => {
+  it("marks override-supplied values, plan values are not marked", () => {
+    expect(entitlementView({ featureKey: "store.max_branches", numericValue: 9, source: "Override" }).isOverride).toBe(true);
+    expect(entitlementView({ featureKey: "store.max_branches", numericValue: 3, source: "Plan" }).isOverride).toBe(false);
+    expect(entitlementView({ featureKey: "store.max_branches", numericValue: 3 }).isOverride).toBe(false);
   });
 });

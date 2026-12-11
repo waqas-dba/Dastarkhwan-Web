@@ -114,7 +114,7 @@ export default function PaymentsPage() {
             <Field label={dialog.mode === "verify" ? "Note" : "Reason for rejecting"} htmlFor="pay-reason"
               optional={dialog.mode === "verify"}
               helper={dialog.mode === "reject" ? "Required — write it in simple words the tenant will understand." : undefined}>
-              <Textarea id="pay-reason" value={reason} onChange={(e) => setReason(e.target.value)} required={dialog.mode === "reject"} />
+              <Textarea id="pay-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required={dialog.mode === "reject"} />
             </Field>
             <div className="flex gap-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setDialog(null)}>Go back</Button>

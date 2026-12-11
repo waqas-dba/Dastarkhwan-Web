@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { ORDER_STATUS } from "@/lib/enums";
-import { formatDate, formatDateTime, pkr } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { money } from "@/features/subscription/model";
 import { enumName } from "@/lib/utils";
 import {
@@ -22,6 +22,7 @@ import {
   subscriptionActions, subscriptionStatusName, tenantLifecycleActions,
 } from "./contract";
 import { featureTypeName, planStatusName } from "./planContract";
+import { P, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, KeyValueGrid, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 
 const LIFECYCLE_LABEL: Record<string, string> = {
@@ -39,11 +40,20 @@ export default function TenantDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; destructive?: boolean; run: () => void } | null>(null);
 
+  // Permission-true inside the page too: the route needs support-read, but
+  // lifecycle needs tenants.manage_status / tenants.delete and every
+  // subscription action (assign, overrides, cash, invoices, plans,
+  // features) needs platform.subscriptions.manage — a read-only support
+  // role must not see buttons or fire requests its role cannot use.
+  const { can } = usePlatformAccess();
+  const canSubs = can(P.subscriptionsManage);
+  const canLifecycle = can(P.tenantsManageStatus);
+  const canDeleteTenant = can(P.tenantsDelete);
   const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id });
   const orders = useQuery({ queryKey: ["platform", "tenant", id, "orders"], queryFn: () => getTenantOrders(id), enabled: !!id });
-  const invoices = useQuery({ queryKey: ["platform", "tenant", id, "invoices"], queryFn: () => getTenantInvoices(id), enabled: !!id });
-  const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans });
-  const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures });
+  const invoices = useQuery({ queryKey: ["platform", "tenant", id, "invoices"], queryFn: () => getTenantInvoices(id), enabled: !!id && canSubs });
+  const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: listPlans, enabled: canSubs });
+  const features = useQuery({ queryKey: ["platform", "features"], queryFn: listFeatures, enabled: canSubs });
 
   const tenant = detail.data?.tenant;
   const subscription = detail.data?.subscription ?? null;
@@ -61,7 +71,7 @@ export default function TenantDetailPage() {
   const [lifecycleReason, setLifecycleReason] = useState("");
   const lifecycleMut = useMutation({
     mutationFn: (action: TenantLifecycleAction) => tenantLifecycle(id, action, lifecycleReason),
-    onSuccess: (_d, action) => done(`Tenant ${{ activate: "activated", suspend: "suspended", archive: "archived", restore: "restored" }[action]}.`),
+    onSuccess: (_d, action) => done(action === "restore" ? "Tenant restored as Suspended. Activate it when it should trade again." : `Tenant ${{ activate: "activated", suspend: "suspended", archive: "archived", restore: "restored" }[action]}.`),
     onError: failed,
   });
   const deleteMut = useMutation({
@@ -81,9 +91,15 @@ export default function TenantDetailPage() {
   const versions = useQuery({
     queryKey: ["platform", "plans", planId, "versions"],
     queryFn: () => listPlanVersions(planId),
-    enabled: !!planId,
+    enabled: !!planId && canSubs,
   });
   const assignable = versions.data ? assignableVersion(versions.data) : null;
+  // Validate-first, mirroring AssignSubscriptionRequestValidator: agreed
+  // price ≥ 0 with at most two decimals; trial days a whole 0–365.
+  const priceError = agreedPrice.trim() && (!Number.isFinite(Number(agreedPrice)) || Number(agreedPrice) < 0 || !/^\d+(\.\d{1,2})?$/.test(agreedPrice.trim()))
+    ? "Agreed price must be 0 or more, with at most two decimal places." : undefined;
+  const trialError = trialDays.trim() && (!Number.isInteger(Number(trialDays)) || Number(trialDays) < 0 || Number(trialDays) > 365)
+    ? "Trial days must be a whole number from 0 to 365." : undefined;
   const assignMut = useMutation({
     mutationFn: () => {
       if (!assignable) throw new Error("This plan has no published version that can be assigned yet.");
@@ -125,7 +141,7 @@ export default function TenantDetailPage() {
   const subVersions = useQuery({
     queryKey: ["platform", "plans", subscription?.planId, "versions"],
     queryFn: () => listPlanVersions(subscription!.planId),
-    enabled: !!subscription?.planId,
+    enabled: !!subscription?.planId && canSubs,
   });
   const planEntitlements = useMemo(() => {
     if (!subscription || !subVersions.data) return null;
@@ -314,7 +330,7 @@ export default function TenantDetailPage() {
                     <tr key={oid !== "—" ? oid : i} className="border-b border-line/60 last:border-0">
                       <td className={tdCls}>{str(pick(o, "orderNumber", "number", "id"))}</td>
                       <td className={tdCls}>{enumName(pick(o, "status"), ORDER_STATUS) || "—"}</td>
-                      <td className={tdCls}>{pkr(num(pick(o, "total", "grandTotal", "totalAmount")))}</td>
+                      <td className={tdCls}>{money(num(pick(o, "total")), str(pick(o, "currency")) === "—" ? undefined : str(pick(o, "currency")))}</td>
                       <td className={tdCls}>{formatDateTime(str(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")) === "—" ? undefined : String(pick(o, "placedAtUtc", "createdAtUtc", "createdAt")))}</td>
                       <td className={tdCls}>
                         {oid !== "—" ? (
@@ -339,12 +355,13 @@ export default function TenantDetailPage() {
         )}
       </Card>
 
+      {canLifecycle || canDeleteTenant ? (
       <Card title="Tenant lifecycle">
-        <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive.">
-          <Input id="td-lifecycle-reason" value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} />
+        <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive (500 characters at most).">
+          <Input id="td-lifecycle-reason" maxLength={500} value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} />
         </Field>
         <div className="flex flex-wrap gap-2">
-          {lifecycleActions.map((action) => (
+          {lifecycleActions.filter((a) => (a === "delete" ? canDeleteTenant : canLifecycle)).map((action) => (
             <Button key={action} size="sm"
               variant={action === "suspend" || action === "archive" || action === "delete" ? "destructive" : "outline"}
               disabled={lifecycleMut.isPending || deleteMut.isPending}
@@ -352,7 +369,9 @@ export default function TenantDetailPage() {
                 title: `${LIFECYCLE_LABEL[action]} this tenant?`,
                 body: action === "delete"
                   ? `The archived tenant ${tenant.name} will be deleted. This cannot be undone.`
-                  : `This will ${action} ${tenant.name}.`,
+                  : action === "restore"
+                    ? `${tenant.name} comes back as Suspended, not Active. Activate it afterwards if it should trade again.`
+                    : `This will ${action} ${tenant.name}.`,
                 label: LIFECYCLE_LABEL[action] ?? action,
                 destructive: action !== "activate" && action !== "restore",
                 run: () => (action === "delete" ? deleteMut.mutate() : lifecycleMut.mutate(action)),
@@ -363,7 +382,9 @@ export default function TenantDetailPage() {
           {lifecycleActions.length === 0 ? <p className="text-sm text-muted">No lifecycle action is available from {tenant.status}.</p> : null}
         </div>
       </Card>
+      ) : null}
 
+      {canSubs ? (<>
       <Card title="Subscription actions">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
@@ -406,10 +427,10 @@ export default function TenantDetailPage() {
                   <option value={1}>Annual</option>
                 </Select>
               </Field>
-              <Field label="Agreed price" htmlFor="td-price" optional helper={assignable ? `Currency: ${assignable.currency} (from the plan version)` : undefined}>
+              <Field label="Agreed price" htmlFor="td-price" optional error={priceError} helper={assignable ? `Currency: ${assignable.currency} (from the plan version)` : undefined}>
                 <Input id="td-price" type="number" min="0" step="0.01" value={agreedPrice} onChange={(e) => setAgreedPrice(e.target.value)} />
               </Field>
-              <Field label="Trial days" htmlFor="td-trial" optional helper="Leave empty for the plan's trial (granted once per tenant). A number here is honoured even if the tenant already had a trial; 0 = no trial, first bill straight away.">
+              <Field label="Trial days" htmlFor="td-trial" optional error={trialError} helper="Leave empty for the plan's trial (granted once per tenant). A number here is honoured even if the tenant already had a trial; 0 = no trial, first bill straight away.">
                 <Input id="td-trial" type="number" min="0" max="365" value={trialDays} onChange={(e) => setTrialDays(e.target.value)} />
               </Field>
               <Field label="Starts on" htmlFor="td-starts" optional>
@@ -419,7 +440,7 @@ export default function TenantDetailPage() {
             <Field label="Reason" htmlFor="td-assign-reason" optional>
               <Input id="td-assign-reason" value={assignReason} onChange={(e) => setAssignReason(e.target.value)} />
             </Field>
-            <Button size="sm" disabled={!assignable || assignMut.isPending}
+            <Button size="sm" disabled={!assignable || assignMut.isPending || !!priceError || !!trialError}
               onClick={() => setConfirm({
                 title: "Assign this plan?",
                 body: `The tenant will be subscribed to version v${assignable?.versionNumber} (${billingCycle === 1 ? "annual" : "monthly"}).`,
@@ -582,6 +603,7 @@ export default function TenantDetailPage() {
           </TableShell>
         )}
       </Card>
+      </>) : null}
 
       <Dialog open={cashOpen} onClose={() => setCashOpen(false)} title="Record cash payment">
         <form onSubmit={(e) => { e.preventDefault(); cashMut.mutate(); }}>

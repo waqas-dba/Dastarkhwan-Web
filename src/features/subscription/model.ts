@@ -185,3 +185,59 @@ export function auditOperationLabel(operation: string): string {
   const words = operation.replace(/[._-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : operation;
 }
+
+/** Only Issued/Overdue bills can be paid. A Voided bill keeps a positive
+ *  outstanding on paper (Total − Paid) but the backend refuses payment on
+ *  it (invoice_settled), so it must never be offered in the pay form or
+ *  labelled "still to pay". */
+export function isPayableInvoice(invoice: { status: string | number; outstanding: number }): boolean {
+  const name = enumName(invoice.status, INVOICE_STATUS);
+  return (name === "Issued" || name === "Overdue") && Number(invoice.outstanding) > 0;
+}
+
+/** Tenant payment references may not start with CASH- (reserved for
+ *  operator-recorded cash, D-029) — checked before submit, plain words. */
+export function paymentReferenceError(reference: string): string | null {
+  const ref = reference.trim();
+  if (!ref) return "Please write the transaction reference your bank or app gave you.";
+  if (/^cash-/i.test(ref))
+    return "That reference starts with CASH-, which is only for cash our team records. Please write the reference from your own transfer.";
+  return null;
+}
+
+/** "When did you pay" must be a real day inside the backend window
+ *  (last year, not future) — an empty/cleared date must not silently
+ *  become today. */
+export function paidDateError(value: string, now = new Date()): string | null {
+  if (!value) return "Please choose the day you paid.";
+  const today = todayInputValue(now);
+  const earliest = todayInputValue(new Date(now.getTime() - 364 * 86_400_000));
+  if (value > today) return "The payment day cannot be in the future.";
+  if (value < earliest) return "The payment day must be within the last year.";
+  return null;
+}
+
+/** The method actually submitted: the chosen one when it is offered,
+ *  otherwise the first offered method (instructions may list only one
+ *  wallet — the select must never show one method and send another). */
+export function effectivePaymentMethod(chosen: string, offered: string[]): string {
+  return offered.includes(chosen) ? chosen : (offered[0] ?? chosen);
+}
+
+/** PaymentSource declaration order: who entered the payment. Cash recorded
+ *  by our team must not read as "you told us". */
+export const PAYMENT_SOURCES = ["TenantSubmitted", "PlatformRecorded", "Gateway"] as const;
+export function isPlatformRecorded(source: string | number | null | undefined): boolean {
+  return source != null && enumName(source, PAYMENT_SOURCES) === "PlatformRecorded";
+}
+
+/** An alert is a snapshot from when it was raised; if its bill has since
+ *  been paid, the inbox must say so instead of still demanding payment. */
+export function alertBillPaid(
+  alert: { invoiceNumber?: string | null },
+  invoices: { number: string; outstanding: number; status: string | number }[],
+): boolean {
+  if (!alert.invoiceNumber) return false;
+  const bill = invoices.find((i) => i.number === alert.invoiceNumber);
+  return !!bill && (Number(bill.outstanding) <= 0 || enumName(bill.status, INVOICE_STATUS) === "Paid");
+}

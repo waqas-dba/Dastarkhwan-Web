@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OnboardingPage from "./OnboardingPage";
 import { ApiProblem } from "@/lib/api/problem";
+import { setTenantSession } from "@/lib/auth/session";
 
 // Mutable fake backend state, driven per-test.
 const state = vi.hoisted(() => ({
@@ -13,6 +14,8 @@ const state = vi.hoisted(() => ({
   emailConfirmed: true,
   storeError: null as Error | null,
   subscription: null as unknown,
+  branches: [] as unknown[],
+  hoursWeekly: [] as unknown[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -32,7 +35,10 @@ vi.mock("@/lib/api/client", () => ({
       if (!state.storeExists) throw new ApiProblem(404, "store.not_found", "This tenant has no store yet.");
       return { id: "s1", name: "Shop", slug: "shop" };
     }
-    if (path === "/store/branches") return { items: [], totalCount: 0 };
+    if (path.startsWith("/store/branches/") && path.endsWith("/hours"))
+      return { timezone: "Asia/Karachi", weekly: state.hoursWeekly, specialDates: [] };
+    if (path.startsWith("/store/branches")) return { items: state.branches, totalCount: state.branches.length };
+    if (path === "/catalog/menus/default") throw new ApiProblem(404, "catalog.not_found", "No menu yet.");
     if (path === "/subscription/current") {
       if (!state.subscription)
         throw new ApiProblem(404, "subscription.not_found", "No current subscription was found.");
@@ -83,6 +89,15 @@ describe("onboarding wizard resume", () => {
     state.emailConfirmed = true;
     state.storeError = null;
     state.subscription = null;
+    state.branches = [];
+    state.hoursWeekly = [];
+    // The wizard runs signed-in; tenant-scoped reads wait for a scoped
+    // token (tenant_id claim), so the harness signs in scoped.
+    const payload = btoa(JSON.stringify({ tenant_id: "t1" }));
+    setTenantSession({
+      accessToken: `x.${payload}.y`,
+      user: { id: "u1", email: "a@b.c", emailConfirmed: true },
+    });
   });
 
   it("starts at step 1 (business) when the user has no business yet", async () => {
@@ -113,6 +128,22 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 
+  it("pending (unpaid) plan: no plan-change offer the backend would refuse", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    // Pending=0: chosen, no trial, unpaid. plan-change accepts only
+    // Active/Trialing/PastDue, and choosing a new plan refuses while a
+    // subscription exists — the step must say pay, not offer a swap.
+    state.subscription = { id: "sub1", planId: "other", planName: "Growth", status: 0, entitlements: [] };
+    renderWizard();
+    expect(await screen.findByText(/payment is still needed/)).toBeInTheDocument();
+    const starter = await screen.findByRole("radio", { name: /Starter/ });
+    fireEvent.click(starter);
+    expect(screen.queryByRole("button", { name: /Change to Starter/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Choose Starter/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+  });
+
   it("shows the verify-email screen (with resend) when the email is unconfirmed", async () => {
     state.stage = "verify_email";
     state.emailConfirmed = false;
@@ -135,5 +166,45 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText("We could not load your shop. Please try again.")).toBeInTheDocument();
     expect(screen.queryByText("Step 2 of 9")).not.toBeInTheDocument();
+  });
+
+  // Live-found: leaving at step 7 with channels never saved resumed at
+  // step 8 (branch row exists) and finish was refused store.incomplete.
+  function savedBranch(extra: Record<string, unknown> = {}) {
+    return {
+      id: "b1", name: "Main Branch", code: "main", isMain: true,
+      address: { province: "Punjab", district: "Lahore", city: "Lahore", street: "Main Road" },
+      latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
+      dineInEnabled: false, takeawayEnabled: false,
+      whatsAppOrderingEnabled: false, deliveryEnabled: false,
+      status: "Draft", deliveryFeeAmount: 0, deliveryRadiusKm: null,
+      ...extra,
+    };
+  }
+  function entitledSetup() {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    // Trialing (1) = entitled, so resume goes past the plan step.
+    state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 1, entitlements: [] };
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+    }));
+  }
+
+  it("re-entry with channels never saved resumes at step 7 (ordering ways)", async () => {
+    entitledSetup();
+    state.branches = [savedBranch()];
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText("Step 7 of 9")).toBeInTheDocument();
+  });
+
+  it("re-entry with hours never saved resumes at step 6 (opening hours)", async () => {
+    entitledSetup();
+    state.branches = [savedBranch({ takeawayEnabled: true })];
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
+    renderWizard();
+    expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText("Step 6 of 9")).toBeInTheDocument();
   });
 });

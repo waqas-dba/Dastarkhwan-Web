@@ -1,19 +1,30 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Search, ShieldOff, Trash2 } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, PageHeader } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
+import { PasswordInput } from "@/features/auth/pages";
+import { P, usePlatformAccess } from "./platformAccess";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { apiRequest } from "@/lib/api/client";
-import { deleteUser, executeDeletion, listDeletionRequests, listUsers, resetUserMfa, updateUser, type PlatformUserDto } from "./api";
+import { createUser, deleteUser, executeDeletion, listDeletionRequests, listUsers, resetUserMfa, updateUser, type PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 import { shortId } from "./contract";
 
 /** All user accounts (platform view). Support actions: reset a user's MFA, or
  *  issue an MFA enrollment token. No impersonation — none exists. */
 export default function UsersPage() {
+  // Permission-true: the route needs identity.users.read; create needs
+  // users.create, edits/deactivate/MFA actions users.update (MFA reset and
+  // enrollment token also only ever apply to platform members, and never
+  // to yourself — the backend refuses both), delete users.delete.
+  const { can } = usePlatformAccess();
+  const canCreate = can(P.usersCreate);
+  const canUpdate = can(P.usersUpdate);
+  const canDelete = can(P.usersDelete);
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [issuedToken, setIssuedToken] = useState<{ email: string; token: string } | null>(null);
@@ -56,7 +67,7 @@ export default function UsersPage() {
   const resetMut = useMutation({
     mutationFn: (id: string) => resetUserMfa(id),
     onSuccess: () => {
-      setSuccess("MFA reset. The user can sign in with email and password, and may set up an authenticator again if they want.");
+      setSuccess("MFA reset. They sign in with email and password where an authenticator is optional, or set one up again where this server requires it.");
       setError(null);
       setConfirm(null);
     },
@@ -90,9 +101,46 @@ export default function UsersPage() {
     onError: (e) => setError(errText(e)),
   });
 
+  const [formOpen, setFormOpen] = useState<"create" | PlatformUserDto | null>(null);
+  const [fEmail, setFEmail] = useState("");
+  const [fMobile, setFMobile] = useState("");
+  const [fName, setFName] = useState("");
+  const [fPassword, setFPassword] = useState("");
+  const [deactivateConfirm, setDeactivateConfirm] = useState<PlatformUserDto | null>(null);
+  const isCreate = formOpen === "create";
+  // Validate-first, mirroring CreateUserRequestValidator/PasswordPolicy:
+  // email shape, mobile required, password 10–256 and not the email.
+  const formErrors: Record<string, string> = {};
+  if (isCreate && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fEmail.trim())) formErrors.email = "Write a valid email address.";
+  if (!fMobile.trim()) formErrors.mobile = "A mobile number is required.";
+  if ((isCreate || fPassword) && (fPassword.length < 10 || fPassword.length > 256))
+    formErrors.password = "The password must be 10 to 256 characters long.";
+  if (fPassword && fPassword.trim().toLowerCase() === (isCreate ? fEmail : (formOpen as PlatformUserDto)?.email ?? "").trim().toLowerCase())
+    formErrors.password = "The password must not be the same as the email address.";
+  const saveUserMut = useMutation({
+    mutationFn: () =>
+      isCreate
+        ? createUser({ email: fEmail.trim(), password: fPassword, mobile: fMobile.trim(), displayName: fName.trim() || undefined })
+        : updateUser((formOpen as PlatformUserDto).id, {
+            mobile: fMobile.trim(),
+            displayName: fName.trim(),
+            ...(fPassword ? { password: fPassword } : {}),
+          }),
+    onSuccess: () => { setFormOpen(null); refreshUsers(isCreate ? "User created." : "User saved."); },
+    onError: (e) => setError(errText(e)),
+  });
+  function openForm(target: "create" | PlatformUserDto) {
+    setFormOpen(target);
+    setFEmail(target === "create" ? "" : target.email);
+    setFMobile(target === "create" ? "" : target.mobile ?? "");
+    setFName(target === "create" ? "" : target.displayName ?? "");
+    setFPassword("");
+  }
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Users" subtitle="Every account. Use MFA reset only when the person has lost their authenticator." />
+      <PageHeader title="Users" subtitle="Every account. Use MFA reset only when the person has lost their authenticator."
+        action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
       <Feedback success={success} error={error} />
       {issuedToken ? (
         <div className="rounded-lg bg-brand-soft px-3 py-3" role="status">
@@ -166,18 +214,29 @@ export default function UsersPage() {
                 <td className={tdCls}>{formatDate(u.createdAt)}</td>
                 <td className={tdCls}>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" disabled={tokenMut.isPending} onClick={() => tokenMut.mutate(u)}>
-                      <KeyRound className="h-4 w-4" aria-hidden /> Enrollment token
-                    </Button>
-                    <Button size="sm" variant="destructive" onClick={() => setConfirm({ user: u })}>
-                      <ShieldOff className="h-4 w-4" aria-hidden /> Reset MFA
-                    </Button>
-                    <Button size="sm" variant="outline" disabled={activeMut.isPending} onClick={() => activeMut.mutate(u)}>
-                      {u.isActive ? "Deactivate" : "Reactivate"}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteConfirm(u)}>
-                      <Trash2 className="h-4 w-4 text-danger" aria-hidden /> Delete
-                    </Button>
+                    {canUpdate ? (
+                      <Button size="sm" variant="outline" onClick={() => openForm(u)}>Edit</Button>
+                    ) : null}
+                    {canUpdate && u.isPlatformMember ? (<>
+                      <Button size="sm" variant="outline" disabled={tokenMut.isPending} onClick={() => tokenMut.mutate(u)}>
+                        <KeyRound className="h-4 w-4" aria-hidden /> Enrollment token
+                      </Button>
+                      <Button size="sm" variant="destructive" disabled={!u.mfaEnrolled} title={u.mfaEnrolled ? undefined : "This user has no authenticator set up"} onClick={() => setConfirm({ user: u })}>
+                        <ShieldOff className="h-4 w-4" aria-hidden /> Reset MFA
+                      </Button>
+                    </>) : null}
+                    {canUpdate ? (
+                      <Button size="sm" variant="outline" disabled={activeMut.isPending}
+                        onClick={() => (u.isActive ? setDeactivateConfirm(u) : activeMut.mutate(u))}>
+                        {u.isActive ? "Deactivate" : "Reactivate"}
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button size="sm" variant="ghost" onClick={() => setDeleteConfirm(u)}>
+                        <Trash2 className="h-4 w-4 text-danger" aria-hidden /> Delete
+                      </Button>
+                    ) : null}
+                    {!canUpdate && !canDelete ? <span className="text-muted">Read only</span> : null}
                   </div>
                 </td>
               </tr>
@@ -209,9 +268,11 @@ export default function UsersPage() {
                   User <span className="font-mono text-xs">{shortId(r.userId)}</span>
                   <span className="block text-xs text-muted">Asked {formatDate(r.requestedAtUtc)} — account is deactivated until deletion is carried out.</span>
                 </span>
-                <Button size="sm" variant="destructive" onClick={() => setDeletionConfirm(r.userId)}>
-                  Carry out deletion
-                </Button>
+                {canDelete ? (
+                  <Button size="sm" variant="destructive" onClick={() => setDeletionConfirm(r.userId)}>
+                    Carry out deletion
+                  </Button>
+                ) : <span className="text-sm text-muted">Waiting</span>}
               </li>
             ))}
           </ul>
@@ -241,13 +302,46 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!confirm}
         title="Reset this user's MFA?"
-        body={`MFA for ${confirm ? confirm.user.email : "this user"} will be removed. They will sign in with email and password only, and may set up an authenticator again if they want. Only do this after confirming who they are.`}
+        body={`MFA for ${confirm ? confirm.user.email : "this user"} will be removed. Where an authenticator is optional they sign in with email and password only; where this server requires one, they set it up again at sign-in. Only do this after confirming who they are.`}
         confirmLabel="Reset MFA"
         destructive
         busy={resetMut.isPending}
         onClose={() => setConfirm(null)}
         onConfirm={() => confirm && resetMut.mutate(confirm.user.id)}
       />
+      <ConfirmDialog
+        open={!!deactivateConfirm}
+        title="Deactivate this user?"
+        body={`${deactivateConfirm?.email ?? "This user"} will no longer be able to sign in until reactivated.`}
+        confirmLabel="Deactivate"
+        destructive
+        busy={activeMut.isPending}
+        onClose={() => setDeactivateConfirm(null)}
+        onConfirm={() => { if (deactivateConfirm) activeMut.mutate(deactivateConfirm); setDeactivateConfirm(null); }}
+      />
+      <Dialog open={!!formOpen} onClose={() => setFormOpen(null)} title={isCreate ? "New user" : `Edit user: ${(formOpen as PlatformUserDto)?.email ?? ""}`}>
+        <form onSubmit={(e) => { e.preventDefault(); if (Object.keys(formErrors).length === 0) saveUserMut.mutate(); }}>
+          {isCreate ? (
+            <Field label="Email" htmlFor="us-email" error={fEmail ? formErrors.email : undefined} helper="Permanent — the email cannot be changed later.">
+              <Input id="us-email" type="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} required />
+            </Field>
+          ) : null}
+          <Field label="Display name" htmlFor="us-name" optional>
+            <Input id="us-name" value={fName} onChange={(e) => setFName(e.target.value)} />
+          </Field>
+          <Field label="Mobile" htmlFor="us-mobile" error={fMobile ? formErrors.mobile : undefined} helper="Required — also a login identifier, so it must be unique.">
+            <Input id="us-mobile" inputMode="tel" value={fMobile} onChange={(e) => setFMobile(e.target.value)} required />
+          </Field>
+          <Field label={isCreate ? "Password" : "New password"} htmlFor="us-password" optional={!isCreate}
+            error={fPassword ? formErrors.password : undefined}
+            helper={isCreate ? "10 to 256 characters. Share it safely; the user can change it after signing in." : "Leave empty to keep the current password. Setting one ends all their sessions."}>
+            <PasswordInput label={isCreate ? "Password" : "New password"} id="us-password" autoComplete="new-password" value={fPassword} onChange={(e) => setFPassword(e.target.value)} />
+          </Field>
+          <Button type="submit" className="w-full" disabled={saveUserMut.isPending || Object.keys(formErrors).length > 0}>
+            {saveUserMut.isPending ? "Saving…" : isCreate ? "Create user" : "Save user"}
+          </Button>
+        </form>
+      </Dialog>
     </div>
   );
 }

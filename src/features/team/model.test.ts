@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   auditActionLabel,
   canAssignRole,
+  canEditRole,
+  unheldPermissions,
   isOwnerRole,
   normalizeAccountNumber,
   personLabel,
@@ -97,5 +99,13 @@ describe("permission-true can() (T-3)", () => {
     expect(canAccess(access, "subscription.manage")).toBe(false);
     expect(canAccess(null, "orders.view")).toBe(false);
     expect(canAccess(undefined, "orders.view")).toBe(false);
+  });
+});
+
+describe("role-edit escalation lock", () => {
+  it("a job holding permissions I lack cannot be edited or deleted by me", () => {
+    expect(canEditRole(["orders.view"], ["orders.view", "access.roles.manage"])).toBe(true);
+    expect(canEditRole(["subscription.manage"], ["access.roles.manage"])).toBe(false);
+    expect(unheldPermissions(["a", "b", "c"], ["b"])).toEqual(["a", "c"]);
   });
 });

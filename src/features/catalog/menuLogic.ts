@@ -207,6 +207,7 @@ export const CATALOG_LIMITS = {
   groupName: 120,
   modifierName: 120,
   description: 2000,
+  menuDescription: 1000,
   placementDescription: 1000,
   prepNotes: 1000,
   imageUrl: 500,

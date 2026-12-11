@@ -336,9 +336,11 @@ export function deleteTenant(id: string) {
 // Subscription plans — bodies mirror the backend contract (planContract.ts)
 // ---------------------------------------------------------------------------
 
-export async function listPlans(): Promise<Page<PlanDto>> {
-  return list<PlanDto>(
-    await apiRequest<unknown>("/platform/subscriptions/plans?page=1&pageSize=100", { auth: "platform" }),
+export function listPlans(): Promise<Page<PlanDto>> {
+  return allPages(async (page) =>
+    list<PlanDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/plans?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+    ),
   );
 }
 
@@ -387,9 +389,11 @@ export function setPlanStatus(planId: string, status: "Inactive" | "Archived") {
 // Feature catalogue
 // ---------------------------------------------------------------------------
 
-export async function listFeatures(): Promise<Page<FeatureDto>> {
-  return list<FeatureDto>(
-    await apiRequest<unknown>("/platform/subscriptions/features?page=1&pageSize=100", { auth: "platform" }),
+export function listFeatures(): Promise<Page<FeatureDto>> {
+  return allPages(async (page) =>
+    list<FeatureDto>(
+      await apiRequest<unknown>(`/platform/subscriptions/features?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+    ),
   );
 }
 
@@ -701,8 +705,14 @@ export function getUser(id: string) {
   return apiRequest<PlatformUserDto>(`/platform/users/${id}`, { auth: "platform" });
 }
 
-/** UpdateUserRequest: email is immutable (never send it); all fields optional. */
-export function updateUser(id: string, body: { mobile?: string; displayName?: string; isActive?: boolean }) {
+/** CreateUserRequest {email, password, mobile, displayName?, isActive}. */
+export function createUser(body: { email: string; password: string; mobile: string; displayName?: string }) {
+  return apiRequest<PlatformUserDto>("/platform/users", { auth: "platform", body: { ...body, isActive: true } });
+}
+
+/** UpdateUserRequest: email is immutable (never send it); all fields optional.
+ *  A password here is an admin reset — it ends all the user's sessions. */
+export function updateUser(id: string, body: { mobile?: string; displayName?: string; isActive?: boolean; password?: string }) {
   return apiRequest<PlatformUserDto>(`/platform/users/${id}`, { auth: "platform", method: "PUT", body });
 }
 

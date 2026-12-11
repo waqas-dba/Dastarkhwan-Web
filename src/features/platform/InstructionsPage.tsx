@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeOff, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
@@ -22,8 +22,14 @@ export default function InstructionsPage() {
   const [deleting, setDeleting] = useState<PaymentInstructionDto | null>(null);
   const query = useQuery({ queryKey: ["platform", "payment-instructions"], queryFn: getPaymentInstructions });
 
+  // Seed once only: a background refetch (window focus) must never wipe
+  // unsaved edits. Saves keep the edited rows; deletes remove locally.
+  const seeded = useRef(false);
   useEffect(() => {
-    if (query.data) setRows(query.data.map((r) => ({ ...r })));
+    if (query.data && !seeded.current) {
+      seeded.current = true;
+      setRows(query.data.map((r) => ({ ...r })));
+    }
   }, [query.data]);
 
   const usedMethods = new Set(rows.map((r) => r.method));
@@ -44,10 +50,11 @@ export default function InstructionsPage() {
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => deletePaymentInstruction(id),
-    onSuccess: () => {
+    onSuccess: (_d, id) => {
       setSuccess("Payment instruction deleted.");
       setError(null);
       setDeleting(null);
+      setRows((prev) => prev.filter((r) => r.id !== id));
       void qc.invalidateQueries({ queryKey: ["platform", "payment-instructions"] });
     },
     onError: (e) => setError(errText(e)),

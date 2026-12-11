@@ -243,7 +243,9 @@ export default function PlatformLoginPage() {
             {mfaOptionalFromLogin ? (
               <div className="mt-3 border-t border-line pt-3">
                 <p className="mb-2 text-sm text-muted">
-                  Setting up an authenticator app is recommended but optional — you can sign in without it.
+                  The server asked for authenticator setup before sign-in and did not issue a
+                  sign-in token, so skipping cannot sign you in. Set up the authenticator
+                  above, or go back and sign in again.
                 </p>
                 <Button
                   type="button"
@@ -252,10 +254,10 @@ export default function PlatformLoginPage() {
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
-                    navigate("/platform", { replace: true });
+                    setView("login");
                   }}
                 >
-                  Skip MFA setup and sign in
+                  Back to sign in
                 </Button>
               </div>
             ) : null}
@@ -336,8 +338,9 @@ export default function PlatformLoginPage() {
               <>
                 <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
-                    <span className="font-semibold">First time here?</span> Set up your authenticator first —
-                    staff sign-in requires it. If an admin gave you an enrollment token, use that instead:
+                    <span className="font-semibold">First time here?</span> Sign in above with your email and
+                    password. An authenticator is optional unless this server requires one — if sign-in refuses
+                    you, set one up here. If an admin gave you an enrollment token, use that instead:
                   </p>
                   <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
                     Set up my authenticator

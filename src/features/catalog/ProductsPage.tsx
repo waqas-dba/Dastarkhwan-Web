@@ -12,16 +12,19 @@ import { getTenantSession } from "@/lib/auth/session";
 import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishOutcomeNote } from "./api";
-import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import { isArchivedMenu } from "./menuLogic";
+import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
-  const canManage = can("catalog.manage");
-  const plan = usePlanEntitlements();
+  const planBlocked = useMenuPlanBlocked();
+  // Writes pause without the plan's online-menu feature (D-146F); saving
+  // a copy (export) is exempt server-side and stays available.
+  const canManage = can("catalog.manage") && !planBlocked;
+  const canExport = can("catalog.manage");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export default function ProductsPage() {
     try {
       await fn();
       const outcome = await publishAffectedMenus();
-      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome, { digitalMenu: plan.known ? plan.has("store.digital_menu") : null })}`;
+      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome)}`;
       if (outcome.failed.length > 0) setErr(note);
       else setMsg(note);
       await queryClient.invalidateQueries({ queryKey: ["catalog"] });
@@ -83,12 +86,14 @@ export default function ProductsPage() {
         action={
           <div className="flex flex-wrap gap-2">
             {canManage ? (
+              <Link to="/app/menu/import">
+                <Button variant="outline">
+                  <Upload className="h-5 w-5" aria-hidden /> Bring in a list
+                </Button>
+              </Link>
+            ) : null}
+            {canExport ? (
               <>
-                <Link to="/app/menu/import">
-                  <Button variant="outline">
-                    <Upload className="h-5 w-5" aria-hidden /> Bring in a list
-                  </Button>
-                </Link>
                 <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-[220px]">
                   <option value="">Main menu</option>
                   {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
@@ -110,6 +115,13 @@ export default function ProductsPage() {
           </div>
         }
       />
+      <PlanMenuNote />
+      {canExport ? (
+        <p className="mb-4 text-sm text-muted">
+          A saved copy carries groups, foods, prices, sizes and extras. It does not carry photos, branch prices,
+          or which foods are on or off — bringing it back in will not restore those.
+        </p>
+      ) : null}
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input

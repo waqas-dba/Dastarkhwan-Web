@@ -9,6 +9,7 @@ import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessa
 import { pkr } from "@/lib/format";
 import { catalogApi, type ImportSessionDetail } from "./api";
 import { isArchivedMenu } from "./menuLogic";
+import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   guessImportMapping,
   mapImportRows,
@@ -52,6 +53,7 @@ function dedupeHeaders(raw: string[]): string[] {
 }
 
 export default function ImportPage() {
+  const planBlocked = useMenuPlanBlocked();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
@@ -247,6 +249,7 @@ export default function ImportPage() {
         title="Bring in your menu list"
         subtitle="Have your menu in Excel or a CSV file? Read it here, check it, and add it to your menu. The file stays on your phone/computer — only the list is sent."
       />
+      <PlanMenuNote />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
@@ -317,10 +320,26 @@ export default function ImportPage() {
                   file — extras and choices need setting up on each food afterwards. They will not be added.
                 </p>
               ) : null}
-              <p className="mb-2 text-sm text-muted">
-                Please note: a file like this cannot carry extras and choices (like “Extra cheese +Rs 50”), so those
-                are never added by importing — set them up on each food afterwards.
-              </p>
+              {mapped.modifierGroupRowCount > 0 ? (
+                <p className="mb-2 text-sm font-medium text-brand-deep" role="status">
+                  Extras found in this file for {mapped.modifierGroupRowCount} food
+                  {mapped.modifierGroupRowCount === 1 ? "" : "s"} — they will be added with those foods.
+                </p>
+              ) : null}
+              {mapped.unreadableModifierRowCount > 0 ? (
+                <p className="mb-2 text-sm font-medium text-warning" role="alert">
+                  The extras in {mapped.unreadableModifierRowCount} row
+                  {mapped.unreadableModifierRowCount === 1 ? "" : "s"} could not be read, so those extras will not
+                  be added — set them up on each food afterwards.
+                </p>
+              ) : null}
+              {mapped.modifierGroupRowCount === 0 ? (
+                <p className="mb-2 text-sm text-muted">
+                  Please note: extras and choices (like “Extra cheese +Rs 50”) are only brought in when the file
+                  carries them in the Modifiers column of a menu copy saved from here — otherwise set them up on
+                  each food afterwards.
+                </p>
+              ) : null}
               {mapped.ignoredColumns.length > 0 ? (
                 <p className="mb-2 text-sm text-muted">
                   These columns will not be used: {mapped.ignoredColumns.join(", ")}.
@@ -363,7 +382,7 @@ export default function ImportPage() {
                 </table>
               </div>
               <div className="mt-4">{targetMenuSelect}</div>
-              <Button size="lg" className="mt-2" disabled={busy || mapped.rows.length === 0 || !mapping.productName} onClick={() => void sendRows()}>
+              <Button size="lg" className="mt-2" disabled={busy || planBlocked || mapped.rows.length === 0 || !mapping.productName} onClick={() => void sendRows()}>
                 <Upload className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Send the list for checking"}
               </Button>
             </div>
@@ -395,6 +414,7 @@ export default function ImportPage() {
               <li key={r.id} className="rounded-lg border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
+                    disabled={planBlocked}
                     aria-label="Food name"
                     defaultValue={r.productName}
                     className="max-w-[240px]"
@@ -403,6 +423,7 @@ export default function ImportPage() {
                     }}
                   />
                   <Input
+                    disabled={planBlocked}
                     aria-label="Price"
                     type="number"
                     inputMode="decimal"
@@ -427,6 +448,7 @@ export default function ImportPage() {
                   {r.variantCandidates.length > 0 ? (
                     <label className="flex items-center gap-1 text-sm">
                       <input
+                        disabled={planBlocked}
                         type="checkbox"
                         className="h-5 w-5"
                         checked={r.acceptVariants}
@@ -436,6 +458,7 @@ export default function ImportPage() {
                     </label>
                   ) : null}
                   <Select
+                    disabled={planBlocked}
                     aria-label="What to do with this row"
                     className="max-w-[220px]"
                     value={String(typeof r.resolution === "number" ? r.resolution : 0)}
@@ -454,7 +477,7 @@ export default function ImportPage() {
           </ul>
           <div className="mt-4">{targetMenuSelect}</div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="lg" onClick={() => setConfirmOpen(true)}>
+            <Button size="lg" disabled={planBlocked} onClick={() => setConfirmOpen(true)}>
               Add these to my menu
             </Button>
             <Button

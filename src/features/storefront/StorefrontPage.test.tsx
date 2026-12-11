@@ -148,8 +148,12 @@ describe("order-type popup", () => {
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
     expect(await screen.findByText("How do you want your food?")).toBeTruthy();
-    const delivery = screen.getAllByRole("button", { name: /Delivery Closed now/ })[0] as HTMLButtonElement;
-    expect(delivery.disabled).toBe(true);
+    // Both the popup card and the ordering card carry the closed reason.
+    const deliveryCards = screen.getAllByRole("button", {
+      name: /Delivery Closed now/,
+    }) as HTMLButtonElement[];
+    expect(deliveryCards.length).toBeGreaterThan(0);
+    expect(deliveryCards.every((b) => b.disabled)).toBe(true);
     expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Just see the menu" }));
     const add = (await screen.findByRole("button", {

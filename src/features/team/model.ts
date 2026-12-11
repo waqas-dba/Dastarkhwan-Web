@@ -118,3 +118,15 @@ export function auditActionLabel(action: string): string {
   const words = action.replace(/^[a-z]+\./, "").replace(/[._-]+/g, " ").trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Change";
 }
+
+/** Escalation rule for role EDITING (AccessRoleService): creating a job,
+ *  changing its permissions, renaming it or deleting it all require the
+ *  caller to hold every permission involved. Permissions the caller does
+ *  not hold must be locked in the editor, never tickable-then-refused. */
+export function unheldPermissions(permissions: string[], myPermissions: string[]): string[] {
+  const mine = new Set(myPermissions);
+  return permissions.filter((p) => !mine.has(p));
+}
+export function canEditRole(rolePermissions: string[], myPermissions: string[]): boolean {
+  return unheldPermissions(rolePermissions, myPermissions).length === 0;
+}

@@ -178,13 +178,16 @@ export default function MembersPage() {
             <tbody>
               {(roles.data?.items ?? []).map((r) => {
                 const perms = r.permissions ?? [];
+                // Backend: the built-in platform "Administrator" role cannot
+                // be renamed, re-permissioned or deleted — don't offer it.
+                const isBuiltIn = r.name.trim().toLowerCase() === "administrator";
                 return (
                   <tr key={r.id} className="border-b border-line/60 last:border-0">
-                    <td className={`${tdCls} font-medium`}>{r.name}</td>
+                    <td className={`${tdCls} font-medium`}>{r.name}{isBuiltIn ? <span className="block text-xs font-normal text-muted">Built-in — managed by the system</span> : null}</td>
                     <td className={tdCls}>{r.description ?? "—"}</td>
                     <td className={tdCls}>{perms.length}{r.memberCount != null ? <span className="block text-xs text-muted">{r.memberCount} member(s)</span> : null}</td>
                     <td className={tdCls}>
-                      {canRolesManage ? (
+                      {canRolesManage && !isBuiltIn ? (
                       <div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => openEditor(r.id)}>
                           Permissions
@@ -203,10 +206,14 @@ export default function MembersPage() {
                         <Button
                           size="sm"
                           variant="destructive"
+                          disabled={(r.memberCount ?? 0) > 0}
+                          title={(r.memberCount ?? 0) > 0 ? "Remove this role from its members first" : undefined}
                           onClick={() =>
                             setConfirm({
                               title: "Delete this role?",
-                              body: `The role "${r.name}" will be deleted. People who had it lose those permissions.`,
+                              body: (r.memberCount ?? 0) > 0
+                                ? `${r.memberCount} person(s) still hold "${r.name}" — the backend refuses to delete a role in use. Remove it from them first.`
+                                : `The role "${r.name}" will be deleted. No one holds it.`,
                               label: "Delete role",
                               destructive: true,
                               run: () => deleteMut.mutate(r.id),
@@ -276,7 +283,10 @@ export default function MembersPage() {
         <Card
           title={`Permissions: ${permRole.name}`}
           action={
-            <Button size="sm" disabled={savePermsMut.isPending} onClick={() => savePermsMut.mutate()}>
+            <Button size="sm"
+              disabled={savePermsMut.isPending || [...checked].some((p) => !can(p)) || (permRole.permissions ?? []).some((p) => !can(p))}
+              title={[...checked].some((p) => !can(p)) || (permRole.permissions ?? []).some((p) => !can(p)) ? "This role holds permissions outside your own role — only an administrator holding them can change it" : undefined}
+              onClick={() => savePermsMut.mutate()}>
               Save permissions
             </Button>
           }
@@ -288,6 +298,12 @@ export default function MembersPage() {
           ) : (
             <div className="space-y-4">
               <p className="text-sm text-muted">You can only give permissions you hold yourself. Greyed-out permissions are outside your own role.</p>
+              {(permRole.permissions ?? []).some((p) => !can(p)) ? (
+                <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+                  This role already holds permission(s) outside your own role, so you cannot change it — the
+                  backend refuses the whole save. Ask an administrator who holds them.
+                </p>
+              ) : null}
               {permGroups.map(([group, perms]) => (
                 <fieldset key={group}>
                   <legend className="mb-1 text-sm font-semibold text-ink">{group}</legend>

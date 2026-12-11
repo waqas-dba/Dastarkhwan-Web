@@ -164,7 +164,7 @@ export function StaffLineDialog({
                   onChange={() => toggleModifier(g.id, m.id, g.maxSelections)}
                 />
                 <span className="flex-1">{m.name}</span>
-                {m.priceDelta !== 0 ? <bdi className="text-sm text-muted">+{pkr(m.priceDelta)}</bdi> : null}
+                {m.priceDelta !== 0 ? <bdi className="text-sm text-muted">{m.priceDelta > 0 ? `+${pkr(m.priceDelta)}` : `−${pkr(-m.priceDelta)}`}</bdi> : null}
               </label>
             ))}
           </div>

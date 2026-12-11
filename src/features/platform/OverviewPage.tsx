@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { Activity, Building2, CreditCard, Wallet } from "lucide-react";
 import { PageHeader, ErrorState } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { pkr } from "@/lib/format";
+import { money } from "@/features/subscription/model";
+import { duesTotalsByCurrency } from "./dues";
 import { getOperationsHealth, listDues, listPendingPayments, listTenants } from "./api";
 import { operationsSummary } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
@@ -26,12 +27,12 @@ export default function OverviewPage() {
   const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues, enabled: canMoney });
   const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }), enabled: canTenants });
   const health = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth, enabled: canHealth });
-  const duesTotal = (dues.data?.items ?? []).reduce((sum, d) => sum + d.amountDue, 0);
+  const duesTotal = duesTotalsByCurrency(dues.data?.items ?? []).map((t) => money(t.total, t.currency)).join(" + ") || money(0, "PKR");
   const summary = operationsSummary(health.data);
   const overdueCount = (dues.data?.items ?? []).filter((d) => d.isOverdue).length;
   const stats = [
     canMoney && { label: "Payments waiting for review", hint: (pending.data?.totalCount ?? 0) > 0 ? "Review these first — verifying starts the paid period." : "Nothing waiting. New submissions appear here.", value: pending.isLoading ? null : String(pending.data?.totalCount ?? 0), icon: CreditCard, to: "/platform/payments" },
-    canMoney && { label: "Total dues outstanding", hint: overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : pkr(duesTotal), icon: Wallet, to: "/platform/dues" },
+    canMoney && { label: "Total dues outstanding", hint: overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : duesTotal, icon: Wallet, to: "/platform/dues" },
     canTenants && { label: "Businesses (tenants)", hint: "Open one for support detail and actions.", value: tenants.isLoading ? null : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
   ].filter(Boolean) as { label: string; hint: string; value: string | null; icon: typeof CreditCard; to: string }[];
   return (

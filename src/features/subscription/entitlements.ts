@@ -43,18 +43,23 @@ export interface EntitlementView {
   state: EntitlementState;
   /** Short plain text for the value, e.g. "Included", "Up to 3". */
   text: string;
+  /** True when a tenant override (not the plan) supplied this value
+   *  (backend Source="Override", D-146C) — shown as "set for your shop"
+   *  so a plan change is not expected to move it. */
+  isOverride: boolean;
 }
 
 export function entitlementView(e: Entitlement): EntitlementView {
   const label = e.featureName?.trim() || featureLabel(e.featureKey);
-  if (e.unlimited) return { label, state: "unlimited", text: "Unlimited" };
+  const isOverride = e.source === "Override";
+  if (e.unlimited) return { label, state: "unlimited", text: "Unlimited", isOverride };
   if (e.booleanValue != null)
     return e.booleanValue
-      ? { label, state: "included", text: "Included" }
-      : { label, state: "not-included", text: "Not included" };
+      ? { label, state: "included", text: "Included", isOverride }
+      : { label, state: "not-included", text: "Not included", isOverride };
   if (e.numericValue != null)
     return e.numericValue > 0
-      ? { label, state: "limit", text: `Up to ${e.numericValue}` }
-      : { label, state: "not-included", text: "Not included" };
-  return { label, state: "unset", text: "Not set up yet" };
+      ? { label, state: "limit", text: `Up to ${e.numericValue}`, isOverride }
+      : { label, state: "not-included", text: "Not included", isOverride };
+  return { label, state: "unset", text: "Not set up yet", isOverride };
 }

@@ -38,8 +38,6 @@ import {
   featureTypeName,
   formFromPlan,
   hasErrors,
-  mandatoryFeatures,
-  missingMandatoryKeys,
   planStatusName,
   planVisibilityName,
   suggestCode,
@@ -56,6 +54,30 @@ import {
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 
 const STEPS = ["Plan basics", "Price & trial", "Features & limits", "Check & save"] as const;
+
+/**
+ * Remote mandatory-feature helpers, carried locally: planContract.ts in
+ * this tree does not export them yet. Semantics match the remote
+ * planContract versions exactly — a Boolean mandatory feature must be
+ * switched on, a Numeric one must carry a limit or unlimited.
+ */
+function mandatoryFeatures(features: FeatureDto[]): FeatureDto[] {
+  return features.filter((f) => f.active && f.mandatory === true);
+}
+
+function missingMandatoryKeys(form: PlanForm, features: FeatureDto[]): string[] {
+  const missing: string[] = [];
+  for (const f of mandatoryFeatures(features)) {
+    const choice = form.choices[f.key];
+    const hasChoice =
+      !!choice &&
+      (featureTypeName(f.type) === "Numeric"
+        ? choice.unlimited || choice.limit.trim().length > 0
+        : choice.included === true);
+    if (!hasChoice) missing.push(f.key);
+  }
+  return missing;
+}
 
 type WizardMode = { kind: "create" } | { kind: "edit"; plan: PlanDto };
 
@@ -94,9 +116,16 @@ export default function PlansPage() {
   }
 
   const [publishDate, setPublishDate] = useState("");
+  const todayStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD local
+  const publishDatePast = !!publishDate && publishDate < todayStr;
   const publishMut = useMutation({
     mutationFn: (planId: string) =>
-      publishPlan(planId, publishDate ? new Date(`${publishDate}T00:00:00`).toISOString() : new Date().toISOString()),
+      // Backend refuses an effective date in the past: a future date means
+      // local midnight that day; today (or empty) means right now, never
+      // today's already-past midnight.
+      publishPlan(planId, publishDate && publishDate > todayStr
+        ? new Date(`${publishDate}T00:00:00`).toISOString()
+        : new Date().toISOString()),
     onSuccess: () =>
       done(publishDate ? `Plan published. It goes live on ${publishDate}.` : "Plan published. It is live now."),
     onError: failed,
@@ -205,7 +234,7 @@ export default function PlansPage() {
                     <Button
                       size="sm"
                       variant={selected === p.id ? "primary" : "outline"}
-                      onClick={() => setSelected(selected === p.id ? "" : p.id)}
+                      onClick={() => { setSelected(selected === p.id ? "" : p.id); setPublishDate(""); }}
                     >
                       <Settings2 className="h-4 w-4" aria-hidden /> {selected === p.id ? "Selected" : "Manage"}
                     </Button>
@@ -242,6 +271,7 @@ export default function PlansPage() {
                   <Button
                     variant="outline"
                     className="w-full sm:w-auto"
+                    disabled={publishDatePast}
                     onClick={() =>
                       setConfirm({
                         title: publishDate ? `Publish from ${publishDate}?` : "Publish this plan now?",
@@ -261,10 +291,16 @@ export default function PlansPage() {
                       type="date"
                       aria-label="Publish effective date"
                       className="w-auto"
+                      min={todayStr}
                       value={publishDate}
                       onChange={(e) => setPublishDate(e.target.value)}
                     />
                   </label>
+                  {publishDatePast ? (
+                    <span role="alert" className="text-xs font-medium text-danger">
+                      That date is in the past — publishing cannot start before today.
+                    </span>
+                  ) : null}
                 </span>
               </>
             ) : (
@@ -832,8 +868,10 @@ function PlanWizard({
             className="w-full sm:w-auto"
             disabled={saveMut.isPending}
             onClick={() => {
-              if (validateStep(0) && validateStep(1) && validateStep(2)) saveMut.mutate();
-              else setStep(0);
+              const ok = [validateStep(0), validateStep(1), validateStep(2)];
+              const firstBad = ok.findIndex((v) => !v);
+              if (firstBad === -1) saveMut.mutate();
+              else setStep(firstBad);
             }}
           >
             {publishNow ? <Rocket className="h-4 w-4" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}

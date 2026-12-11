@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
-import { usePermissions } from "@/lib/auth/useSession";
+import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
@@ -18,24 +18,31 @@ import { zonedDayWindow } from "./model";
  *  and billing alerts — before any numbers. */
 export default function DashboardPage() {
   const { can, access } = usePermissions();
+  const hasScope = useHasTenantScope();
+  const myTenants = useMyTenants();
+  // Brand-new user: signed in, no business yet, token unscoped. Tenant
+  // queries must not fire (they only answer access.scope_required); the
+  // setup card below is driven by the membership answer instead.
+  const noTenantYet = myTenants.isSuccess && myTenants.data.length === 0;
 
   // Permission-true cards (owner directive 2026-12-10): shop/menu state is
   // for people who run the shop or menu; sales totals are for billing /
   // manager eyes, not every orders.view holder (waiter, kitchen). Queries
   // are gated the same way so unassigned roles never fire calls that 403.
-  // Pre-setup (no access answer yet) the store probe still runs — its
-  // scope/not-found answer is what drives the "finish setup" card.
+  // Pre-setup (no access answer yet) the store probe still runs once a
+  // tenant scope exists — its not-found answer drives the "finish setup"
+  // card. Before any scope exists it must not run at all.
   const canSeeShopCard = can("store.manage") || can("catalog.manage");
   const canSeeSales = can("orders.view") && (can("billing.view") || can("tenants.members.read"));
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
-    enabled: !access || can("store.view") || can("store.manage"),
+    enabled: hasScope && (!access || can("store.view")),
   });
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canSeeShopCard,
+    enabled: canSeeShopCard && can("store.view"),
   });
   // "Today" is the shop's day, not the UTC day (M14): branch timezone when
   // known, Asia/Karachi otherwise, converted to a UTC window for the API.
@@ -46,7 +53,7 @@ export default function DashboardPage() {
   const menu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
-    enabled: canSeeShopCard,
+    enabled: canSeeShopCard && can("catalog.view"),
   });
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
@@ -80,18 +87,19 @@ export default function DashboardPage() {
     queryFn: subscriptionApi.alertsUnread,
     enabled: can("subscription.view"),
   });
-  const onboardingIncomplete = store.isError || (store.data && !store.data.slug);
+  const onboardingIncomplete = noTenantYet || store.isError || (store.data && !store.data.slug);
   // A brand-new user has no tenant yet, and a tenant who finished step 1 has
   // no store yet: GET /store answers access.scope_required / store.not_found
   // for those NORMAL pre-setup states. They must render as "not set up yet"
   // (the setup card above already offers Continue setup), never as a raw
   // server error on the dashboard.
   const storeNotSetUp =
-    store.isError &&
+    noTenantYet ||
+    (store.isError &&
     store.error instanceof ApiProblem &&
-    (store.error.code === "access.scope_required" || store.error.code === "store.not_found");
+    (store.error.code === "access.scope_required" || store.error.code === "store.not_found"));
 
-  if (store.isLoading && !access) return <SkeletonPage />;
+  if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
   const activeCount = activeCounts.reduce((sum, q) => sum + (q.data?.totalCount ?? 0), 0);
   const s = (summary.data ?? {}) as Record<string, unknown>;

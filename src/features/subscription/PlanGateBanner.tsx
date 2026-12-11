@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { usePermissions } from "@/lib/auth/useSession";
 import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
 
 /**
@@ -9,6 +10,7 @@ import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
  */
 export function PlanGateBanner() {
   const location = useLocation();
+  const { can } = usePermissions();
   const gate = usePlanGate();
   if (gate.state === "loading" || gate.state === "entitled") return null;
   if (location.pathname.startsWith("/app/subscription")) return null;
@@ -23,7 +25,11 @@ export function PlanGateBanner() {
         to="/app/subscription"
         className="mt-2 inline-block font-semibold text-brand"
       >
-        {gate.state === "pending-payment" ? "See how to pay" : "Choose a plan"}
+        {!can("subscription.manage")
+          ? "See plan & bills"
+          : gate.state === "pending-payment"
+            ? "See how to pay"
+            : "Choose a plan"}
       </Link>
     </div>
   );

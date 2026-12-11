@@ -6,7 +6,9 @@ import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
 import { formatDate, pkr } from "@/lib/format";
-import { usePermissions } from "@/lib/auth/useSession";
+import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
+import { teamApi } from "@/features/team/api";
+import { memberLabel } from "@/features/team/model";
 import { downloadCsv, storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "@/features/orders/api";
 import {
@@ -42,8 +44,8 @@ export default function ReportsPage() {
   const from = range?.from ?? "";
   const to = range?.to ?? "";
   const rangeValid = range !== null;
-  // R-5: the branch list needs store.view — a cashier (billing.view) must not
-  // fire a query that 403s and silently leave an empty picker.
+  // The branch list needs store.view; without it, do not fire a query
+  // that 403s and silently leaves an empty picker.
   const canSeeBranches = can("store.view");
   const branches = useQuery({
     queryKey: ["store", "branches"],
@@ -81,6 +83,19 @@ export default function ReportsPage() {
     queryFn: () => ordersApi.report("staff-activity", from, to, branch) as Promise<StaffRow[]>,
     enabled: rangeValid,
   });
+  // Staff-activity rows carry userId only (Identity owns names); join the
+  // team list when this person may read it, else keep the short id.
+  const tenant = useCurrentTenant();
+  const members = useQuery({
+    queryKey: ["tenants", tenant?.tenantId ?? "", "members"],
+    queryFn: () => teamApi.members(tenant!.tenantId),
+    enabled: !!tenant?.tenantId && can("tenants.members.read"),
+    retry: false,
+  });
+  const memberName = (userId: string): string => {
+    const m = members.data?.items.find((x) => x.userId === userId);
+    return m ? memberLabel(m) : `Team member ${String(userId ?? "").slice(0, 8)}…`;
+  };
 
   const s = summary.data;
   const dailyRows = useMemo(
@@ -260,7 +275,7 @@ export default function ReportsPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Best selling items">
-          <h2 className="mb-3 text-lg font-semibold">Best-selling food</h2>
+          <h2 className="mb-3 text-lg font-semibold">Best-selling food (top 10)</h2>
           <SectionState
             query={topProducts}
             empty={(topProducts.data ?? []).length === 0}
@@ -338,7 +353,7 @@ export default function ReportsPage() {
           <ul className="space-y-1.5 text-sm">
             {(staff.data ?? []).map((p) => (
               <li key={p.userId}>
-                Team member <bdi>{String(p.userId ?? "").slice(0, 8)}…</bdi>: {p.ordersCreated} orders made,{" "}
+                <bdi>{memberName(p.userId)}</bdi>: {p.ordersCreated} orders made,{" "}
                 {p.ordersCompleted} finished, {pkr(Number(p.paymentsCollectedAmount ?? 0))} collected
                 {p.paymentsRecorded ? ` (${p.paymentsRecorded} payments recorded)` : ""}
                 {Number(p.refundsRecordedAmount ?? 0) !== 0
@@ -379,7 +394,7 @@ function SectionState({
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
+    <div className="min-w-0 rounded-xl border border-line bg-surface p-4">
       <p className="text-sm text-muted">{label}</p>
       <p className="text-2xl font-bold">{value}</p>
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}

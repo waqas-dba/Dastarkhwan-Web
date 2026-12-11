@@ -10,6 +10,7 @@ import { pkr } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchDto } from "@/features/store-admin/api";
 import { ImageUpload } from "@/features/media/ImageUpload";
+import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   catalogApi,
   publishAffectedMenus,
@@ -51,7 +52,10 @@ import {
 export default function MenuBuilderPage() {
   const queryClient = useQueryClient();
   const { can, isLoading: accessLoading } = usePermissions();
-  const canManage = can("catalog.manage");
+  // D-146F: without the plan's online-menu feature every catalog write is
+  // refused server-side, so write actions pause up front (reads stay).
+  const planBlocked = useMenuPlanBlocked();
+  const canManage = can("catalog.manage") && !planBlocked;
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
   const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
@@ -170,6 +174,7 @@ export default function MenuBuilderPage() {
           ) : undefined
         }
       />
+      <PlanMenuNote />
       {menuList.length > 1 ? (
         <div className="mb-4 max-w-xs">
           <label htmlFor="menuPick" className="mb-1 block text-sm font-medium">
@@ -205,6 +210,7 @@ export default function MenuBuilderPage() {
           menus={menuList}
           archived={archived}
           canManage={canManage && !archived}
+          planBlocked={planBlocked}
           branches={branches.data?.items ?? []}
           branchesError={branches.isError}
           accessLoading={accessLoading}
@@ -281,6 +287,7 @@ function Builder({
   menus,
   archived,
   canManage,
+  planBlocked,
   branches,
   branchesError,
   accessLoading,
@@ -293,6 +300,7 @@ function Builder({
   menus: MenuDto[];
   archived: boolean;
   canManage: boolean;
+  planBlocked: boolean;
   branches: BranchDto[];
   branchesError: boolean;
   accessLoading: boolean;
@@ -504,7 +512,7 @@ function Builder({
         ) : null}
       </div>
 
-      {branchViewId === null && !canManage && !archived && !accessLoading ? (
+      {branchViewId === null && !canManage && !archived && !accessLoading && !planBlocked ? (
         <p className="mb-5 rounded-xl border border-line bg-surface p-4 text-muted">
           You can look at the menu here. Changing foods, prices or branches needs menu permission — ask the owner
           if something needs changing.
@@ -517,6 +525,7 @@ function Builder({
           branch={branches.find((b) => b.id === branchViewId) as BranchDto}
           sections={sectionsSorted}
           productById={productById}
+          variantFromByProduct={variantFromByProduct}
           canManage={canManage}
           run={run}
         />
@@ -906,6 +915,7 @@ function GroupHeader({
                     name: name.trim(),
                     nameUrdu: section.nameUrdu ?? null,
                     displayOrder: section.displayOrder,
+                    concurrencyStamp: section.concurrencyStamp ?? null,
                   }),
                 "Group name saved.",
               );
@@ -954,6 +964,7 @@ function GroupHeader({
                           name: target.name,
                           nameUrdu: target.nameUrdu ?? null,
                           displayOrder: u.displayOrder,
+                          concurrencyStamp: target.concurrencyStamp ?? null,
                         });
                     }
                   }, "Group order changed.");
@@ -977,6 +988,7 @@ function GroupHeader({
                           name: target.name,
                           nameUrdu: target.nameUrdu ?? null,
                           displayOrder: u.displayOrder,
+                          concurrencyStamp: target.concurrencyStamp ?? null,
                         });
                     }
                   }, "Group order changed.");
@@ -1069,7 +1081,7 @@ function ItemRow({
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
-        <span className="min-w-[130px] flex-1">
+        <span className="min-w-0 flex-1 basis-32 break-words">
           <span className="font-medium">{item.productName}</span>{" "}
           {finished ? <Badge tone="warning">Finished today</Badge> : null}
           {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}
@@ -1327,6 +1339,7 @@ function AddFoodPanel({
           basePrice: priceValue,
           currency: "PKR",
           prepNotes: kitchenNote.trim() || null,
+          concurrencyStamp: existing.product.concurrencyStamp ?? null,
         });
       }
       await catalogApi.addItem(menuId, {
@@ -1439,10 +1452,10 @@ function AddFoodPanel({
       {moreOpen ? (
         <div className="mb-4">
           <Field label="About this food" htmlFor="addFoodDesc" optional>
-            <Textarea id="addFoodDesc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Crispy chicken, cheese and our special sauce" />
+            <Textarea maxLength={CATALOG_LIMITS.description} id="addFoodDesc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Crispy chicken, cheese and our special sauce" />
           </Field>
           <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Only your staff see this.">
-            <Input id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
+            <Input maxLength={CATALOG_LIMITS.prepNotes} id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
           </Field>
           <p className="text-sm text-muted">Sizes and extras (like “Extra cheese +Rs 50”) can be added after saving — tap Edit on the food.</p>
         </div>
@@ -1602,6 +1615,11 @@ function ItemEditPanel({
     if ("error" in parsedUsual) { setError(parsedUsual.error); return; }
     const nameProblem = lengthProblem(shownName, CATALOG_LIMITS.productName, "The food name");
     if (nameProblem) { setError(nameProblem); return; }
+    const descProblem =
+      lengthProblem(description ?? p.description ?? "", CATALOG_LIMITS.description, "The description") ??
+      lengthProblem(placementDescription ?? item.description ?? "", CATALOG_LIMITS.placementDescription, "The wording on this menu") ??
+      lengthProblem(kitchenNote ?? p.prepNotes ?? "", CATALOG_LIMITS.prepNotes, "The kitchen note");
+    if (descProblem) { setError(descProblem); return; }
     if (
       (parsedMenu.value === 0 || (parsedMenu.value == null && parsedUsual.value === 0)) &&
       activeVariants.length === 0 &&
@@ -1621,6 +1639,7 @@ function ItemEditPanel({
           basePrice: parsedUsual.value,
           currency: "PKR",
           prepNotes: (kitchenNote ?? p.prepNotes ?? "").trim() || null,
+          concurrencyStamp: p.concurrencyStamp ?? null,
         });
         await catalogApi.updateItem(
           menuId,
@@ -1700,6 +1719,7 @@ function ItemEditPanel({
         <div className="mb-3">
           <Field label="About this food" htmlFor={`desc-${item.id}`} optional>
             <Textarea
+              maxLength={CATALOG_LIMITS.description}
               id={`desc-${item.id}`}
               value={description ?? p?.description ?? ""}
               onChange={(e) => setDescription(e.target.value)}
@@ -1707,14 +1727,14 @@ function ItemEditPanel({
           </Field>
           {item.description || placementDescription ? (
             <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of “About this food”. Clear it to use the usual wording.">
-              <Textarea id={`placement-desc-${item.id}`} value={placementDescription ?? item.description ?? ""} onChange={(e) => setPlacementDescription(e.target.value)} />
+              <Textarea maxLength={CATALOG_LIMITS.placementDescription} id={`placement-desc-${item.id}`} value={placementDescription ?? item.description ?? ""} onChange={(e) => setPlacementDescription(e.target.value)} />
             </Field>
           ) : null}
           {variantFrom != null ? (
             <p className="mb-3 text-sm text-muted">This food has sizes from {pkr(variantFrom)} — customers pay the size price they pick.</p>
           ) : null}
           <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Only your staff see this.">
-            <Input id={`note-${item.id}`} value={kitchenNote ?? p?.prepNotes ?? ""} onChange={(e) => setKitchenNote(e.target.value)} />
+            <Input maxLength={CATALOG_LIMITS.prepNotes} id={`note-${item.id}`} value={kitchenNote ?? p?.prepNotes ?? ""} onChange={(e) => setKitchenNote(e.target.value)} />
           </Field>
           <p className="mb-1 mt-3 font-medium">Customers can order this food:</p>
           <Switch checked={shownWays.dineIn} onChange={(v) => setWays({ ...shownWays, dineIn: v })} label="At a table (dine-in)" />
@@ -1732,7 +1752,7 @@ function ItemEditPanel({
       ) : null}
 
       {branches.length > 1 ? (
-        <BranchOverrides item={item} detail={detail} menuId={menuId} branches={branches} run={run} />
+        <BranchOverrides item={item} detail={detail} menuId={menuId} branches={branches} run={run} hasSizes={activeVariants.length > 0} />
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -1819,12 +1839,14 @@ function BranchOverrides({
   menuId,
   branches,
   run,
+  hasSizes,
 }: {
   item: MenuItemDto;
   detail: MenuDetail;
   menuId: string;
   branches: BranchDto[];
   run: RunFn;
+  hasSizes: boolean;
 }) {
   const overrides = useQuery({
     queryKey: ["catalog", "branch-overrides", menuId, item.id],
@@ -1876,6 +1898,9 @@ function BranchOverrides({
         {detail.branchIds.length > 0
           ? " Branches this menu does not show at are not listed — their prices cannot be set here."
           : ""}
+        {hasSizes
+          ? " This food has sizes: customers pay the size price they pick, the same at every branch, so a branch price would not change what they pay — only sold-out can differ here."
+          : ""}
       </p>
       {error ? (
         <div className="mb-3">
@@ -1896,6 +1921,7 @@ function BranchOverrides({
               <div className="flex flex-wrap items-end gap-3">
                 <Field label={`Price at ${branch.name} (Rs)`} htmlFor={`branch-price-${branch.id}`} optional>
                   <Input
+                    disabled={hasSizes}
                     id={`branch-price-${branch.id}`}
                     type="number"
                     inputMode="decimal"
@@ -1970,6 +1996,7 @@ function MenuTools({
                       nameUrdu: detail.menu.nameUrdu ?? null,
                       description: (menuDescription ?? detail.menu.description ?? "").trim() || null,
                       displayOrder: detail.menu.displayOrder,
+                      concurrencyStamp: detail.menu.concurrencyStamp ?? null,
                     }),
                   "Menu name saved.",
                 )
@@ -2092,6 +2119,7 @@ function BranchView({
   branch,
   sections,
   productById,
+  variantFromByProduct,
   canManage,
   run,
 }: {
@@ -2100,6 +2128,7 @@ function BranchView({
   branch: BranchDto;
   sections: MenuSectionDto[];
   productById: Map<string, ProductDto>;
+  variantFromByProduct: Map<string, number>;
   canManage: boolean;
   run: RunFn;
 }) {
@@ -2159,10 +2188,20 @@ function BranchView({
     }, sold ? `Everything in ${section.name} is sold at ${branch.name}.` : `${section.name} is not sold at ${branch.name}.`);
   };
 
-  const renderRow = (item: MenuItemDto) => {
+  const renderRow = (item: MenuItemDto, sectionActive = true) => {
     const override = overrideOf(item.id);
     const soldHere = override?.isAvailable ?? true;
     const different = overrideDiffers(override);
+    // A branch override cannot resurrect a food that is off on the shared
+    // menu, stopped everywhere, or in a hidden group — say so instead of
+    // claiming "Sold here".
+    const sharedOff = !item.productIsActive
+      ? "Not selling anywhere"
+      : !sectionActive
+        ? "Group hidden from customers"
+        : !item.isAvailable
+          ? "Finished today at every branch"
+          : null;
     return (
       <BranchItemRow
         key={item.id}
@@ -2170,6 +2209,8 @@ function BranchView({
         product={productById.get(item.productId)}
         branch={branch}
         soldHere={soldHere}
+        sharedOff={sharedOff}
+        variantFrom={variantFromByProduct.get(item.productId)}
         branchPrice={override?.price ?? null}
         different={different}
         canManage={canManage}
@@ -2221,14 +2262,14 @@ function BranchView({
               </>
             ) : null}
           </div>
-          <ul className="space-y-2">{itemsOf(section.id).map(renderRow)}</ul>
+          <ul className="space-y-2">{itemsOf(section.id).map((item) => renderRow(item, section.isActive))}</ul>
           {itemsOf(section.id).length === 0 ? <p className="text-sm text-muted">Nothing in this group yet.</p> : null}
         </section>
       ))}
       {itemsOf(null).length > 0 ? (
         <section className="mb-6" aria-label={`Other foods at ${branch.name}`}>
           <h3 className="mb-2 text-lg font-semibold">Other foods</h3>
-          <ul className="space-y-2">{itemsOf(null).map(renderRow)}</ul>
+          <ul className="space-y-2">{itemsOf(null).map((item) => renderRow(item))}</ul>
         </section>
       ) : null}
     </div>
@@ -2240,6 +2281,8 @@ function BranchItemRow({
   product,
   branch,
   soldHere,
+  sharedOff,
+  variantFrom,
   branchPrice,
   different,
   canManage,
@@ -2251,6 +2294,8 @@ function BranchItemRow({
   product?: ProductDto;
   branch: BranchDto;
   soldHere: boolean;
+  sharedOff: string | null;
+  variantFrom?: number;
   branchPrice: number | null;
   different: boolean;
   canManage: boolean;
@@ -2262,7 +2307,7 @@ function BranchItemRow({
   const [priceText, setPriceText] = useState("");
   const effectivePrice = branchPrice ?? item.resolvedPrice ?? null;
   return (
-    <li className={`rounded-lg border border-line bg-surface px-3 py-2 ${soldHere ? "" : "opacity-60"}`}>
+    <li className={`rounded-lg border border-line bg-surface px-3 py-2 ${soldHere && !sharedOff ? "" : "opacity-60"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
           <img src={product.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" width={48} height={48} />
@@ -2271,15 +2316,26 @@ function BranchItemRow({
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
-        <span className="min-w-[130px] flex-1">
+        <span className="min-w-0 flex-1 basis-32 break-words">
           <span className="font-medium">{item.productName}</span>{" "}
           {different ? <Badge tone="info">Different at this branch</Badge> : null}
           <span className="block text-sm text-muted">
-            Shared price: {item.resolvedPrice != null ? pkr(item.resolvedPrice) : "no price"}
-            {branchPrice != null ? ` · here: ${pkr(branchPrice)}` : ""}
+            {variantFrom != null
+              ? `Sizes from ${pkr(variantFrom)} — size prices are the same at every branch`
+              : `Shared price: ${item.resolvedPrice != null ? pkr(item.resolvedPrice) : "no price"}${branchPrice != null ? ` · here: ${pkr(branchPrice)}` : ""}`}
+            {sharedOff ? <span className="block font-medium text-warning">{sharedOff} — change that on the shared menu.</span> : null}
           </span>
         </span>
-        {priceEditing && canManage ? (
+        {variantFrom != null ? (
+          branchPrice != null && canManage ? (
+            <span className="flex flex-wrap items-center gap-1 text-sm text-muted">
+              A branch price ({pkr(branchPrice)}) is saved but does not change size prices.
+              <Button size="sm" variant="ghost" onClick={onResetPrice}>
+                Remove it
+              </Button>
+            </span>
+          ) : null
+        ) : priceEditing && canManage ? (
           <span className="flex flex-wrap items-center gap-1">
             <Input
               aria-label={`Different price for ${item.productName} at ${branch.name}, in rupees`}
@@ -2335,18 +2391,19 @@ function BranchItemRow({
           <button
             type="button"
             role="switch"
-            aria-checked={soldHere}
-            aria-label={`${item.productName} at ${branch.name}: ${soldHere ? "sold here" : "not sold here"}. Tap to change.`}
+            disabled={sharedOff !== null}
+            aria-checked={soldHere && !sharedOff}
+            aria-label={`${item.productName} at ${branch.name}: ${sharedOff ?? (soldHere ? "sold here" : "not sold here")}. Tap to change.`}
             onClick={onToggleSold}
             className="flex min-h-touch items-center gap-2 rounded-lg px-1"
           >
-            <span className="text-sm font-medium">{soldHere ? "Sold here" : "Not sold here"}</span>
-            <span aria-hidden className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${soldHere ? "bg-brand" : "bg-strong/50"}`}>
-              <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${soldHere ? "end-0.5" : "start-0.5"}`} />
+            <span className="text-sm font-medium">{sharedOff ?? (soldHere ? "Sold here" : "Not sold here")}</span>
+            <span aria-hidden className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${soldHere && !sharedOff ? "bg-brand" : "bg-strong/50"}`}>
+              <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${soldHere && !sharedOff ? "end-0.5" : "start-0.5"}`} />
             </span>
           </button>
         ) : (
-          <Badge tone={soldHere ? "success" : "warning"}>{soldHere ? "Sold here" : "Not sold here"}</Badge>
+          <Badge tone={soldHere && !sharedOff ? "success" : "warning"}>{sharedOff ?? (soldHere ? "Sold here" : "Not sold here")}</Badge>
         )}
       </div>
     </li>

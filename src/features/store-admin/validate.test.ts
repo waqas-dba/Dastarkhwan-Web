@@ -6,6 +6,7 @@ import {
   dayHoursError,
   percentError,
   phoneError,
+  slugError,
   slugifyBranchCode,
   websiteError,
 } from "./validate";
@@ -92,5 +93,14 @@ describe("phone/website", () => {
     expect(websiteError("https://www.myrestaurant.pk")).toBeNull();
     expect(websiteError("http://www.myrestaurant.pk")).not.toBeNull();
     expect(websiteError("www.myrestaurant.pk")).not.toBeNull();
+  });
+});
+
+describe("reserved slugs/codes (backend ReservedSlugs)", () => {
+  it("refuses platform words as address name and branch code", () => {
+    expect(slugError("admin")).not.toBeNull();
+    expect(slugError("my-restaurant")).toBeNull();
+    expect(branchCodeError("login")).not.toBeNull();
+    expect(branchCodeError("dha-2")).toBeNull();
   });
 });

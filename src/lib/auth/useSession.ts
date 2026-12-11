@@ -14,6 +14,17 @@ export function useTenantSession(): { user: SessionUser | null; isSignedIn: bool
   return { user: session?.user ?? null, isSignedIn: !!session?.accessToken };
 }
 
+/** True only when the in-memory token is scoped to a business (carries the
+ *  tenant_id claim). Sign-in/refresh issue UNSCOPED tokens and a brand-new
+ *  user has no business at all: tenant-scoped queries fired in either state
+ *  answer 400 access.scope_required, so they must wait for this. Re-renders
+ *  on session change (bootstrap switchTenant emits), so gated queries start
+ *  by themselves once the scope lands. */
+export function useHasTenantScope(): boolean {
+  const { isSignedIn } = useTenantSession();
+  return isSignedIn && !!getSessionTenantId();
+}
+
 export interface TenantMembership {
   tenantId: string;
   tenantName?: string;

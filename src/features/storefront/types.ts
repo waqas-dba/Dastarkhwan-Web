@@ -191,6 +191,8 @@ export interface PublicReceiptModifier {
 export interface PublicReceiptItem {
   productName: string;
   productNameUrdu?: string | null;
+  variantName?: string | null;
+  notes?: string | null;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
@@ -204,7 +206,9 @@ export interface PublicReceipt {
   items: PublicReceiptItem[];
   subtotal: number;
   discountAmount?: number | null;
+  taxRatePercent?: number | null;
   taxAmount?: number | null;
+  serviceChargeRatePercent?: number | null;
   serviceChargeAmount?: number | null;
   deliveryCharge?: number | null;
   total: number;
