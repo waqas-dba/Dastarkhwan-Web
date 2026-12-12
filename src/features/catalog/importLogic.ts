@@ -13,7 +13,6 @@ export type ImportFieldKey =
   | "price"
   | "sectionName"
   | "description"
-  | "nameUrdu"
   | "imageUrl"
   | "prepNotes";
 
@@ -28,19 +27,17 @@ export interface ImportSourceRow {
 
 export interface ImportModifierGroupSpec {
   name: string;
-  nameUrdu: string | null;
   isRequired: boolean;
+  modifiers: { name: string; priceDelta: number; displayOrder: number }[];
   minSelections: number;
   maxSelections: number;
   displayOrder: number;
-  modifiers: { name: string; nameUrdu: string | null; priceDelta: number; displayOrder: number }[];
 }
 
 export interface MappedImportRow {
   sheetName: string;
   sectionName: string | null;
   productName: string | null;
-  nameUrdu: string | null;
   description: string | null;
   price: number | null;
   priceIsFormula: boolean;
@@ -85,14 +82,12 @@ export function parseModifiersCell(raw: string | undefined): ImportModifierGroup
       if (typeof modName !== "string" || typeof delta !== "number" || !Number.isFinite(delta)) return "unreadable";
       mods.push({
         name: modName,
-        nameUrdu: typeof pick(mod, "nameUrdu") === "string" ? (pick(mod, "nameUrdu") as string) : null,
         priceDelta: delta,
         displayOrder: typeof pick(mod, "displayOrder") === "number" ? (pick(mod, "displayOrder") as number) : mods.length,
       });
     }
     groups.push({
       name,
-      nameUrdu: typeof pick(group, "nameUrdu") === "string" ? (pick(group, "nameUrdu") as string) : null,
       isRequired: pick(group, "isRequired") === true,
       minSelections: typeof pick(group, "minSelections") === "number" ? (pick(group, "minSelections") as number) : 0,
       maxSelections: typeof pick(group, "maxSelections") === "number" ? (pick(group, "maxSelections") as number) : 1,
@@ -136,9 +131,9 @@ export function parseImportPrice(raw: string | undefined): number | null {
 }
 
 /**
- * Guess which column is which. Exact/common headers win, and the Urdu
- * column is never guessed as the food name ("Name in Urdu" / "Urdu Name").
- * One column is never assigned to two fields.
+ * Guess which column is which. Exact/common headers win; a header that
+ * names another language ("Name in …") is never guessed as the food
+ * name. One column is never assigned to two fields.
  */
 export function guessImportMapping(headers: readonly string[]): ImportMapping {
   const used = new Set<string>();
@@ -147,17 +142,15 @@ export function guessImportMapping(headers: readonly string[]): ImportMapping {
     if (hit) used.add(hit);
     return hit ?? "";
   };
-  // Urdu first so it cannot be stolen by the name guess.
-  const nameUrdu = find((h) => h.includes("urdu"));
   const productName = find(
     (h) => h === "name" || h === "product" || h === "item" || h === "food" || h === "food name" || h === "item name" || h === "product name",
-  ) || find((h) => (h.includes("name") || h.includes("item") || h.includes("product")) && !h.includes("urdu"));
+  ) || find((h) => (h.includes("name") || h.includes("item") || h.includes("product")) && !h.includes(" in "));
   const price = find((h) => h === "price" || h === "rate" || h === "cost") || find((h) => h.includes("price"));
   const sectionName = find((h) => h.includes("section") || h.includes("category") || h.includes("group"));
   const description = find((h) => h.includes("desc"));
   const imageUrl = find((h) => h.includes("image") || h.includes("photo") || h.includes("url"));
   const prepNotes = find((h) => h.includes("prep") || h.includes("kitchen") || h.includes("note"));
-  return { productName, price, sectionName, description, nameUrdu, imageUrl, prepNotes };
+  return { productName, price, sectionName, description, imageUrl, prepNotes };
 }
 
 export interface MappedImport {
@@ -222,7 +215,6 @@ export function mapImportRows(
         sheetName: r.sheetName,
         sectionName: get("sectionName") || null,
         productName,
-        nameUrdu: get("nameUrdu") || null,
         description: get("description") || null,
         price: parseImportPrice(get("price")),
         priceIsFormula: !!mapping.price && r.formulaHeaders.includes(mapping.price),

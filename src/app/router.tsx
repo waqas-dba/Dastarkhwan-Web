@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
+import { CustomDomainRoot } from "./customDomain";
 
 const lazyDefault = <T extends Record<string, unknown>>(
   loader: () => Promise<T>,
@@ -8,24 +9,24 @@ const lazyDefault = <T extends Record<string, unknown>>(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ) => lazy(() => loader().then((m) => ({ default: m[key] as React.ComponentType<any> })));
 
-const lazyNamed = lazyDefault;
 
 // Marketing (public shell)
-const HomePage = lazyNamed(() => import("@/features/marketing/pages"), "HomePage");
-const FeaturesPage = lazyNamed(() => import("@/features/marketing/pages"), "FeaturesPage");
-const HowItWorksPage = lazyNamed(() => import("@/features/marketing/pages"), "HowItWorksPage");
-const PricingPage = lazyNamed(() => import("@/features/marketing/pages"), "PricingPage");
-const FaqPage = lazyNamed(() => import("@/features/marketing/pages"), "FaqPage");
-const ContactPage = lazyNamed(() => import("@/features/marketing/pages"), "ContactPage");
-const LegalPage = lazyNamed(() => import("@/features/marketing/pages"), "LegalPage");
-const DesignSystemPage = lazyNamed(() => import("@/features/marketing/pages"), "DesignSystemPage");
+const HomePage = lazyDefault(() => import("@/features/marketing/pages"), "HomePage");
+const FeaturesPage = lazyDefault(() => import("@/features/marketing/pages"), "FeaturesPage");
+const HowItWorksPage = lazyDefault(() => import("@/features/marketing/pages"), "HowItWorksPage");
+const PricingPage = lazyDefault(() => import("@/features/marketing/pages"), "PricingPage");
+const FaqPage = lazyDefault(() => import("@/features/marketing/pages"), "FaqPage");
+const ContactPage = lazyDefault(() => import("@/features/marketing/pages"), "ContactPage");
+const LegalPage = lazyDefault(() => import("@/features/marketing/pages"), "LegalPage");
+const DesignSystemPage = lazyDefault(() => import("@/features/marketing/pages"), "DesignSystemPage");
 
 // Auth
-const LoginPage = lazyNamed(() => import("@/features/auth/pages"), "LoginPage");
-const RegisterPage = lazyNamed(() => import("@/features/auth/pages"), "RegisterPage");
-const VerifyEmailPage = lazyNamed(() => import("@/features/auth/pages"), "VerifyEmailPage");
-const ForgotPasswordPage = lazyNamed(() => import("@/features/auth/pages"), "ForgotPasswordPage");
-const ResetPasswordPage = lazyNamed(() => import("@/features/auth/pages"), "ResetPasswordPage");
+const LoginPage = lazyDefault(() => import("@/features/auth/pages"), "LoginPage");
+const RegisterPage = lazyDefault(() => import("@/features/auth/pages"), "RegisterPage");
+const VerifyEmailPage = lazyDefault(() => import("@/features/auth/pages"), "VerifyEmailPage");
+const ForgotPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ForgotPasswordPage");
+const ResetPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ResetPasswordPage");
+const ChangePasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ChangePasswordPage");
 
 // Storefront (own bundle: no tenant/platform code may land here)
 const StorefrontPage = lazy(() => import("@/features/storefront/StorefrontPage"));
@@ -44,13 +45,13 @@ const DeliveryPage = lazy(() => import("@/features/delivery/DeliveryPage"));
 const NotificationsPage = lazy(() => import("@/features/orders/NotificationsPage"));
 const ReceiptPage = lazy(() => import("@/features/orders/ReceiptPage"));
 const TablesPage = lazy(() => import("@/features/tables/TablesPage"));
-const SessionDetailPage = lazyNamed(() => import("@/features/tables/TablesPage"), "SessionDetailPage");
+const SessionDetailPage = lazyDefault(() => import("@/features/tables/TablesPage"), "SessionDetailPage");
 const ProductsPage = lazy(() => import("@/features/catalog/ProductsPage"));
 const ProductEditorPage = lazy(() => import("@/features/catalog/ProductEditorPage"));
 const MenuBuilderPage = lazy(() => import("@/features/catalog/MenuBuilderPage"));
 const ImportPage = lazy(() => import("@/features/catalog/ImportPage"));
 const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
-const CustomerDetailPage = lazyNamed(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
+const CustomerDetailPage = lazyDefault(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
 const StorePage = lazy(() => import("@/features/store-admin/StorePage"));
 const StoreOverviewPage = lazy(() => import("@/features/store-admin/StoreOverviewPage"));
@@ -91,13 +92,13 @@ export const router = createBrowserRouter([
     element: <PublicShell />,
     errorElement: <RouteErrorPage />,
     children: [
-      { index: true, element: wrap(<HomePage />) },
+      { index: true, element: <CustomDomainRoot>{wrap(<HomePage />)}</CustomDomainRoot> },
       { path: "features", element: wrap(<FeaturesPage />) },
       { path: "how-it-works", element: wrap(<HowItWorksPage />) },
       { path: "pricing", element: wrap(<PricingPage />) },
       { path: "faq", element: wrap(<FaqPage />) },
       { path: "contact", element: wrap(<ContactPage />) },
-      { path: "design-system", element: wrap(<DesignSystemPage />) },
+      { path: "design-system", element: import.meta.env.DEV ? wrap(<DesignSystemPage />) : wrap(<NotFoundPage />) },
       { path: "privacy", element: wrap(<LegalPage kind="privacy" />) },
       { path: "terms", element: wrap(<LegalPage kind="terms" />) },
     ],
@@ -111,6 +112,7 @@ export const router = createBrowserRouter([
       { path: "/verify-email", element: wrap(<VerifyEmailPage />) },
       { path: "/forgot-password", element: wrap(<ForgotPasswordPage />) },
       { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
+      { path: "/change-password", element: wrap(<ChangePasswordPage />) },
     ],
   },
   {

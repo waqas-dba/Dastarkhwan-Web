@@ -20,7 +20,6 @@ export interface CartLine {
   key: string;
   orderCode: string;
   name: string;
-  nameUrdu?: string | null;
   imageUrl?: string | null;
   /** DISPLAY unit price with the variant already resolved: a chosen variant's
    *  price REPLACES the item base price (it is never added to it). */
@@ -111,7 +110,6 @@ export function buildCartLine(
     key: cartLineKey(item.orderCode, variant?.orderCode, modifiers, opts.notes),
     orderCode: item.orderCode,
     name: item.name,
-    nameUrdu: item.nameUrdu,
     imageUrl: item.imageUrl,
     // Variant price replaces the base leg; modifiers add separately.
     // The leg (never displayPrice) is the composition base (C-2).
@@ -308,7 +306,7 @@ export interface RepriceResult {
 export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult {
   const items = new Map<string, PublicMenuItem>();
   for (const section of menu.sections)
-    for (const item of section.items) if (item.isAvailable !== false) items.set(item.orderCode, item);
+    for (const item of section.items) items.set(item.orderCode, item);
   const missing: CartLine[] = [];
   let changed = false;
   const next = lines.map((line) => {

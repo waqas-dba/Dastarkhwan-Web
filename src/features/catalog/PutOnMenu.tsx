@@ -63,7 +63,6 @@ export function PutOnMenu({
           sectionId,
           price: null,
           description: null,
-          descriptionUrdu: null,
           displayOrder: nextDisplayOrder(menuDetail.items.filter((i) => (i.sectionId ?? null) === sectionId)),
           isAvailable: true,
           dineIn: true,

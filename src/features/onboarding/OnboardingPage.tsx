@@ -494,6 +494,7 @@ export default function OnboardingPage() {
           <Field label="Your business name" htmlFor="obBusiness" helper="The name of your company or family business." error={errors.obBusiness}>
             <Input
               id="obBusiness"
+              maxLength={200}
               value={businessName}
               onChange={(e) => {
                 setBusinessName(e.target.value);
@@ -551,10 +552,28 @@ export default function OnboardingPage() {
       {step === 2 ? (
         <section>
           <h1 className="mb-2 text-2xl font-semibold">Your restaurant</h1>
-          <p className="mb-4 text-muted">This is the name customers will see.</p>
+          <p className="mb-4 text-muted">
+            This is the name customers will see. It can be the same as your business name — many shops use one name
+            for both.
+          </p>
+          {businessName.trim() && storeName.trim() !== businessName.trim() ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mb-3"
+              onClick={() => {
+                setStoreName(businessName.trim());
+                if (!store.data) setSlug(slugify(businessName.trim()));
+                clearError("obStore");
+              }}
+            >
+              Use my business name: {businessName.trim()}
+            </Button>
+          ) : null}
           <Field label="Restaurant name" htmlFor="obStore" error={errors.obStore}>
             <Input
               id="obStore"
+              maxLength={160}
               value={storeName}
               onChange={(e) => {
                 setStoreName(e.target.value);
@@ -594,6 +613,7 @@ export default function OnboardingPage() {
               <span className="text-muted">/s/</span>
               <Input
                 id="obSlug"
+                maxLength={80}
                 value={slug}
                 onChange={(e) => {
                   setSlug(e.target.value);
@@ -884,8 +904,10 @@ export default function OnboardingPage() {
                     // of creating a second one.
                     await storeApi.updateBranch(branch.id, {
                       name: branchName.trim(),
-                      phone: branch.phone ?? null,
-                      whatsAppNumber: branch.whatsAppNumber ?? null,
+                      phone: branch.phone ?? (phone.trim() || store.data?.phone || null),
+                      whatsAppNumber:
+                        branch.whatsAppNumber ??
+                        (whatsApp.trim() || store.data?.whatsAppNumber || null),
                       email: branch.email ?? null,
                       timezone: branch.timezone || "Asia/Karachi",
                     });
@@ -895,8 +917,16 @@ export default function OnboardingPage() {
                     await storeApi.createBranch({
                       name: branchName.trim(),
                       code: null,
-                      phone: null,
-                      whatsAppNumber: null,
+                      // Branch-own contact is required before the branch
+                      // can open (no shop-number fallback): give the
+                      // branch its own copy of the numbers just
+                      // collected — copies are separate, editing one
+                      // later never changes the other.
+                      phone: phone.trim() || store.data?.phone || null,
+                      whatsAppNumber:
+                        whatsApp.trim() ||
+                        store.data?.whatsAppNumber ||
+                        (isValidWhatsAppNumber(phone) ? phone.trim() : null),
                       email: null,
                       address,
                       latitude: pin.latitude,
@@ -1137,9 +1167,7 @@ export default function OnboardingPage() {
                 let productId = createdItemId;
                 const productBody = {
                   name: itemName.trim(),
-                  nameUrdu: null,
                   description: null,
-                  descriptionUrdu: null,
                   imageUrl: null,
                   basePrice: Number(itemPrice),
                   currency: store.data?.defaultCurrency ?? "PKR",
@@ -1169,7 +1197,6 @@ export default function OnboardingPage() {
                     sectionId: null,
                     price: null,
                     description: null,
-                    descriptionUrdu: null,
                     displayOrder,
                     isAvailable: true,
                     dineIn: true,

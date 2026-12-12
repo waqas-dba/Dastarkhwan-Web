@@ -8,8 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Field, SuccessNote } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import {
+  changePassword,
   forgotPassword,
   login,
+  logout,
   register as registerApi,
   resendVerification,
   resetPassword,
@@ -25,6 +27,7 @@ import {
   type RegisterInput,
 } from "./schemas";
 import { CaptchaWidget, useCaptcha } from "./captcha";
+import { useTenantSession } from "@/lib/auth/useSession";
 
 /** forwardRef is load-bearing: react-hook-form's register() hands the field
  *  a ref, and without forwarding it the form never sees the typed value —
@@ -212,15 +215,15 @@ export function RegisterPage() {
   return (
     <div>
       <h1 className="mb-1 text-2xl font-semibold">Create your account</h1>
-      <p className="mb-6 text-muted">For restaurant and café owners. Free to try — then confirm your email to finish.</p>
+      <p className="mb-6 text-muted">For restaurant and café owners. Choose your plan when you set up your shop — first confirm your email.</p>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Your full name" htmlFor="displayName" error={errors.displayName?.message}>
-          <Input id="displayName" autoComplete="name" placeholder="e.g. Ahmed Khan" {...register("displayName")} />
+          <Input id="displayName" maxLength={200} autoComplete="name" placeholder="e.g. Ahmed Khan" {...register("displayName")} />
         </Field>
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" {...register("email")} />
+          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" {...register("email")} />
         </Field>
         <Field
           label="Mobile number"
@@ -228,10 +231,10 @@ export function RegisterPage() {
           helper="You can sign in with this number later."
           error={errors.mobile?.message}
         >
-          <Input id="mobile" type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" {...register("mobile")} />
+          <Input id="mobile" maxLength={50} type="tel" inputMode="tel" autoComplete="tel" placeholder="0300 1234567" {...register("mobile")} />
         </Field>
         <Field label="Password" htmlFor="password" helper={PASSWORD_HELPER} error={errors.password?.message}>
-          <PasswordInput label="Password" id="password" autoComplete="new-password" {...register("password")} />
+          <PasswordInput label="Password" id="password" autoComplete="new-password" {...register("password")} maxLength={256} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
           {isSubmitting ? "Please wait…" : "Create my account"}
@@ -260,6 +263,7 @@ export function RegisterPage() {
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { isSignedIn, user } = useTenantSession();
   const [params] = useSearchParams();
   const [serverError, setServerError] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState<string | null>(null);
@@ -270,6 +274,21 @@ export function LoginPage() {
     formState: { errors, isSubmitting, submitCount },
   } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
 
+  // Already signed in (persistent cookie refreshed on load): never ask
+  // for credentials again — go straight to the destination.
+  useEffect(() => {
+    if (!isSignedIn) return;
+    if (user?.mustChangePassword) {
+      navigate("/change-password", { replace: true });
+      return;
+    }
+    const returnTo = params.get("returnTo");
+    navigate(
+      returnTo && (returnTo.startsWith("/app") || returnTo.startsWith("/onboarding")) ? returnTo : "/app",
+      { replace: true },
+    );
+  }, [isSignedIn, user?.mustChangePassword, navigate, params]);
+
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
     setNeedsVerification(null);
@@ -278,7 +297,7 @@ export function LoginPage() {
       const returnTo = params.get("returnTo");
       const expired = params.get("expired");
       void expired;
-      navigate(returnTo && returnTo.startsWith("/app") ? returnTo : "/app", { replace: true });
+      navigate(returnTo && (returnTo.startsWith("/app") || returnTo.startsWith("/onboarding")) ? returnTo : "/app", { replace: true });
     } catch (e) {
       if (e instanceof ApiProblem && e.code.includes("email_not_confirmed")) {
         setNeedsVerification(values.identifier);
@@ -337,10 +356,10 @@ export function LoginPage() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email or mobile number" htmlFor="identifier" error={errors.identifier?.message}>
-          <Input id="identifier" autoComplete="username" placeholder="you@example.com or 0300 1234567" {...register("identifier")} />
+          <Input id="identifier" maxLength={320} autoComplete="username" placeholder="you@example.com or 0300 1234567" {...register("identifier")} />
         </Field>
         <Field label="Password" htmlFor="password" error={errors.password?.message}>
-          <PasswordInput label="Password" id="password" {...register("password")} />
+          <PasswordInput label="Password" id="password" {...register("password")} maxLength={256} />
         </Field>
         {/* Forgot-password sits with the password field, where people look
             for it when they cannot remember it (Auth Forms Review F7). */}
@@ -359,7 +378,7 @@ export function LoginPage() {
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
         <Link className="font-semibold text-brand" to="/register">
-          {"Get started — it's free to try"}
+          {"Get started — choose your plan"}
         </Link>
       </p>
     </div>
@@ -482,7 +501,7 @@ export function ForgotPasswordPage() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" type="email" inputMode="email" autoComplete="email" {...register("email")} />
+          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" {...register("email")} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
           {"Send the link"}
@@ -548,10 +567,10 @@ export function ResetPasswordPage() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="New password" htmlFor="newPassword" helper={PASSWORD_HELPER} error={errors.newPassword?.message}>
-          <PasswordInput label="New password" id="newPassword" autoComplete="new-password" {...register("newPassword")} />
+          <PasswordInput label="New password" id="newPassword" autoComplete="new-password" {...register("newPassword")} maxLength={256} />
         </Field>
         <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>
-          <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} />
+          <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} maxLength={256} />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
           {"Save new password"}
@@ -565,6 +584,93 @@ export function ResetPasswordPage() {
           {"Request a new link"}
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** Forced change of a one-time admin-set password
+ *  (UserDto.mustChangePassword). Until this is done the server admits
+ *  only change-password/me, so this screen is the whole app: change
+ *  the password, or sign out. Changing it signs out everywhere. */
+export function ChangePasswordPage() {
+  const navigate = useNavigate();
+  const { isSignedIn, user } = useTenantSession();
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isSignedIn) navigate("/login", { replace: true });
+    else if (user && !user.mustChangePassword) navigate("/app", { replace: true });
+  }, [isSignedIn, user, navigate]);
+
+  const submit = async () => {
+    const errs: Record<string, string> = {};
+    if (!currentPw) errs.currentPw = "Please write the password you were given.";
+    if (newPw.length < 10) errs.newPw = "Your new password needs at least 10 characters.";
+    else if (newPw.length > 256) errs.newPw = "Your new password can be at most 256 characters.";
+    else if (newPw === currentPw) errs.newPw = "Your new password must be different from the one you were given.";
+    else if (user?.email && newPw.toLowerCase() === user.email.toLowerCase())
+      errs.newPw = "Your password cannot be your email address.";
+    if (confirmPw !== newPw) errs.confirmPw = "The two passwords do not match.";
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+    setServerError(null);
+    setBusy(true);
+    try {
+      await changePassword(currentPw, newPw);
+      await logout();
+      navigate("/login?changed=1", { replace: true });
+    } catch (e) {
+      setServerError(
+        e instanceof ApiProblem && e.code.startsWith("network.")
+          ? e.detail
+          : "That did not work. Check the password you were given and try again.",
+      );
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <h1 className="mb-1 text-2xl font-semibold">Choose your own password</h1>
+      <p className="mb-6 text-muted">
+        You were given a one-time password. For your safety, choose your own password now —
+        nothing else opens until you do. After changing it you will sign in again with the new one.
+      </p>
+      <FormError message={serverError} />
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <Field label="Password you were given" htmlFor="cp-current" error={errors.currentPw}>
+          <PasswordInput label="Password you were given" id="cp-current" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+        </Field>
+        <Field label="Your new password" htmlFor="cp-new" helper={PASSWORD_HELPER} error={errors.newPw}>
+          <PasswordInput label="Your new password" id="cp-new" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+        </Field>
+        <Field label="Write the new password again" htmlFor="cp-confirm" error={errors.confirmPw}>
+          <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={busy}>
+          {busy ? "Please wait…" : "Change my password"}
+        </Button>
+      </form>
+      <Button
+        type="button"
+        variant="ghost"
+        className="mt-3 w-full"
+        disabled={busy}
+        onClick={() => void logout().then(() => navigate("/login", { replace: true }))}
+      >
+        Sign out instead
+      </Button>
     </div>
   );
 }

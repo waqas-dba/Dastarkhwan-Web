@@ -30,7 +30,6 @@ import { BeforeYouOpen } from "./BeforeYouOpen";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
-import type { StoreDto } from "./api";
 
 const MapPicker = lazy(() => import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })));
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
@@ -162,7 +161,6 @@ export default function BranchDetailPage() {
       {activeSection === "basics" ? (
         <BasicsTab
           b={b}
-          store={store.data}
           deliveryEnabled={delivery.data?.enabled === true}
           complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess))}
           canManage={canEdit}
@@ -172,7 +170,7 @@ export default function BranchDetailPage() {
       {activeSection === "address" ? <AddressTab b={b} canManage={canEdit} run={run} /> : null}
       {activeSection === "hours" ? <HoursTab branchId={id} canManage={canEdit} run={run} /> : null}
       {activeSection === "ways-to-order" ? (
-        <ChannelsTab b={b} store={store.data} deliveryEnabled={delivery.data?.enabled === true} canManage={canEdit} run={run} />
+        <ChannelsTab b={b} deliveryEnabled={delivery.data?.enabled === true} canManage={canEdit} run={run} />
       ) : null}
     </div>
   );
@@ -192,7 +190,7 @@ function DeliveryAreaLink({ branchId, canManage }: { branchId: string; canManage
   );
 }
 
-function BasicsTab({ b, store, deliveryEnabled, complete, canManage, run }: { b: BranchDto; store?: StoreDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run }) {
+function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: BranchDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run }) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -224,10 +222,10 @@ function BasicsTab({ b, store, deliveryEnabled, complete, canManage, run }: { b:
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" optional helper="Leave empty to use the shop's number.">
+        <Field label="Phone (this branch)" htmlFor="bphone" optional helper="This branch's own number — customers see this one. The shop number does not cover a branch, and a branch needs its own number before it can open.">
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
-        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="Leave empty to use the shop's WhatsApp number. Customers send their placed order to this number.">
+        <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="This branch's own WhatsApp number. Customers send their placed order to this number — the shop's WhatsApp number is not used for a branch.">
           <Input id="bwa" type="tel" inputMode="tel" value={form.whatsAppNumber} onChange={set("whatsAppNumber")} disabled={!canManage} />
         </Field>
         <Field label="Email (this branch)" htmlFor="bemail" optional>
@@ -242,15 +240,19 @@ function BasicsTab({ b, store, deliveryEnabled, complete, canManage, run }: { b:
           </Select>
         </Field>
       </div>
-      <p className="mb-3 text-sm text-muted">Customers currently reach this branch at: {b.resolvedPhone ?? "—"}{b.resolvedWhatsAppNumber ? ` · WhatsApp: ${b.resolvedWhatsAppNumber}` : ""}</p>
+      <p className="mb-3 text-sm text-muted">
+        {b.phone || b.whatsAppNumber
+          ? <>Customers reach this branch at: {b.phone ?? "—"}{b.whatsAppNumber ? ` · WhatsApp: ${b.whatsAppNumber}` : ""}</>
+          : "This branch has no phone or WhatsApp number of its own yet — add one above. The shop's number does not cover a branch, and the branch cannot open without its own number."}
+      </p>
       {/* Any ordering channel needs the number — dine-in table orders get
-          the WhatsApp handoff too (M3). A whitespace-only branch field is
-          "not set", so it falls back to the shop number like an empty one. */}
+          the WhatsApp handoff too. Branch-own only: the shop's number
+          is never used for a branch. */}
       {(deliveryEnabled || b.takeawayEnabled || b.dineInEnabled) &&
-      !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || store?.whatsAppNumber) ? (
+      !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || null) ? (
         <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Customers will not get a WhatsApp message for their orders. Add a WhatsApp
-          number here or for the shop — orders still reach your portal without it.
+          Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
+          WhatsApp number above — orders still reach your portal without it.
         </p>
       ) : null}
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
@@ -796,7 +798,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   );
 }
 
-function ChannelsTab({ b, store, deliveryEnabled, canManage, run }: { b: BranchDto; store?: StoreDto; deliveryEnabled: boolean; canManage: boolean; run: Run }) {
+function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; run: Run }) {
   const [ch, setCh] = useState({
     dineIn: b.dineInEnabled,
     takeaway: b.takeawayEnabled,
@@ -866,19 +868,14 @@ function ChannelsTab({ b, store, deliveryEnabled, canManage, run }: { b: BranchD
         </p>
       ) : null}
       {unsavedChDialog}
-      {/* Dine-in counts too (table orders get the handoff), and a
-          whitespace-only stored value is "not set" — fall through to
-          the next number instead of treating it as an override (M3). */}
+      {/* Dine-in counts too (table orders get the handoff).
+          Branch-own only: the shop's number never covers a branch. */}
       {(deliveryEnabled || ch.takeaway || ch.dineIn) &&
-      !hasUsableWhatsAppNumber(
-        [b.resolvedWhatsAppNumber, b.whatsAppNumber, store?.whatsAppNumber].find(
-          (n) => n?.trim(),
-        ),
-      ) ? (
+      !hasUsableWhatsAppNumber(b.whatsAppNumber?.trim() ? b.whatsAppNumber : null) ? (
         <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Customers will not get a WhatsApp message for their orders. Add a WhatsApp
-          number for this branch (under Basics) or for the shop — orders still reach
-          your portal without it. This does not stop you saving.
+          Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
+          WhatsApp number (under Basics) — orders still reach your portal without it. This does
+          not stop you saving.
         </p>
       ) : null}
       {canManage ? (
@@ -930,8 +927,8 @@ export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boo
       {unsavedPayDialog}
       <Switch checked={methods.cashAtCounter} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashAtCounter: v }))} label="Cash at the counter" />
       <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives" />
-      <Switch checked={methods.manualTransfer} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, manualTransfer: v }))} label="Bank transfer — customers ask you for transfer details" />
-      {!methods.cashAtCounter && !methods.cashOnDelivery && !methods.manualTransfer ? (
+      <p className="mt-2 text-sm text-muted">Delivery orders are cash on delivery only. There is no card or online payment.</p>
+      {!methods.cashAtCounter && !methods.cashOnDelivery ? (
         <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           All payment ways are off — customers will have no way to pay. Turn at least one on.
         </p>
@@ -940,14 +937,14 @@ export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boo
         <Button
           variant="outline"
           className="mt-3"
-          disabled={!methods.cashAtCounter && !methods.cashOnDelivery && !methods.manualTransfer}
+          disabled={!methods.cashAtCounter && !methods.cashOnDelivery}
           onClick={() =>
             void run(
               () =>
                 storeApi.updatePaymentMethods(b.id, {
                   cashAtCounterEnabled: methods.cashAtCounter,
                   cashOnDeliveryEnabled: methods.cashOnDelivery,
-                  manualTransferEnabled: methods.manualTransfer,
+                  manualTransferEnabled: false,
                 }),
               "Payment ways saved.",
             )

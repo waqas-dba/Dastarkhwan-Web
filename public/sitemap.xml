@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Marketing pages only. Shop pages are discovered from each shop's own
+     link/QR; a store sitemap needs backend slug enumeration (not invented). -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://dastarkhwan.pk/</loc></url>
+  <url><loc>https://dastarkhwan.pk/features</loc></url>
+  <url><loc>https://dastarkhwan.pk/how-it-works</loc></url>
+  <url><loc>https://dastarkhwan.pk/pricing</loc></url>
+  <url><loc>https://dastarkhwan.pk/faq</loc></url>
+  <url><loc>https://dastarkhwan.pk/contact</loc></url>
+</urlset>

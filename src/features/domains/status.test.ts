@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { domainStatusView, normalizeHost } from "./status";
+import { domainServingView, domainStatusView, normalizeHost } from "./status";
 
 describe("domainStatusView", () => {
   it("maps server statuses to the three plain states", () => {
     expect(domainStatusView("Pending").key).toBe("waiting");
     expect(domainStatusView("pending_verification").key).toBe("waiting");
     expect(domainStatusView("Verified").key).toBe("ready");
-    expect(domainStatusView("ready").label).toBe("Proved");
+    expect(domainStatusView("ready").label).toBe("Proved — not main yet");
     expect(domainStatusView("Active").key).toBe("live");
-    // Never "Live": a proved/chosen domain does not serve the shop yet.
-    expect(domainStatusView("LIVE").label).toBe("Chosen as main");
-    expect(domainStatusView("Active").hint).toContain("not live yet");
+    // Verified alone does NOT serve — only Active + primary does.
+    expect(domainStatusView("LIVE").label).toBe("Live — main address");
+    expect(domainStatusView("Active").hint).toContain("opens your shop");
   });
 
   it("maps the numeric wire enum 0|1|2 (Pending|Verified|Active)", () => {
@@ -18,7 +18,7 @@ describe("domainStatusView", () => {
     expect(domainStatusView(1).key).toBe("ready");
     expect(domainStatusView(2).key).toBe("live");
     expect(domainStatusView("1").key).toBe("ready");
-    expect(domainStatusView("2").label).toBe("Chosen as main");
+    expect(domainStatusView("2").label).toBe("Live — main address");
   });
 
   it("unknown or missing statuses fall back to Waiting, failures to Not working", () => {
@@ -40,5 +40,23 @@ describe("normalizeHost", () => {
     expect(normalizeHost("myrestaurant")).toBeNull();
     expect(normalizeHost("my restaurant.pk")).toBeNull();
     expect(normalizeHost("www.my_restaurant.pk")).toBeNull();
+  });
+});
+
+describe("domainServingView", () => {
+  it("only Active + primary serves", () => {
+    expect(domainServingView({ status: 2, isPrimary: true })).toEqual({ serving: true, reason: null });
+    const verified = domainServingView({ status: 1, isPrimary: false });
+    expect(verified.serving).toBe(false);
+    expect(verified.reason).toContain("not your main address yet");
+    expect(domainServingView({ status: 2, isPrimary: false }).serving).toBe(false);
+  });
+  it("known missing entitlement is the plain reason", () => {
+    const v = domainServingView({ status: 2, isPrimary: true }, false);
+    expect(v.serving).toBe(false);
+    expect(v.reason).toContain("plan does not include");
+  });
+  it("pending is not serving with proof reason", () => {
+    expect(domainServingView({ status: 0 }).serving).toBe(false);
   });
 });

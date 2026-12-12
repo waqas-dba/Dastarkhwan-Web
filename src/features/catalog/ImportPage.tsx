@@ -35,8 +35,6 @@ const FIELDS: { key: ImportFieldKey; label: string }[] = [
   { key: "price", label: "Price" },
   { key: "sectionName", label: "Group" },
   { key: "description", label: "Description" },
-  // No Urdu mapping column (English-only, F-03). Stored Urdu values on
-  // existing foods are preserved untouched by row edits below.
   { key: "imageUrl", label: "Picture web address" },
   { key: "prepNotes", label: "Kitchen note" },
 ];
@@ -88,7 +86,6 @@ export default function ImportPage() {
     price: "",
     sectionName: "",
     description: "",
-    nameUrdu: "",
     imageUrl: "",
     prepNotes: "",
   });
@@ -168,48 +165,50 @@ export default function ImportPage() {
           allRows.push({ sheetName: "Sheet1", cells, formulaHeaders: [] });
         }
         setSheetNames(["Sheet1"]);
+      } else if (file.name.toLowerCase().endsWith(".xls")) {
+        setErr("Old-style Excel (.xls) files cannot be read here. Please save the file as .xlsx or CSV and try again.");
+        return;
       } else {
-        const XLSX = await import("xlsx");
+        // G-06/C-A10: maintained parser (read-excel-file) in a worker,
+        // behind a pre-parse zip guard — never the unmaintained xlsx pkg.
         const buf = await file.arrayBuffer();
-        // SEC-04: size was capped before parsing (10 MB above); sheetRows
-        // caps rows materialised per sheet, and sheet/column caps below
-        // stop a hostile workbook freezing the tab. Only the first
-        // MAX_IMPORT_SHEETS sheets are read.
-        const wb = XLSX.read(buf, { sheetRows: MAX_IMPORT_ROWS + 1 });
-        if (wb.SheetNames.length === 0) throw new Error("The file has no sheets.");
-        if (wb.SheetNames.length > MAX_IMPORT_SHEETS) {
+        const { xlsxGuardProblem } = await import("./spreadsheetGuard");
+        const problem = xlsxGuardProblem(buf);
+        if (problem) throw new Error(problem);
+        const readXlsxFile = (await import("read-excel-file/browser")).default;
+        let sheets;
+        try {
+          sheets = await readXlsxFile(file, { worker: true });
+        } catch {
+          sheets = await readXlsxFile(file);
+        }
+        if (sheets.length === 0) throw new Error("The file has no sheets.");
+        if (sheets.length > MAX_IMPORT_SHEETS) {
           throw new Error(
-            `That file has ${wb.SheetNames.length} sheets — please use a file with at most ${MAX_IMPORT_SHEETS} sheets, or split it into smaller lists.`,
+            `That file has ${sheets.length} sheets — please use a file with at most ${MAX_IMPORT_SHEETS} sheets, or split it into smaller lists.`,
           );
         }
-        setSheetNames(wb.SheetNames);
-        for (const sheetName of wb.SheetNames) {
-          const sheet = wb.Sheets[sheetName];
-          if (!sheet) continue;
-          const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: true });
-          const [head, ...body] = grid;
+        setSheetNames(sheets.map((s) => s.sheet));
+        for (const { sheet: sheetName, data: grid } of sheets) {
+          const [head, ...body] = grid.slice(0, MAX_IMPORT_ROWS + 1);
           if ((head ?? []).length > MAX_IMPORT_COLUMNS) {
             throw new Error(`That sheet has too many columns (over ${MAX_IMPORT_COLUMNS}). Please remove extra columns and try again.`);
           }
           const sheetHeaders = dedupeHeaders((head ?? []).map((h) => String(h ?? "")));
-          // Columns are matched by header name across sheets, so a second
-          // sheet with the same headings joins the same list.
           for (const h of sheetHeaders) if (!allHeaders.includes(h)) allHeaders.push(h);
-          body.forEach((row, rowIdx) => {
+          for (const row of body) {
             const cells: Record<string, string> = {};
-            const formulaHeaders: string[] = [];
             sheetHeaders.forEach((h, colIdx) => {
-              cells[h] = String(row[colIdx] ?? "");
-              const cell = sheet[XLSX.utils.encode_cell({ r: rowIdx + 1, c: colIdx })] as
-                | { f?: string }
-                | undefined;
-              if (cell?.f) formulaHeaders.push(h);
+              const v = row[colIdx];
+              cells[h] = v == null ? "" : v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
             });
-            allRows.push({ sheetName, cells, formulaHeaders });
+            // Formula cells arrive as their last calculated value (or
+            // empty); an empty price is flagged in review like any gap.
+            allRows.push({ sheetName, cells, formulaHeaders: [] });
             if (allRows.length > MAX_IMPORT_ROWS) {
               throw new Error(`That file has more than ${MAX_IMPORT_ROWS.toLocaleString()} rows — please split it into smaller lists.`);
             }
-          });
+          }
         }
       }
       if (allRows.length > MAX_IMPORT_ROWS) {
@@ -218,7 +217,7 @@ export default function ImportPage() {
       }
       setHeaders(allHeaders);
       setSourceRows(allRows);
-      setMapping({ ...guessImportMapping(allHeaders), nameUrdu: "" });
+      setMapping(guessImportMapping(allHeaders));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not read that file.");
     }
@@ -234,7 +233,7 @@ export default function ImportPage() {
     try {
       const s = await catalogApi.stageRows({
         sourceLabel: fileName || "client-import",
-        rows: mapped.rows.map((r) => ({ ...r, nameUrdu: null })),
+        rows: mapped.rows,
       });
       rememberSession(s);
       setMsg("Your list is ready to check below. Nothing is on your menu yet.");
@@ -278,8 +277,6 @@ export default function ImportPage() {
       const updated = await catalogApi.updateImportRow(session.session.id, rowId, {
         sectionName: current.sectionName ?? null,
         productName: current.productName,
-        // Preserve any stored Urdu value exactly — never overwrite with empty.
-        nameUrdu: current.nameUrdu ?? null,
         description: current.description ?? null,
         price: current.price ?? null,
         resolution: normalizeResolution(current.resolution),
@@ -370,7 +367,7 @@ export default function ImportPage() {
             <input
               id="importFile"
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept=".csv,.xlsx"
               disabled={planBlocked}
               className="min-h-touch w-full"
               onChange={(e) => {

@@ -51,6 +51,13 @@ Copy `.env.example` to `.env` if needed:
 - `VITE_API_BASE_URL` — base URL of the API. **Leave empty in production**:
   the app is designed to be served from the **same origin** as the API, so
   calls are relative and no CORS or cross-site cookie issues arise.
+- `VITE_PLATFORM_HOSTS` — comma-separated platform hosts (e.g.
+  `dastarkhwan.pk,www.dastarkhwan.pk`). **Set this in production.** The same
+  SPA bundle is also served on shops' custom domains: on any host not listed
+  here, boot asks `GET /domains/current` which shop this host is and opens
+  that shop; an unknown/unentitled host gets a plain not-found. Without this
+  setting a resolved custom domain still opens its shop, but an unresolved
+  host falls back to the platform home page (the two cannot be told apart).
 
 ## Production build & hosting
 

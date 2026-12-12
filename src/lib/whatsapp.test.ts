@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasUsableWhatsAppNumber, normalizeWhatsAppDigits, whatsAppContactLink } from "./whatsapp";
+import { hasUsableWhatsAppNumber, normalizeWhatsAppDigits, openStaffWhatsApp, whatsAppContactLink } from "./whatsapp";
 
 describe("WhatsApp number normalization", () => {
   it("local Pakistani mobile becomes international wa.me digits", () => {
@@ -46,5 +46,45 @@ describe("WhatsApp number normalization", () => {
     expect(normalizeWhatsAppDigits("+03001234567")).toBeNull();
     expect(normalizeWhatsAppDigits("0092 300 1234567")).toBeNull();
     expect(whatsAppContactLink("+1 555 123 4567")).toBeNull();
+  });
+});
+
+describe("staff WhatsApp open (D-06)", () => {
+  function fakeWindow() {
+    return { closed: false, opener: null, document: { title: "" }, location: { href: "" }, close() { this.closed = true; } };
+  }
+
+  it("pre-opens in the gesture, then navigates to the server link (legacy phone)", async () => {
+    const win = fakeWindow();
+    const order: string[] = [];
+    const outcome = await openStaffWhatsApp({
+      preOpen: () => { order.push("preopen"); return win as unknown as Window; },
+      fetchLink: async () => { order.push("fetch"); return { url: "https://wa.me/923001234567?text=hi" }; },
+      customerPhone: "03001234567",
+      customerWhatsAppUrl: null,
+    });
+    expect(outcome).toBe("opened");
+    expect(order).toEqual(["preopen", "fetch"]);
+    expect(win.location.href).toContain("wa.me/923001234567");
+  });
+
+  it("falls back to the normalized contact link when the endpoint fails", async () => {
+    const win = fakeWindow();
+    const outcome = await openStaffWhatsApp({
+      preOpen: () => win as unknown as Window,
+      fetchLink: async () => { throw new Error("down"); },
+      customerPhone: "0300 1234567",
+    });
+    expect(outcome).toBe("opened");
+    expect(win.location.href).toBe("https://wa.me/923001234567");
+  });
+
+  it("reports blocked when the popup blocker ate the window", async () => {
+    const outcome = await openStaffWhatsApp({
+      preOpen: () => null,
+      fetchLink: async () => ({ url: "https://wa.me/923001234567" }),
+      customerPhone: "03001234567",
+    });
+    expect(outcome).toBe("blocked");
   });
 });

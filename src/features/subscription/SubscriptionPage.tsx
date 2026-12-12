@@ -11,6 +11,7 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { qk } from "@/lib/api/queryKeys";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { ImageUpload } from "@/features/media/ImageUpload";
+import { ProofLink } from "@/features/media/ProofLink";
 import { subscriptionApi, SUBSCRIPTION_PAGE_SIZE, type PlanDto } from "./api";
 import { EntitlementList, PlanCard } from "./PlanCard";
 import { SubscriptionStatusPanel } from "./SubscriptionStatusPanel";
@@ -129,6 +130,7 @@ type ConfirmState =
   | { kind: "choose"; plan: PlanDto }
   | { kind: "change"; plan: PlanDto }
   | { kind: "withdraw" }
+  | { kind: "withdraw-payment"; paymentId: string; amount: string }
   | { kind: "undo-cancel" }
   | { kind: "cancel" }
   | null;
@@ -934,6 +936,20 @@ export default function SubscriptionPage() {
         },
       };
     }
+    if (confirm.kind === "withdraw-payment") {
+      const paymentId = confirm.paymentId;
+      return {
+        title: "Withdraw this payment?",
+        body: `The payment of ${confirm.amount} you told us about will be withdrawn, so we will not check it. The bill stays unpaid — you can tell us about a payment again whenever you are ready.`,
+        confirmLabel: "Yes, withdraw it",
+        destructive: false,
+        action: "withdraw-payment",
+        run: async (): Promise<string> => {
+          await subscriptionApi.withdrawPayment(paymentId);
+          return "Done — that payment is withdrawn. The bill is still unpaid.";
+        },
+      };
+    }
     if (confirm.kind === "undo-cancel") {
       return {
         title: "Keep your plan?",
@@ -1074,20 +1090,31 @@ export default function SubscriptionPage() {
                         <span className="block text-muted">Cash recorded by our team</span>
                       ) : null}
                       {p.proofUrl ? (
-                        <a
-                          className="inline-flex min-h-touch items-center font-medium text-brand underline"
-                          href={p.proofUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          See receipt (picture or PDF)
-                        </a>
+                        <ProofLink proofUrl={p.proofUrl} auth="tenant" label="See receipt (picture or PDF)" />
                       ) : null}
                     </span>
                     <Badge tone={paymentStatusLabel(p.status) === "Confirmed" ? "success" : isRejected(p.status) ? "danger" : "warning"}>
                       {paymentStatusLabel(p.status)}
                     </Badge>
                   </div>
+                  {isPendingReview(p.status) && canSubmit ? (
+                    <span className="mt-1 block">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null}
+                        onClick={() =>
+                          setConfirm({
+                            kind: "withdraw-payment",
+                            paymentId: p.id,
+                            amount: money(p.amount, p.currency),
+                          })
+                        }
+                      >
+                        Withdraw this payment
+                      </Button>
+                    </span>
+                  ) : null}
                   {isRejected(p.status) && p.rejectionReason ? (
                     <p className="mt-1 text-danger">Why it was not accepted: {p.rejectionReason}. Please check and tell us again.</p>
                   ) : null}

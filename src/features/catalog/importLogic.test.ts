@@ -9,10 +9,9 @@ const row = (cells: Record<string, string>, over: Partial<ImportSourceRow> = {})
 });
 
 describe("guessImportMapping", () => {
-  it("never guesses the Urdu column as the food name", () => {
-    const mapping = guessImportMapping(["Name in Urdu", "Product", "Price", "Section"]);
+  it("never guesses another-language column as the food name", () => {
+    const mapping = guessImportMapping(["Name in another language", "Product", "Price", "Section"]);
     expect(mapping.productName).toBe("Product");
-    expect(mapping.nameUrdu).toBe("Name in Urdu");
   });
   it("never assigns one column to two fields", () => {
     const mapping = guessImportMapping(["Name", "Price"]);
@@ -32,7 +31,7 @@ describe("parseImportPrice", () => {
 });
 
 describe("mapImportRows", () => {
-  const headers = ["Section", "Product", "Urdu Name", "Description", "Price", "Currency", "Small", "Large", "Extra cheese"];
+  const headers = ["Section", "Product", "Description", "Price", "Currency", "Small", "Large", "Extra cheese"];
   const mapping = guessImportMapping(headers);
 
   it("preserves size columns as variant candidates (our own export round-trips)", () => {
@@ -71,16 +70,15 @@ describe("mapImportRows", () => {
   });
 
   it("reads back our own export's Modifiers JSON as extras (round-trip)", () => {
-    const exportHeaders = ["Section", "Product", "Urdu Name", "Description", "Price", "Currency", "Modifiers", "Large"];
+    const exportHeaders = ["Section", "Product", "Description", "Price", "Currency", "Modifiers", "Large"];
     const spec = JSON.stringify([
       {
         Name: "Extras",
-        NameUrdu: null,
         IsRequired: false,
         MinSelections: 0,
         MaxSelections: 2,
         DisplayOrder: 0,
-        Modifiers: [{ Name: "Extra cheese", NameUrdu: null, PriceDelta: 50, DisplayOrder: 0 }],
+        Modifiers: [{ Name: "Extra cheese", PriceDelta: 50, DisplayOrder: 0 }],
       },
     ]);
     const mapped = mapImportRows(
@@ -93,12 +91,11 @@ describe("mapImportRows", () => {
     expect(mapped.rows[0]?.modifierGroups).toEqual([
       {
         name: "Extras",
-        nameUrdu: null,
         isRequired: false,
         minSelections: 0,
         maxSelections: 2,
         displayOrder: 0,
-        modifiers: [{ name: "Extra cheese", nameUrdu: null, priceDelta: 50, displayOrder: 0 }],
+        modifiers: [{ name: "Extra cheese", priceDelta: 50, displayOrder: 0 }],
       },
     ]);
     expect(mapped.rows[0]?.variantCandidates).toEqual([{ columnName: "Large", price: 600 }]);

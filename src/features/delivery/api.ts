@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, apiRequestWithHeaders } from "@/lib/api/client";
 
 /**
  * Delivery module API (separate backend module, frozen contract
@@ -60,6 +60,8 @@ export interface DeliveryBoardItem {
   total: number;
   currency: string;
   deliveryCharge: number;
+  // No COD/amountPaid fields on the board DTO — cash state comes from
+  // GET /payments/cod (features/orders/cod.ts), merged by orderId.
   assignedRiderUserId: string | null;
   assignedRiderAtUtc: string | null;
   dispatchedAtUtc: string | null;
@@ -145,12 +147,13 @@ export const deliveryApi = {
       body: { latitude, longitude },
     }),
   /** GET board (orders.view). No status = every delivery step. */
-  board: (branchId?: string, status?: number) => {
+  board: async (branchId?: string, status?: number): Promise<DeliveryBoard> => {
     const qs = new URLSearchParams();
     if (branchId) qs.set("branchId", branchId);
     if (status != null) qs.set("status", String(status));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return apiRequest<DeliveryBoardItem[]>(`${base}/board${suffix}`);
+    const { data, headers } = await apiRequestWithHeaders<unknown>(`${base}/board${suffix}`);
+    return normalizeDeliveryBoard(data, headers);
   },
   /** GET one delivery order with its step history (orders.view). */
   getOrder: (orderId: string) => apiRequest<DeliveryOrderDetail>(`${base}/orders/${orderId}`),
@@ -167,3 +170,36 @@ export const deliveryApi = {
       body: { targetStatus, reason: reason ?? null },
     }),
 };
+
+/** Board read (D-04): the backend caps the active set and signals
+ *  truncation. Tolerant of both shapes so FE/BE can land in either order:
+ *  a bare array (pre-cap contract: everything shown, nothing truncated)
+ *  or an envelope { items, total, truncated } (totalCount/isTruncated
+ *  spellings also accepted). */
+export interface DeliveryBoard {
+  items: DeliveryBoardItem[];
+  total: number;
+  truncated: boolean;
+}
+
+export function normalizeDeliveryBoard(raw: unknown, headers?: Headers): DeliveryBoard {
+  // Backend (D-04) keeps the bare-array body and signals truncation via
+  // X-Delivery-Board-Total-Active / X-Delivery-Board-Truncated headers.
+  const headerTotal = Number(headers?.get("X-Delivery-Board-Total-Active"));
+  const headerTruncated = headers?.get("X-Delivery-Board-Truncated") === "true";
+  if (Array.isArray(raw)) {
+    const total = Number.isFinite(headerTotal) && headerTotal >= raw.length ? headerTotal : raw.length;
+    return {
+      items: raw as DeliveryBoardItem[],
+      total,
+      truncated: headerTruncated || total > raw.length,
+    };
+  }
+  const env = (raw ?? {}) as Record<string, unknown>;
+  const items = (Array.isArray(env.items) ? env.items : []) as DeliveryBoardItem[];
+  const totalRaw = env.total ?? env.totalActive ?? env.totalCount;
+  const total = typeof totalRaw === "number" && totalRaw >= items.length ? totalRaw : items.length;
+  const truncated =
+    env.truncated === true || env.isTruncated === true || headerTruncated || total > items.length;
+  return { items, total, truncated };
+}

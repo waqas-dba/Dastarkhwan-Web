@@ -33,8 +33,9 @@ vi.mock("@/lib/api/client", () => ({
             code: "main",
             isMain: true,
             address: { locality: "Cantt", city: "Mirpur" },
-            phone: null,
-            whatsAppNumber: null,
+            // Branch-own contacts (no shop-number fallback).
+            phone: "+923001234567",
+            whatsAppNumber: "+923001234567",
             availability: {
               isOpen: fixture.isOpen,
               todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],

@@ -196,7 +196,7 @@ export default function OnlineShopPage() {
               <Globe className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Your own web address</span>
-                <span className="block text-sm text-muted">Connect a domain you own. It is not live for customers yet.</span>
+                <span className="block text-sm text-muted">Connect a domain you own — once proved, customers can open your shop at it.</span>
               </span>
             </Link>
           </li>

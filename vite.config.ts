@@ -4,9 +4,22 @@ import react from "@vitejs/plugin-react";
 import { visualizer } from "rollup-plugin-visualizer";
 import path from "node:path";
 
-export default defineConfig(({ mode }) => ({
+const CSP =
+  "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://js.hcaptcha.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; frame-src https://challenges.cloudflare.com https://*.hcaptcha.com https://www.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
+
+export default defineConfig(({ mode, command }) => ({
   plugins: [
     react(),
+    // A-18: production document CSP (meta). Dev is exempt — Vite's HMR
+    // preamble is inline. Hosting headers remain the stronger layer.
+    ...(command === "build"
+      ? [{
+          name: "dk-csp-meta",
+          transformIndexHtml: () => [
+            { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP }, injectTo: "head-prepend" as const },
+          ],
+        }]
+      : []),
     ...(mode === "analyze"
       ? [visualizer({ filename: "dist/stats.html", gzipSize: true })]
       : []),
@@ -53,6 +66,7 @@ export default defineConfig(({ mode }) => ({
           "/catalog",
           "/orders",
           "/delivery",
+          "/payments",
           "/media",
           "/qr",
           "/health",

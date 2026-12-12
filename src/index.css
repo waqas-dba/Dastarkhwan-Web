@@ -123,14 +123,6 @@ body {
   }
 }
 
-/* Tenant-entered Urdu product names: Nastaliq needs generous line height
- * and no letter-spacing. (The product UI itself is English only.) */
-.urdu-prose {
-  font-family: "Noto Nastaliq Urdu", serif;
-  line-height: 2;
-  letter-spacing: 0;
-}
-
 /* Storefront theming (Phase 8): the public storefront sets --sf-* custom
  *  properties from the published theme config (defaults = the brand tokens,
  *  so an unthemed shop renders exactly as before). These scoped overrides

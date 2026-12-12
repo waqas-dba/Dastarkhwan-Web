@@ -55,3 +55,68 @@ export function whatsAppContactLink(number: string | null | undefined): string |
 export function hasUsableWhatsAppNumber(number: string | null | undefined): boolean {
   return normalizeWhatsAppDigits(number) !== null;
 }
+
+/** Popup-safe window mechanics shared by staff WhatsApp actions (D-06):
+ *  pre-open synchronously inside the tap gesture, then navigate the
+ *  pre-opened window once the server-composed link arrives. */
+export function preOpenWhatsAppWindow(): Window | null {
+  try {
+    const win = window.open("", "_blank");
+    if (win) {
+      try {
+        win.opener = null;
+        win.document.title = "WhatsApp";
+      } catch {
+        /* placeholder title is cosmetic only */
+      }
+    }
+    return win;
+  } catch {
+    return null;
+  }
+}
+
+export function closeWhatsAppWindow(win: Window | null | undefined): void {
+  try {
+    if (win && !win.closed) win.close();
+  } catch {
+    /* already gone */
+  }
+}
+
+export function navigateWhatsAppWindow(win: Window | null | undefined, url: string): boolean {
+  if (!win || win.closed) return false;
+  try {
+    win.location.href = url;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export type StaffWhatsAppOutcome = "opened" | "blocked" | "failed";
+
+/** Staff "message customer" flow: pre-open in the gesture, fetch the
+ *  server-composed link (the endpoint normalizes legacy 0300… phones),
+ *  navigate; on fetch failure fall back to the plain contact link from
+ *  the normalized phone. "blocked" = popup blocker ate the window; the
+ *  caller shows a retry message — nothing was sent either way. */
+export async function openStaffWhatsApp(args: {
+  fetchLink: () => Promise<{ url: string }>;
+  customerPhone: string | null | undefined;
+  customerWhatsAppUrl?: string | null;
+  preOpen?: () => Window | null;
+}): Promise<StaffWhatsAppOutcome> {
+  const win = (args.preOpen ?? preOpenWhatsAppWindow)();
+  let url: string | null = null;
+  try {
+    url = (await args.fetchLink()).url;
+  } catch {
+    url = whatsAppContactLink(args.customerPhone) ?? args.customerWhatsAppUrl ?? null;
+  }
+  if (!url) {
+    closeWhatsAppWindow(win);
+    return "failed";
+  }
+  return navigateWhatsAppWindow(win, url) ? "opened" : "blocked";
+}

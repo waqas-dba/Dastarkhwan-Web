@@ -174,6 +174,22 @@ export const subscriptionApi = {
     return items;
   },
   current: () => apiRequest<CurrentSubscription>(`${base}/current`),
+  /** G-08 non-billing operations check for staff without
+   *  subscription.view (manager): tolerant of boolean or object shapes
+   *  ({entitled|operationsEntitled|isEntitled, reason?}). A 404 (endpoint
+   *  not landed) resolves null = unknown, never a false lockout. */
+  operationsEntitled: async (): Promise<{ entitled: boolean; reason: string | null } | null> => {
+    try {
+      const raw = await apiRequest<unknown>(`${base}/operations-entitled`);
+      if (typeof raw === "boolean") return { entitled: raw, reason: null };
+      const o = (raw ?? {}) as Record<string, unknown>;
+      const entitled = o.entitled ?? o.operationsEntitled ?? o.isEntitled;
+      if (typeof entitled !== "boolean") return null;
+      return { entitled, reason: typeof o.reason === "string" ? o.reason : null };
+    } catch {
+      return null;
+    }
+  },
   invoices: (): Promise<InvoiceDto[]> => allPages<InvoiceDto>("invoices"),
   payments: (): Promise<ManualPayment[]> => allPages<ManualPayment>("payments"),
   instructions: () => apiRequest<PaymentInstruction[]>(`${base}/payment-instructions`),
@@ -199,6 +215,12 @@ export const subscriptionApi = {
      *  payment-proof) when the tenant attached one. */
     proofUrl?: string | null;
   }) => apiRequest(`${base}/payments`, { method: "POST", body }),
+  /** POST /subscription/payments/{id}/withdraw
+   *  (subscription.payments.submit) — withdraws your own payment that
+   *  is still waiting for checking. Idempotent; already reviewed
+   *  answers 409 subscription.payment_reviewed. */
+  withdrawPayment: (paymentId: string) =>
+    apiRequest<ManualPayment>(`${base}/payments/${paymentId}/withdraw`, { method: "POST" }),
   /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
   choosePlan: (planVersionId: string, billingCycle: number, startTrial = true) =>
     apiRequest<CurrentSubscription>(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),

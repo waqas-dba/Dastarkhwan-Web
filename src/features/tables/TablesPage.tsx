@@ -1,3 +1,4 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,13 +86,13 @@ export function TablesPage() {
     queryKey: ["orders", "table-sessions", activeBranch],
     queryFn: () => tablesApi.listLive(activeBranch),
     enabled: !!activeBranch && can("orders.view"),
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const tables = useQuery({
     queryKey: ["store", "tables", activeBranch],
     queryFn: () => tablesApi.listTables(activeBranch),
     enabled: !!activeBranch && canReadTables,
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const sections = useQuery({
     queryKey: ["store", "sections", activeBranch],
@@ -390,7 +391,7 @@ export function SessionDetailPage() {
   const detail = useQuery({
     queryKey: ["orders", "table-sessions", "detail", id],
     queryFn: () => tablesApi.get(id),
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const branchId = detail.data?.session.branchId ?? "";
   // Table name needs the table list (tables.view or store.view); without

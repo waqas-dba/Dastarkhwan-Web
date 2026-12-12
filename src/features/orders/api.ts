@@ -1,5 +1,8 @@
 import { apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
+import type { CodPaymentDto } from "./cod";
+
+export type { CodPaymentDto };
 
 export interface OrderSummary {
   id: string;
@@ -22,7 +25,6 @@ export interface OrderItem {
   menuItemId: string;
   variantId?: string | null;
   productName: string;
-  productNameUrdu?: string | null;
   variantName?: string | null;
   quantity: number;
   unitPrice: number;
@@ -67,6 +69,10 @@ export interface OrderDetail extends OrderSummary {
     status: string | number;
     reference?: string | null;
     createdAtUtc: string;
+    collectedByName?: string | null;
+    collectedByUserId?: string | null;
+    recordedByName?: string | null;
+    recordedByUserId?: string | null;
   }[];
   assignedRiderAtUtc?: string | null;
   tableSessionId?: string | null;
@@ -211,6 +217,38 @@ export const ordersApi = {
   whatsAppLink: (id: string) => apiRequest<{ url: string }>(`${base}/${id}/whatsapp-link`),
   recordPayment: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments`, { method: "POST", body }),
+  /** GET /payments/cod/orders/{orderId} (orders.view) — the COD row for
+   *  one delivery order; a not-yet-created row answers synthetic Pending. */
+  getCod: (orderId: string) =>
+    apiRequest<CodPaymentDto>(`/payments/cod/orders/${orderId}`),
+  /** GET /payments/cod?branchId=&status= (orders.view) — COD rows for
+   *  the delivery board, newest first, bounded by the server. */
+  listCod: (branchId?: string, status?: string): Promise<CodPaymentDto[]> => {
+    const qs = new URLSearchParams();
+    if (branchId) qs.set("branchId", branchId);
+    if (status) qs.set("status", status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<CodPaymentDto[]>(`/payments/cod${suffix}`);
+  },
+  /** POST /payments/cod/orders/{orderId}/collect — collect the exact
+   *  outstanding cash. payments.confirm is checked fresh by the server;
+   *  orders.update alone is refused. No legacy fallback: the generic
+   *  payment endpoint refuses delivery orders
+   *  (orders.cod_collection_required). */
+  collectCod: (
+    orderId: string,
+    amount: number,
+    idempotencyKey: string,
+    expectedConcurrencyStamp?: string | null,
+  ) =>
+    apiRequest<CodPaymentDto>(`/payments/cod/orders/${orderId}/collect`, {
+      method: "POST",
+      body: {
+        amount,
+        idempotencyKey,
+        ...(expectedConcurrencyStamp ? { expectedConcurrencyStamp } : {}),
+      },
+    }),
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
   kitchenQueue: (branchId: string) => apiRequest<KitchenQueue>(`${base}/kitchen/queue?branchId=${branchId}`),

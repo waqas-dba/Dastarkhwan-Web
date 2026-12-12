@@ -1,3 +1,4 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
+import { usePlanGate } from "@/features/subscription/gate";
 import { dateRangeWindow } from "./model";
 
 const TABS = [
@@ -31,6 +33,8 @@ const TABS = [
 
 export default function OrdersPage() {
   const { can } = usePermissions();
+  const gate = usePlanGate();
+  const planBlocked = gate.state !== "loading" && gate.state !== "entitled";
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
@@ -55,7 +59,7 @@ export default function OrdersPage() {
   const orders = useQuery({
     queryKey: ["orders", "list", JSON.stringify(filters)],
     queryFn: () => ordersApi.list(filters),
-    refetchInterval: 20_000,
+    refetchInterval: visibleRefetchInterval(20_000),
   });
 
   const setParam = (key: string, value: string) => {
@@ -122,15 +126,26 @@ export default function OrdersPage() {
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
             {can("orders.create") ? (
-              <Link to="/app/orders/new">
-                <Button>
+              planBlocked ? (
+                <Button disabled aria-describedby="new-order-plan-note">
                   <Plus className="h-5 w-5" aria-hidden /> New order
                 </Button>
-              </Link>
+              ) : (
+                <Link to="/app/orders/new">
+                  <Button>
+                    <Plus className="h-5 w-5" aria-hidden /> New order
+                  </Button>
+                </Link>
+              )
             ) : null}
           </div>
         }
       />
+      {planBlocked && can("orders.create") ? (
+        <p id="new-order-plan-note" className="mb-3 text-sm font-medium text-warning" role="note">
+          Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
+        </p>
+      ) : null}
       <div className="mb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Order status">
         {TABS.map((t) => {
           const active = (params.get("status") ?? "") === t.status;

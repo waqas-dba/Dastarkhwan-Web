@@ -121,7 +121,7 @@ export default function BranchesPage() {
                     <MapPin className="h-4 w-4" aria-hidden />
                     {[b.address?.city, b.address?.district].filter(Boolean).join(", ") || "No address yet"} · Code: <bdi>{b.code}</bdi>
                   </p>
-                  <p className="mt-1 text-sm text-muted">{b.resolvedPhone ?? b.phone ?? "No phone yet"}</p>
+                  <p className="mt-1 text-sm text-muted">{b.phone ?? b.whatsAppNumber ?? "No branch number yet — add one before opening"}</p>
                   <p className="mt-1 text-sm text-muted">
                     {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
                     {status === "Draft" ? " · Not finished yet" : ""}

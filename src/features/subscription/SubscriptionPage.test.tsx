@@ -80,6 +80,12 @@ vi.mock("@/lib/api/client", () => ({
     };
     if (path.startsWith("/subscription/invoices")) return paged(state.invoices);
     if (path.startsWith("/subscription/payments") && method === "GET") return paged(state.payments);
+    if (/^\/subscription\/payments\/[^/]+\/withdraw$/.test(path) && method === "POST") {
+      state.payments = page(
+        (state.payments.items as Record<string, unknown>[]).map((pay) => ({ ...pay, status: 4 })),
+      );
+      return {};
+    }
     if (path === "/subscription/payments" && method === "POST") return {};
     if (path === "/subscription/payment-instructions") {
       if (state.instructionsError) throw state.instructionsError;
@@ -220,6 +226,34 @@ describe("pay-form guard (G3)", () => {
     expect(await screen.findByLabelText("How did you pay?")).toBeInTheDocument();
     expect(screen.getByText("PK00TEST123")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy Bank transfer account number/ })).toBeInTheDocument();
+  });
+});
+
+describe("withdraw a payment waiting for checking", () => {
+  it("PendingReview payment can be withdrawn after a plain confirm", async () => {
+    state.current = activeSub({ status: "Pending" });
+    state.payments = page([
+      { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: 0, submittedAtUtc: iso(0) },
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw this payment" }));
+    expect(await screen.findByText("Withdraw this payment?")).toBeInTheDocument();
+    expect(screen.getByText(/bill stays unpaid/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, withdraw it" }));
+    expect(await screen.findByText(/that payment is withdrawn/i)).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/subscription/payments/p1/withdraw" && c.method === "POST")).toBe(true);
+    expect(await screen.findByText("Withdrawn by you")).toBeInTheDocument();
+  });
+
+  it("without payments.submit there is no withdraw button", async () => {
+    state.permissions = ["subscription.view"];
+    state.current = activeSub({ status: "Pending" });
+    state.payments = page([
+      { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: 0, submittedAtUtc: iso(0) },
+    ]);
+    renderPage();
+    expect(await screen.findByText("Waiting for checking")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Withdraw this payment" })).not.toBeInTheDocument();
   });
 });
 

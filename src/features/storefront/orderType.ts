@@ -158,7 +158,7 @@ export function unavailableLines(lines: CartLine[], menu: PublicMenu): CartLine[
   const items = new Map<string, PublicMenu["sections"][number]["items"][number]>();
   for (const section of menu.sections)
     for (const item of section.items)
-      if (item.isAvailable !== false) items.set(item.orderCode, item);
+      items.set(item.orderCode, item);
   return lines.filter((line) => {
     const item = items.get(line.orderCode);
     if (!item) return true;

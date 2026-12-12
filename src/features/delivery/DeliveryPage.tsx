@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { visibleRefetchInterval } from "@/lib/polling";
+import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Phone } from "lucide-react";
@@ -22,6 +23,9 @@ import { storeApi } from "@/features/store-admin/api";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
 import { deliveryApi, type DeliveryBoardItem } from "./api";
+import { codState, codStatusName, type CodPaymentDto } from "@/features/orders/cod";
+import { ordersApi } from "@/features/orders/api";
+import { newIdempotencyKey } from "@/lib/idempotency";
 import {
   DELIVERY_TABS,
   FAILURE_REASONS,
@@ -88,6 +92,13 @@ function DeliveryBoard() {
   const { can } = usePermissions();
   const queryClient = useQueryClient();
   const canUpdate = can("orders.update");
+  // Collecting cash needs payments.confirm (checked fresh by the
+  // server) — orders.update alone is refused, so it never enables the
+  // collect button here. Finishing the delivery also needs
+  // orders.update; the combined button needs both.
+  const canCollectCod = can("payments.confirm");
+  const [codFor, setCodFor] = useState<DeliveryBoardItem | null>(null);
+  const codKey = useRef<string>(newIdempotencyKey());
   const canReadBranches = can("store.view");
   const [status, setStatus] = useState<number>(2);
   const [branchId, setBranchId] = useState("");
@@ -105,8 +116,21 @@ function DeliveryBoard() {
   const board = useQuery({
     queryKey: qk.deliveryBoard(branchId || "all"),
     queryFn: () => deliveryApi.board(branchId || undefined),
-    refetchInterval: 20_000,
+    refetchInterval: visibleRefetchInterval(20_000),
   });
+  // Cash state lives in Payments, not on the board DTO: read the COD
+  // rows (orders.view, same permission as the board) and merge by
+  // orderId. If this read fails the cards fall back to order totals for
+  // display, and collecting re-reads the one row before sending money.
+  const codRows = useQuery({
+    queryKey: ["payments", "cod", branchId || "all"],
+    queryFn: () => ordersApi.listCod(branchId || undefined),
+    refetchInterval: visibleRefetchInterval(20_000),
+    retry: false,
+  });
+  const codByOrder = new Map<string, CodPaymentDto>(
+    (codRows.data ?? []).map((r) => [r.orderId, r]),
+  );
   // Rider names when the team list may be read; without it the card
   // still says a rider is assigned, never a raw account number.
   const tenant = useCurrentTenant();
@@ -134,6 +158,7 @@ function DeliveryBoard() {
       await fn();
       setMsg(ok);
       await queryClient.invalidateQueries({ queryKey: ["delivery", "board"] });
+      await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     } catch (e) {
       setErr(problemMessage(e));
@@ -146,7 +171,7 @@ function DeliveryBoard() {
   if (board.isError && !board.data)
     return <ErrorState message={problemMessage(board.error)} onRetry={() => void board.refetch()} />;
 
-  const items = board.data ?? [];
+  const items = board.data?.items ?? [];
   const shown = items.filter((i) => Number(i.deliveryStatus) === status);
   const activeTab = DELIVERY_TABS.find((t) => t.status === status) ?? DELIVERY_TABS[0];
 
@@ -169,6 +194,13 @@ function DeliveryBoard() {
             onRetry={() => void board.refetch()}
           />
         </div>
+      ) : null}
+
+      {board.data?.truncated ? (
+        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
+          Showing the oldest {items.length} of {board.data.total} delivery orders. Finish some orders and the
+          rest will appear here.
+        </p>
       ) : null}
 
       {canReadBranches && (branches.data?.items.length ?? 0) > 1 ? (
@@ -212,6 +244,9 @@ function DeliveryBoard() {
               branchName={branchName(item.branchId)}
               riderName={riderName(item.assignedRiderUserId)}
               canUpdate={canUpdate}
+              canCollectCod={canCollectCod}
+              codRow={codByOrder.get(item.orderId) ?? null}
+              onDeliverWithCod={() => setCodFor(item)}
               busyKey={busyKey}
               onAssign={(riderUserId) =>
                 void run(`assign-${item.orderId}`, () => deliveryApi.assignRider(item.orderId, riderUserId), "Rider updated.")
@@ -224,6 +259,60 @@ function DeliveryBoard() {
           ))}
         </ul>
       )}
+
+      <Dialog
+        open={codFor !== null}
+        onClose={() => setCodFor(null)}
+        title={codFor ? `Collect cash — order ${codFor.orderNumber}` : "Collect cash"}
+      >
+        {codFor ? (
+          <>
+            <p className="mb-3 text-base text-ink">
+              Collect <bdi className="font-bold">{pkr(codState(codFor, codByOrder.get(codFor.orderId) ?? null).due)}</bdi> cash from the customer
+              {codFor.deliveryCharge > 0 ? ` (includes delivery fee ${pkr(codFor.deliveryCharge)})` : ""}, then mark
+              the order delivered. Cash on delivery only — there is no card or online payment.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" onClick={() => setCodFor(null)}>
+                Not yet
+              </Button>
+              <Button
+                className="flex-1"
+                disabled={busyKey !== null}
+                onClick={() => {
+                  const item = codFor;
+                  setCodFor(null);
+                  void run(
+                    `step-${item.orderId}`,
+                    async () => {
+                      // Collect first, with the exact amount + stamp
+                      // from a fresh COD read — the server refuses
+                      // delivery completion before collection
+                      // (orders.cod_not_collected) and refuses any
+                      // amount that is not the exact outstanding cash.
+                      const row = await ordersApi.getCod(item.orderId);
+                      if (codStatusName(row.status) !== "Collected") {
+                        const due = codState(item, row).due;
+                        await ordersApi.collectCod(
+                          item.orderId,
+                          due,
+                          codKey.current,
+                          row.isSynthetic ? null : row.concurrencyStamp,
+                        );
+                        codKey.current = newIdempotencyKey();
+                      }
+                      await deliveryApi.transition(item.orderId, 4);
+                    },
+                    "Cash collected and order delivered.",
+                  );
+                }}
+              >
+                Cash collected — delivered
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Dialog>
 
       <FailureDialog
         item={failFor}
@@ -249,15 +338,21 @@ function DeliveryCard({
   branchName,
   riderName,
   canUpdate,
+  canCollectCod,
+  codRow,
   busyKey,
   onAssign,
   onTransition,
+  onDeliverWithCod,
   onFail,
 }: {
   item: DeliveryBoardItem;
   branchName: string | null;
   riderName: string;
   canUpdate: boolean;
+  canCollectCod: boolean;
+  codRow: CodPaymentDto | null;
+  onDeliverWithCod: () => void;
   busyKey: string | null;
   onAssign: (riderUserId: string | null) => void;
   onTransition: (targetStatus: number, ok: string) => void;
@@ -305,6 +400,23 @@ function DeliveryCard({
           <span className="text-muted"> (includes delivery fee {pkr(item.deliveryCharge)})</span>
         ) : null}
       </p>
+      {(() => {
+        const cod = codState(item, codRow);
+        return cod.due > 0 ? (
+          <p className="mt-1 text-base font-semibold text-ink">
+            Cash to collect: <bdi>{pkr(cod.due)}</bdi>
+            {item.deliveryCharge > 0 ? <span className="font-normal text-muted"> (includes delivery fee {pkr(item.deliveryCharge)})</span> : null}
+          </p>
+        ) : cod.status === "cancelled" ? (
+          <p className="mt-1 text-base font-semibold text-ink">Cash on delivery cancelled — nothing to collect.</p>
+        ) : cod.collected > 0 ? (
+          <p className="mt-1 text-base font-semibold text-ink">
+            Cash collected: <bdi>{pkr(cod.collected)}</bdi>
+            {cod.collectedByName ? <span className="font-normal text-muted"> by {cod.collectedByName}</span> : null}
+            {cod.collectedAtUtc ? <span className="font-normal text-muted"> · {formatDateTime(cod.collectedAtUtc)}</span> : null}
+          </p>
+        ) : null;
+      })()}
       <p className="mt-1 text-sm text-muted">
         Rider: <span className="font-medium text-ink">{riderName}</span>
         {item.dispatchedAtUtc ? ` · Sent out ${formatDateTime(item.dispatchedAtUtc)}` : ""}
@@ -330,6 +442,12 @@ function DeliveryCard({
         </Link>
       </div>
 
+      {!canUpdate && canCollectCod && codState(item, codRow).due > 0 && status !== 4 ? (
+        <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          You can take the cash for this order from its order page, but finishing the delivery
+          needs a team member who can update orders.
+        </p>
+      ) : null}
       {canUpdate && status !== 4 ? (
         <div className="mt-3 border-t border-line pt-3">
           <Field label="Who will deliver?" htmlFor={`rider-${item.orderId}`}>
@@ -350,6 +468,12 @@ function DeliveryCard({
             {busyKey === `assign-${item.orderId}` ? "Please wait…" : "Save rider"}
           </Button>
 
+          {actions.delivered && codState(item, codRow).due > 0 && !canCollectCod ? (
+            <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              Cash still needs collecting for this order, and you do not have permission to take
+              payments. Ask a team member who can take payments to collect the cash and finish it.
+            </p>
+          ) : null}
           {!ready ? (
             <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
               Waiting for kitchen — this order can be sent out once the kitchen marks it ready.
@@ -369,9 +493,20 @@ function DeliveryCard({
                 </Button>
               ) : null}
               {actions.delivered ? (
-                <Button size="lg" className="flex-1" disabled={busy} onClick={() => onTransition(4, "Delivered.")}>
-                  Delivered
-                </Button>
+                codState(item, codRow).due > 0 ? (
+                  <Button
+                    size="lg"
+                    className="flex-1"
+                    disabled={busy || !canCollectCod}
+                    onClick={onDeliverWithCod}
+                  >
+                    Collect {pkr(codState(item, codRow).due)} &amp; delivered
+                  </Button>
+                ) : (
+                  <Button size="lg" className="flex-1" disabled={busy} onClick={() => onTransition(4, "Delivered.")}>
+                    Delivered
+                  </Button>
+                )
               ) : null}
               {actions.failed ? (
                 <Button size="lg" variant="outline" className="flex-1" disabled={busy} onClick={onFail}>

@@ -1,3 +1,4 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -181,7 +182,7 @@ export default function TablePage() {
     retry: 0,
     // B9: validate carries live session state — poll it (the /qr/table
     // partition now allows 120/min/IP) instead of probing the bill.
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const ctx = tableQuery.data;
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
@@ -205,7 +206,7 @@ export default function TablePage() {
     queryFn: () => getTableBill(token),
     enabled: !!ctx && !hasValidateSession,
     retry: 0,
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const sessionOpen = hasValidateSession
     ? ctx?.hasOpenSession === true || ctx?.sessionStatus === "Open"

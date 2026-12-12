@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ExternalLink, XCircle } from "lucide-react";
+import { CheckCircle2, XCircle } from "lucide-react";
 import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
 import { Feedback, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
+import { ProofLink } from "@/features/media/ProofLink";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
  *  paid-at and remarks the backend sends for exactly this screen (P-8);
@@ -45,12 +46,10 @@ export default function PaymentsPage() {
     if (dialog.mode === "verify") verifyMut.mutate({ id: dialog.payment.id, reason: reason.trim() });
     else rejectMut.mutate({ id: dialog.payment.id, reason: reason.trim() });
   }
+  // Proof media requires platform-reviewer auth — fetch as blob, never
+  // a bare link (that carries no token and only ever 404s).
   const proofLink = (p: PaymentDto) =>
-    p.proofUrl ? (
-      <a href={p.proofUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand underline">
-        Open proof <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-      </a>
-    ) : <span className="text-muted">No proof</span>;
+    p.proofUrl ? <ProofLink proofUrl={p.proofUrl} auth="platform" /> : <span className="text-muted">No proof</span>;
 
   return (
     <div className="space-y-4">

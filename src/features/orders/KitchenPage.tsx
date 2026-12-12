@@ -1,3 +1,4 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
@@ -40,13 +41,13 @@ export default function KitchenPage() {
     queryKey: ["orders", "list", "kitchen-branch-discovery", "1"],
     queryFn: () => ordersApi.list({ status: "1", page: 1 }),
     enabled: !canReadStore && can("orders.view"),
-    refetchInterval: () => (document.hidden ? false : 30_000),
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const livePreparing = useQuery({
     queryKey: ["orders", "list", "kitchen-branch-discovery", "2"],
     queryFn: () => ordersApi.list({ status: "2", page: 1 }),
     enabled: !canReadStore && can("orders.view"),
-    refetchInterval: () => (document.hidden ? false : 30_000),
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const [branchId, setBranchId] = useState("");
   const remembered = useMemo(() => {
@@ -75,7 +76,7 @@ export default function KitchenPage() {
     queryKey: ["orders", "kitchen", activeBranch],
     queryFn: () => ordersApi.kitchenQueue(activeBranch),
     enabled: !!activeBranch,
-    refetchInterval: () => (document.hidden ? false : 30_000),
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const [err, setErr] = useState<string | null>(null);
 

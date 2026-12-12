@@ -102,7 +102,9 @@ export function ItemCard({
   onQuickAdd?: (item: PublicMenuItem) => void;
   onPlainQty?: (item: PublicMenuItem, qty: number) => void;
 }) {
-  const soldOut = item.isAvailable === false;
+  // Backend omits sold-out items from the public menu; no sold-out field
+  // exists in the contract, so nothing here invents one (G-11).
+  const soldOut = false;
   const needsChoices = itemNeedsChoices(item);
   const addDisabled = soldOut || !!disabledReason;
   /* Lane J card (reference pattern: Tasty Bites grid card + food-app list
@@ -138,7 +140,7 @@ export function ItemCard({
             }}
           >
             <span className="flex flex-col items-center gap-1">
-              <UtensilsCrossed className="h-9 w-9 text-white/85" aria-hidden />
+              <UtensilsCrossed className="h-11 w-11 text-white/85" aria-hidden />
               <span className="text-2xl font-extrabold text-white/95">
                 {item.name.trim().charAt(0).toUpperCase() || "?"}
               </span>
@@ -923,7 +925,7 @@ export function Stepper({ current }: { current: number }) {
             <span
               aria-current={state === "now" ? "step" : undefined}
               className={cn(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-extrabold",
+                "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold",
                 state === "done" && "bg-brand text-white",
                 state === "now" && "bg-accent text-accent-foreground ring-2 ring-brand",
                 state === "todo" && "border-2 border-strong bg-surface text-muted",

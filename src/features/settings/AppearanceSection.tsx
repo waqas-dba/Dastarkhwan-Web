@@ -88,7 +88,7 @@ export function AppearanceSection() {
               aria-label="Pick your own app colour"
               value={color}
               onChange={(e) => setColor(e.target.value)}
-              className="h-8 w-10 cursor-pointer rounded border border-line bg-surface p-0"
+              className="min-h-touch w-10 cursor-pointer rounded border border-line bg-surface p-0"
             />
             My own colour
           </label>

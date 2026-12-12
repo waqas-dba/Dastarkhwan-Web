@@ -5,9 +5,10 @@ import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
 import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
-import { changePassword, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
+import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
 import { PasswordInput } from "@/features/auth/pages";
 import {
   PASSWORD_HELPER,
@@ -40,6 +41,18 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePw, setDeletePw] = useState("");
+  const [deletePwError, setDeletePwError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  // A pending deletion request can exist on a signed-in account when an
+  // admin switched it back on; offer cancelling it here.
+  const deletionRequest = useQuery({
+    queryKey: ["identity", "account-deletion-request"],
+    queryFn: fetchAccountDeletionRequest,
+    retry: false,
+  });
+  const deletionPending = deletionRequest.data?.status === 0;
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [nameBusy, setNameBusy] = useState(false);
 
@@ -246,28 +259,80 @@ export default function SettingsPage() {
           This closes your account straight away: you will be signed out now and will not be able to sign back in.
           It cannot be undone.
         </p>
-        <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
+        {deletionPending ? (
+          <div className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+            <p className="mb-2">
+              A request to delete this account is waiting. If you did not ask for this, or you
+              changed your mind, cancel it now — cancelling stops the deletion.
+            </p>
+            <Button variant="outline" onClick={() => setCancelOpen(true)}>
+              Cancel the deletion request
+            </Button>
+          </div>
+        ) : null}
+        <Button variant="destructive" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </Button>
       </section>
 
+      <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete your account now?">
+        <p className="mb-3 text-base text-ink">
+          Your account will be closed straight away. You will be signed out now, on every
+          device, and you will not be able to sign back in. This cannot be undone.
+        </p>
+        <p className="mb-3 text-sm text-muted">
+          Write your password to prove it is really you asking.
+        </p>
+        <Field label="Your password" htmlFor="deletePw" error={deletePwError ?? undefined}>
+          <PasswordInput label="Your password" id="deletePw" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
+        </Field>
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" disabled={deleteBusy} onClick={() => setDeleteOpen(false)}>
+            Keep my account
+          </Button>
+          <Button
+            variant="destructive"
+            className="flex-1"
+            disabled={deleteBusy || !deletePw}
+            onClick={() => {
+              setDeleteBusy(true);
+              setDeletePwError(null);
+              void (async () => {
+                try {
+                  await requestAccountDeletion(deletePw);
+                  // The account is deactivated and every session revoked
+                  // in the same operation — clear locally and leave.
+                  setTenantSession(null);
+                  queryClient.clear();
+                  navigate("/login?deleted=1", { replace: true });
+                } catch (e) {
+                  setDeletePwError(
+                    "That password was not accepted. Check it and try again — your account has not been deleted.",
+                  );
+                  setErr(problemMessage(e));
+                  setDeleteBusy(false);
+                }
+              })();
+            }}
+          >
+            {deleteBusy ? "Please wait…" : "Yes, delete my account"}
+          </Button>
+        </div>
+      </Dialog>
+
       <ConfirmDialog
-        open={deleteOpen}
-        title="Delete your account now?"
-        body="Your account will be closed straight away. You will be signed out now, on every device, and you will not be able to sign back in. This cannot be undone."
-        confirmLabel="Yes, delete my account"
-        destructive
-        onClose={() => setDeleteOpen(false)}
+        open={cancelOpen}
+        title="Cancel the deletion request?"
+        body="The waiting request to delete this account will be cancelled, so the account will not be deleted. Nothing else changes."
+        confirmLabel="Yes, cancel the request"
+        onClose={() => setCancelOpen(false)}
         onConfirm={() => {
-          setDeleteOpen(false);
+          setCancelOpen(false);
           void (async () => {
             try {
-              await requestAccountDeletion();
-              // The account is deactivated and every session revoked in
-              // the same operation — clear locally and leave the app.
-              setTenantSession(null);
-              queryClient.clear();
-              navigate("/login?deleted=1", { replace: true });
+              await cancelAccountDeletion();
+              await queryClient.invalidateQueries({ queryKey: ["identity", "account-deletion-request"] });
+              setMsg("Done — the deletion request is cancelled. Your account stays as it is.");
             } catch (e) {
               setErr(problemMessage(e));
             }

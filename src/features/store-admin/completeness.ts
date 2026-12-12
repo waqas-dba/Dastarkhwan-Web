@@ -77,13 +77,11 @@ export function branchChecklist(
     },
     {
       id: "contact",
-      label: "Phone or WhatsApp number customers can reach",
-      done:
-        nonEmpty(b.phone) ||
-        nonEmpty(b.whatsAppNumber) ||
-        nonEmpty(store?.phone) ||
-        nonEmpty(store?.whatsAppNumber),
-      unknown: !store && !nonEmpty(b.phone) && !nonEmpty(b.whatsAppNumber),
+      // Branch-own only: the shop's number no longer covers a branch
+      // (no store fallback anywhere), so completeness needs the
+      // branch's own phone or WhatsApp.
+      label: "This branch's own phone or WhatsApp number",
+      done: nonEmpty(b.phone) || nonEmpty(b.whatsAppNumber),
       fixHref: `/app/store/branches/${b.id}/basics`,
       fixLabel: "Add number",
     },
@@ -123,7 +121,7 @@ export function branchChecklist(
     {
       id: "payment",
       label: "At least one way for customers to pay",
-      done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled || b.manualTransferEnabled,
+      done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled,
       fixHref: `/app/store/orders-payments?branchId=${b.id}`,
       fixLabel: "Set payment ways",
     },

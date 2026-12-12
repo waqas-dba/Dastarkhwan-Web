@@ -1,6 +1,8 @@
-/** Typed query-key factory. Every tenant-scoped key carries the tenant id so
- *  cached data can never bleed across tenants; switching tenant or signing out
- *  clears the whole cache (providers.tsx / session flows). */
+/** Typed query-key factory. Most keys do NOT carry the tenant id: cross-
+ *  tenant isolation is enforced by clearing the whole cache on every
+ *  identity change — sign-out, session expiry, user change and tenant
+ *  switch (providers.tsx subscription, G-01). Do not rely on a key alone
+ *  to separate tenants. */
 export const qk = {
   accessMe: (tenantId: string | null) => ["access", "me", tenantId] as const,
   tenantsMe: ["tenants", "me"] as const,

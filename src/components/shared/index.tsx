@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { cloneElement, isValidElement, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, WifiOff } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
@@ -73,6 +73,32 @@ export function problemMessage(err: unknown): string {
       return "This plan change has already been paid for, so it cannot be withdrawn here. Please contact Dastarkhwan.";
     if (err.code === "subscription.mandatory_feature_missing")
       return "A required feature is missing from this plan. Please add every required feature and try again.";
+    if (err.code === "orders.cod_not_collected")
+      return "The cash has not been collected yet, so this delivery cannot be finished. Collect the cash from the customer first, then mark it delivered.";
+    if (err.code === "orders.cod_collection_required")
+      return "This is a delivery order — collect the cash on delivery instead of recording a payment here.";
+    if (err.code === "orders.payment_method_not_eligible")
+      return "That way of paying cannot be used for this order. Delivery orders are cash on delivery only.";
+    if (err.code === "payments.already_collected")
+      return "The cash for this order has already been collected.";
+    if (err.code === "payments.invalid_amount")
+      return "That amount is not the exact cash still to collect. Refresh the page and collect the full amount shown.";
+    if (err.code === "store.domain_not_entitled")
+      return "Your plan does not include your own web address. Choose a plan that includes it under Plan & bills, then try again.";
+    if (err.code === "store.domain_limit")
+      return "You have reached the most web addresses one shop can have (5). Remove one first, then add this one.";
+    if (err.code === "store.domain_expired")
+      return "This address registration expired because the proof line was not found in time. Add the address again to get a new proof line.";
+    if (err.code === "store.domain_reserved")
+      return "That web address is kept for Dastarkhwan itself and cannot be used for a shop. Please use an address you own.";
+    if (err.code === "store.domain_taken")
+      return "That web address is already connected to a shop. If it is yours, remove it from the other shop first.";
+    if (err.code === "store.domain_not_verified")
+      return "We could not find the proof line yet. Check it where you bought the address, wait a few minutes, then press Check now again.";
+    if (err.code === "subscription.payment_reviewed")
+      return "This payment has already been checked, so it cannot be withdrawn now.";
+    if (err.code === "subscription.downgrade_blocked")
+      return "This plan change cannot be made because your shop is using more than the smaller plan allows. Reduce what you use first, or keep your current plan.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
     return err.detail || "Something went wrong. Please try again.";
@@ -100,13 +126,6 @@ export function ErrorState({
   );
 }
 
-export function OfflineNote() {
-  return (
-    <div className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning" role="status">
-      <WifiOff className="h-4 w-4" aria-hidden /> No internet right now. You can keep looking — actions will work when you are back online.
-    </div>
-  );
-}
 
 export function EmptyState({
   title,

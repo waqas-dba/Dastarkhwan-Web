@@ -14,7 +14,7 @@ import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   catalogApi,
   productWriteBody,
-  publishAffectedMenus,
+  publishAffectedMenusForProducts,
   type MenuDetail,
   type MenuItemWrite,
   type MenuDto,
@@ -140,8 +140,8 @@ export default function MenuBuilderPage() {
           note +=
             " This menu is not live yet, so customers do not see this — tap “Put live now” when you are ready.";
         }
-        if (opts?.publishAffected) {
-          const outcome = await publishAffectedMenus({ excludeMenuId: menuId ?? undefined });
+        if (opts?.publishAffectedProductIds?.length) {
+          const outcome = await publishAffectedMenusForProducts(opts.publishAffectedProductIds, menuId ?? undefined);
           if (outcome.published.length > 0) note += ` Also updated live: ${outcome.published.join(", ")}.`;
           for (const f of outcome.failed)
             note += ` “${f.name}” could not go live: ${publishFailureMessage(f.error, f.wasPublished)}`;
@@ -169,8 +169,8 @@ export default function MenuBuilderPage() {
         return { ok: true, published: false };
       }
       let note = opts?.noLiveClaim ? okText : `${okText} Customers see it now.`;
-      if (opts?.publishAffected) {
-        const outcome = await publishAffectedMenus({ excludeMenuId: menuId as string });
+      if (opts?.publishAffectedProductIds?.length) {
+        const outcome = await publishAffectedMenusForProducts(opts.publishAffectedProductIds, menuId as string);
         if (outcome.published.length > 0) note += ` Also updated live: ${outcome.published.join(", ")}.`;
         for (const f of outcome.failed) {
           note += ` “${f.name}” could not go live: ${publishFailureMessage(f.error, f.wasPublished)}`;
@@ -403,8 +403,9 @@ type RunFn = (
      *  customers can still order until publish succeeds (BE-02). */
     availability?: boolean;
     onError?: () => void;
-    /** Product-level edit: also republish other live menus it touched. */
-    publishAffected?: boolean;
+    /** Product-level edit: republish only other live menus containing
+     *  these products (C-A09 — never an all-menus sweep). */
+    publishAffectedProductIds?: readonly string[];
     /** The change is saved/published but must not claim customers see it
      *  (e.g. a copied or hidden food that is not selling yet). */
     noLiveClaim?: boolean;
@@ -566,7 +567,6 @@ function Builder({
       () =>
         catalogApi.createSection(menuId, {
           name: name.trim(),
-          nameUrdu: null,
           displayOrder: nextDisplayOrder(detail.sections),
         }),
       `Group “${name.trim()}” added. Now add foods to it.`,
@@ -627,7 +627,12 @@ function Builder({
 
   const startBulkJob = (job: BulkJob) => {
     void run(() => executeBulkJob(job), "Done.", {
-      publishAffected: job.kind === "prices" && job.scope === "usual",
+      publishAffectedProductIds:
+        job.kind === "prices" && job.scope === "usual"
+          ? detail.items
+              .filter((i) => job.batches.some((b) => b.menuItemIds.includes(i.id)))
+              .map((i) => i.productId)
+          : undefined,
       availability: job.kind === "availability" && !job.isAvailable,
     }).then((r) => {
       if (r.ok) {
@@ -1153,7 +1158,6 @@ function GroupHeader({
                 () =>
                   catalogApi.updateSection(menuId, section.id, {
                     name: name.trim(),
-                    nameUrdu: section.nameUrdu ?? null,
                     displayOrder: section.displayOrder,
                     concurrencyStamp: section.concurrencyStamp ?? null,
                   }),
@@ -1582,7 +1586,6 @@ function AddFoodPanel({
         if (!createdSectionId.current) {
           const created = await catalogApi.createSection(menuId, {
             name: newGroup.trim(),
-            nameUrdu: null,
             displayOrder: nextDisplayOrder(detail.sections),
           });
           createdSectionId.current = created.id;
@@ -1619,7 +1622,6 @@ function AddFoodPanel({
         sectionId,
         price: null,
         description: null,
-        descriptionUrdu: null,
         displayOrder: nextOrderFor(sectionId),
         isAvailable: true,
         dineIn: true,
@@ -1788,7 +1790,6 @@ function AddFoodPanel({
                               sectionId: newGroup === null ? groupId : null,
                               price: null,
                               description: null,
-                              descriptionUrdu: null,
                               displayOrder: nextOrderFor(newGroup === null ? groupId : null),
                               isAvailable: true,
                               dineIn: true,
@@ -1954,7 +1955,7 @@ function ItemEditPanel({
         );
       },
       `${shownName.trim()} saved.`,
-      { publishAffected: true },
+      { publishAffectedProductIds: [item.productId] },
     );
     setBusy(false);
     if (result.ok) onDone();
@@ -2084,7 +2085,7 @@ function ItemEditPanel({
                 copiedProductId.current = null;
               },
               `Copy of ${item.productName} added on this menu — tap Edit on the copy to change its name and price.`,
-              { publishAffected: true },
+              { publishAffectedProductIds: [item.productId] },
             )
           }
         >
@@ -2102,7 +2103,7 @@ function ItemEditPanel({
               item.productIsActive
                 ? `${item.productName} stopped selling everywhere.`
                 : `${item.productName} is selling again.`,
-              { publishAffected: true, noLiveClaim: item.productIsActive, availability: item.productIsActive },
+              { publishAffectedProductIds: [item.productId], noLiveClaim: item.productIsActive, availability: item.productIsActive },
             )
           }
         >
@@ -2326,7 +2327,6 @@ function MenuTools({
                   () =>
                     catalogApi.updateMenu(menuId, {
                       name: (menuName ?? detail.menu.name).trim(),
-                      nameUrdu: detail.menu.nameUrdu ?? null,
                       description: (menuDescription ?? detail.menu.description ?? "").trim() || null,
                       displayOrder: detail.menu.displayOrder,
                       concurrencyStamp: detail.menu.concurrencyStamp ?? null,
@@ -2370,7 +2370,6 @@ function MenuTools({
                   async () => {
                     const created = await catalogApi.createMenu({
                       name: newMenuName.trim(),
-                      nameUrdu: null,
                       description: null,
                       displayOrder: nextDisplayOrder(menus),
                     });
@@ -2427,7 +2426,6 @@ function itemBody(item: MenuItemDto, patch: Partial<MenuItemDto>): MenuItemWrite
     sectionId: merged.sectionId ?? null,
     price: merged.price ?? null,
     description: merged.description ?? null,
-    descriptionUrdu: merged.descriptionUrdu ?? null,
     displayOrder: merged.displayOrder,
     isAvailable: merged.isAvailable,
     dineIn: merged.dineIn,

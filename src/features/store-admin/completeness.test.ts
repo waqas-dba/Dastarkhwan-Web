@@ -26,6 +26,7 @@ const branch = {
   name: "Main",
   code: "main",
   isMain: true,
+  phone: "+92 300 1234567",
   address: { province: "Punjab", district: "Lahore", city: "Lahore", street: "Main St" },
   latitude: 31.5,
   longitude: 74.3,
@@ -64,6 +65,8 @@ describe("branchChecklist mirrors the backend gate", () => {
   it("bare draft branch names pin, hours, channel and delivery area", () => {
     const bare = {
       ...branch,
+      phone: null,
+      whatsAppNumber: null,
       address: {},
       latitude: null,
       longitude: null,
@@ -72,8 +75,9 @@ describe("branchChecklist mirrors the backend gate", () => {
     const missing = branchChecklist(store, bare, undefined, { ...delivery, deliveryRadiusKm: null })
       .filter((i) => !i.done)
       .map((i) => i.id);
-    // Delivery stays enabled, so "channel" is done but its area is missing.
-    expect(missing).toEqual(["address", "pin", "hours", "delivery-area"]);
+    // Delivery stays enabled, so "channel" is done but its area is
+    // missing; the shop's phone does not cover the branch contact.
+    expect(missing).toEqual(["address", "pin", "contact", "hours", "delivery-area"]);
   });
   it("polygon mode needs the drawn ring, not a radius", () => {
     const poly = { ...delivery, deliveryAreaType: "polygon" as const, deliveryPolygon: null };

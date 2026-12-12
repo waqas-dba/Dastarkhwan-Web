@@ -1,3 +1,4 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
@@ -59,13 +60,13 @@ export default function DashboardPage() {
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
     enabled: can("orders.view"),
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const newOrders = useQuery({
     queryKey: ["orders", "list", "dashboard-new"],
     queryFn: () => ordersApi.list({ status: "0", page: 1 }),
     enabled: can("orders.view"),
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   // Active = Pending+Confirmed+Preparing+Ready, summed from each filtered
   // list's totalCount — never counted from one page (M13).
@@ -74,7 +75,7 @@ export default function DashboardPage() {
       queryKey: ["orders", "list", "dashboard-active", status],
       queryFn: () => ordersApi.list({ status: String(status), page: 1 }),
       enabled: can("orders.view"),
-      refetchInterval: 30_000,
+      refetchInterval: visibleRefetchInterval(30_000),
     })),
   });
   const summary = useQuery({

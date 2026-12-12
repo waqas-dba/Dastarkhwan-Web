@@ -5,6 +5,9 @@ export interface PermissionInfo {
   name: string;
   label: string;
   group: string;
+  /** Legacy grant enforced by no endpoint: label existing assignments,
+   *  never offer it in the role editor (G-16). */
+  legacy?: boolean;
 }
 
 export const PERMISSIONS: PermissionInfo[] = [
@@ -38,10 +41,10 @@ export const PERMISSIONS: PermissionInfo[] = [
   { name: "tables.manage", label: "Manage tables", group: "Tables" },
   { name: "payments.confirm", label: "Take payment for orders", group: "Orders" },
   { name: "billing.view", label: "See bills and totals", group: "Orders" },
-  { name: "sales.create", label: "Counter sale (old — use Take new orders)", group: "Orders" },
-  { name: "sales.refund", label: "Refund (old — use Take payment for orders)", group: "Orders" },
-  { name: "products.view", label: "See menu items", group: "Menu" },
-  { name: "products.manage", label: "Change menu items", group: "Menu" },
+  { name: "sales.create", label: "Counter sale (old — use Take new orders)", group: "Orders", legacy: true },
+  { name: "sales.refund", label: "Refund (old — use Take payment for orders)", group: "Orders", legacy: true },
+  { name: "products.view", label: "See menu items (old)", group: "Menu", legacy: true },
+  { name: "products.manage", label: "Change menu items (old)", group: "Menu", legacy: true },
 ];
 
 export const PLATFORM_PERMISSIONS = {
@@ -51,3 +54,6 @@ export const PLATFORM_PERMISSIONS = {
   membersManage: "platform.members.manage",
   supportRead: "platform.support.read",
 } as const;
+
+/** Permissions the role editor may offer (legacy grants hidden). */
+export const EDITABLE_PERMISSIONS = PERMISSIONS.filter((p) => !p.legacy);

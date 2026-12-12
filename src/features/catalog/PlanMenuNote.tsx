@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import { usePermissions } from "@/lib/auth/useSession";
+import { usePlanGate } from "@/features/subscription/gate";
 
 /**
  * Backend truth (D-146F): EVERY catalog write — foods, sizes, extras,
@@ -14,7 +15,13 @@ import { usePermissions } from "@/lib/auth/useSession";
  */
 export function useMenuPlanBlocked(): boolean {
   const plan = usePlanEntitlements();
-  return plan.known && !plan.has("store.digital_menu");
+  const gate = usePlanGate();
+  // G-08: a known non-entitled gate (no plan / unpaid / suspended / ended)
+  // blocks menu writes even when the entitlement list itself is unreadable
+  // (no subscription row, or no billing permission) — previously that read
+  // as "unknown" and every save failed server-side instead.
+  const gateBlocked = gate.state !== "loading" && gate.state !== "entitled";
+  return gateBlocked || (plan.known && !plan.has("store.digital_menu"));
 }
 
 export function PlanMenuNote() {

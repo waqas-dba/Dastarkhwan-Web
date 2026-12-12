@@ -143,13 +143,12 @@ describe("busy guard (FE-02)", () => {
 });
 
 describe("currency preserved (FE-05)", () => {
-  it("product write body keeps the stored currency and Urdu values", () => {
+  it("product write body keeps the stored currency", () => {
     const body = productWriteBody(
-      { currency: "USD", nameUrdu: "برگر", descriptionUrdu: null, concurrencyStamp: "x" },
+      { currency: "USD", concurrencyStamp: "x" },
       { name: "Burger", description: null, imageUrl: null, basePrice: 10, prepNotes: null },
     );
     expect(body.currency).toBe("USD");
-    expect(body.nameUrdu).toBe("برگر");
   });
   it("new products fall back to PKR and display uses the DTO currency", () => {
     const body = productWriteBody(null, {

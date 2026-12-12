@@ -56,7 +56,7 @@ export default function ProductEditorPage() {
     queryFn: () => catalogApi.getProductDetail(id as string),
     enabled: !isNew,
   });
-  const [form, setForm] = useState({ name: "", nameUrdu: "", description: "", descriptionUrdu: "", imageUrl: "", basePrice: "", prepNotes: "" });
+  const [form, setForm] = useState({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -78,9 +78,7 @@ export default function ProductEditorPage() {
       const p = detail.data.product;
       const loaded = {
         name: p.name ?? "",
-        nameUrdu: p.nameUrdu ?? "",
         description: p.description ?? "",
-        descriptionUrdu: p.descriptionUrdu ?? "",
         imageUrl: p.imageUrl ?? "",
         basePrice: p.basePrice == null ? "" : String(p.basePrice),
         prepNotes: p.prepNotes ?? "",
@@ -329,7 +327,6 @@ function VariantsEditor({ productId, variants, currency, canManage, onChanged }:
         if (target)
           await catalogApi.updateVariant(productId, u.id, {
             name: target.name,
-            nameUrdu: target.nameUrdu ?? null,
             price: target.price,
             displayOrder: u.displayOrder,
             concurrencyStamp: target.concurrencyStamp ?? null,
@@ -369,7 +366,7 @@ function VariantsEditor({ productId, variants, currency, canManage, onChanged }:
                       }
                       const saveSize = () =>
                         void act(
-                          () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value as number, displayOrder: v.displayOrder, concurrencyStamp: v.concurrencyStamp ?? null }),
+                          () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), price: parsed.value as number, displayOrder: v.displayOrder, concurrencyStamp: v.concurrencyStamp ?? null }),
                           `Size “${editName.trim()}” saved.`,
                         ).then((ok) => {
                           if (ok) setEditingId(null);
@@ -435,7 +432,7 @@ function VariantsEditor({ productId, variants, currency, canManage, onChanged }:
               }
               const addSize = () =>
                 void act(
-                  () => catalogApi.createVariant(productId, { name: name.trim(), nameUrdu: null, price: parsed.value as number, displayOrder: nextDisplayOrder(variants) }),
+                  () => catalogApi.createVariant(productId, { name: name.trim(), price: parsed.value as number, displayOrder: nextDisplayOrder(variants) }),
                   `Size “${name.trim()}” added.`,
                 ).then((ok) => {
                   if (ok) {
@@ -513,7 +510,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
         if (target)
           await catalogApi.updateModifierGroup(productId, u.id, {
             name: target.name,
-            nameUrdu: target.nameUrdu ?? null,
             isRequired: target.isRequired,
             minSelections: target.minSelections,
             maxSelections: target.maxSelections,
@@ -535,7 +531,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
         if (target)
           await catalogApi.updateModifier(productId, group.id, u.id, {
             name: target.name,
-            nameUrdu: target.nameUrdu ?? null,
             priceDelta: target.priceDelta,
             displayOrder: u.displayOrder,
             concurrencyStamp: target.concurrencyStamp ?? null,
@@ -623,7 +618,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
                       () =>
                         catalogApi.updateModifierGroup(productId, g.id, {
                           name: groupDraft.name.trim(),
-                          nameUrdu: g.nameUrdu ?? null,
                           isRequired: groupDraft.required,
                           minSelections: min,
                           maxSelections: max,
@@ -669,7 +663,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
                                 () =>
                                   catalogApi.updateModifier(productId, g.id, m.id, {
                                     name: modDraft.name.trim(),
-                                    nameUrdu: m.nameUrdu ?? null,
                                     priceDelta: parsed.value ?? 0,
                                     displayOrder: m.displayOrder,
                                     concurrencyStamp: m.concurrencyStamp ?? null,
@@ -759,7 +752,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
                         () =>
                           catalogApi.createModifier(productId, g.id, {
                             name: choiceName,
-                            nameUrdu: null,
                             priceDelta: parsed.value ?? 0,
                             displayOrder: nextDisplayOrder(g.modifiers),
                           }),
@@ -827,7 +819,6 @@ function ModifierGroupsEditor({ productId, groups, currency, canManage, onChange
                   () =>
                     catalogApi.createModifierGroup(productId, {
                       name: gName.trim(),
-                      nameUrdu: null,
                       isRequired: gRequired,
                       minSelections: min,
                       maxSelections: max,

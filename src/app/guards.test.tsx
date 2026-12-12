@@ -26,6 +26,7 @@ function renderAt(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/login" element={<div>Login screen</div>} />
+          <Route path="/change-password" element={<div>Change password screen</div>} />
           <Route
             path="/app"
             element={
@@ -51,6 +52,16 @@ describe("tenant auth guard", () => {
   it("sends a signed-out visitor to the login screen", () => {
     renderAt("/app");
     expect(screen.getByText("Login screen")).toBeInTheDocument();
+  });
+
+  it("mustChangePassword routes to change-password only", () => {
+    setTenantSession({
+      accessToken: "tok",
+      user: { id: "u1", email: "a@b.c", mustChangePassword: true },
+    });
+    renderAt("/app");
+    expect(screen.getByText("Change password screen")).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard body")).not.toBeInTheDocument();
   });
 
   it("lets a signed-in user through", () => {

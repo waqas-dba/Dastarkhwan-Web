@@ -116,11 +116,11 @@ function MenuSkeleton() {
 
 function StorefrontSkeleton() {
   return (
-    <main className="dk-background w-full pb-28 lg:pb-16" role="status" aria-label="Loading">
+    <main className="w-full pb-28 lg:pb-16" role="status" aria-label="Loading">
       <Skeleton className="h-14 w-full rounded-none" />
       <Skeleton className="h-[264px] w-full rounded-none sm:h-[320px]" />
       <div className="mx-auto w-full max-w-6xl px-4">
-        <div className="relative z-10 mx-auto -mt-10 h-[104px] w-full max-w-3xl rounded-[24px] bg-surface shadow-pop ring-1 ring-border">
+        <div className="relative z-10 mx-auto -mt-10 h-[104px] w-full max-w-3xl rounded-[24px] bg-surface shadow-pop ring-1 ring-line">
           <Skeleton className="h-10 w-32 rounded-full" />
           <Skeleton className="mt-3 h-8 w-1/2" />
         </div>
@@ -143,12 +143,12 @@ function StorefrontSkeleton() {
 /** Sticky top bar: identity + call + basket, always reachable. */
 function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phone: string | null; cart: ReturnType<typeof useCart>; onCart: () => void }) {
   return (
-    <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-border">
+    <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-line">
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4">
         {profile.logoUrl ? (
-          <img src={profile.logoUrl} alt="" width={34} height={34} className="h-8.5 w-8.5 shrink-0 rounded-lg object-cover ring-2 ring-white" />
+          <img src={profile.logoUrl} alt="" width={34} height={34} className="h-[34px] w-[34px] shrink-0 rounded-lg object-cover ring-2 ring-white" />
         ) : (
-          <span aria-hidden className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg bg-brand text-[17px] font-extrabold">
+          <span aria-hidden className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-brand text-[17px] font-extrabold">
             {profile.name.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
@@ -156,7 +156,7 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
           {profile.name}
         </span>
         {phone ? (
-          <a href={`tel:${phone}`} aria-label={`Call ${profile.name}`} className="flex min-h-touch items-center gap-2 rounded-full border border-border-strong bg-white px-3 text-sm font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
+          <a href={`tel:${phone}`} aria-label={`Call ${profile.name}`} className="flex min-h-touch items-center gap-2 rounded-full border border-strong bg-white px-3 text-sm font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
             <Phone className="h-5 w-5" aria-hidden />
             <span className="hidden md:inline">Call {phone}</span>
             <span className="md:hidden">Call</span>
@@ -177,7 +177,7 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
 function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; branch?: PublicBranch; showCover: boolean; modern: boolean }) {
   const availability = branch?.availability;
   const isOpen = availability?.isOpen ?? null;
-  const phone = branch?.phone ?? profile.phone ?? null;
+  const phone = branch?.phone ?? null;
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
 
   if (!modern) {
@@ -186,7 +186,7 @@ function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; b
       <header className="bg-warm">
         {showCover ? (
           profile.coverUrl ? (
-            <img src={profile.coverUrl} alt="" width={1600} height={520} className="h-[200px] w-full object-cover sm:h-[260px]" />
+            <img src={profile.coverUrl} alt="" width={1600} height={520} fetchPriority="high" className="h-[200px] w-full object-cover sm:h-[260px]" />
           ) : (
             <div aria-hidden className="dk-hero-pattern h-[200px] w-full bg-brand sm:h-[260px]" style={{ backgroundImage: `radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), linear-gradient(135deg, var(--sf-primary) 0%, var(--sf-deep) 100%)` }} />
           )
@@ -205,7 +205,7 @@ function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; b
           </div>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             {isOpen !== null ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-sm font-extrabold text-ink shadow-card ring-1 ring-border">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-sm font-extrabold text-ink shadow-card ring-1 ring-line">
                 <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${isOpen ? "bg-success" : "bg-danger"}`} />
                 <Clock className="h-4 w-4" aria-hidden />
                 {isOpen ? "Open now" : "Closed"}
@@ -217,7 +217,7 @@ function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; b
               </span>
             ) : null}
             {phone ? (
-              <a href={`tel:${phone}`} className="flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-surface px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
+              <a href={`tel:${phone}`} className="flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-surface px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
                 <Phone className="h-5 w-5" aria-hidden />
                 <span className="hidden sm:inline">Call {phone}</span>
                 <span className="sm:hidden">Call</span>
@@ -231,7 +231,7 @@ function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; b
   return (
     <header className="relative overflow-hidden bg-brand text-white">
       {profile.coverUrl && showCover ? (
-        <img src={profile.coverUrl} alt="" width={1600} height={520} className="absolute inset-0 h-full w-full object-cover" />
+        <img src={profile.coverUrl} alt="" width={1600} height={520} fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div aria-hidden className="dk-hero-pattern absolute inset-0" style={{
           backgroundImage: `radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), radial-gradient(circle at -10% 110%, rgb(255 255 255 / 0.14) 0 140px, transparent 141px), radial-gradient(rgb(255 255 255 / 0.13) 1.5px, transparent 1.6px), linear-gradient(135deg, var(--sf-primary) 0%, var(--sf-deep) 100%)`,
@@ -288,7 +288,7 @@ function OrderTypePill({ choice, onClick }: { choice: OrderChoice | null; onClic
   return (
     <button type="button" onClick={onClick} className={cn(
       "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-card transition active:scale-95",
-      choice ? "bg-brand text-white" : "border-2 border-border-strong bg-white text-brand",
+      choice ? "bg-brand text-white" : "border-2 border-strong bg-white text-brand",
     )} aria-label={choice ? `Order type: ${choiceLabel(choice)}. Tap to change` : "Choose delivery or pickup"}>
       <Icon className="h-5 w-5" aria-hidden />
       {choice ? choiceLabel(choice) : "Delivery or pickup?"}
@@ -433,9 +433,9 @@ function StorefrontInner({
   // Footer contact link only ("Message the shop") — never an ordering
   // path. Orders are placed on this page first; WhatsApp then carries
   // the placed order's message. Hidden when no usable number.
-  const whatsAppHref = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
+  const whatsAppHref = whatsAppLink(branch?.whatsAppNumber ?? null);
   const noOnlineOrdering = !closed && options.length === 0;
-  const phone = branch?.phone ?? profile.phone ?? null;
+  const phone = branch?.phone ?? null;
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
@@ -481,7 +481,7 @@ function StorefrontInner({
     : null;
 
   const branchesBlock = profile.branches.length > 1 ? (
-    <nav aria-label="Branches" className="mt-3 border-t border-border pt-3">
+    <nav aria-label="Branches" className="mt-3 border-t border-line pt-3">
       <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
         <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
       </p>
@@ -489,7 +489,7 @@ function StorefrontInner({
         {profile.branches.map((b) => (
           <Link key={b.code} to={`/s/${slug}/b/${b.code}`} className={cn(
             "flex min-h-touch shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold transition active:scale-95",
-            b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-border bg-warm text-ink hover:border-border-strong",
+            b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-line bg-warm text-ink hover:border-strong",
           )}>
             {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
             <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${b.availability?.isOpen ? "bg-success" : "bg-danger"}`} />
@@ -503,7 +503,7 @@ function StorefrontInner({
 
   const infoCards: Record<string, React.ReactNode> = {
     branches: theme.showBranches && profile.branches.length > 1 ? (
-      <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border">
+      <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line">
         <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Our branches</h2>
         <ul className="space-y-2">
           {profile.branches.map((b) => (
@@ -519,7 +519,7 @@ function StorefrontInner({
       </div>
     ) : null,
     hours: theme.showHours && branch ? (
-        <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border">
+        <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line">
           <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Opening hours</h2>
           {statusLine ? <p className="flex items-center gap-2 text-base text-ink"><Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}</p> : null}
           {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
@@ -531,7 +531,7 @@ function StorefrontInner({
         </div>
     ) : null,
     contact: (
-      <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border sm:col-span-2">
+      <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line sm:col-span-2">
         <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Find us</h2>
         {fullAddress(branch) ? (
           <p className="flex items-start gap-2 text-base text-ink"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden /><span>{fullAddress(branch)}{branch?.address?.landmark ? <span className="block text-sm text-muted">Near {branch.address.landmark}</span> : null}</span></p>
@@ -541,7 +541,7 @@ function StorefrontInner({
         ) : null}
         <div className="mt-5 flex flex-wrap gap-2">
           {phone ? (
-            <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
+            <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
               <Phone className="h-5 w-5" aria-hidden /> Call us
             </a>
           ) : null}
@@ -556,7 +556,7 @@ function StorefrontInner({
       </div>
     ),
     about: theme.showAbout && profile.descriptionFull ? (
-        <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border sm:col-span-3">
+        <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line sm:col-span-3">
           <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">About us</h2>
           <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
         </div>
@@ -579,13 +579,13 @@ function StorefrontInner({
   const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length, imageUrl: s.items.find((i) => i.imageUrl)?.imageUrl ?? null }));
 
   return (
-    <main className="dk-background sf-root w-full pb-28 lg:pb-0" style={themeCssVars(theme) as CSSProperties}>
+    <main className="sf-root w-full pb-28 lg:pb-0" style={themeCssVars(theme) as CSSProperties}>
       <ShopBar profile={profile} phone={phone} cart={cart} onCart={() => setDrawerOpen(true)} />
       <Hero profile={profile} branch={branch} showCover={theme.showCover} modern={theme.template === "modern"} />
 
       <div className="mx-auto w-full max-w-6xl px-4">
         {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
-          <section aria-label="How to order" className="relative z-10 mx-auto -mt-10 w-full max-w-3xl rounded-[28px] bg-surface p-5 shadow-pop ring-1 ring-border">
+          <section aria-label="How to order" className="relative z-10 mx-auto -mt-10 w-full max-w-3xl rounded-[28px] bg-surface p-5 shadow-pop ring-1 ring-line">
             {options.length > 0 && profile.digitalMenuEnabled ? (
               <>
                 <p className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-muted">How do you want your food?</p>
@@ -596,7 +596,7 @@ function StorefrontInner({
                     return (
                       <button key={opt.choice} type="button" disabled={!opt.available} aria-pressed={selected} onClick={() => choose(opt.choice)} className={cn(
                         "flex min-h-[100px] flex-col items-center justify-center gap-2 rounded-[22px] border-2 px-3 py-3.5 text-start transition active:scale-[0.98]",
-                        selected ? "border-brand bg-brand-soft text-brand shadow-card" : "border-border bg-white text-ink hover:border-border-strong",
+                        selected ? "border-brand bg-brand-soft text-brand shadow-card" : "border-line bg-white text-ink hover:border-strong",
                         !opt.available && "cursor-not-allowed opacity-50",
                       )}>
                         <span className={cn("flex h-14 w-14 shrink-0 items-center justify-center rounded-full", selected ? "bg-white text-brand" : "bg-brand-soft text-brand")}>
@@ -621,7 +621,7 @@ function StorefrontInner({
 
       {infoKeysBefore.length > 0 ? <div className="mx-auto w-full max-w-6xl px-4">{renderInfo(infoKeysBefore)}</div> : null}
       <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[200px_minmax(0,1fr)_340px] lg:items-start lg:gap-6">
-        <nav aria-label="Food groups" className="sticky top-[96px] hidden rounded-[24px] bg-surface p-2 shadow-card ring-1 ring-border lg:block">
+        <nav aria-label="Food groups" className="sticky top-[96px] hidden rounded-[24px] bg-surface p-2 shadow-card ring-1 ring-line lg:block">
           <p className="px-3 pb-1.5 pt-2 text-xs font-extrabold uppercase tracking-wide text-muted">Menu</p>
           <ul className="space-y-1">{groupNav.map(({ idx, name, count }) => (
             <li key={idx}><button type="button" onClick={() => scrollToSection(idx)} aria-current={activeSection === idx ? "true" : undefined} className={cn(
@@ -632,7 +632,7 @@ function StorefrontInner({
         </nav>
 
         <div className="min-w-0">
-          <div className="sticky top-90 z-30 -mx-4 bg-warm/80 px-4 py-2.5 backdrop-blur lg:mx-0 lg:px-0">
+          <div className="sticky top-[90px] z-30 -mx-4 bg-warm/80 px-4 py-2.5 backdrop-blur lg:mx-0 lg:px-0">
             <div className="flex items-center gap-2">
               <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
               <div ref={chipsRef} className="no-scrollbar flex gap-2 overflow-x-auto lg:hidden" aria-label="Food groups">
@@ -647,9 +647,9 @@ function StorefrontInner({
           </div>
 
           {closed ? (
-            <p role="status" className="mt-3 flex items-center gap-2.5 rounded-[20px] bg-ink px-4 py-3.5 text-base font-bold text-white shadow-card ring-1 ring-border"><Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. You can see the menu now and order when we open.</p>
+            <p role="status" className="mt-3 flex items-center gap-2.5 rounded-[20px] bg-ink px-4 py-3.5 text-base font-bold text-white shadow-card ring-1 ring-line"><Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. You can see the menu now and order when we open.</p>
           ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
-            <p role="status" className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-border">This shop does not take online orders for delivery or pickup. Please call the shop to order.</p>
+            <p role="status" className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-line">This shop does not take online orders for delivery or pickup. Please call the shop to order.</p>
           ) : null}
 
           {unavailable.length > 0 && choice ? (
@@ -666,21 +666,21 @@ function StorefrontInner({
 
           <div className="pt-3">
             {!profile.digitalMenuEnabled ? (
-              <div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border">
+              <div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
                 <p className="text-base text-ink">This shop takes orders by phone. Please call us to order.</p>
                 <div className="mt-5 flex flex-wrap gap-2">
-                  {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
+                  {phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}
 
                 </div>
               </div>
             ) : menuLoading && !menu ? (
               <div role="status" aria-label="Loading…"><MenuSkeleton /></div>
             ) : menuMissing || (menuError && !menu) ? (
-              <div className="space-y-4"><div className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}</div></div>
+              <div className="space-y-4"><div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line"><p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p></div><div className="mt-4 flex flex-wrap gap-2">{phone ? <a href={`tel:${phone}`} className="flex-1 flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"><Phone className="h-5 w-5" aria-hidden /> Call us</a> : null}</div></div>
             ) : menu ? (
               <>
                 {totalItems > 8 ? (
-                  <div className="relative mb-3"><Search className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search food…" className="min-h-[56px] rounded-full border-border bg-surface ps-12 pe-11 text-base shadow-card" aria-label="Search food…" />{search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"><X className="h-5 w-5" aria-hidden /></button> : null}</div>
+                  <div className="relative mb-3"><Search className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search food…" className="min-h-[56px] rounded-full border-line bg-surface ps-12 pe-11 text-base shadow-card" aria-label="Search food…" />{search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"><X className="h-5 w-5" aria-hidden /></button> : null}</div>
                 ) : null}
                 {search.trim() ? <p role="status" className="py-1 text-sm text-muted">{filteredSections.reduce((n, f) => n + f.section.items.length, 0)} food found for “{search.trim()}”</p> : null}
                 {filteredSections.length === 0 ? (
@@ -700,7 +700,7 @@ function StorefrontInner({
           </div>
         </div>
 
-        <aside aria-label="Your order" className="sticky top-[96px] hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-border lg:block">
+        <aside aria-label="Your order" className="sticky top-[96px] hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-line lg:block">
           <div className="bg-brand px-5 py-4 text-white">
             <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight"><ShoppingBasket className="h-5 w-5" aria-hidden /> Your order</h2>
             <p className="mt-0.5 text-sm font-medium text-white/85">{choice ? (choice === "delivery" ? "Delivery — we bring it to your home" : "Pickup — you come and take it") : "Choose delivery or pickup to order"}</p>
@@ -711,7 +711,7 @@ function StorefrontInner({
             ) : (
               <>
                 <CartLinesList lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} />
-                <div className="flex items-center justify-between border-t-2 border-dashed border-border pt-3"><span className="text-base font-bold text-ink">Food total</span><span className="text-2xl font-extrabold tracking-tight text-brand">{money(cart.displayTotal, shopCurrency)}</span></div>
+                <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3"><span className="text-base font-bold text-ink">Food total</span><span className="text-2xl font-extrabold tracking-tight text-brand">{money(cart.displayTotal, shopCurrency)}</span></div>
                 <p className="mt-1 text-sm text-muted">The shop checks the prices and confirms your final total.</p>
                 {checkoutBlockedReason && cart.lines.length > 0 ? <p role="alert" className="mt-2 text-sm font-bold text-danger">{checkoutBlockedReason}</p> : null}
                 <Button size="lg" className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-card" disabled={cart.lines.length === 0 || !!checkoutBlockedReason} onClick={goCheckout}>Place order <ArrowRight className="h-5 w-5" aria-hidden /></Button>
@@ -763,12 +763,12 @@ export default function StorefrontPage() {
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
-    return <main className="dk-background mx-auto max-w-3xl p-4"><ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} /></main>;
+    return <main className="mx-auto max-w-3xl p-4"><ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} /></main>;
   }
   if (unknownBranch) {
     return (
-      <main className="dk-background mx-auto max-w-3xl p-4">
-        <div role="alert" className="rounded-[24px] border border-border bg-surface p-6 text-center shadow-card ring-1 ring-border">
+      <main className="mx-auto max-w-3xl p-4">
+        <div role="alert" className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
           <h1 className="mb-2 text-xl font-bold text-ink">{profile.name}</h1>
           <p className="text-base text-ink">We could not find this branch. The link may be old — please pick a branch from the shop page.</p>
           <Link to={`/s/${slug}`} className="mt-4 inline-block"><Button>Go to the shop page</Button></Link>

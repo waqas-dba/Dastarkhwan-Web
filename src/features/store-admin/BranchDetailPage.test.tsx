@@ -40,8 +40,9 @@ vi.mock("@/lib/api/client", () => ({
         phone: null,
         whatsAppNumber: fx.branchWhatsApp,
         email: null,
-        resolvedPhone: "+923001234567",
-        resolvedWhatsAppNumber: fx.branchWhatsApp?.trim() ? fx.branchWhatsApp : fx.storeWhatsApp,
+        // Resolved fields echo branch-own only (no store fallback).
+        resolvedPhone: null,
+        resolvedWhatsAppNumber: fx.branchWhatsApp?.trim() ? fx.branchWhatsApp : null,
         address: { province: "AJK", district: "Mirpur", city: "Mirpur", street: "Main Road" },
         latitude: 33.7,
         longitude: 73.0,
@@ -119,10 +120,17 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     expect(screen.getByRole("button", { name: /^Save$/i })).not.toBeDisabled();
   });
 
-  it("no warning when the shop number resolves as fallback", async () => {
+  it("shop number does not cover the branch — warning stays", async () => {
     fx.storeWhatsApp = "0300 1234567";
     renderPage();
-    await screen.findByText(/Customers currently reach this branch/i);
+    await screen.findByText(/no phone or WhatsApp number of its own yet/i);
+    expect(screen.getByText(/will not get a WhatsApp message/i)).toBeInTheDocument();
+  });
+
+  it("no warning when the branch has its own WhatsApp number", async () => {
+    fx.branchWhatsApp = "0300 1234567";
+    renderPage();
+    await screen.findByText(/Customers reach this branch/i);
     expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
   });
 
@@ -136,20 +144,19 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
   });
 
-  it("whitespace-only branch WhatsApp field falls back to the shop number — no warning", async () => {
+  it("whitespace-only branch WhatsApp is not set — warning, shop number does not cover it", async () => {
     fx.branchWhatsApp = "   ";
     fx.storeWhatsApp = "0300 1234567";
     renderPage();
-    await screen.findByText(/Customers currently reach this branch/i);
-    expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
+    await screen.findByText(/will not get a WhatsApp message/i);
     fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
-    expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
+    expect(screen.getByText(/will not get a WhatsApp message/i)).toBeInTheDocument();
   });
 
   it("no delivery editor here any more: Payment links out and Ways to order points to the Delivery area", async () => {
     renderPage();
-    await screen.findByText(/Customers currently reach this branch/i);
+    await screen.findByText(/no phone or WhatsApp number of its own yet/i);
     expect(screen.queryByRole("link", { name: /Delivery & payment/i })).toBeNull();
     expect(screen.getByRole("link", { name: /^Payment$/i }).getAttribute("href")).toBe(
       "/app/store/orders-payments?branchId=b1",

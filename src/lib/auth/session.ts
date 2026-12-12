@@ -14,6 +14,10 @@ export interface SessionUser {
   mobile?: string | null;
   displayName?: string | null;
   emailConfirmed?: boolean;
+  /** Admin-set one-time password: until it is changed the server admits
+   *  only change-password / me / platform-logout. The UI routes to
+   *  /change-password and nothing else. */
+  mustChangePassword?: boolean;
 }
 
 interface TenantSession {
@@ -91,4 +95,46 @@ export function getPlatformToken(): string | null {
 export function setPlatformToken(token: string | null): void {
   platformToken = token;
   emit();
+}
+
+/** Paths that need a signed-in session. On these, boot tries the cookie
+ *  refresh even when the hint is missing (hint cleared, new browser
+ *  profile with the cookie restored, storage partitioned) — the owner
+ *  must not be asked for credentials again while the persistent
+ *  refresh cookie is still valid. Public pages never probe auth. */
+export function pathNeedsSession(pathname: string): boolean {
+  return (
+    pathname === "/app" ||
+    pathname.startsWith("/app/") ||
+    pathname === "/onboarding" ||
+    pathname.startsWith("/onboarding/") ||
+    pathname === "/change-password"
+  );
+}
+
+/** Milliseconds until the access token should be proactively refreshed
+ *  (60s before expiry), or null when expiry is unknown. */
+export function msUntilProactiveRefresh(now = Date.now()): number | null {
+  const exp = tenantSession?.accessTokenExpiresAt;
+  if (!exp) return null;
+  const at = new Date(exp).getTime();
+  if (!Number.isFinite(at)) return null;
+  return Math.max(0, at - 60_000 - now);
+}
+
+/** Sign-out hygiene beyond the query cache: drop the hint and any
+ *  tenant-scoped scratch state. Theme preference (device, not identity)
+ *  is kept. */
+export function clearClientSessionData(): void {
+  try {
+    localStorage.removeItem(SESSION_HINT_KEY);
+  } catch { /* storage unavailable */ }
+  try {
+    const drop: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && (k.startsWith("catalog-import") || k.startsWith("dk.table") || k.startsWith("dk.cart"))) drop.push(k);
+    }
+    drop.forEach((k) => sessionStorage.removeItem(k));
+  } catch { /* storage unavailable */ }
 }

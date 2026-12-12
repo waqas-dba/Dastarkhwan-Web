@@ -1,19 +1,44 @@
+import { visibleRefetchInterval } from "@/lib/polling";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, LogOut, Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getSessionTenantId, getTenantSession } from "@/lib/auth/session";
+import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
+import { clearAllCachedData } from "./providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { meetsRequirement, mobileMenuNav, mobileNav, routeRequirement, visibleNav } from "./nav";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 
+/** Skip link + focus-main on route change (G-15): keyboard/screen-reader
+ *  users land on the new page's content, not back at the nav. */
+export function SkipLink() {
+  return (
+    <a
+      href="#main"
+      className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:font-semibold focus:text-on-brand"
+    >
+      Skip to main content
+    </a>
+  );
+}
+
+export function useFocusMainOnRouteChange(): void {
+  const location = useLocation();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    document.getElementById("main")?.focus({ preventScroll: true });
+  }, [location.pathname]);
+}
+
 /** Marketing/public shell — header and footer. */
 export function PublicShell() {
+  useFocusMainOnRouteChange();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -26,6 +51,7 @@ export function PublicShell() {
   ];
   return (
     <div className="flex min-h-screen flex-col bg-warm">
+      <SkipLink />
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4">
           <Link to="/" className="flex min-w-0 items-center gap-2 text-lg font-bold text-brand-deep">
@@ -42,7 +68,7 @@ export function PublicShell() {
               Sign in
             </Link>
             <Link to="/register" className="rounded-lg bg-brand px-3 py-2 font-semibold text-on-brand sm:px-4">
-              Start free
+              Get started
             </Link>
             <button
               type="button"
@@ -78,7 +104,7 @@ export function PublicShell() {
           </nav>
         ) : null}
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none">
         <Outlet />
       </main>
       <footer className="border-t border-line bg-surface">
@@ -138,7 +164,27 @@ export function StorefrontShell() {
  *  still running the providers hold rendering, so a missing session here is
  *  final. */
 export function RequireTenant({ children }: { children: React.ReactNode }) {
-  if (!getTenantSession()) return <Navigate to="/login" replace />;
+  // Reactive (G-02): subscribe to the session store so a mid-work session
+  // expiry (refresh 401/403 nulls the session) leaves the broken workspace
+  // at once, with a plain "session ended" note and a returnTo back to the
+  // same screen after sign-in. A deep link while signed out keeps its
+  // destination the same way, without the misleading "ended" note.
+  const { isSignedIn, user } = useTenantSession();
+  const location = useLocation();
+  const hadSession = useRef(isSignedIn);
+  // One-time admin-set password: the server admits only
+  // change-password/me until it is changed, so every workspace route
+  // goes to the change-password screen first — plainly, not as a
+  // string of refused calls.
+  if (isSignedIn && user?.mustChangePassword) {
+    return <Navigate to="/change-password" replace />;
+  }
+  if (isSignedIn) hadSession.current = true;
+  if (!isSignedIn) {
+    const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
+    const expired = hadSession.current ? "&expired=1" : "";
+    return <Navigate to={`/login?returnTo=${returnTo}${expired}`} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -146,6 +192,7 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
 /** Permission-aware tenant shell: the navigation renders only what
  *  GET /access/me allows (owner sees everything). */
 export function TenantShell() {
+  useFocusMainOnRouteChange();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, isLoading, access } = usePermissions();
@@ -168,7 +215,7 @@ export function TenantShell() {
     if (!target?.tenantId || switchAttemptedFor.current === target.tenantId) return;
     switchAttemptedFor.current = target.tenantId;
     void switchTenant(target.tenantId)
-      .then(() => queryClient.invalidateQueries())
+      .then(() => clearAllCachedData(queryClient))
       .catch(() => {
         switchAttemptedFor.current = null;
       });
@@ -177,7 +224,7 @@ export function TenantShell() {
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
     enabled: can("orders.view"),
-    refetchInterval: 30_000,
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const visible = visibleNav(can);
   const mobileItems = mobileNav(can);
@@ -192,11 +239,15 @@ export function TenantShell() {
 
   const signOut = async () => {
     await logout();
+    // G-01: no cached orders/customers/billing may survive sign-out on a
+    // shared device (the providers subscription is the safety net).
+    clearAllCachedData(queryClient);
     navigate("/login", { replace: true });
   };
 
   return (
     <div className="flex min-h-screen bg-warm">
+      <SkipLink />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
         <div className="flex items-center gap-2 px-4 py-4 text-lg font-bold text-brand-deep">
           <StoreIcon className="h-6 w-6" aria-hidden /> Dastarkhwan
@@ -310,7 +361,7 @@ export function TenantShell() {
             </nav>
           ) : null}
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 md:pb-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 outline-none md:pb-8">
           {refused ? (
             <div className="mx-auto max-w-md px-4 py-16 text-center">
               <h1 className="mb-2 text-2xl font-semibold">You don&apos;t have access to this</h1>

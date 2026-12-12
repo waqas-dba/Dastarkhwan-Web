@@ -21,10 +21,13 @@ import {
   SuccessNote,
   problemMessage,
 } from "@/components/shared";
+import { Link } from "react-router-dom";
 import { usePermissions } from "@/lib/auth/useSession";
+import { subscriptionApi } from "@/features/subscription/api";
+import { formatDate } from "@/lib/format";
 import { domainsApi, type DomainDto, type DomainVerification } from "./api";
 import { DomainStatusBadge } from "./DomainStatusBadge";
-import { domainStatusView, normalizeHost } from "./status";
+import { domainServingView, domainStatusView, normalizeHost } from "./status";
 
 const DOMAINS_KEY = ["store", "domains"] as const;
 
@@ -33,6 +36,20 @@ export default function DomainsPage() {
   const { can } = usePermissions();
   const canManage = can("store.manage");
   const domains = useQuery({ queryKey: DOMAINS_KEY, queryFn: domainsApi.listDomains });
+  // Plan gate (store.custom_domain): only a positively-read "not
+  // included" disables adding — when the plan cannot be read here
+  // (no subscription.view, no plan yet) the server still gates and its
+  // refusal is shown in plain words, never a guessed lockout.
+  const currentSub = useQuery({
+    queryKey: ["subscription", "current"],
+    queryFn: subscriptionApi.current,
+    retry: false,
+  });
+  const entitled: boolean | null = currentSub.data
+    ? (currentSub.data.entitlements ?? []).some(
+        (e) => e.featureKey === "store.custom_domain" && e.booleanValue === true,
+      )
+    : null;
 
   const [host, setHost] = useState("");
   const [hostError, setHostError] = useState<string | null>(null);
@@ -94,13 +111,23 @@ export default function DomainsPage() {
     <div>
       <PageHeader
         title="Connect your own web address"
-        subtitle="Register an address you own, like www.myrestaurant.pk, and prove it is yours."
+        subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
       />
-      <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-        Please read: pointing your own address at your shop is not live yet. You can register and prove your address
-        now, and choose it as your main address, but customers cannot open your shop at it yet — they keep using
-        your free /s/ address, which keeps working. We will tell you when your own address starts opening your shop.
+      <p className="mb-6 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
+        When your address is proved and chosen as your main address, it opens your shop for
+        customers. Your free /s/ address keeps working too. If an address is not opening your
+        shop, the exact reason is shown under it below.
       </p>
+      {entitled === false ? (
+        <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Your plan does not include your own web address, so a new address cannot be added and
+          an existing one will not open your shop.{" "}
+          <Link className="font-semibold text-brand" to="/app/subscription">
+            See plans that include it
+          </Link>
+          .
+        </p>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
@@ -152,7 +179,7 @@ export default function DomainsPage() {
                 />
               </Field>
             </div>
-            <Button className="mt-6" disabled={busy || !host.trim()} onClick={add}>
+            <Button className="mt-6" disabled={busy || !host.trim() || entitled === false} onClick={add}>
               Add address
             </Button>
           </div>
@@ -175,6 +202,7 @@ export default function DomainsPage() {
               key={d.id}
               domain={d}
               canManage={canManage}
+              entitled={entitled}
               busy={busy}
               justChecked={checkedId === d.id}
               verification={proofs[d.id] ?? null}
@@ -196,7 +224,7 @@ export default function DomainsPage() {
         title="Choose this as your main address?"
         body={
           confirm?.kind === "primary"
-            ? `${confirm.domain.host} becomes the main address you have chosen for your shop. Pointing it at your shop is not live yet, so customers still reach your shop at your free /s/ address, which keeps working.`
+            ? `${confirm.domain.host} becomes the main address for your shop. Your free /s/ address keeps working too.`
             : ""
         }
         confirmLabel="Yes, choose it"
@@ -207,7 +235,7 @@ export default function DomainsPage() {
           if (d)
             void run(
               () => domainsApi.setPrimaryDomain(d.id),
-              "Done — this is now your chosen main address. Your /s/ address keeps working.",
+              "Done — this is now your main address. Your /s/ address keeps working.",
             );
         }}
       />
@@ -243,6 +271,7 @@ export default function DomainsPage() {
 function DomainCard({
   domain: d,
   canManage,
+  entitled,
   busy,
   justChecked,
   verification,
@@ -252,6 +281,7 @@ function DomainCard({
 }: {
   domain: DomainDto;
   canManage: boolean;
+  entitled: boolean | null;
   busy: boolean;
   justChecked: boolean;
   verification: DomainVerification | null;
@@ -270,13 +300,31 @@ function DomainCard({
         <span className="flex flex-wrap items-center gap-2">
           {d.isPrimary ? (
             <Badge tone="brand">
-              <Star className="h-3.5 w-3.5" aria-hidden /> Chosen main address
+              <Star className="h-3.5 w-3.5" aria-hidden /> Main address
             </Badge>
           ) : null}
           <DomainStatusBadge status={d.status} />
         </span>
       </div>
       <p className="mt-1 text-sm text-muted">{view.hint}</p>
+      {view.key === "waiting" && d.pendingExpiresAtUtc ? (
+        <p className="mt-1 text-sm font-medium text-warning" role="note">
+          Finish by {formatDate(d.pendingExpiresAtUtc)} — if the proof line is not found by
+          then, this registration expires and you will need to add the address again.
+        </p>
+      ) : null}
+      {(() => {
+        const serving = domainServingView(d, entitled);
+        return serving.serving ? (
+          <p className="mt-1 text-sm font-semibold text-ink">
+            Customers can open your shop at <bdi>https://{d.host}</bdi>
+          </p>
+        ) : view.key !== "waiting" ? (
+          <p className="mt-1 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+            Not opening your shop yet: {serving.reason}
+          </p>
+        ) : null;
+      })()}
 
       {showProof && verification ? (
         <div className="mt-4 rounded-lg bg-brand-soft/50 p-4">

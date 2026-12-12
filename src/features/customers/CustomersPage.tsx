@@ -211,12 +211,12 @@ export function CustomerDetailPage() {
                 {canEdit && editing?.id === a.id ? (
                   <div className="mt-2">
                     <Field label="Address" htmlFor={`editAddr-${a.id}`}>
-                      <Textarea id={`editAddr-${a.id}`} value={editText} maxLength={1000} onChange={(e) => setEditText(e.target.value)} />
+                      <Textarea id={`editAddr-${a.id}`} value={editText} maxLength={1000} onChange={(e) => setEditText(e.target.value)}  disabled={!canEdit} />
                     </Field>
                     <Field label="Delivery instructions" htmlFor={`editInstr-${a.id}`} optional>
-                      <Input id={`editInstr-${a.id}`} value={editInstructions} maxLength={1000} onChange={(e) => setEditInstructions(e.target.value)} />
+                      <Input id={`editInstr-${a.id}`} value={editInstructions} maxLength={1000} onChange={(e) => setEditInstructions(e.target.value)}  disabled={!canEdit} />
                     </Field>
-                    <Switch checked={editDefault} onChange={setEditDefault} label="This is their usual address" />
+                    <Switch checked={editDefault} onChange={setEditDefault} label="This is their usual address"  disabled={!canEdit} />
                     <div className="mt-2 flex gap-2">
                       <Button
                         size="sm"
@@ -251,12 +251,12 @@ export function CustomerDetailPage() {
           {canEdit ? (
             <div className="mt-3">
               <Field label="New address" htmlFor="cAddr">
-                <Textarea id="cAddr" value={newAddress} maxLength={1000} onChange={(e) => setNewAddress(e.target.value)} />
+                <Textarea id="cAddr" value={newAddress} maxLength={1000} onChange={(e) => setNewAddress(e.target.value)}  disabled={!canEdit} />
               </Field>
               <Field label="Delivery instructions" htmlFor="cInstr" optional>
-                <Input id="cInstr" value={newInstructions} maxLength={1000} onChange={(e) => setNewInstructions(e.target.value)} />
+                <Input id="cInstr" value={newInstructions} maxLength={1000} onChange={(e) => setNewInstructions(e.target.value)}  disabled={!canEdit} />
               </Field>
-              <Switch checked={newDefault} onChange={setNewDefault} label="This is their usual address" />
+              <Switch checked={newDefault} onChange={setNewDefault} label="This is their usual address"  disabled={!canEdit} />
               <Button
                 className="mt-2"
                 variant="outline"

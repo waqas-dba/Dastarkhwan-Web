@@ -56,6 +56,7 @@ export function applyShareMeta(meta: ShareMeta): () => void {
     upsertMeta("property", "og:title", BRAND.title);
     upsertMeta("property", "og:description", BRAND.description);
     upsertMeta("property", "og:image", absolute(BRAND.imageUrl));
+    upsertMeta("property", "og:url", window.location.origin + "/");
     upsertMeta("name", "twitter:title", BRAND.title);
     upsertMeta("name", "twitter:description", BRAND.description);
     upsertMeta("name", "twitter:image", absolute(BRAND.imageUrl));

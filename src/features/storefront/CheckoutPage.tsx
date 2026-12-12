@@ -180,17 +180,16 @@ function CheckoutForm({
   // body read this same number.
   const orderType = Number(watch("orderType"));
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
-  // WhatsApp handoff is offered only when the shop has a number that can
-  // actually receive it (branch override, else store number).
+  // WhatsApp handoff is offered only when THIS BRANCH has its own
+  // usable number — branch contacts are branch-own only, the shop
+  // number is never used for a branch.
   const usableWhatsApp = hasUsableWhatsAppNumber(
-    // A whitespace-only branch override is "not set": fall back to the
-    // store number, matching how the server resolves it (M3 class).
-    branch?.whatsAppNumber?.trim() ? branch.whatsAppNumber : profile.whatsAppNumber,
+    branch?.whatsAppNumber?.trim() ? branch.whatsAppNumber : null,
   );
-  const shopPhone = branch?.phone ?? profile.phone ?? null;
+  const shopPhone = branch?.phone ?? null;
   // D-146B: the public profile now projects the branch's accepted payment
   // methods, so checkout offers only those and sends the chosen intent
-  // (CashAtCounter=0, CashOnDelivery=1, ManualTransfer=2). Cash-at-counter
+  // (CashAtCounter=0, CashOnDelivery=1). No online payment exists. Cash-at-counter
   // only makes sense for pickup, cash-on-delivery only for delivery. When
   // the profile carries no toggles (older backend) or none is enabled for
   // this fulfilment type, no choice is offered and the intent stays null —
@@ -202,8 +201,6 @@ function CheckoutForm({
       paymentOptions.push({ value: 0, label: "Cash at the counter", hint: "Pay when you collect your order" });
     if (isDelivery && paymentMethods.cashOnDelivery)
       paymentOptions.push({ value: 1, label: "Cash on delivery", hint: "Pay the rider when your order arrives" });
-    if (paymentMethods.manualTransfer)
-      paymentOptions.push({ value: 2, label: "Bank transfer", hint: "Ask the shop for its account details" });
   }
   const [paymentIntent, setPaymentIntent] = useState<number | null>(null);
   const paymentOptionValues = paymentOptions.map((o) => o.value).join(",");
@@ -709,7 +706,7 @@ function CheckoutForm({
       {/* Contact */}
       <div>
         <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
-          <Input id="co-name" autoComplete="name" {...register("customerName")} />
+          <Input id="co-name" maxLength={160} autoComplete="name" {...register("customerName")} />
         </Field>
         <Field
           label="Your mobile number"
@@ -868,7 +865,7 @@ function CheckoutForm({
             htmlFor="co-delivery-notes"
             optional
           >
-            <Input id="co-delivery-notes" {...register("deliveryInstructions")} />
+            <Input id="co-delivery-notes" maxLength={1000} {...register("deliveryInstructions")} />
           </Field>
         </div>
       ) : null}
@@ -912,7 +909,7 @@ function CheckoutForm({
       </fieldset>
 
       <Field label="Anything we should know? (optional)" htmlFor="co-notes" optional>
-        <Textarea id="co-notes" {...register("notes")} />
+        <Textarea id="co-notes" maxLength={1000} {...register("notes")} />
       </Field>
 
       {priceNote ? (

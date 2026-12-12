@@ -11,3 +11,4 @@ Disallow: /s/*/checkout
 Disallow: /s/*/order/
 Disallow: /t/
 Disallow: /t$
+Sitemap: /sitemap.xml

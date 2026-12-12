@@ -30,7 +30,7 @@ export function shortId(id: string | null | undefined): string {
 export function domainStatusView(status: unknown): { label: string; tone: "warning" | "brand" | "success" | "neutral" } {
   const name = enumName(status, DOMAIN_STATUS);
   if (name === "Active") return { label: "Live", tone: "success" };
-  if (name === "Verified") return { label: "Verified — not live yet", tone: "brand" };
+  if (name === "Verified") return { label: "Verified — live", tone: "brand" };
   if (name === "Pending") return { label: "Waiting for DNS proof", tone: "warning" };
   return { label: name || "—", tone: "neutral" };
 }

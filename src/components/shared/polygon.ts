@@ -48,8 +48,54 @@ export function serializePolygon(
   return cleaned.length >= 3 ? cleaned : null;
 }
 
+export const MAX_POLYGON_POINTS = 200;
+
+function segmentsCross(a: LatLngPair, b: LatLngPair, c: LatLngPair, d: LatLngPair): boolean {
+  const orient = (p: LatLngPair, q: LatLngPair, r: LatLngPair) =>
+    Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+  return o1 !== 0 && o2 !== 0 && o3 !== 0 && o4 !== 0 && o1 !== o2 && o3 !== o4;
+}
+
+/** Plain-words problem with a drawn delivery area, mirroring the backend
+ *  polygon validator (D-05): 3–200 points, in-range coordinates, no
+ *  repeated neighbouring points, real area, no crossing edges. */
+export function polygonProblem(
+  ring: readonly (readonly number[])[] | null | undefined,
+): string | null {
+  const points = serializePolygon(ring);
+  if (!points) return "Draw your delivery area on the map first — tap points around your area, then tap the first point again to finish.";
+  if (points.length > MAX_POLYGON_POINTS)
+    return `That area has too many points (over ${MAX_POLYGON_POINTS}). Please draw it again with fewer points.`;
+  for (const [lat, lng] of points) {
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
+      return "That area is not on the map properly. Please draw it again.";
+  }
+  for (let i = 1; i < points.length; i++) {
+    if (points[i]![0] === points[i - 1]![0] && points[i]![1] === points[i - 1]![1])
+      return "That area has the same point twice in a row. Please draw it again.";
+  }
+  let area2 = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i]!;
+    const [x2, y2] = points[(i + 1) % points.length]!;
+    area2 += x1 * y2 - x2 * y1;
+  }
+  if (Math.abs(area2) < 1e-12)
+    return "That area is just a line, not a shape. Please draw around your delivery area.";
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsCross(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!))
+        return "That area crosses over itself. Please draw it again so the line does not cross.";
+    }
+  }
+  return null;
+}
+
 export function isValidPolygon(
   ring: readonly (readonly number[])[] | null | undefined,
 ): boolean {
-  return serializePolygon(ring) !== null;
+  return polygonProblem(ring) === null;
 }

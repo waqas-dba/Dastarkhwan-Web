@@ -5,9 +5,7 @@ import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuL
 export interface ProductDto {
   id: string;
   name: string;
-  nameUrdu?: string | null;
   description?: string | null;
-  descriptionUrdu?: string | null;
   imageUrl?: string | null;
   basePrice?: number | null;
   currency: string;
@@ -19,7 +17,6 @@ export interface VariantDto {
   id: string;
   productId: string;
   name: string;
-  nameUrdu?: string | null;
   price: number;
   displayOrder: number;
   isActive: boolean;
@@ -29,7 +26,6 @@ export interface ModifierDto {
   id: string;
   groupId: string;
   name: string;
-  nameUrdu?: string | null;
   priceDelta: number;
   displayOrder: number;
   isActive: boolean;
@@ -39,7 +35,6 @@ export interface ModifierGroupDto {
   id: string;
   productId: string;
   name: string;
-  nameUrdu?: string | null;
   isRequired: boolean;
   minSelections: number;
   maxSelections: number;
@@ -56,7 +51,6 @@ export interface ProductDetail {
 export interface MenuDto {
   id: string;
   name: string;
-  nameUrdu?: string | null;
   description?: string | null;
   displayOrder: number;
   isDefault: boolean;
@@ -76,7 +70,6 @@ export interface MenuSectionDto {
   id: string;
   menuId: string;
   name: string;
-  nameUrdu?: string | null;
   displayOrder: number;
   isActive: boolean;
   concurrencyStamp?: string;
@@ -87,7 +80,6 @@ export interface MenuItemDto {
   sectionId?: string | null;
   productId: string;
   productName: string;
-  productNameUrdu?: string | null;
   productIsActive: boolean;
   displayOrder: number;
   /** Menu-item price leg (null = use the usual price). */
@@ -102,7 +94,6 @@ export interface MenuItemDto {
   variantFromPrice?: number | null;
   currency?: string;
   description?: string | null;
-  descriptionUrdu?: string | null;
   isAvailable: boolean;
   dineIn: boolean;
   takeaway: boolean;
@@ -119,16 +110,16 @@ export interface MenuItemDto {
  *  displayPrice is the from-price incl. cheapest required extras (label
  *  only). Old payloads omit displayPrice and price IS the display price.
  *  Variants/modifier groups are the frozen published legs with Guids. */
-export interface StaffMenuVariant { variantId: string; name: string; nameUrdu?: string | null; price: number }
-export interface StaffMenuModifier { modifierId: string; name: string; nameUrdu?: string | null; priceDelta: number }
+export interface StaffMenuVariant { variantId: string; name: string; price: number }
+export interface StaffMenuModifier { modifierId: string; name: string; priceDelta: number }
 export interface StaffMenuModifierGroup {
-  groupId: string; name: string; nameUrdu?: string | null;
+  groupId: string; name: string;
   isRequired: boolean; minSelections: number; maxSelections: number;
   modifiers: StaffMenuModifier[];
 }
 export interface StaffMenuItem {
-  menuItemId: string; productId: string; name: string; nameUrdu?: string | null;
-  description?: string | null; descriptionUrdu?: string | null; imageUrl?: string | null;
+  menuItemId: string; productId: string; name: string;
+  description?: string | null; imageUrl?: string | null;
   price?: number | null; displayPrice?: number | null; currency: string; isAvailable: boolean;
   dineIn: boolean; takeaway: boolean; whatsAppOrdering: boolean; delivery: boolean;
   variants: StaffMenuVariant[]; modifierGroups: StaffMenuModifierGroup[];
@@ -136,7 +127,7 @@ export interface StaffMenuItem {
 export interface StaffPublishedMenu {
   menuId: string; publishedVersion: number; publishedAtUtc?: string | null;
   branchId?: string | null;
-  sections: { name: string | null; nameUrdu?: string | null; items: StaffMenuItem[] }[];
+  sections: { name: string | null; items: StaffMenuItem[] }[];
 }
 
 /** Flatten the staff published menu into the MenuItemDto shape staff
@@ -176,7 +167,6 @@ export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
       menuId: menu.menuId,
       productId: item.productId,
       productName: item.name,
-      productNameUrdu: item.nameUrdu ?? null,
       productIsActive: true,
       displayOrder: index,
       price: leg,
@@ -186,7 +176,6 @@ export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
       variantFromPrice: item.variants.length > 0 ? Math.min(...item.variants.map((v) => v.price)) : null,
       currency: item.currency,
       description: item.description ?? null,
-      descriptionUrdu: item.descriptionUrdu ?? null,
       isAvailable: item.isAvailable,
       dineIn: item.dineIn,
       takeaway: item.takeaway,
@@ -217,12 +206,11 @@ export interface MenuDetail {
 }
 export interface ImportModifierGroupSpec {
   name: string;
-  nameUrdu?: string | null;
   isRequired: boolean;
   minSelections: number;
   maxSelections: number;
   displayOrder: number;
-  modifiers: { name: string; nameUrdu?: string | null; priceDelta: number; displayOrder: number }[];
+  modifiers: { name: string; priceDelta: number; displayOrder: number }[];
 }
 export interface ImportRow {
   id: string;
@@ -230,7 +218,6 @@ export interface ImportRow {
   rowNumber: number;
   sectionName?: string | null;
   productName: string;
-  nameUrdu?: string | null;
   description?: string | null;
   price?: number | null;
   priceIsFormula: boolean;
@@ -267,40 +254,35 @@ export interface ImportConfirmResult {
 /* Typed write DTOs (FE-15): catalog writes are no longer Record<string, unknown>. */
 export interface ProductWrite {
   name: string;
-  nameUrdu: string | null;
   description: string | null;
-  descriptionUrdu: string | null;
   imageUrl: string | null;
   basePrice: number | null;
   currency: string;
   prepNotes: string | null;
   concurrencyStamp?: string | null;
 }
-/** Build a product write body preserving the stored currency and Urdu
- *  values (FE-05/F-03): an edit must never overwrite them with defaults. */
+/** Build a product write body preserving the stored currency:
+ *  an edit must never overwrite it with a default. */
 export function productWriteBody(
-  existing: Pick<ProductDto, "currency" | "nameUrdu" | "descriptionUrdu" | "concurrencyStamp"> | null | undefined,
-  fields: Omit<ProductWrite, "currency" | "nameUrdu" | "descriptionUrdu" | "concurrencyStamp">,
+  existing: Pick<ProductDto, "currency" | "concurrencyStamp"> | null | undefined,
+  fields: Omit<ProductWrite, "currency" | "concurrencyStamp">,
 ): ProductWrite {
   return {
     ...fields,
-    nameUrdu: existing?.nameUrdu ?? null,
-    descriptionUrdu: existing?.descriptionUrdu ?? null,
     currency: existing?.currency?.trim() ? existing.currency : "PKR",
     ...(existing ? { concurrencyStamp: existing.concurrencyStamp ?? null } : {}),
   };
 }
-export interface VariantWrite { name: string; nameUrdu: string | null; price: number; displayOrder: number; concurrencyStamp?: string | null }
-export interface ModifierGroupWrite { name: string; nameUrdu: string | null; isRequired: boolean; minSelections: number; maxSelections: number; displayOrder: number; concurrencyStamp?: string | null }
-export interface ModifierWrite { name: string; nameUrdu: string | null; priceDelta: number; displayOrder: number; concurrencyStamp?: string | null }
-export interface MenuWrite { name: string; nameUrdu: string | null; description: string | null; displayOrder: number; concurrencyStamp?: string | null }
-export interface SectionWrite { name: string; nameUrdu: string | null; displayOrder: number; concurrencyStamp?: string | null }
+export interface VariantWrite { name: string; price: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface ModifierGroupWrite { name: string; isRequired: boolean; minSelections: number; maxSelections: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface ModifierWrite { name: string; priceDelta: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface MenuWrite { name: string; description: string | null; displayOrder: number; concurrencyStamp?: string | null }
+export interface SectionWrite { name: string; displayOrder: number; concurrencyStamp?: string | null }
 export interface MenuItemWrite {
   productId?: string;
   sectionId: string | null;
   price: number | null;
   description: string | null;
-  descriptionUrdu: string | null;
   displayOrder: number;
   isAvailable: boolean;
   dineIn: boolean;
@@ -315,7 +297,6 @@ export interface BulkPricesWrite { menuId: string; branchId: string | null; targ
 export interface ImportRowWrite {
   sectionName: string | null;
   productName: string;
-  nameUrdu: string | null;
   description: string | null;
   price: number | null;
   resolution: number;
@@ -328,7 +309,6 @@ export interface ImportStageRow {
   sheetName: string;
   sectionName: string | null;
   productName: string | null;
-  nameUrdu: string | null;
   description: string | null;
   price: number | null;
   priceIsFormula: boolean;
@@ -492,8 +472,10 @@ export const catalogApi = {
  * A product-level edit (name, price, sizes, extras, stop/start selling)
  * bumps the draft of EVERY menu placing that product. Publishing only the
  * default menu left other live menus stale while the toast claimed
- * customers could see the change. This republishes every already-live
- * menu that now has unpublished changes, and reports exactly which menus
+ * customers could see the change. This republishes only already-live
+ * menus containing the edited product(s) that now have unpublished
+ * changes (C-A09: never an unrelated menu's staged edits), and reports
+ * exactly which menus
  * went live, which failed (and why), and which are still not live at all
  * (never-published drafts are never published as a side effect).
  */
@@ -506,12 +488,24 @@ export interface PublishOutcome {
   warnings: string[];
 }
 
-export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): Promise<PublishOutcome> {
+/** C-A09: republish ONLY the named menus. An unscoped call publishes
+ *  nothing — an edit must never push someone else's staged changes on
+ *  an unrelated live menu live. */
+export async function publishAffectedMenus(opts?: {
+  excludeMenuId?: string;
+  onlyMenuIds?: readonly string[];
+}): Promise<PublishOutcome> {
   let menus: MenuDto[];
   try {
     menus = await catalogApi.listAllMenus();
   } catch (error) {
     return { published: [], failed: [{ name: "your menus", error, wasPublished: true }], notLive: [], warnings: [] };
+  }
+  if (opts?.onlyMenuIds) {
+    const only = new Set(opts.onlyMenuIds);
+    menus = menus.filter((m) => only.has(m.id));
+  } else {
+    menus = [];
   }
   const outcome: PublishOutcome = {
     published: [],
@@ -577,7 +571,8 @@ export async function publishAffectedMenusForProduct(productId: string): Promise
   try {
     menus = await catalogApi.listMenusContainingProduct(productId);
   } catch {
-    return publishAffectedMenus();
+    // C-A09: never fall back to an all-menus sweep.
+    return { published: [], failed: [], notLive: [], warnings: [] };
   }
   const outcome: PublishOutcome = {
     published: [],
@@ -607,7 +602,24 @@ export async function publishAffectedMenusForProduct(productId: string): Promise
   return outcome;
 }
 
-/** @deprecated Use publishAffectedMenus — kept only so nothing breaks. */
+/** Republish stale live menus containing any of these products only. */
+export async function publishAffectedMenusForProducts(
+  productIds: readonly string[],
+  excludeMenuId?: string,
+): Promise<PublishOutcome> {
+  const ids = [...new Set(productIds.filter(Boolean))];
+  if (ids.length === 0) return { published: [], failed: [], notLive: [], warnings: [] };
+  const menuIds = new Set<string>();
+  for (const id of ids) {
+    try {
+      for (const m of await catalogApi.listMenusContainingProduct(id)) menuIds.add(m.id);
+    } catch { /* scoped read failed: publish nothing rather than sweep */ }
+  }
+  if (excludeMenuId) menuIds.delete(excludeMenuId);
+  return publishAffectedMenus({ onlyMenuIds: [...menuIds] });
+}
+
+/** @deprecated Scoped publish only — kept so nothing breaks. */
 export async function publishDefaultMenuBestEffort(): Promise<boolean> {
   const outcome = await publishAffectedMenus();
   return outcome.failed.length === 0 && outcome.published.length > 0;

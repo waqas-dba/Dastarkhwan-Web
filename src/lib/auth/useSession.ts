@@ -30,7 +30,6 @@ export interface TenantMembership {
   tenantName?: string;
   isOwner?: boolean;
   isDefault?: boolean;
-  [key: string]: unknown;
 }
 
 /** The user's businesses (GET /tenants/me). The current tenant is the default
@@ -46,11 +45,15 @@ export function useMyTenants() {
       const list = (Array.isArray(raw) ? raw : ((raw as { items?: unknown[] })?.items ?? [])) as Array<
         Record<string, unknown>
       >;
+      // Canonical camelCase contract only (G-11): drift fails loudly in
+      // dev instead of degrading to blank UI.
+      if (import.meta.env.DEV && list.some((t) => typeof t.tenantId !== "string"))
+        console.warn("[contract] /tenants/me item missing tenantId", list);
       return list.map((t) => ({
-        tenantId: String(t.tenantId ?? t.id ?? t.TenantId ?? ""),
-        tenantName: (t.tenantName ?? t.name ?? t.TenantName) as string | undefined,
-        isOwner: Boolean(t.isOwner ?? t.IsOwner),
-        isDefault: Boolean(t.isDefault ?? t.IsDefault),
+        tenantId: String(t.tenantId ?? ""),
+        tenantName: t.tenantName as string | undefined,
+        isOwner: Boolean(t.isOwner),
+        isDefault: Boolean(t.isDefault),
       })) as TenantMembership[];
     },
   });
@@ -101,11 +104,13 @@ export function usePermissions() {
     enabled: isSignedIn && !!tenant,
     queryFn: async () => {
       const raw = (await apiRequest<Record<string, unknown>>("/access/me")) ?? {};
-      const perms = (raw.permissions ?? raw.Permissions ?? []) as unknown[];
-      const roles = (raw.roles ?? raw.Roles ?? []) as unknown[];
+      if (import.meta.env.DEV && !Array.isArray(raw.permissions))
+        console.warn("[contract] /access/me missing permissions[]", raw);
+      const perms = (Array.isArray(raw.permissions) ? raw.permissions : []) as unknown[];
+      const roles = (Array.isArray(raw.roles) ? raw.roles : []) as unknown[];
       return {
-        isMember: Boolean(raw.isMember ?? raw.IsMember ?? true),
-        isOwner: Boolean(raw.isOwner ?? raw.IsOwner),
+        isMember: Boolean(raw.isMember ?? true),
+        isOwner: Boolean(raw.isOwner),
         permissions: perms.map(String),
         roles: roles.map(String),
       } as EffectiveAccess;

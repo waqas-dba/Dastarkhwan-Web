@@ -13,7 +13,7 @@ import { formatDate } from "@/lib/format";
 
 export const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
-export const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired"] as const;
+export const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired", "Withdrawn"] as const;
 /** PaymentMethod declaration order; tenants may submit only the first three. */
 export const PAYMENT_METHODS = ["BankTransfer", "JazzCash", "Easypaisa", "Cash"] as const;
 /** SubscriptionAlertKind declaration order. */
@@ -40,6 +40,7 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   Approved: "Confirmed",
   Rejected: "Not accepted",
   Expired: "Expired",
+  Withdrawn: "Withdrawn by you",
 };
 const METHOD_LABELS: Record<string, string> = {
   BankTransfer: "Bank transfer",

@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
-import { getTenantSession, setTenantSession, type SessionUser } from "@/lib/auth/session";
+import { clearClientSessionData, getTenantSession, setTenantSession, type SessionUser } from "@/lib/auth/session";
 
 export interface LoginResponse {
   accessToken: string;
@@ -105,6 +105,7 @@ export async function logout(): Promise<void> {
     /* signing out locally must always succeed */
   }
   setTenantSession(null);
+  clearClientSessionData();
 }
 
 /** POST /identity/auth/switch-tenant — the server re-issues tokens for the
@@ -119,16 +120,36 @@ export async function switchTenant(tenantId: string): Promise<LoginResponse> {
 export interface AccountDeletionRequest {
   id: string;
   userId: string;
-  /** 0 = Pending, 1 = Executed (numeric enum from the backend). */
+  /** 0 = Pending, 1 = Executed, 2 = Cancelled (numeric enum). */
   status: number;
   requestedAtUtc: string;
 }
 
 /** Filing this request deactivates the account and revokes every session
  *  immediately (AccountDeletionService) — the caller must clear the local
- *  session and send the user to a public page on success. */
-export async function requestAccountDeletion(): Promise<AccountDeletionRequest> {
+ *  session and send the user to a public page on success. The password
+ *  is required again (step-up): a stolen signed-in session alone cannot
+ *  file deletion. */
+export async function requestAccountDeletion(password: string): Promise<AccountDeletionRequest> {
   return apiRequest<AccountDeletionRequest>("/identity/auth/account-deletion-request", {
-    body: {},
+    body: { password },
+  });
+}
+
+/** GET own deletion request; 404 when none was ever filed. */
+export async function fetchAccountDeletionRequest(): Promise<AccountDeletionRequest | null> {
+  try {
+    return await apiRequest<AccountDeletionRequest>("/identity/auth/account-deletion-request");
+  } catch (e) {
+    if ((e as { status?: number })?.status === 404) return null;
+    throw e;
+  }
+}
+
+/** DELETE own pending deletion request. Cancelling stops the deletion;
+ *  it does not by itself switch a deactivated account back on. */
+export async function cancelAccountDeletion(): Promise<AccountDeletionRequest> {
+  return apiRequest<AccountDeletionRequest>("/identity/auth/account-deletion-request", {
+    method: "DELETE",
   });
 }

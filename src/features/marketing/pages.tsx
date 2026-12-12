@@ -21,7 +21,7 @@ export function HomePage() {
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link to="/register">
-            <Button size="lg">Start free trial on eligible plans — no card needed</Button>
+            <Button size="lg">Choose your plan and start</Button>
           </Link>
           <Link to="/pricing">
             <Button size="lg" variant="outline">See prices</Button>
@@ -78,10 +78,11 @@ export function FeaturesPage() {
 
 export function HowItWorksPage() {
   const steps = [
-    { n: 1, title: "Create your free account", body: "Your name, email and mobile number. It takes two minutes." },
-    { n: 2, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
-    { n: 3, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
-    { n: 4, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
+    { n: 1, title: "Create your account", body: "Your name, email and mobile number. It takes two minutes." },
+    { n: 2, title: "Choose your plan", body: "You choose a plan when you set up your shop. Some plans start with a free trial; on other plans your shop opens after your first payment is confirmed. See Prices for what each plan includes." },
+    { n: 3, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
+    { n: 4, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
+    { n: 5, title: "Take orders", body: "New orders appear on your phone with a red badge. Accept, cook, hand over — done." },
   ];
   return (
     <div>
@@ -99,7 +100,7 @@ export function HowItWorksPage() {
       </ol>
       <div className="mt-6">
         <Link to="/register">
-          <Button size="lg">Start free</Button>
+          <Button size="lg">Choose your plan and start</Button>
         </Link>
       </div>
     </div>
@@ -198,7 +199,7 @@ export function FaqPage() {
     ["Do I need a computer?", "No. Everything works on your phone."],
     ["Do customers need an app?", "No. They open your link or scan a QR code in their phone's browser."],
     ["Do you take a percentage of my sales?", "Never. You pay one monthly price only."],
-    ["How do I pay?", "Bank transfer, JazzCash or Easypaisa from your account page — or cash by arrangement."],
+    ["How do I pay?", "There is no online payment. You pay for your plan by bank transfer, JazzCash, Easypaisa or cash, tell us the reference, and our team checks and confirms it. Your customers pay cash — at the counter, or to the rider on delivery."],
     ["What if I have more than one branch?", "You can run many branches from one account, with one shared menu. A branch can have its own price for an item, and each branch has its own hours and delivery area. How many branches you can add depends on your plan — see the prices above."],
     ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
     ["What happens when my free trial ends?", "We send you a bill for your plan and give you extra time (a grace period) to pay. If payment is still not confirmed after that, online ordering pauses until you pay. Your menu and data stay safe either way."],

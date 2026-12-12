@@ -1,9 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
@@ -14,6 +14,9 @@ import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE, PAYMENT_IN
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ordersApi } from "./api";
+import { codState, codStatusName } from "./cod";
+import { PaymentForm } from "./PaymentForm";
+import { hasUsableWhatsAppNumber, openStaffWhatsApp } from "@/lib/whatsapp";
 
 /** The legal next steps, mirroring the backend's transition table (display
  *  only — the server decides and refuses anything illegal). */
@@ -46,6 +49,13 @@ export default function OrderDetailPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const order = useQuery({ queryKey: ["orders", id], queryFn: () => ordersApi.get(id) });
+  // Cash state lives in Payments, not on the order DTO.
+  const codQuery = useQuery({
+    queryKey: ["payments", "cod", "order", id],
+    queryFn: () => ordersApi.getCod(id),
+    enabled: !!order.data && enumName(order.data.orderType, ORDER_TYPE) === "Delivery",
+    retry: false,
+  });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{ to: number; label: string; reason?: boolean } | null>(null);
@@ -57,6 +67,7 @@ export default function OrderDetailPage() {
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["orders", id] });
     await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+    await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] });
   };
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setErr(null);
@@ -126,7 +137,6 @@ export default function OrderDetailPage() {
                   <span>
                     <bdi className="font-semibold">{item.quantity} ×</bdi> {item.productName}
                     {item.variantName ? <span className="text-muted"> ({item.variantName})</span> : ""}
-                    {item.productNameUrdu ? <span lang="ur" className="urdu-prose ms-1 text-muted">{item.productNameUrdu}</span> : ""}
                   </span>
                   <bdi className="font-semibold">{pkr(item.lineTotal)}</bdi>
                 </div>
@@ -185,22 +195,30 @@ export default function OrderDetailPage() {
               </Link>
             </p>
           ) : null}
-          {o.customerWhatsAppUrl ? (
+          {o.customerWhatsAppUrl || hasUsableWhatsAppNumber(o.customerPhone) ? (
             <span className="mt-3 inline-block">
               <Button
                 variant="accent"
                 disabled={waBusy}
                 onClick={() => {
-                  // Prefer the server-composed link (order written out for
-                  // the customer); if that fails, fall back to the plain
-                  // chat link the API already gave us. Either way the
-                  // message opens in WhatsApp and a person presses send —
+                  // D-06: gate on a usable (incl. legacy 0300…) phone, not
+                  // only the DTO URL; pre-open inside the tap so popup
+                  // blockers cannot silently eat it; honest retry text
+                  // when blocked. A person presses send in WhatsApp —
                   // nothing is sent automatically.
                   setWaBusy(true);
-                  ordersApi
-                    .whatsAppLink(o.id)
-                    .then((r) => window.open(r.url, "_blank", "noreferrer"))
-                    .catch(() => window.open(o.customerWhatsAppUrl as string, "_blank", "noreferrer"))
+                  setErr(null);
+                  void openStaffWhatsApp({
+                    fetchLink: () => ordersApi.whatsAppLink(o.id),
+                    customerPhone: o.customerPhone,
+                    customerWhatsAppUrl: o.customerWhatsAppUrl,
+                  })
+                    .then((outcome) => {
+                      if (outcome === "blocked")
+                        setErr("Your browser blocked the WhatsApp window. Please allow pop-ups for this site, then tap the WhatsApp button again.");
+                      else if (outcome === "failed")
+                        setErr("We could not open WhatsApp for this customer. Please check the phone number and try again.");
+                    })
                     .finally(() => setWaBusy(false));
                 }}
               >
@@ -299,7 +317,71 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {can("payments.confirm") && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
+          {typeName === "Delivery" && statusName !== "Cancelled" && statusName !== "Rejected" ? (
+            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Cash on delivery">
+              <h2 className="mb-2 text-lg font-semibold">Cash on delivery</h2>
+              {(() => {
+                const cod = codState(o, codQuery.data ?? null);
+                return (
+                  <>
+                    <dl className="mb-3 space-y-1 text-base">
+                      <div className="flex justify-between"><dt>Cash to collect</dt><dd className="font-bold">{pkr(cod.due)}</dd></div>
+                      {o.deliveryCharge > 0 ? (
+                        <div className="flex justify-between text-sm text-muted"><dt>Includes delivery fee</dt><dd>{pkr(o.deliveryCharge)}</dd></div>
+                      ) : null}
+                      <div className="flex justify-between"><dt>Collected</dt><dd>{pkr(cod.collected)}</dd></div>
+                    </dl>
+                    {cod.collected > 0 ? (
+                      <p className="mb-3 text-sm text-muted">
+                        Collected{cod.collectedByName ? ` by ${cod.collectedByName}` : ""}
+                        {cod.collectedAtUtc ? ` · ${formatDateTime(cod.collectedAtUtc)}` : ""}.
+                      </p>
+                    ) : null}
+                    {cod.status === "failed" ? (
+                      <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+                        Collecting the cash did not work{cod.failureReason ? `: ${cod.failureReason}` : ""}. You can collect it when the customer pays.
+                      </p>
+                    ) : null}
+                    {cod.status === "cancelled" ? (
+                      <p className="mb-3 text-sm font-medium text-ink">Cash on delivery cancelled — nothing to collect.</p>
+                    ) : cod.due > 0 ? (
+                      can("payments.confirm") ? (
+                        <Button
+                          className="w-full"
+                          onClick={() =>
+                            void run(async () => {
+                              // Exact amount + stamp from a fresh COD
+                              // read; payments.confirm is checked fresh
+                              // by the server on collect.
+                              const row = await ordersApi.getCod(o.id);
+                              if (codStatusName(row.status) !== "Collected") {
+                                await ordersApi.collectCod(
+                                  o.id,
+                                  codState(o, row).due,
+                                  paymentKey.current,
+                                  row.isSynthetic ? null : row.concurrencyStamp,
+                                );
+                                paymentKey.current = newIdempotencyKey();
+                              }
+                            }, "Cash collected. Thank you.")
+                          }
+                        >
+                          Cash collected — {pkr(cod.due)}
+                        </Button>
+                      ) : (
+                        <p className="text-sm text-muted">You do not have permission to take payments. Ask a team member who can take payments to collect and record the cash.</p>
+                      )
+                    ) : (
+                      <p className="text-sm font-medium text-ink">All cash collected.</p>
+                    )}
+                    <p className="mt-2 text-sm text-muted">Cash on delivery only — there is no card or online payment.</p>
+                  </>
+                );
+              })()}
+            </section>
+          ) : null}
+
+          {typeName !== "Delivery" && can("payments.confirm") && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Take payment">
               <h2 className="mb-2 text-lg font-semibold">Take payment</h2>
               <p className="mb-3 text-sm text-muted">
@@ -360,6 +442,7 @@ export default function OrderDetailPage() {
                   {o.payments.map((p) => (
                     <li key={p.id}>
                       {pkr(p.amount)} — {Number(p.method) === 0 ? "Cash" : "Bank transfer"} · {enumName(p.status, PAYMENT_STATUS)} · {formatDateTime(p.createdAtUtc)}
+                      {p.collectedByName || p.recordedByName ? ` · by ${p.collectedByName ?? p.recordedByName}` : ""}
                       {p.reference ? ` · Ref: ${p.reference}` : ""}
                     </li>
                   ))}
@@ -406,52 +489,3 @@ export default function OrderDetailPage() {
   );
 }
 
-function PaymentForm({
-  amount,
-  submitLabel = "Payment taken",
-  editableAmount = false,
-  onSubmit,
-}: {
-  amount: number;
-  submitLabel?: string;
-  editableAmount?: boolean;
-  onSubmit: (method: number, reference: string | null, amount: number) => void;
-}) {
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [method, setMethod] = useState("0");
-  const [reference, setReference] = useState("");
-  const [amountText, setAmountText] = useState(String(amount));
-  const chosen = editableAmount ? Number(amountText) : amount;
-  const amountOk = Number.isFinite(chosen) && chosen > 0 && chosen <= amount;
-  return (
-    <div>
-      {editableAmount ? (
-        <Field label="How much to give back?" htmlFor={`payAmount-${uid}`} helper={`At most ${pkr(amount)}.`}>
-          <Input
-            id={`payAmount-${uid}`}
-            type="number"
-            inputMode="decimal"
-            min="0"
-            max={amount}
-            value={amountText}
-            onChange={(e) => setAmountText(e.target.value)}
-          />
-        </Field>
-      ) : (
-        <p className="mb-2 text-lg font-bold">{pkr(amount)}</p>
-      )}
-      <Field label="How did they pay?" htmlFor={`payMethod-${uid}`}>
-        <Select id={`payMethod-${uid}`} value={method} onChange={(e) => setMethod(e.target.value)}>
-          <option value="0">Cash</option>
-          <option value="1">Bank transfer</option>
-        </Select>
-      </Field>
-      <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="For bank transfers, the transaction reference.">
-        <Input id={`payRef-${uid}`} value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />
-      </Field>
-      <Button className="w-full" disabled={!amountOk} onClick={() => onSubmit(Number(method), reference || null, chosen)}>
-        {submitLabel}
-      </Button>
-    </div>
-  );
-}

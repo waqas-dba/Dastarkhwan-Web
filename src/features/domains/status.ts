@@ -1,11 +1,13 @@
 /**
- * Custom-domain status + host helpers (Phase 8). Pure and shared by the
- * tenant settings page and the platform oversight page. Statuses are always
+ * Custom-domain status + host helpers. Pure and shared by the tenant
+ * settings page and the platform oversight page. Statuses are always
  * shown as icon + words — never colour alone.
  *
- * Honesty rule: registering + proving a domain does NOT make it serve the
- * shop (no DNS pointing step, no host routing yet). Status words must say
- * "proved / chosen", never "live" — customers reach the shop at /s/{slug}.
+ * Backend truth (D-150): Pending (waiting for DNS proof, expires after
+ * 7 days — pendingExpiresAtUtc) → Verified (proof seen) → Active
+ * (chosen as main address). ONLY an Active primary domain opens the
+ * shop, and only while the plan includes store.custom_domain.
+ * Verified alone does NOT serve — saying "live" for it would be a lie.
  */
 
 export type DomainStatusKey = "waiting" | "ready" | "live" | "problem";
@@ -24,13 +26,13 @@ const VIEWS: Record<DomainStatusKey, DomainStatusView> = {
   },
   ready: {
     key: "ready",
-    label: "Proved",
-    hint: "We found the proof line — this address is yours. Pointing it at your shop is not live yet, so customers still use your /s/ address for now.",
+    label: "Proved — not main yet",
+    hint: "We found the proof line — this address is yours. It does not open your shop yet: choose it as your main address below and it will. Your free /s/ address keeps working too.",
   },
   live: {
     key: "live",
-    label: "Chosen as main",
-    hint: "You chose this as your main address. Pointing it at your shop is not live yet — customers still reach your shop at your /s/ address, which keeps working.",
+    label: "Live — main address",
+    hint: "This is your main address and it opens your shop. Your free /s/ address keeps working too.",
   },
   problem: {
     key: "problem",
@@ -67,4 +69,41 @@ export function normalizeHost(input: string): string | null {
   h = h.replace(/\.+$/, "");
   if (!h || h.length > 253) return null;
   return HOST_RE.test(h) ? h : null;
+}
+
+export interface DomainServingView {
+  serving: boolean;
+  /** Exact plain-words reason when not serving; null when serving. */
+  reason: string | null;
+}
+
+/**
+ * Is this address opening the shop right now? Only Active + primary
+ * serves. `entitled` is the plan's store.custom_domain fact when the
+ * caller could read it (null = could not read — never claimed either
+ * way; the server still gates and its refusal is mapped plainly).
+ */
+export function domainServingView(
+  domain: { status?: unknown; isPrimary?: boolean | null } | null | undefined,
+  entitled: boolean | null = null,
+): DomainServingView {
+  const view = domainStatusView(domain?.status);
+  if (view.key === "waiting" || view.key === "problem") {
+    return { serving: false, reason: view.hint };
+  }
+  if (entitled === false) {
+    return {
+      serving: false,
+      reason:
+        "Your plan does not include your own web address. Choose a plan that includes it under Plan & bills, and this address will start opening your shop.",
+    };
+  }
+  if (view.key === "ready" || !domain?.isPrimary) {
+    return {
+      serving: false,
+      reason:
+        "This address is proved as yours, but it is not your main address yet. Choose it as your main address and it will open your shop.",
+    };
+  }
+  return { serving: true, reason: null };
 }

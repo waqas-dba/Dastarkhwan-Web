@@ -46,6 +46,8 @@ export interface BranchDto {
   phone?: string | null;
   whatsAppNumber?: string | null;
   email?: string | null;
+  /** Retained by the backend but echo branch-own only — no store
+   *  fallback. UI reads phone/whatsAppNumber directly. */
   resolvedPhone?: string | null;
   resolvedWhatsAppNumber?: string | null;
   address: BranchAddress;

@@ -483,7 +483,13 @@ function RoleEditor({
   // server will refuse). The static labels only name/group them; before
   // load / on error the editor says so and Save stays closed.
   const allPerms = useMemo(
-    () => [...new Set((catalogue.data ?? []).map((p) => p.name))].sort(),
+    () =>
+      [...new Set((catalogue.data ?? []).map((p) => p.name))]
+        // G-16: legacy grants are not offered; keep one visible only if
+        // this role already has it, so it can be unticked.
+        .filter((name_) => !PERMISSIONS.find((p) => p.name === name_)?.legacy || perms.includes(name_))
+        .sort(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [catalogue.data],
   );
   const catalogueReady = catalogue.isSuccess;

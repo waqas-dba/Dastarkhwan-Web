@@ -121,7 +121,7 @@ export function slugError(raw: string): string | null {
 
 /** Slugify a branch name the way the backend derives a branch code:
  *  lowercase, non [a-z0-9] runs become one dash, trimmed. May be <3 chars
- *  (e.g. "Go", Urdu-only names) — then an explicit code is required (M5). */
+ *  (e.g. "Go", non-Latin names) — then an explicit code is required (M5). */
 export function slugifyBranchCode(name: string): string {
   return name
     .trim()

@@ -26,6 +26,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   "ordering.delivery": "Delivery ordering",
   "store.digital_menu": "Online menu for customers",
   "storefront.customization": "Shop page colours and style",
+  "store.custom_domain": "Your own web address",
 };
 
 /** "ordering.dine_in" → "Ordering dine in" for keys we have no label for. */

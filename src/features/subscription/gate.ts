@@ -103,12 +103,26 @@ export function usePlanGate(enabled = true): PlanGate {
     enabled: enabled && hasScope,
     retry: false,
   });
+  const operations = useQuery({
+    queryKey: ["subscription", "operations-entitled"],
+    queryFn: subscriptionApi.operationsEntitled,
+    enabled: enabled && hasScope && query.isError && !isNoCurrentSubscription(query.error),
+    retry: false,
+  });
   if (!enabled || !hasScope || query.isLoading) {
     return { state: "loading", entitled: false, subscription: null, refetch: () => void query.refetch() };
   }
   if (query.isError) {
     if (isNoCurrentSubscription(query.error)) {
       return { state: "no-plan", entitled: false, subscription: null, refetch: () => void query.refetch() };
+    }
+    // G-08: current unreadable (e.g. manager without subscription.view).
+    // Fall back to the non-billing operations check when it has landed;
+    // unknown still resolves "loading" (no false lockout).
+    if (operations.data) {
+      return operations.data.entitled
+        ? { state: "entitled", entitled: true, subscription: null, refetch: () => void query.refetch() }
+        : { state: "no-plan", entitled: false, subscription: null, refetch: () => void query.refetch() };
     }
     return { state: "loading", entitled: false, subscription: null, refetch: () => void query.refetch() };
   }

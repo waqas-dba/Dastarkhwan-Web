@@ -39,6 +39,9 @@ export function refreshTenantSession(): Promise<boolean> {
           accessToken: string;
           accessTokenExpiresAt?: string;
           user: never;
+          // A-01: cookie-only refresh. A legacy body token, if a server
+          // still sends one, is deliberately never read or stored.
+          refreshToken?: unknown;
         };
         const previous = getTenantSession();
         setTenantSession({
@@ -58,6 +61,16 @@ export function refreshTenantSession(): Promise<boolean> {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiRequestWithHeaders<T>(path, options)).data;
+}
+
+/** Same auth/refresh/problem path as apiRequest, plus response headers —
+ *  for additive signals that ride headers instead of the body (D-04
+ *  delivery-board truncation). */
+export async function apiRequestWithHeaders<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; headers: Headers }> {
   const { body, auth = "tenant", noRefreshRetry, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   // Custom header on every call: the CSRF guard the cookie session flow
@@ -94,16 +107,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   if (res.status === 401 && auth === "tenant" && !noRefreshRetry) {
     const refreshed = await refreshTenantSession();
-    if (refreshed) return apiRequest<T>(path, { ...options, noRefreshRetry: true });
+    if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
   }
   if (!res.ok) throw await parseProblem(res);
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) return { data: undefined as T, headers: res.headers };
   const text = await res.text();
-  if (!text) return undefined as T;
+  if (!text) return { data: undefined as T, headers: res.headers };
   try {
-    return JSON.parse(text) as T;
+    return { data: JSON.parse(text) as T, headers: res.headers };
   } catch {
-    return text as T;
+    return { data: text as T, headers: res.headers };
   }
 }
 

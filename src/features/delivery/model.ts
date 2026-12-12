@@ -1,4 +1,4 @@
-import { isValidPolygon, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
+import { polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
 import { amountError, radiusError } from "@/features/store-admin/validate";
 import type { DeliveryAreaType, DeliverySettings, DeliverySettingsBody } from "./api";
 
@@ -106,8 +106,8 @@ export function deliverySettingsProblem(form: DeliverySettingsForm): string | nu
   const feeProblem = amountError("delivery fee", form.fee);
   if (feeProblem) return feeProblem;
   if (form.areaType === "polygon") {
-    if (!isValidPolygon(form.polygon))
-      return "Draw your delivery area on the map first — tap the shape tool, tap points around your area, then tap the first point again to finish.";
+    const problem = polygonProblem(form.polygon);
+    if (problem) return problem;
     return null;
   }
   const radiusProblem = radiusError(form.radiusKm);

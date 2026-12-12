@@ -87,14 +87,12 @@ export interface StoreProfile {
 
 export interface PublicMenuModifier {
   name: string;
-  nameUrdu?: string | null;
   priceDelta: number;
   orderCode: string;
 }
 
 export interface PublicMenuModifierGroup {
   name: string;
-  nameUrdu?: string | null;
   isRequired: boolean;
   minSelections: number;
   maxSelections: number;
@@ -103,16 +101,13 @@ export interface PublicMenuModifierGroup {
 
 export interface PublicMenuVariant {
   name: string;
-  nameUrdu?: string | null;
   price: number;
   orderCode: string;
 }
 
 export interface PublicMenuItem {
   name: string;
-  nameUrdu?: string | null;
   description?: string | null;
-  descriptionUrdu?: string | null;
   imageUrl?: string | null;
   /** Base leg (branch ?? item ?? product), nullable for variant-only
    *  pricing. Composition uses this leg; labels use displayPrice.
@@ -124,16 +119,11 @@ export interface PublicMenuItem {
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];
   orderCode: string;
-  /** Defensive only: today's backend omits sold-out items from the public
-   *  menu entirely (no such field). If it ever sends them, `false` renders
-   *  the row greyed as "Finished" instead of hiding it. */
-  isAvailable?: boolean;
 }
 
 export interface PublicMenuSection {
   /** Null for the leading unsectioned-items group (backend contract). */
   name: string | null;
-  nameUrdu?: string | null;
   items: PublicMenuItem[];
 }
 
@@ -199,7 +189,6 @@ export interface PublicReceiptModifier {
 
 export interface PublicReceiptItem {
   productName: string;
-  productNameUrdu?: string | null;
   variantName?: string | null;
   notes?: string | null;
   quantity: number;

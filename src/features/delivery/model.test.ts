@@ -9,7 +9,7 @@ import {
   isOrderReady,
   mapsLink,
 } from "./model";
-import type { DeliveryOrderDetail } from "./api";
+import { normalizeDeliveryBoard, type DeliveryOrderDetail } from "./api";
 
 describe("canReadDeliverySettings (M2)", () => {
   it("store.manage OR orders.view may read; neither may not", () => {
@@ -167,5 +167,36 @@ describe("delivery settings validation + save payload", () => {
       deliveryAreaType: "polygon",
       deliveryPolygon: drawn.polygon,
     });
+  });
+});
+
+describe("delivery board truncation signal (D-04)", () => {
+  it("bare array (pre-cap contract) is complete, not truncated", () => {
+    const board = normalizeDeliveryBoard([{ orderId: "o1" }, { orderId: "o2" }]);
+    expect(board.items).toHaveLength(2);
+    expect(board.total).toBe(2);
+    expect(board.truncated).toBe(false);
+  });
+
+  it("envelope with total/truncated is consumed", () => {
+    const board = normalizeDeliveryBoard({ items: [{ orderId: "o1" }], total: 250, truncated: true });
+    expect(board.items).toHaveLength(1);
+    expect(board.total).toBe(250);
+    expect(board.truncated).toBe(true);
+  });
+
+  it("bare array + truncation headers (backend D-04 shape) is consumed", () => {
+    const headers = new Headers({
+      "X-Delivery-Board-Total-Active": "250",
+      "X-Delivery-Board-Truncated": "true",
+    });
+    const board = normalizeDeliveryBoard([{ orderId: "o1" }], headers);
+    expect(board.total).toBe(250);
+    expect(board.truncated).toBe(true);
+  });
+
+  it("total larger than items implies truncation even without the flag", () => {
+    expect(normalizeDeliveryBoard({ items: [], totalCount: 3 }).truncated).toBe(true);
+    expect(normalizeDeliveryBoard(null)).toEqual({ items: [], total: 0, truncated: false });
   });
 });

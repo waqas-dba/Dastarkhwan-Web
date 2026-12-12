@@ -199,8 +199,13 @@ export function deriveBrandTokens(picked: string, mode: ResolvedMode): BrandToke
 
   const { hex: brand, adjusted } = adjustForContrast(base, [surfaces.surface, surfaces.bg], mode);
 
+  // Binding Direction A token: the default brand's light soft is exactly
+  // #E7F0EB (index.css), not the generic 90% mix (#E8EFED) — first paint
+  // and provider paint must agree. Custom colours derive normally.
   const soft =
-    mode === "light" ? mix(brand, "#FFFFFF", 0.9) : mix(brand, surfaces.surface, 0.82);
+    mode === "light" && base === DEFAULT_APP_COLOR
+      ? "#E7F0EB"
+      : mode === "light" ? mix(brand, "#FFFFFF", 0.9) : mix(brand, surfaces.surface, 0.82);
 
   // "Deep" is the stronger step: darker in light mode, lighter in dark mode.
   // It is text on `soft` (active nav, badges) and a filled hover/button

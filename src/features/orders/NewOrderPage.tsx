@@ -120,7 +120,6 @@ export default function NewOrderPage() {
   const intentOptions = [
     ...(branch?.cashAtCounterEnabled && !isDelivery ? [{ value: "0", label: "Cash at the counter" }] : []),
     ...(branch?.cashOnDeliveryEnabled && isDelivery ? [{ value: "1", label: "Cash on delivery" }] : []),
-    ...(branch?.manualTransferEnabled ? [{ value: "2", label: "Bank transfer" }] : []),
   ];
   const intentValid = paymentIntent === "" || intentOptions.some((o) => o.value === paymentIntent);
 

@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/shared";
-import { setPlatformToken } from "@/lib/auth/session";
+import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { PasswordInput } from "@/features/auth/pages";
@@ -25,6 +25,14 @@ type View = "login" | "enroll" | "token" | "confirm";
  */
 export default function PlatformLoginPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  // G-02: return to the platform screen the guard sent us from (same-app
+  // platform paths only — never an open redirect).
+  const returnToParam = params.get("returnTo");
+  const returnTo =
+    returnToParam && returnToParam.startsWith("/platform") && !returnToParam.startsWith("/platform/login")
+      ? returnToParam
+      : "/platform";
   const [view, setView] = useState<View>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -77,7 +85,7 @@ export default function PlatformLoginPage() {
   function finish(result: PlatformLoginResult | null | undefined): boolean {
     if (result?.accessToken) {
       setPlatformToken(result.accessToken);
-      navigate("/platform", { replace: true });
+      navigate(returnTo, { replace: true });
       return true;
     }
     return false;
@@ -92,7 +100,7 @@ export default function PlatformLoginPage() {
       const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined, captchaToken });
       if (result?.accessToken) {
         setPlatformToken(result.accessToken);
-        navigate("/platform", { replace: true });
+        navigate(returnTo, { replace: true });
       } else if (result?.enrollmentUri) {
         // MFA setup is pending but optional during sign-in — let the user
         // choose to set it up now or skip and continue without MFA.
@@ -104,12 +112,14 @@ export default function PlatformLoginPage() {
       }
     } catch (err) {
       if (err instanceof ApiProblem && err.code === "auth.mfa_enrollment_required") {
-        // B8: password + platform membership already proven; this server
-        // requires an authenticator, so go straight to setup — truthfully,
-        // not as a generic sign-in failure.
-        setView("enroll");
+        // Password + platform membership already proven, and this server
+        // requires an authenticator. A password alone can no longer
+        // START setup (that would let a stolen password attach an
+        // attacker's authenticator): setup needs an enrollment token
+        // from another admin, or an already signed-in platform session.
+        setView("token");
         setError(
-          "Your password is correct. This server requires an authenticator app for platform sign-in — set yours up below, then you will be signed in.",
+          "Your password is correct. This server requires an authenticator app for platform sign-in. For safety, a password alone cannot start setting one up — ask another platform admin for an enrollment token and enter it below, then you will be signed in.",
         );
       } else {
         setError(failureMessage(err));
@@ -134,7 +144,11 @@ export default function PlatformLoginPage() {
         setError(genericError);
       }
     } catch (err) {
-      setError(failureMessage(err));
+      setError(
+        err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited && !err.code.startsWith("network.")
+          ? "Setup could not start. A password alone is not enough to set up an authenticator — sign in first where this server allows it, or use an enrollment token from another admin."
+          : failureMessage(err),
+      );
     } finally {
       setBusy(false);
     }
@@ -207,6 +221,11 @@ export default function PlatformLoginPage() {
           </div>
         </div>
 
+        {params.get("expired") ? (
+          <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
+            Your session ended. Please sign in again.
+          </p>
+        ) : null}
         <div className="mb-4">
           <Feedback error={error} />
         </div>
@@ -343,8 +362,11 @@ export default function PlatformLoginPage() {
             ) : null}
             {view === "enroll" ? (
               <p className="mb-3 text-sm text-muted">
-                Enter your staff email and password. We will show a QR code and setup key for your
-                authenticator app; after you confirm the code it shows, you are signed in.
+                This only works while you are already signed in to the platform in this browser —
+                for safety, a password alone cannot start authenticator setup. Enter your staff
+                email and password and we will show a QR code and setup key; after you confirm the
+                code it shows, you are signed in. If you are not signed in, go back and use an
+                enrollment token from another admin instead.
               </p>
             ) : null}
             {captcha.showWidget ? (
@@ -364,12 +386,15 @@ export default function PlatformLoginPage() {
                 <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
                     <span className="font-semibold">First time here?</span> Sign in above with your email and
-                    password. An authenticator is optional unless this server requires one — if sign-in refuses
-                    you, set one up here. If an admin gave you an enrollment token, use that instead:
+                    password. An authenticator is optional unless this server requires one. If it is
+                    required and you have not set one up, a password alone cannot start setup — an
+                    admin must give you an enrollment token:
                   </p>
-                  <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
-                    Set up my authenticator
-                  </Button>
+                  {getPlatformToken() ? (
+                    <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
+                      Set up my authenticator
+                    </Button>
+                  ) : null}
                   <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => setView("token")}>
                     I have an enrollment token
                   </Button>

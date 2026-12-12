@@ -26,6 +26,9 @@ export interface DomainDto {
   status: string | number;
   isPrimary?: boolean;
   createdAtUtc?: string | null;
+  verifiedAtUtc?: string | null;
+  /** Pending registrations expire (7 days); null once verified/active. */
+  pendingExpiresAtUtc?: string | null;
 }
 
 /** POST /store/domains response — the one and only sight of the TXT proof. */

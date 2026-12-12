@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -19,7 +19,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
-import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
+import { getPlatformToken, setPlatformToken, subscribeSession } from "@/lib/auth/session";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
 import { platformLogout } from "./api";
 import {
@@ -49,14 +51,14 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
+    "flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch flex items-center text-sm font-medium",
     isActive ? "bg-brand text-on-brand" : "text-ink hover:bg-brand-soft",
   );
 }
 
 function navClsDark({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
+    "flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch flex items-center text-sm font-medium",
     isActive ? "bg-accent text-accent-foreground" : "text-white hover:bg-white/10",
   );
 }
@@ -73,10 +75,18 @@ export default function PlatformShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
+  const queryClient = useQueryClient();
   const access = usePlatformAccess();
+  // Reactive guard (G-02): token expiry mid-work returns to platform
+  // sign-in with the destination preserved, instead of a shell of errors.
+  const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
+  const hadToken = useRef(!!platformToken);
+  if (platformToken) hadToken.current = true;
 
-  if (!getPlatformToken()) {
-    return <Navigate to="/platform/login" replace />;
+  if (!platformToken) {
+    const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
+    const expired = hadToken.current ? "&expired=1" : "";
+    return <Navigate to={`/platform/login?returnTo=${returnTo}${expired}`} replace />;
   }
 
   async function signOut() {
@@ -87,6 +97,8 @@ export default function PlatformShell() {
       /* token is cleared locally regardless — the session must not survive */
     } finally {
       setPlatformToken(null);
+      // G-01: platform cached data must not survive sign-out.
+      clearAllCachedData(queryClient);
       navigate("/platform/login", { replace: true });
     }
   }

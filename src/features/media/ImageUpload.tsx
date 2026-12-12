@@ -5,6 +5,31 @@ import { Input } from "@/components/ui/input";
 import { problemMessage } from "@/components/shared";
 import { uploadMedia, type UploadResult } from "./api";
 import { acceptAttribute, isImageUpload, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
+import { ProofLink } from "./ProofLink";
+
+/** Downscale big phone photos before upload (G-14): owners on slow
+ *  uplinks should not send a 5 MB original for a menu thumbnail. Falls
+ *  back to the original file on any failure; proofs (documents) are
+ *  never touched. */
+async function downscaleImage(file: File, purpose: UploadPurpose): Promise<File> {
+  if (purpose === "payment-proof" || !file.type.startsWith("image/") || file.size < 600_000) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const max = 1600;
+    if (Math.max(bitmap.width, bitmap.height) <= max) return file;
+    const scale = max / Math.max(bitmap.width, bitmap.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
+}
 
 /**
  * Pick a picture (or payment-proof PDF) from the phone or computer, with a
@@ -60,7 +85,7 @@ export function ImageUpload({
     }
     setBusy(true);
     try {
-      const result = await uploadMedia(file, purpose);
+      const result = await uploadMedia(await downscaleImage(file, purpose), purpose);
       setFileName(result.fileName);
       onChange(result.url, result);
     } catch (e) {
@@ -74,8 +99,11 @@ export function ImageUpload({
   // A pasted web address may serve a picture without a file extension;
   // try to show it and fall back gracefully if it is not a picture.
   const looksLikeWebAddress = !!value && /^https?:\/\//i.test(value);
-  const isImage = !imgBroken && (isImageUpload(null, value) || (looksLikeWebAddress && purpose !== "payment-proof"));
   const isProof = purpose === "payment-proof";
+  // Proof media requires auth: never a bare <img src> to the proof URL
+  // (no token rides along, so it can only 404). Proofs preview as a
+  // file chip + auth-blob opener instead.
+  const isImage = !isProof && !imgBroken && (isImageUpload(null, value) || looksLikeWebAddress);
 
   return (
     <div>
@@ -85,14 +113,19 @@ export function ImageUpload({
             <img
               src={value}
               alt=""
+              width={96}
+              height={96}
               loading="lazy"
               onError={() => setImgBroken(true)}
               className={previewClassName ?? "h-24 w-24 rounded-lg object-cover"}
             />
           ) : (
-            <p className="flex items-center gap-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
+            <p className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
               <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
               <span className="break-all">{fileName ?? "File added"}</span>
+              {isProof && value ? (
+                <ProofLink proofUrl={value} auth="tenant" label="Open receipt" />
+              ) : null}
             </p>
           )}
         </div>

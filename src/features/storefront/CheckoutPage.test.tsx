@@ -28,7 +28,7 @@ vi.mock("@/lib/api/client", () => ({
         digitalMenuEnabled: true, taxRatePercent: 0, serviceChargeRatePercent: 0,
         branches: [{
           name: "Main", code: "main", isMain: true, address: null,
-          latitude: 33.7, longitude: 73.0, phone: null, whatsAppNumber: fx.branchWhatsAppNumber,
+          latitude: 33.7, longitude: 73.0, phone: "+923001234567", whatsAppNumber: fx.branchWhatsAppNumber,
           availability: { isOpen: true, todayIntervals: [], nextOpeningUtc: null, nextClosingUtc: null },
           channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true },
           deliveryFeeAmount: 150, deliveryRadiusKm: fx.deliveryRadiusKm,
@@ -115,7 +115,7 @@ function placeButton() {
 
 beforeEach(() => {
   fx.whatsAppNumber = "+923001234567";
-  fx.branchWhatsAppNumber = null;
+  fx.branchWhatsAppNumber = "+923001234567";
   fx.attempts = [];
   fx.deliveryRadiusKm = null;
   fx.deliveryAreaType = null;
@@ -156,7 +156,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
     expect(screen.getByText("Delivery fee")).toBeTruthy();
     const paymentValues = [...document.querySelectorAll('input[name="paymentIntent"]')]
       .map((el) => (el as HTMLInputElement).value);
-    expect(paymentValues).toEqual(["1", "2"]); // COD, not cash-at-counter
+    expect(paymentValues).toEqual(["1"]); // COD only on delivery — no bank-transfer/online option
     fireEvent.change(document.querySelector("#co-address") as Element, {
       target: { value: "House 1, Street 2, Cantt" },
     });
@@ -247,6 +247,7 @@ describe("WhatsApp handoff states", () => {
 
   it("no WhatsApp number: plain Place order, honest screen, call action, no window", async () => {
     fx.whatsAppNumber = null;
+    fx.branchWhatsAppNumber = null;
     renderCheckout();
     await fillContact();
     expect(placeButton().textContent).not.toMatch(/WhatsApp/i);
@@ -298,7 +299,15 @@ describe("WhatsApp handoff states", () => {
   });
 });
 
-describe("branch WhatsApp override", () => {
+describe("branch WhatsApp (branch-own only)", () => {
+  it("shop number alone (no branch number) does not offer the WhatsApp handoff", async () => {
+    fx.whatsAppNumber = "+923001234567";
+    fx.branchWhatsAppNumber = null;
+    renderCheckout();
+    await fillContact();
+    expect(placeButton().textContent).not.toMatch(/WhatsApp/i);
+  });
+
   it("branch number alone (no shop number) still offers the WhatsApp handoff", async () => {
     fx.whatsAppNumber = null;
     fx.branchWhatsAppNumber = "0300 1234567";
@@ -312,7 +321,7 @@ describe("branch WhatsApp override", () => {
     expect(fakeWindows[0]!.location.href).toContain("wa.me");
   });
 
-  it("unusable branch override wins over a usable shop number: plain Place order", async () => {
+  it("unusable branch number with a usable shop number: plain Place order", async () => {
     fx.whatsAppNumber = "+923001234567";
     fx.branchWhatsAppNumber = "04235781234"; // landline override
     renderCheckout();
