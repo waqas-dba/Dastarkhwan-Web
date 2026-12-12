@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Activity, Building2, CreditCard, Wallet } from "lucide-react";
+import { Activity, ArrowRight, Building2, CreditCard, Wallet } from "lucide-react";
 import { PageHeader, ErrorState } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { money } from "@/features/subscription/model";
@@ -36,8 +36,18 @@ export default function OverviewPage() {
     canTenants && { label: "Businesses (tenants)", hint: "Open one for support detail and actions.", value: tenants.isLoading ? null : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
   ].filter(Boolean) as { label: string; hint: string; value: string | null; icon: typeof CreditCard; to: string }[];
   return (
-    <div>
-      <PageHeader title="Overview" subtitle="What needs you today, in order." />
+    <div className="platform-overview">
+      <PageHeader title="Platform overview" subtitle="The work that needs attention across Dastarkhwan." />
+      {canMoney && (pending.data?.totalCount ?? 0) > 0 ? (
+        <Link to="/platform/payments" className="platform-priority" aria-label={`${pending.data?.totalCount} payments need review`}>
+          <span>
+            <span className="platform-priority-label"><CreditCard className="h-4 w-4" aria-hidden /> Payment review</span>
+            <h2>{pending.data?.totalCount} payment submission{pending.data?.totalCount === 1 ? "" : "s"} need a decision</h2>
+            <p>Check the reference and proof before marking any payment as received.</p>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0" aria-hidden />
+        </Link>
+      ) : null}
       {stats.length === 0 && !canHealth ? (
         <div className="mb-4 rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
           <p className="text-base text-ink">Your role has no daily screens yet.</p>

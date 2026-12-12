@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { Field } from "@/components/shared";
 import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
 import { apiRequest } from "@/lib/api/client";
@@ -209,16 +210,19 @@ export default function PlatformLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-brand-deep px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl">
-        <div className="mb-5 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-white">
+    <div className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-10">
+      <div className="platform-login-card w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl sm:p-8">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-on-brand">
             <ShieldCheck className="h-6 w-6" aria-hidden />
           </span>
           <div>
             <h1 className="text-xl font-semibold text-ink">Dastarkhwan Platform</h1>
             <p className="text-sm text-muted">Staff only. This area manages every business on Dastarkhwan.</p>
           </div>
+          </div>
+          <ThemeToggle className="shrink-0 px-2 text-xs" />
         </div>
 
         {params.get("expired") ? (

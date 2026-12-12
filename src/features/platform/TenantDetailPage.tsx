@@ -23,7 +23,7 @@ import {
 } from "./contract";
 import { featureTypeName, planStatusName } from "./planContract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, KeyValueGrid, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
+import { Card, Feedback, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 
 const LIFECYCLE_LABEL: Record<string, string> = {
   activate: "Activate", suspend: "Suspend", archive: "Archive", restore: "Restore", delete: "Delete tenant",
@@ -31,6 +31,40 @@ const LIFECYCLE_LABEL: Record<string, string> = {
 
 interface OverrideRow { on: boolean; booleanValue: string; numericValue: string; unlimited: boolean }
 const emptyRow = (): OverrideRow => ({ on: false, booleanValue: "", numericValue: "", unlimited: false });
+
+/** Whitelist support details from the full order contract. Customer contact,
+ * delivery address, free-text notes, payment references, and actor IDs stay
+ * out of the platform screen; support can still see the order's work state. */
+function SafeOrderSupportDetails({ data }: { data: Record<string, unknown> }) {
+  const items = Array.isArray(data.items) ? data.items as Record<string, unknown>[] : [];
+  const total = num(pick(data, "total"));
+  const paid = num(pick(data, "amountPaid"));
+  const currency = str(pick(data, "currency"));
+  return (
+    <div className="mt-3 rounded-xl border border-line bg-page p-4">
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Support view · customer details hidden</p>
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        <div className="flex justify-between gap-3"><dt className="text-muted">Order status</dt><dd className="font-medium">{str(pick(data, "status"))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Payment status</dt><dd className="font-medium">{str(pick(data, "paymentStatus"))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Order type</dt><dd className="font-medium">{str(pick(data, "orderType"))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Fulfilment</dt><dd className="font-medium">{str(pick(data, "fulfillmentStatus"))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Total</dt><dd className="font-medium">{money(total, currency === "—" ? undefined : currency)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Paid</dt><dd className="font-medium">{money(paid, currency === "—" ? undefined : currency)}</dd></div>
+      </dl>
+      <h3 className="mb-2 mt-4 text-sm font-semibold">Items in the order</h3>
+      {items.length === 0 ? <p className="text-sm text-muted">No item details were returned.</p> : (
+        <ul className="divide-y divide-line/70">
+          {items.map((item, index) => (
+            <li key={str(pick(item, "id")) === "—" ? index : str(pick(item, "id"))} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm">
+              <span className="font-medium">{str(pick(item, "productName", "name"))}{pick(item, "variantName") ? ` · ${str(pick(item, "variantName"))}` : ""} <span className="font-normal text-muted">× {str(pick(item, "quantity"))}</span></span>
+              <span>{money(num(pick(item, "lineTotal")), currency === "—" ? undefined : currency)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function TenantDetailPage() {
   const { id = "" } = useParams();
@@ -353,7 +387,7 @@ export default function TenantDetailPage() {
               <div className="mt-3 rounded-lg border border-line p-3">
                 {orderDetail.isLoading ? <Skeleton className="h-16 w-full" />
                   : orderDetail.isError ? <p className="text-sm text-muted">This order could not be loaded.</p>
-                  : <KeyValueGrid data={orderDetail.data} />}
+                  : <SafeOrderSupportDetails data={orderDetail.data ?? {}} />}
               </div>
             ) : null}
           </>

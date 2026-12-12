@@ -10,42 +10,57 @@ import { entitlementIncluded, formatPlanMoney, isBuyable, planCta, publicEntitle
 
 export function HomePage() {
   return (
-    <div>
-      <section className="py-8 text-center md:py-14">
-        <h1 className="mx-auto mb-4 max-w-2xl text-3xl font-bold leading-snug text-brand-deep md:text-4xl">
-          Your restaurant, online — orders on your phone, no commission
-        </h1>
-        <p className="mx-auto mb-6 max-w-xl text-lg text-muted">
-          Dastarkhwan gives your restaurant its own online menu. Customers order from your page or a QR code on the table.
-          You pay a simple monthly price — never a percentage of your sales.
-        </p>
-        <div className="flex flex-wrap justify-center gap-3">
-          <Link to="/register">
-            <Button size="lg">Choose your plan and start</Button>
-          </Link>
-          <Link to="/pricing">
-            <Button size="lg" variant="outline">See prices</Button>
-          </Link>
+    <div className="marketing-home">
+      <section className="marketing-hero">
+        <div className="marketing-hero-copy">
+          <p className="marketing-eyebrow"><span aria-hidden="true" /> A simpler day for your restaurant</p>
+          <h1>Your food brings people together. Your tools should make it easier.</h1>
+          <p className="marketing-lede">
+            One clear place for your menu, orders and branches. Customers order from your own page or scan a table QR code — no app to install and no commission on your sales.
+          </p>
+          <div className="marketing-actions">
+            <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
+            <Link to="/pricing"><Button size="lg" variant="outline">See plans and prices</Button></Link>
+          </div>
+          <p className="marketing-reassurance"><CheckCircle2 className="h-4 w-4" aria-hidden /> Works on your phone · Pay a clear monthly price</p>
         </div>
+        <aside className="marketing-flow-panel" aria-label="A restaurant order journey">
+          <p className="section-kicker">A clear path from menu to handoff</p>
+          <h2>Every order has a place to go.</h2>
+          <ol className="marketing-flow-list">
+            <li><span className="marketing-flow-number">01</span><span><strong>Guest chooses</strong><small>Your menu link or a table QR</small></span><QrCode aria-hidden /></li>
+            <li><span className="marketing-flow-number">02</span><span><strong>Your team prepares</strong><small>Orders move to the right work queue</small></span><ClipboardList aria-hidden /></li>
+            <li><span className="marketing-flow-number">03</span><span><strong>Food gets handed over</strong><small>Pickup, table or your own delivery</small></span><Bike aria-hidden /></li>
+          </ol>
+          <p className="marketing-flow-note"><CheckCircle2 aria-hidden /> Built around real restaurant work</p>
+        </aside>
       </section>
-      <section className="grid gap-4 pb-10 md:grid-cols-3">
+      <section className="marketing-proof-row" aria-label="How Dastarkhwan helps">
+        <span><ClipboardList aria-hidden /> Orders in one place</span>
+        <span><QrCode aria-hidden /> Your menu, on every table</span>
+        <span><Bike aria-hidden /> Delivery on your terms</span>
+      </section>
+      <section className="marketing-section-heading">
+        <p className="marketing-eyebrow">Less time managing screens</p>
+        <h2>Keep the day moving.</h2>
+        <p>Clear steps for the busy moments, with the details ready when you need them.</p>
+      </section>
+      <section className="marketing-feature-grid">
         {[
           { icon: QrCode, title: "QR code on every table", body: "Customers scan, see your menu and order. No app to install." },
           { icon: MessageCircle, title: "WhatsApp, the simple way", body: "Customers order on your page, then can send you the order on WhatsApp with one tap — the message is written for them and they press send. Nothing is sent automatically." },
           { icon: Bike, title: "Delivery, your way", body: "Set your own delivery fee and area. Your riders, your rules." },
         ].map((f) => (
-          <div key={f.title} className="rounded-xl border border-line bg-surface p-5">
-            <f.icon className="mb-2 h-8 w-8 text-brand" aria-hidden />
+          <div key={f.title} className="marketing-feature-card">
+            <span className="marketing-feature-icon"><f.icon className="h-5 w-5" aria-hidden /></span>
             <h2 className="mb-1 font-semibold">{f.title}</h2>
             <p className="text-muted">{f.body}</p>
           </div>
         ))}
       </section>
-      <section className="rounded-xl bg-brand-soft p-6 text-center">
-        <h2 className="mb-2 text-xl font-semibold">Made for Pakistan &amp; AJK</h2>
-        <p className="mx-auto max-w-xl text-muted">
-          Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.
-        </p>
+      <section className="marketing-local-note">
+        <div><span className="marketing-eyebrow">Built around your business</span><h2>Made for Pakistan &amp; AJK.</h2><p>Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.</p></div>
+        <Link to="/how-it-works"><Button variant="outline">See how it works</Button></Link>
       </section>
     </div>
   );

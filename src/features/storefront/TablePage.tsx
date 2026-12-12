@@ -11,6 +11,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { money } from "@/lib/format";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
@@ -465,9 +466,12 @@ export default function TablePage() {
   const tableLabel = [ctx.sectionName, ctx.tableName].filter(Boolean).join(" · ");
 
   return (
-    <main className="sf-root mx-auto max-w-3xl p-4 pb-28" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
-      <header className="mb-4">
-        <h1 className="text-2xl font-bold text-ink">{ctx.storeName ?? ""}</h1>
+    <main className="sf-root sf-journey mx-auto max-w-3xl p-4 pb-28" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
+      <header className="sf-info-panel mb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="section-kicker">Dining here</p><h1 className="text-2xl font-bold text-ink">{ctx.storeName ?? ""}</h1></div>
+          <ThemeToggle />
+        </div>
         <p className="text-base text-muted">
           {[ctx.branchName, tableLabel].filter(Boolean).join(" · ")}
         </p>

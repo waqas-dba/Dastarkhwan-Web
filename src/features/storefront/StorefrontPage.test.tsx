@@ -102,7 +102,7 @@ describe("order-type popup", () => {
   it("offers only enabled types, with a dine-in QR hint instead of a dine-in card", async () => {
     fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: true };
     renderShop();
-    expect(await screen.findByText("How do you want your food?")).toBeTruthy();
+    expect(await screen.findByText("Choose how you’d like it")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Delivery/ }).length).toBeGreaterThan(0);
     expect(screen.queryAllByRole("button", { name: /^Pickup/ }).length).toBe(0);
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
@@ -117,7 +117,7 @@ describe("order-type popup", () => {
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("delivery");
-    expect(screen.queryByText("How do you want your food?")).toBeTruthy();
+    expect(screen.queryByText("Choose how you’d like it")).toBeTruthy();
     // The chosen type stays visible as a pill.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Order type: Delivery/ })).toBeTruthy(),
@@ -139,7 +139,7 @@ describe("order-type popup", () => {
     localStorage.setItem("dk.orderType.shop.main", "delivery");
     renderShop();
     fireEvent.click(await screen.findByRole("button", { name: /Order type: Delivery/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Pickup Come and take it/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Pickup You come and take it/ }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
@@ -150,10 +150,10 @@ describe("order-type popup", () => {
     fixture.isOpen = false;
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
-    expect(await screen.findByText("How do you want your food?")).toBeTruthy();
+    expect(await screen.findByText("Choose how you’d like it")).toBeTruthy();
     // Both the popup card and the ordering card carry the closed reason.
     const deliveryCards = screen.getAllByRole("button", {
-      name: /Delivery Closed now/,
+      name: /Delivery.*Closed now/,
     }) as HTMLButtonElement[];
     expect(deliveryCards.length).toBeGreaterThan(0);
     expect(deliveryCards.every((b) => b.disabled)).toBe(true);
@@ -169,12 +169,12 @@ describe("order-type popup", () => {
   it("ordering card switches type in one tap without reopening the popup", async () => {
     localStorage.setItem("dk.orderType.shop.main", "delivery");
     renderShop();
-    const pickupCard = await screen.findByRole("button", { name: /Pickup Come and take it/ });
+    const pickupCard = await screen.findByRole("button", { name: /^Pickup$/ });
     fireEvent.click(pickupCard);
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.queryByText("How do you want your food?")).toBeTruthy();
+    expect(screen.queryByText("Choose how you’d like it")).toBeTruthy();
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("pickup");
   });
 
@@ -188,36 +188,36 @@ describe("order-type popup", () => {
     expect((await screen.findAllByRole("button", { name: "More" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/View order/).length).toBeGreaterThan(0);
   });
-  it("no WhatsApp ordering bypass; only the footer Message the shop contact link", async () => {
+  it("does not bypass checkout for WhatsApp ordering; keeps a contact link in the visit panel", async () => {
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true };
     renderShop();
-    await screen.findByText("How do you want your food?");
+    await screen.findByText("Choose how you’d like it");
     expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
-    const contact = screen.getByRole("link", { name: /Message the shop/i });
+    const contact = screen.getByRole("link", { name: /WhatsApp/i });
     expect(contact.getAttribute("href")).toBe("https://wa.me/923001234567");
   });
 
-  it("published theme reaches customers via .sf-root vars; default is green/saffron (F-01)", async () => {
+  it("published theme reaches customers via .sf-root vars; default uses the new restaurant palette", async () => {
     fixture.theme = { template: "modern", primaryColor: "maroon", accentColor: "teal", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
     const { container, unmount } = renderShop();
-    await screen.findByText("How do you want your food?");
+    await screen.findByText("Choose how you’d like it");
     const root = container.querySelector(".sf-root") as HTMLElement;
-    expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
+    expect(root.style.getPropertyValue("--sf-primary")).toBe("#C33922");
     expect(root.style.getPropertyValue("--sf-accent")).toBe("#0F766E");
     expect(screen.queryByText("Opening hours")).toBeNull(); // showHours honoured
     unmount();
     fixture.theme = null;
     const second = renderShop();
-    await screen.findByText("How do you want your food?");
+    await screen.findByText("Choose how you’d like it");
     const root2 = second.container.querySelector(".sf-root") as HTMLElement;
-    expect(root2.style.getPropertyValue("--sf-primary")).toBe("#145A46");
+    expect(root2.style.getPropertyValue("--sf-primary")).toBe("#C33922");
     expect(root2.style.getPropertyValue("--sf-accent")).toBe("#D99A2B");
   });
 
   it("section order interleaves with the menu truthfully (H4)", async () => {
     fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["about", "menu", "hours", "contact", "branches"] };
     const { container } = renderShop();
-    await screen.findByText("How do you want your food?");
+    await screen.findByText("Choose how you’d like it");
     await screen.findByText("Zinger Burger");
     const text = container.textContent ?? "";
     const aboutAt = text.indexOf("About us");
@@ -233,8 +233,8 @@ describe("order-type popup", () => {
   it("classic template puts the shop name under the cover, not over it", async () => {
     fixture.theme = { template: "classic", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
     renderShop();
-    const heading = await screen.findByRole("heading", { name: "Shop" });
-    expect(heading.className).toContain("text-ink");
-    expect(heading.className).not.toContain("uppercase");
+    await screen.findByRole("heading", { name: "Shop" });
+    const hero = document.querySelector(".sf-hero");
+    expect(hero?.classList.contains("sf-hero-classic")).toBe(true);
   });
 });

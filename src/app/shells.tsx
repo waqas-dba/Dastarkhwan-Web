@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, LogOut, Menu, Store as StoreIcon, X } from "lucide-react";
+import { Bell, LogOut, Menu, Plus, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -55,7 +55,7 @@ export function PublicShell() {
     { to: "/contact", label: "Contact" },
   ];
   return (
-    <div className="flex min-h-screen flex-col bg-warm">
+    <div className="marketing-shell flex min-h-screen flex-col bg-warm">
       <SkipLink />
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4">
@@ -68,7 +68,7 @@ export function PublicShell() {
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <span className="hidden min-[480px]:block"><ThemeToggle /></span>
+            <ThemeToggle className="px-2 text-xs sm:px-3 sm:text-sm" />
             <Link to="/login" className="hidden rounded-lg px-3 py-2 font-semibold text-brand sm:block">
               Sign in
             </Link>
@@ -109,7 +109,7 @@ export function PublicShell() {
           </nav>
         ) : null}
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 outline-none">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 md:py-8">
         <Outlet />
       </main>
       <footer className="border-t border-line bg-surface">
@@ -133,7 +133,7 @@ export function PublicShell() {
  *  edges on mobile (owner-reported, Auth Forms Review 2026-12-10 F1/F2). */
 export function AuthShell() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-warm px-4 py-10">
+    <div className="auth-shell flex min-h-screen items-center justify-center bg-warm px-4 py-10">
       <div className="w-full max-w-md">
         <div className="mb-2 flex justify-end">
           <ThemeToggle />
@@ -152,14 +152,12 @@ export function AuthShell() {
   );
 }
 
-/** Storefront shell — the pages render their own shop header; this only
- *  provides the page frame so the storefront bundle stays self-contained.
- *  `sf-light` pins the subtree to light tokens: the shop's backend theme
- *  colours are dark primaries designed for light surfaces (see index.css),
- *  so the visitor's dark mode / app colour does not apply here. */
+/** Customer shell — the restaurant pages own their branded header and menu.
+ *  The guest's manually selected Light/Dark mode applies while the published
+ *  restaurant palette remains isolated to `.sf-root`. */
 export function StorefrontShell() {
   return (
-    <div className="sf-light min-h-screen bg-warm text-ink">
+    <div className="storefront-shell min-h-screen bg-warm text-ink">
       <Outlet />
     </div>
   );
@@ -311,14 +309,17 @@ function TenantShellInner() {
   };
 
   return (
-    <div className="flex min-h-screen bg-warm">
+    <div className="workspace-shell flex min-h-screen bg-warm">
       <SkipLink />
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
+      <aside className="workspace-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
         <div className="flex items-center gap-2.5 px-4 pb-1 pt-4">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-on-brand">
             <StoreIcon className="h-5 w-5" aria-hidden />
           </span>
-          <span className="text-lg font-bold text-brand-deep">Dastarkhwan</span>
+          <span className="min-w-0">
+            <span className="block text-lg font-bold leading-tight text-brand-deep">Dastarkhwan</span>
+            <span className="block text-[11px] font-medium tracking-wide text-muted">RESTAURANT WORKSPACE</span>
+          </span>
         </div>
         {currentBusiness?.tenantName ? (
           <p className="truncate px-4 pb-1 text-sm font-semibold text-ink">{currentBusiness.tenantName}</p>
@@ -354,8 +355,8 @@ function TenantShellInner() {
                 end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
                   cn(
-                    "flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-base",
-                    isActive ? "bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
+                    "workspace-nav-link flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-base",
+                    isActive ? "is-active bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
                   )
                 }
               >
@@ -380,6 +381,29 @@ function TenantShellInner() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
+        <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
+          <div className="mx-auto flex h-[68px] w-full max-w-7xl items-center justify-between gap-4 px-6">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">{currentBusiness?.tenantName ?? "Your restaurant"}</p>
+              <p className="text-xs text-muted">Your day, made easier</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {branchCtx.branches.length > 0 ? <BranchSelector compact /> : null}
+              {can(PERM.ordersCreate) ? (
+                <Link to="/app/orders/new" className="inline-flex min-h-touch items-center gap-2 rounded-xl bg-brand px-4 font-semibold text-on-brand shadow-sm transition hover:bg-brand-deep">
+                  <Plus className="h-4 w-4" aria-hidden /> New order
+                </Link>
+              ) : null}
+              <ThemeToggle />
+              {can(PERM.ordersView) ? (
+                <Link to="/app/notifications" className="relative flex min-h-touch min-w-touch items-center justify-center rounded-xl text-ink hover:bg-brand-soft" aria-label="Order alerts">
+                  <Bell className="h-5 w-5" aria-hidden />
+                  {unreadCount > 0 ? <span className="absolute right-0.5 top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </header>
         <header className="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
           <div className="flex h-14 items-center justify-between px-4">
             <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
@@ -404,7 +428,7 @@ function TenantShellInner() {
             </div>
           ) : null}
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 outline-none md:pb-8">
+        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 md:pb-10 md:pt-8">
           {guardLoading ? (
             <SkeletonPage />
           ) : guardError ? (
@@ -497,7 +521,7 @@ function TenantShellInner() {
         ) : null}
 
         <nav
-          className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+          className="workspace-mobile-bar fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
           aria-label="Quick menu"
         >
           <div className="grid" style={{ gridTemplateColumns: `repeat(${barItems.length + 1}, 1fr)` }}>

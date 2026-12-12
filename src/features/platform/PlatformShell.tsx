@@ -51,15 +51,15 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch flex items-center text-sm font-medium",
-    isActive ? "bg-brand text-on-brand" : "text-ink hover:bg-brand-soft",
+    "platform-nav-link flex shrink-0 items-center gap-2 rounded-xl px-3 min-h-touch text-sm font-medium",
+    isActive ? "is-active" : "",
   );
 }
 
 function navClsDark({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch flex items-center text-sm font-medium",
-    isActive ? "bg-accent text-accent-foreground" : "text-white hover:bg-white/10",
+    "platform-mobile-link flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch text-sm font-medium",
+    isActive ? "is-active" : "",
   );
 }
 
@@ -108,62 +108,57 @@ export default function PlatformShell() {
   const allowed = access.isSuccess && platformRouteAllowed(location.pathname, access.can);
 
   return (
-    <div className="min-h-screen bg-page">
-      <header className="bg-brand-fixed text-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
-          <Link to="/platform" className="flex items-center gap-2">
-            <ShieldAlert className="h-5 w-5 text-accent" aria-hidden />
-            <span className="text-base font-semibold">Dastarkhwan Platform — staff only</span>
-          </Link>
-          <div className="flex items-center gap-1">
-            {access.roles.length > 0 ? (
-              <span className="hidden text-sm text-white/80 sm:inline">{access.roles.join(" · ")}</span>
-            ) : null}
-            <ThemeToggle onDarkBar />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-white hover:bg-white/10"
-              onClick={signOut}
-              disabled={signingOut}
-            >
-              <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
-            </Button>
-          </div>
+    <div className="platform-shell min-h-screen bg-page lg:flex">
+      <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">Skip to platform workspace</a>
+      <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label="Platform administration">
+        <Link to="/platform" className="platform-brand flex items-center gap-3 px-5 py-5">
+          <span className="platform-mark"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
+          <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-[11px] font-semibold uppercase tracking-[0.14em]">Platform</span></span>
+        </Link>
+        <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-xl px-3 py-2.5">
+          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
+          <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-4 pb-3 lg:hidden" aria-label="Platform">
-          {flat.map((item) => {
-            const Icon = ICONS[item.to] ?? Gauge;
-            return (
-              <NavLink key={item.to} to={item.to} end={item.end} className={navClsDark}>
-                <Icon className="h-4 w-4" aria-hidden /> {item.label}
-              </NavLink>
-            );
-          })}
-        </nav>
-      </header>
-
-      <div className="mx-auto flex max-w-7xl gap-6 px-4 py-5">
-        <nav className="sticky top-5 hidden h-fit w-56 shrink-0 flex-col gap-4 lg:flex" aria-label="Platform">
+        <nav className="platform-rail-nav flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Platform sections">
           {groups.map((group) => (
             <div key={group.label}>
-              <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-muted">
-                {group.label}
-              </p>
+              <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em]">{group.label}</p>
               <div className="flex flex-col gap-1">
                 {group.items.map((item) => {
                   const Icon = ICONS[item.to] ?? Gauge;
-                  return (
-                    <NavLink key={item.to} to={item.to} end={item.end} className={navCls}>
-                      <Icon className="h-4 w-4" aria-hidden /> {item.label}
-                    </NavLink>
-                  );
+                  return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}</NavLink>;
                 })}
               </div>
             </div>
           ))}
         </nav>
-        <main className="min-w-0 flex-1">
+        <div className="platform-rail-footer px-5 py-4 text-xs">Dastarkhwan · Internal administration</div>
+      </aside>
+
+      <div className="platform-main min-w-0 flex-1">
+        <header className="platform-topbar sticky top-0 z-30">
+          <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+            <div className="min-w-0">
+              <p className="hidden text-[10px] font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
+              <p className="truncate text-sm font-semibold">Internal administration</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {access.roles.length > 0 ? <span className="platform-role-pill hidden sm:inline-flex">{access.roles.join(" · ")}</span> : null}
+              <ThemeToggle />
+              <Button variant="outline" size="sm" className="platform-signout" onClick={signOut} disabled={signingOut}>
+                <LogOut className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">{signingOut ? "Signing out…" : "Sign out"}</span>
+              </Button>
+            </div>
+          </div>
+          <nav className="platform-mobile-nav flex gap-1 overflow-x-auto px-3 pb-3 lg:hidden" aria-label="Platform sections">
+            {flat.map((item) => {
+              const Icon = ICONS[item.to] ?? Gauge;
+              return <NavLink key={item.to} to={item.to} end={item.end} className={navClsDark}><Icon className="h-4 w-4" aria-hidden />{item.label}</NavLink>;
+            })}
+          </nav>
+        </header>
+
+        <main id="platform-main" tabIndex={-1} className="platform-content mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 lg:py-8">
           {access.isLoading ? (
             <div className="space-y-3" role="status" aria-label="Loading your access">
               <Skeleton className="h-10 w-64" />

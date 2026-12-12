@@ -114,12 +114,9 @@ export function ItemCard({
    * brand tile (pattern + utensils mark), never a bare letter box. */
   return (
     <article
-      className={cn(
-        "group flex gap-3 overflow-hidden rounded-[20px] bg-surface p-3 shadow-card ring-1 ring-black/5 transition duration-200 hover:-translate-y-0.5 hover:shadow-pop sm:flex-col sm:gap-0 sm:p-0",
-        soldOut && "opacity-60 hover:translate-y-0",
-      )}
+      className={cn("sf-food-card group", soldOut && "opacity-60")}
     >
-      <div className="relative order-2 h-[116px] w-[116px] shrink-0 self-start sm:order-none sm:h-auto sm:w-full">
+      <div className="relative min-h-[142px] w-[112px] shrink-0">
         {item.imageUrl ? (
           <img
             src={item.imageUrl}
@@ -127,12 +124,12 @@ export function ItemCard({
             width={480}
             height={300}
             loading="lazy"
-            className="h-full w-full rounded-2xl object-cover sm:aspect-[16/10] sm:rounded-none"
+            className="h-full w-full object-cover"
           />
         ) : (
           <div
             aria-hidden
-            className="sf-tile-pattern flex h-full w-full items-center justify-center rounded-2xl bg-brand text-white sm:aspect-[16/10] sm:rounded-none"
+            className="flex h-full w-full items-center justify-center bg-brand text-white"
             style={{
               backgroundImage:
                 "radial-gradient(rgb(255 255 255 / 0.16) 1.2px, transparent 1.3px), linear-gradient(140deg, var(--sf-primary, #145a46), var(--sf-deep, #0f4435))",
@@ -153,7 +150,7 @@ export function ItemCard({
           </span>
         ) : null}
       </div>
-      <div className="order-1 flex min-w-0 flex-1 flex-col sm:order-none sm:p-4">
+      <div className="sf-food-card-copy">
         {/* The name always opens the detail sheet — a closed shop's menu
             is still browsable; only Add (and the sheet's Add) is gated. */}
         <button
@@ -507,7 +504,7 @@ export function CartBar({
 }) {
   if (count === 0) return null;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2">
+    <div className="sf-cart-dock fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2">
       <button
         type="button"
         onClick={onView}
@@ -673,11 +670,13 @@ function ChoiceTile({
   choice,
   selected,
   disabled,
+  disabledReason,
   onClick,
 }: {
   choice: OrderChoice;
   selected: boolean;
   disabled?: boolean;
+  disabledReason?: string | null;
   onClick: () => void;
 }) {
   const Icon = choice === "delivery" ? Bike : ShoppingBag;
@@ -686,6 +685,7 @@ function ChoiceTile({
       type="button"
       disabled={disabled}
       onClick={onClick}
+      aria-label={`${CHOICE_META[choice].title} ${CHOICE_META[choice].line}${disabledReason ? `, ${disabledReason}` : ""}`}
       aria-pressed={selected}
       className={cn(
         "flex min-h-[92px] flex-col items-center justify-center gap-1.5 rounded-[20px] border-2 transition active:scale-[0.98]",
@@ -731,24 +731,8 @@ export function OrderTypeSheet({
   onJustBrowse: () => void;
   onClose: () => void;
 }) {
-  /* One-tap flow: the first tap picks the type (big picture buttons), a
-   * separate big green button confirms. When exactly one type is offered
-   * there is nothing to compare — tapping it IS the decision, so choose
-   * immediately instead of making people hunt for a confirm button. */
-  const [draft, setDraft] = useState<OrderChoice | null>(current);
-  const single = options.filter((o) => o.available).length === 1 ? options.find((o) => o.available) : undefined;
-  useEffect(() => {
-    if (!open) return;
-    // Fresh visit (nothing remembered): highlight the recommended default
-    // — delivery when offered — so the confirm button works in one tap.
-    setDraft(
-      current ??
-        options.find((o) => o.choice === "delivery" && o.available)?.choice ??
-        options.find((o) => o.available)?.choice ??
-        null,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  /* Choosing a picture completes the action. A second confirmation step
+   * would slow down repeat customers, especially during quick mobile orders. */
 
   const unavailableReason =
     options.length > 0 && options.every((o) => !o.available) ? (options[0]?.reason ?? null) : null;
@@ -784,32 +768,19 @@ export function OrderTypeSheet({
                   <ChoiceTile
                     key={c}
                     choice={c}
-                    selected={draft === c}
+                    selected={current === c}
                     disabled={!opt.available}
-                    onClick={() => (single ? onChoose(single.choice) : setDraft(c))}
+                    disabledReason={opt.reason}
+                    onClick={() => onChoose(c)}
                   />
                 );
               })}
             </div>
             {/* Plain-language caption for the highlighted tile — icons stay
                 the primary cue for non-readers. */}
-            <p aria-live="polite" className="min-h-6 text-center text-base font-semibold text-ink">
-              {draft
-                ? CHOICE_META[draft].line
-                : unavailableReason
-                  ? "Tap “Just see the menu” to look around"
-                  : "Tap the picture"}
+            <p className="min-h-6 text-center text-base font-semibold text-ink">
+              {current ? CHOICE_META[current].line : "Tap the picture that matches your order"}
             </p>
-            {draft && !single && options.some((o) => o.available) ? (
-              <Button
-                size="lg"
-                className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
-                disabled={draft !== null && !options.some((o) => o.choice === draft && o.available)}
-                onClick={() => onChoose(draft)}
-              >
-                Continue <ArrowRight className="h-5 w-5" aria-hidden />
-              </Button>
-            ) : null}
             {dineInHint ? (
               <p className="flex items-center gap-2 rounded-lg bg-warm px-3 py-2 text-sm text-ink">
                 <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />

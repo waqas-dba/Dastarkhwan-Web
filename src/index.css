@@ -2,275 +2,318 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Self-hosted subset fonts (fontsource) are imported in main.tsx. */
-
-/* Design tokens as "R G B" triplets (tailwind.config.ts wraps them in
- * rgb(var(--color-*) / <alpha-value>)). Light values are the planning
- * package §13 palette; brand defaults here must equal
- * deriveBrandTokens("#145A46", mode) in src/lib/theme/color.ts so the
- * first paint (before the theme provider runs) matches what it applies.
- * The provider overrides the --color-brand* variables inline on <html>
- * for the user's custom app colour; everything else flips with .dark.
- * Contrast (WCAG): ink/bg 13.64 light, 16.59 dark; muted/surface 5.41 /
- * 7.72; brand/surface 8.14 / 4.61; on-brand/brand 8.14 / 5.14. */
+/* Open Flame design system. Values are RGB triplets for Tailwind opacity support. */
 :root {
   color-scheme: light;
-  --color-bg: 247 246 242; /* #F7F6F2 warm */
-  --color-surface: 255 255 255; /* #FFFFFF */
-  --color-ink: 23 33 28; /* #17211C Direction A */
-  --color-muted: 95 111 102; /* #5F6F66 Direction A, 5.31:1 on white */
-  --color-line: 228 231 236; /* #E4E7EC decorative divider */
-  --color-strong: 122 138 128; /* #7A8A80 input border, 3.64:1 on surface */
-  --color-brand: 20 90 70; /* #145A46 */
-  --color-brand-deep: 15 68 53; /* #0F4435 */
-  --color-brand-soft: 231 240 235; /* #E7F0EB Direction A */
-  --color-brand-fixed: 15 68 53; /* always-dark bar/screen */
+  --color-bg: 247 243 237;          /* #F7F3ED porcelain */
+  --color-surface: 255 255 255;     /* #FFFFFF */
+  --color-ink: 36 27 27;            /* #241B1B */
+  --color-muted: 105 93 91;         /* #695D5B */
+  --color-line: 230 220 213;        /* #E6DCD5 */
+  --color-strong: 146 129 122;      /* #92817A */
+  --color-brand: 195 57 34;         /* #C33922 fired tomato */
+  --color-brand-deep: 146 43 26;    /* #922B1A */
+  --color-brand-soft: 251 231 224;  /* #FBE7E0 */
+  --color-brand-fixed: 146 43 26;   /* #922B1A */
   --color-on-brand: 255 255 255;
   --color-on-brand-deep: 255 255 255;
-  --color-accent: 217 154 43; /* #D99A2B saffron */
-  --color-accent-foreground: 23 33 28; /* dark text on saffron */
-  --color-success: 23 114 69; /* #177245 Direction A, 5.95:1 */
-  --color-warning: 138 90 0; /* #8A5A00 Direction A accent-text, 5.93:1 */
-  --color-danger: 180 35 24; /* #B42318, 6.57:1 */
+  --color-accent: 242 181 68;       /* #F2B544 citrus */
+  --color-accent-foreground: 44 29 13;
+  --color-success: 31 113 75;
+  --color-warning: 142 81 0;
+  --color-danger: 180 35 24;
   --color-on-danger: 255 255 255;
-  --color-info: 23 92 211; /* #175CD3, 5.99:1 */
-  --focus-ring: #145a46; /* Direction A focus = primary, 8.14:1 */
+  --color-info: 31 91 163;
+  --focus-ring: #175eaa;
+  --shadow-card: 0 2px 6px rgb(41 26 22 / .06), 0 18px 46px -34px rgb(41 26 22 / .26);
+  --shadow-float: 0 18px 56px -22px rgb(28 13 25 / .34);
+  --radius-card: 1.35rem;
+  --radius-control: .85rem;
+  --space-page: clamp(1rem, 4vw, 3.5rem);
 }
 
 .dark {
   color-scheme: dark;
-  --color-bg: 16 22 19; /* #101613 */
-  --color-surface: 26 33 29; /* #1A211D */
-  --color-ink: 242 244 243; /* #F2F4F3, 14.86:1 on surface */
-  --color-muted: 168 181 173; /* #A8B5AD, 7.72:1 on surface */
-  --color-line: 46 59 52; /* #2E3B34 decorative divider */
-  --color-strong: 138 154 145; /* #8A9A91 input border, 5.56:1 on surface */
-  /* Brand lightened from #145A46 (2.02:1 on dark surface — unreadable as
-   * text) to #229977 (4.61:1); on-brand flips to near-black (5.14:1). */
-  --color-brand: 34 153 119; /* #229977 */
-  --color-brand-deep: 74 171 143; /* #4AAB8F, 4.61:1 on brand-soft */
-  --color-brand-soft: 27 55 45; /* #1B372D */
-  --color-brand-fixed: 15 68 53; /* unchanged: always-dark bar/screen */
-  --color-on-brand: 16 22 19;
-  --color-on-brand-deep: 16 22 19;
-  --color-accent: 217 154 43; /* saffron unchanged: 6.73:1 on dark surface */
-  --color-accent-foreground: 31 41 51;
-  --color-success: 76 195 138; /* #4CC38A, 7.41:1 on surface */
-  --color-warning: 232 179 75; /* #E8B34B, 8.58:1 */
-  --color-danger: 249 112 102; /* #F97066, 5.89:1 */
-  --color-on-danger: 16 22 19; /* 6.58:1 on dark danger */
-  --color-info: 132 173 255; /* #84ADFF, 7.35:1 */
-  --focus-ring: #84adff;
+  --color-bg: 21 17 22;             /* #151116 charcoal plum */
+  --color-surface: 33 26 35;        /* #211A23 */
+  --color-ink: 246 240 234;         /* #F6F0EA */
+  --color-muted: 190 177 185;       /* #BEB1B9 */
+  --color-line: 65 51 66;           /* #413342 */
+  --color-strong: 128 109 127;
+  --color-brand: 222 90 68;         /* #DE5A44 */
+  --color-brand-deep: 228 120 102;
+  --color-brand-soft: 67 38 41;
+  --color-brand-fixed: 146 43 26;
+  --color-on-brand: 21 17 22;
+  --color-on-brand-deep: 21 17 22;
+  --color-accent: 246 197 98;
+  --color-accent-foreground: 42 27 12;
+  --color-success: 103 207 148;
+  --color-warning: 246 199 105;
+  --color-danger: 255 137 128;
+  --color-on-danger: 37 16 15;
+  --color-info: 143 191 255;
+  --focus-ring: #99c8ff;
+  --shadow-card: 0 2px 8px rgb(0 0 0 / .22), 0 20px 52px -36px rgb(0 0 0 / .6);
+  --shadow-float: 0 22px 60px -24px rgb(0 0 0 / .72);
 }
 
-/* Public storefront stays LIGHT in both modes (decision 2026-12-10): the
- * shop's colours come from the backend theme allow-list — dark primaries
- * (green/maroon/charcoal…) designed as text and fills on light surfaces.
- * On dark surfaces they fail contrast as text (brand green 2.02:1), and
- * lightening them would misrepresent the shop's chosen colour. So the
- * storefront subtree re-points every token at the light values, including
- * resetting the visitor's custom app colour back to Dastarkhwan green
- * (the shop's own --sf-* theme then overrides brand inside .sf-root).
- * Checkout / order-status / table pages are inside this shell too. */
-.sf-light {
-  color-scheme: light;
-  --color-bg: 247 246 242;
-  --color-surface: 255 255 255;
-  --color-ink: 23 33 28;
-  --color-muted: 95 111 102;
-  --color-line: 228 231 236;
-  --color-strong: 122 138 128;
-  --color-brand: 20 90 70;
-  --color-brand-deep: 15 68 53;
-  --color-brand-soft: 231 240 235;
-  --color-brand-fixed: 15 68 53;
-  --color-on-brand: 255 255 255;
-  --color-on-brand-deep: 255 255 255;
-  --color-accent: 217 154 43;
-  --color-accent-foreground: 23 33 28;
-  --color-success: 23 114 69;
-  --color-warning: 138 90 0;
-  --color-danger: 180 35 24;
-  --color-on-danger: 255 255 255;
-  --color-info: 23 92 211;
-  --focus-ring: #145a46;
-}
+html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
+body { @apply bg-warm text-ink font-sans antialiased; min-width: 320px; font-size: 16px; line-height: 1.55; }
+button, input, select, textarea { font: inherit; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+img { max-width: 100%; }
+:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 3px; }
+::selection { background: rgb(var(--color-accent) / .58); color: rgb(var(--color-ink)); }
 
-html {
-  -webkit-tap-highlight-color: transparent;
-}
+/* Shared interaction language: visible status, strong controls, quiet panels. */
+.theme-toggle { border: 1px solid rgb(var(--color-line)); background: rgb(var(--color-surface)); color: rgb(var(--color-ink)); transition: background .16s ease, border-color .16s ease, transform .16s ease; }
+.theme-toggle:hover { border-color: rgb(var(--color-strong)); background: rgb(var(--color-brand-soft)); }
+.theme-toggle:active { transform: scale(.98); }
+.theme-toggle-dark { border-color: rgb(255 255 255 / .18); background: rgb(255 255 255 / .06); color: white; }
+.theme-toggle-dark:hover { background: rgb(255 255 255 / .13); }
+.section-kicker { color: rgb(var(--color-brand)); font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.workspace-shell { min-height: 100dvh; background: rgb(var(--color-bg)); }
+.workspace-sidebar { background: #21171f; border-color: rgb(255 255 255 / .1); color: #f6eee9; }
+.workspace-sidebar .text-brand-deep, .workspace-sidebar .text-ink { color: #fbf4ee; }
+.workspace-sidebar .text-muted { color: #b9a9b0; }
+.workspace-sidebar .workspace-nav-link { color: #e5d9dc; }
+.workspace-sidebar .workspace-nav-link:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.workspace-sidebar .workspace-nav-link.is-active { background: rgb(var(--color-brand)); color: rgb(var(--color-on-brand)); box-shadow: none; }
+.workspace-sidebar .workspace-nav-link .bg-danger { box-shadow: 0 0 0 2px #21171f; }
+.workspace-sidebar .workspace-nav-link svg { color: #d1bfc4; }
+.workspace-sidebar .workspace-nav-link.is-active svg { color: rgb(var(--color-on-brand)); }
+.workspace-sidebar > div:first-child { border-bottom: 1px solid rgb(255 255 255 / .1); }
+.workspace-sidebar select { border-color: rgb(255 255 255 / .18); background: #30232d; color: white; }
+.workspace-sidebar > button { color: #e5d9dc; }
+.workspace-sidebar > button:hover { background: rgb(255 255 255 / .08); }
+.workspace-mobile-bar { border-color: rgb(255 255 255 / .1); background: #21171f; color: #f6eee9; }
+.workspace-mobile-bar .text-muted { color: #b9a9b0; }
+.workspace-mobile-bar .text-brand-deep { color: #ff9f7f; }
+.workspace-mobile-bar .bg-brand-soft { background: rgb(195 57 34 / .24); }
+.workspace-sidebar > div:first-child { min-height: 72px; }
+.workspace-sidebar nav { scrollbar-width: thin; scrollbar-color: rgb(var(--color-strong) / .35) transparent; }
+.workspace-sidebar nav p { margin-top: 1rem; letter-spacing: .11em; font-size: .63rem; }
+.workspace-nav-link { position: relative; transition: color .16s ease, background .16s ease, transform .16s ease; }
+.workspace-nav-link:hover { transform: translateX(2px); }
+.workspace-nav-link.is-active { box-shadow: inset 3px 0 0 rgb(var(--color-brand)); }
+.workspace-topbar { background: rgb(var(--color-surface) / .96); backdrop-filter: blur(18px); }
+.workspace-main { padding-block: clamp(1.2rem, 3vw, 2.5rem); }
+.workspace-main > * + * { margin-top: 1.4rem; }
+.workspace-main h1, .platform-content h1 { font-size: clamp(1.65rem, 3.5vw, 2.45rem); letter-spacing: -.045em; line-height: 1.12; }
+.workspace-main h2, .platform-content h2 { letter-spacing: -.025em; }
+.workspace-main .rounded-xl.border.border-line.bg-surface,
+.workspace-main .rounded-2xl.border.border-line.bg-surface,
+.platform-content .rounded-xl.border.border-line.bg-surface,
+.platform-content .rounded-2xl.border.border-line.bg-surface { border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.shift-dashboard-intro { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 1.3rem; }
+.shift-dashboard-intro h1 { margin: .28rem 0; font-size: clamp(1.9rem, 4vw, 2.7rem); font-weight: 850; letter-spacing: -.055em; }
+.shift-dashboard-intro > div > p:last-child { margin: 0; }
+.shift-primary-action { display: inline-flex; min-height: 50px; align-items: center; gap: .55rem; border-radius: 999px; background: rgb(var(--color-brand)); padding: .7rem 1.15rem; color: rgb(var(--color-on-brand)); font-weight: 800; box-shadow: var(--shadow-card); }
+.shift-primary-action svg { width: 1.15rem; }
+.shift-priority { border-color: rgb(var(--color-warning) / .45) !important; border-radius: var(--radius-card) !important; background: rgb(var(--color-warning) / .10) !important; }
+.shift-dashboard-grid > a, .shift-dashboard-grid > div { border-radius: var(--radius-card) !important; box-shadow: var(--shadow-card); }
+.shift-dashboard-grid > a { transition: transform .16s ease, border-color .16s ease; }
+.shift-dashboard-grid > a:hover { transform: translateY(-2px); border-color: rgb(var(--color-brand)); }
+.workspace-main button, .workspace-main a, .platform-content button, .platform-content a { -webkit-tap-highlight-color: transparent; }
+.workspace-main input, .workspace-main select, .workspace-main textarea,
+.platform-content input, .platform-content select, .platform-content textarea { min-height: 46px; border-radius: var(--radius-control); border-color: rgb(var(--color-strong)); background-color: rgb(var(--color-surface)); color: rgb(var(--color-ink)); }
+.workspace-main input:focus, .workspace-main select:focus, .workspace-main textarea:focus,
+.platform-content input:focus, .platform-content select:focus, .platform-content textarea:focus { border-color: rgb(var(--color-brand)); box-shadow: 0 0 0 3px rgb(var(--color-brand) / .16); }
+.workspace-main button.inline-flex, .platform-content button.inline-flex, .auth-shell button.inline-flex { border-radius: .85rem; }
+.workspace-main button.inline-flex, .platform-content button.inline-flex { transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease; }
+.workspace-main button.inline-flex:active:not(:disabled), .platform-content button.inline-flex:active:not(:disabled) { transform: scale(.985); }
+.workspace-main table, .platform-content table { border-collapse: separate; border-spacing: 0; overflow: hidden; border: 1px solid rgb(var(--color-line)); border-radius: 1rem; }
+.workspace-main thead, .platform-content thead { background: rgb(var(--color-bg)); }
+.workspace-main tbody tr:hover, .platform-content tbody tr:hover { background: rgb(var(--color-brand-soft) / .48); }
+.workspace-main tr + tr td, .platform-content tr + tr td { border-top: 1px solid rgb(var(--color-line)); }
+.appearance-panel { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 1.5rem; padding: 1.4rem; border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-card); background: rgb(var(--color-surface)); box-shadow: var(--shadow-card); }
+.appearance-panel h2 { margin: .25rem 0; font-size: 1.15rem; font-weight: 750; }
+.appearance-options { display: flex; gap: .55rem; padding: .35rem; border: 1px solid rgb(var(--color-line)); border-radius: 1rem; background: rgb(var(--color-bg)); }
+.appearance-options button { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: .5rem; border: 1px solid transparent; border-radius: .75rem; padding: .55rem .9rem; color: rgb(var(--color-muted)); font-weight: 700; }
+.appearance-options button[aria-pressed=true] { border-color: rgb(var(--color-line)); background: rgb(var(--color-surface)); color: rgb(var(--color-ink)); box-shadow: var(--shadow-card); }
+.appearance-options svg { width: 1.1rem; }
+.appearance-colour { min-width: 16rem; }
+.app-colour-swatch { display: grid; width: 40px; height: 40px; place-items: center; border: 2px solid rgb(var(--color-surface)); border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--color-line)); color: white; }
+.app-colour-swatch[aria-pressed=true] { box-shadow: 0 0 0 2px rgb(var(--color-ink)); }
+.app-colour-swatch svg { width: 18px; height: 18px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .4)); }
+.custom-colour-control { position: relative; display: inline-flex; min-height: 40px; align-items: center; gap: .45rem; border: 1px solid rgb(var(--color-line)); border-radius: 999px; padding: 0 .7rem; color: rgb(var(--color-muted)); font-size: .8rem; font-weight: 700; }
+.custom-colour-control input { width: 22px; height: 22px; border: 0; border-radius: 50%; padding: 0; }
 
-body {
-  @apply bg-warm text-ink font-sans antialiased;
-  font-size: 16px;
-  line-height: 1.55;
-}
+/* Platform: control-room visual language, separate from the restaurant shift desk. */
+.platform-shell { background: rgb(var(--color-bg)); }
+.platform-sidebar { background: #161d32; color: #f6f3ed; }
+.platform-brand { min-height: 76px; border-bottom: 1px solid rgb(255 255 255 / .11); }
+.platform-mark { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 12px 12px 12px 4px; background: #f0bd64; color: #2d1c25; }
+.platform-rail-note { border: 1px solid rgb(240 189 100 / .28); background: rgb(255 255 255 / .06); color: #f3d9a8; }
+.platform-rail-nav > div > p, .platform-rail-footer { color: #b6a8b8; }
+.platform-nav-link { color: #ebe2eb; }
+.platform-nav-link:hover { background: rgb(255 255 255 / .09); color: white; }
+.platform-nav-link.is-active { background: #a9bfff; color: #17203a; box-shadow: none; }
+.platform-topbar { border-bottom: 1px solid rgb(var(--color-line)); background: rgb(var(--color-surface) / .96); color: rgb(var(--color-ink)); backdrop-filter: blur(18px); }
+.platform-role-pill { border-color: rgb(var(--color-line)); background: rgb(var(--color-bg)); color: rgb(var(--color-ink)); }
+.platform-mobile-nav { background: #161d32; }
+.platform-mobile-link { color: #ebe2eb; }
+.platform-mobile-link.is-active { background: #a9bfff; color: #17203a; }
+.platform-content { padding-top: 1.5rem; }
+.platform-priority { border: 1px solid #e6c780; border-radius: 1.2rem; background: #fff3d8; color: #3a2a24; }
+.dark .platform-priority { border-color: #80653d; background: #3a2e20; color: #fff1d0; }
+.platform-priority-label { color: #81521a; }
+.dark .platform-priority-label { color: #f0bd64; }
+.platform-priority p { color: #71645a; }
+.dark .platform-priority p { color: #d1c3ad; }
 
-/* Visible focus everywhere (WCAG 2.2 AA): 2px ring, offset, never removed. */
-:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
+/* Compact identity screens. The content may scroll only when validation or
+   smaller-height viewports genuinely require it. */
+.auth-shell { min-height: 100svh; padding: clamp(.65rem, 2vh, 1.5rem) 1rem; background: rgb(var(--color-bg)); }
+.auth-shell > div { max-width: 27rem; }
+.auth-shell > div > div:nth-child(2) { margin-bottom: .65rem; }
+.auth-shell > div > div:last-child { border: 1px solid rgb(var(--color-line)); border-radius: 1.35rem; background: rgb(var(--color-surface)); padding: clamp(1.15rem, 3.3vh, 2rem); box-shadow: var(--shadow-card); }
+.auth-shell h1 { margin-bottom: .4rem; font-size: clamp(1.4rem, 5vw, 1.8rem); line-height: 1.15; letter-spacing: -.035em; }
+.auth-shell form > p, .auth-shell form + p { margin-bottom: .75rem; }
+.auth-shell form > div { margin-bottom: .8rem; }
+.auth-shell input { min-height: 46px; border-radius: var(--radius-control); }
+.auth-shell button[type=submit] { min-height: 48px; border-radius: var(--radius-control); }
+.platform-login-shell { background: radial-gradient(ellipse at 50% 0%, #3b283b, #1a151c 66%); }
+.platform-login-card { border: 1px solid rgb(255 255 255 / .14); border-radius: 1.4rem; box-shadow: var(--shadow-float); }
 
+/* Independent restaurant website: the root uses published restaurant colors,
+   but has its own editorial layout and restaurant typography. */
+.storefront-shell { min-height: 100dvh; background: #f8f4ed; color: #251b18; }
+.dark .storefront-shell { background: #171317; color: #f4eee9; }
+.sf-root { --sf-primary: #c33922; --sf-deep: #8f2719; --sf-soft: #fbe7e0; --sf-accent: #d99a2b; --sf-accent-fg: #1f2933; --sf-text-brand: #ff9b7d; --sf-paper: #fffdf8; --sf-paper-2: #f3ece2; --sf-ink: #291e1a; --sf-muted: #746761; --sf-line: #e6d9cb; --sf-shadow: 0 12px 34px -24px rgb(45 24 17 / .32); color: var(--sf-ink); }
+.dark .sf-root { --sf-paper: #211a20; --sf-paper-2: #2d232b; --sf-ink: #f4eee9; --sf-muted: #c0b2b6; --sf-line: #443744; --sf-shadow: 0 16px 40px -26px rgb(0 0 0 / .72); }
+.dark .sf-root .text-brand, .dark .sf-root .text-brand-deep { color: var(--sf-text-brand); }
+.dark .sf-root .bg-brand-soft { background-color: color-mix(in srgb, var(--sf-primary) 28%, var(--sf-paper)); }
+.sf-root .bg-surface { background-color: var(--sf-paper); }
+.sf-root .bg-warm { background-color: var(--sf-paper-2); }
+.sf-root .bg-white { background-color: var(--sf-paper); }
+.sf-root .text-ink { color: var(--sf-ink); }
+.sf-root .text-muted { color: var(--sf-muted); }
+.sf-root .border-line { border-color: var(--sf-line); }
+.sf-root .border-strong { border-color: color-mix(in srgb, var(--sf-muted), var(--sf-paper) 35%); }
+.sf-root .bg-brand { background-color: var(--sf-primary); }
+.sf-root .bg-brand-deep { background-color: var(--sf-deep); }
+.sf-root .bg-brand-soft { background-color: var(--sf-soft); }
+.sf-root .text-brand { color: var(--sf-primary); }
+.sf-root .text-brand-deep { color: var(--sf-deep); }
+.sf-root .border-brand { border-color: var(--sf-primary); }
+.sf-root .bg-accent { background: var(--sf-accent); color: var(--sf-accent-fg); }
+.sf-root .text-accent { color: var(--sf-accent); }
+.sf-root input[type=radio], .sf-root input[type=checkbox] { accent-color: var(--sf-primary); }
+.sf-root :focus-visible { outline-color: var(--sf-accent); }
+.sf-root input, .sf-root select, .sf-root textarea { border-color: var(--sf-line); background-color: var(--sf-paper); color: var(--sf-ink); }
+.sf-root h1, .sf-root h2, .sf-root h3 { font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif; letter-spacing: -.035em; }
+.sf-root .sf-site-header { border-bottom: 1px solid var(--sf-line); background: var(--sf-paper); }
+.sf-root .sf-hero { position: relative; isolation: isolate; overflow: hidden; min-height: clamp(330px, 49vw, 560px); border-radius: 0 0 2.5rem 2.5rem; background: #4d2631; color: white; }
+.sf-root .sf-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sf-root .sf-hero::after { position: absolute; z-index: 0; inset: 0; background: linear-gradient(90deg, rgb(22 13 15 / .82), rgb(22 13 15 / .45) 48%, rgb(22 13 15 / .03)), linear-gradient(0deg, rgb(22 13 15 / .24), transparent 55%); content: ""; }
+.sf-root .sf-hero-copy { position: relative; z-index: 1; display: flex; min-height: inherit; max-width: 78rem; flex-direction: column; align-items: flex-start; justify-content: center; margin-inline: auto; padding: clamp(2rem, 7vw, 5.5rem); }
+.sf-root .sf-hero-copy h1 { max-width: 11ch; margin: .45rem 0 .8rem; font-size: clamp(2.5rem, 7vw, 5rem); font-weight: 800; line-height: .98; }
+.sf-root .sf-hero-eyebrow { display: inline-flex; align-items: center; gap: .5rem; font-size: .78rem; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+.sf-root .sf-content { max-width: 78rem; margin-inline: auto; padding: clamp(1.15rem, 3vw, 2.6rem) clamp(1rem, 4vw, 3rem) 7rem; }
+.sf-root .sf-section-title { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); line-height: 1.1; }
+.sf-root .sf-category-rail { position: sticky; z-index: 10; top: 0; display: flex; gap: .5rem; overflow-x: auto; margin: 0 calc(var(--space-page) * -1); padding: .75rem var(--space-page); border-bottom: 1px solid var(--sf-line); background: var(--sf-paper); scrollbar-width: none; }
+.sf-root .sf-category-rail::-webkit-scrollbar { display: none; }
+.sf-root .sf-category-rail a { flex: 0 0 auto; border: 1px solid var(--sf-line); border-radius: 999px; padding: .62rem 1rem; color: var(--sf-muted); font-size: .9rem; font-weight: 700; }
+.sf-root .sf-category-rail a[aria-current=true] { border-color: var(--sf-primary); background: var(--sf-primary); color: #fff; }
+.sf-root .sf-menu-section { margin-top: 2.2rem; scroll-margin-top: 5.5rem; }
+.sf-root .sf-menu-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 1rem; margin-top: 1rem; }
+.sf-root .sf-food-card { display: grid; grid-template-columns: minmax(0,1fr) 112px; min-height: 142px; overflow: hidden; border: 1px solid var(--sf-line); border-radius: 1.2rem; background: var(--sf-paper); box-shadow: var(--sf-shadow); transition: transform .18s ease, border-color .18s ease; }
+.sf-root .sf-food-card:hover { transform: translateY(-2px); border-color: var(--sf-primary); }
+.sf-root .sf-food-card img { width: 112px; height: 100%; min-height: 142px; object-fit: cover; }
+.sf-root .sf-food-card-copy { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; padding: 1rem; }
+.sf-root .sf-food-card-copy h3 { margin: 0; font-size: 1.05rem; font-weight: 800; }
+.sf-root .sf-food-card-copy p { display: -webkit-box; overflow: hidden; margin: .35rem 0 .6rem; color: var(--sf-muted); font-size: .86rem; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sf-root .sf-add-button { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: .35rem; margin-top: auto; border-radius: .75rem; background: var(--sf-primary); padding: .45rem .8rem; color: white; font-weight: 800; }
+.sf-root .sf-food-card-copy > div:last-child { width: 100%; }
+.sf-root .sf-food-card-copy > div:last-child > p span:last-child { color: var(--sf-primary); }
+.sf-root .sf-food-card-copy > div:last-child button { min-height: 42px; border-radius: .75rem; background: var(--sf-primary); color: #fff; box-shadow: none; }
+.sf-root .sf-food-card-copy > div:last-child button:disabled { opacity: .48; }
+.sf-root .sf-quick-add { position: absolute; right: .65rem; bottom: .65rem; display: grid; width: 44px; height: 44px; place-items: center; border: 0; border-radius: 50%; background: var(--sf-primary); color: white; box-shadow: var(--sf-shadow); }
+.sf-root .sf-cart-bar { position: fixed; z-index: 40; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); left: max(1rem, env(safe-area-inset-left)); display: flex; max-width: 36rem; min-height: 58px; align-items: center; justify-content: space-between; gap: 1rem; margin-inline: auto; border-radius: 1rem; background: #26191d; padding: .65rem 1rem; color: white; box-shadow: 0 12px 40px rgb(25 13 16 / .34); }
+.sf-root .sf-cart-dock > button { min-height: 60px; max-width: 42rem; border-radius: 1rem; background: #26191d; padding: .5rem .65rem .5rem 1.2rem; color: #fff; box-shadow: 0 12px 40px rgb(25 13 16 / .34); }
+.sf-root .sf-cart-dock > button > span:last-child { border-radius: .8rem; background: #fff; color: #26191d; }
+.sf-root .sf-checkout-layout { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(18rem,.8fr); align-items: start; gap: 1.5rem; }
+.sf-root .sf-order-summary { position: sticky; top: 1rem; border: 1px solid var(--sf-line); border-radius: 1.25rem; background: var(--sf-paper); padding: 1.25rem; box-shadow: var(--sf-shadow); }
+.sf-root .sf-info-panel { border: 1px solid var(--sf-line); border-radius: 1.2rem; background: var(--sf-paper); padding: clamp(1rem, 3vw, 1.5rem); box-shadow: var(--sf-shadow); }
+.sf-root .sf-checkout-intro { background: #26191d; }
+.sf-root .sf-checkout-form { display: grid; align-items: start; gap: 1rem; }
+.sf-root .sf-checkout-form > div, .sf-root .sf-checkout-form > fieldset, .sf-root .sf-checkout-form > section { border: 1px solid var(--sf-line); border-radius: 1.2rem; background: var(--sf-paper); padding: 1.1rem; box-shadow: var(--sf-shadow); }
+.sf-root .sf-checkout-form > section[aria-label="Your order"] { position: static; }
+.sf-root .sf-site-footer { background: var(--sf-paper-2); }
+.sf-root .sf-menu-section > .sf-section-title { padding-bottom: .65rem; border-bottom: 1px solid var(--sf-line); }
+.sf-root .sf-status-step { position: relative; display: flex; align-items: center; gap: .75rem; padding: .7rem 0; color: var(--sf-muted); }
+.sf-root .sf-status-step.is-current { color: var(--sf-primary); font-weight: 800; }
+.sf-root .sf-status-step.is-done { color: var(--sf-ink); }
+.sf-root .sf-mobile-menu-button { display: none; }
+
+/* Marketing pages use a different, product-led editorial palette. */
+.marketing-shell { background: rgb(var(--color-bg)); }
+.marketing-home { --marketing-coral: #c33922; }
+.marketing-hero { display: grid; align-items: center; gap: clamp(1.5rem, 5vw, 4rem); padding: clamp(1rem, 5vw, 4rem) 0 2rem; }
+.marketing-eyebrow { color: rgb(var(--color-brand)); font-size: .72rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.marketing-home .marketing-hero h1, .marketing-section-heading h2, .marketing-local-note h2 { font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif; font-weight: 700; letter-spacing: -.045em; }
+.marketing-home .marketing-hero h1 { max-width: 12ch; margin: .8rem 0 1rem; font-size: clamp(2.7rem, 6.7vw, 5rem); line-height: .98; }
+.marketing-lede { max-width: 40rem; color: rgb(var(--color-muted)); font-size: clamp(1rem, 1.6vw, 1.2rem); }
+.marketing-flow-panel { position: relative; overflow: hidden; min-height: 345px; border: 1px solid rgb(255 255 255 / .08); border-radius: 1.6rem; background: #261a25; padding: clamp(1.35rem, 4vw, 2.5rem); color: #fff8f1; box-shadow: var(--shadow-float); }
+.marketing-flow-panel::after { position: absolute; right: -5rem; bottom: -7rem; width: 19rem; height: 19rem; border: 1px solid rgb(240 189 100 / .18); border-radius: 50%; box-shadow: 0 0 0 22px rgb(240 189 100 / .035), 0 0 0 46px rgb(240 189 100 / .025); content: ""; pointer-events: none; }
+.marketing-flow-panel .section-kicker { color: #f0bd64; }
+.marketing-flow-panel h2 { max-width: 13ch; margin: .45rem 0 1rem; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; letter-spacing: -.04em; line-height: 1.08; }
+.marketing-flow-list { position: relative; z-index: 1; display: grid; gap: .6rem; margin: 1rem 0; }
+.marketing-flow-list li { display: grid; grid-template-columns: 2.2rem 1fr 2rem; align-items: center; gap: .75rem; border: 1px solid rgb(255 255 255 / .1); border-radius: 1rem; background: rgb(255 255 255 / .055); padding: .75rem; }
+.marketing-flow-number { display: grid; width: 2rem; height: 2rem; place-items: center; border-radius: 50%; background: #f0bd64; color: #251b20; font-size: .7rem; font-weight: 900; }
+.marketing-flow-list strong, .marketing-flow-list small { display: block; }
+.marketing-flow-list strong { font-size: .94rem; }
+.marketing-flow-list small { margin-top: .1rem; color: #c9b9c1; font-size: .78rem; }
+.marketing-flow-list svg { width: 1.2rem; color: #f0bd64; }
+.marketing-flow-note { position: relative; z-index: 1; display: flex; align-items: center; gap: .5rem; color: #c9b9c1; font-size: .8rem; }
+.marketing-flow-note svg { width: 1rem; color: #8bd4a2; }
+.marketing-home .marketing-feature-card { border-radius: 1.1rem; background: rgb(var(--color-surface)); box-shadow: var(--shadow-card); }
+.marketing-shell header { border-color: rgb(var(--color-line)); background: rgb(var(--color-surface)); }
+.marketing-shell footer { border-color: rgb(var(--color-line)); background: rgb(var(--color-surface)); }
+.marketing-shell button.inline-flex { border-radius: 999px; }
+
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.dk-map { height: 320px; width: 100%; border-radius: 1rem; z-index: 0; }
+
+@media (min-width: 900px) {
+  .marketing-hero { grid-template-columns: 1fr .95fr; }
+  .sf-root .sf-category-rail { top: 68px; }
+  .sf-root .sf-checkout-form { grid-template-columns: minmax(0,1.1fr) minmax(19rem,.9fr); }
+  .sf-root .sf-checkout-form > section[aria-label="Your order"] { position: sticky; top: 1rem; grid-column: 2; grid-row: 1 / span 5; }
+  .sf-root .sf-checkout-form > fieldset, .sf-root .sf-checkout-form > div { grid-column: 1; }
+}
+@media (max-width: 760px) {
+  .appearance-panel { grid-template-columns: 1fr; gap: 1rem; }
+  .appearance-options { width: 100%; }
+  .appearance-options button { flex: 1; }
+  .sf-root .sf-hero { min-height: 370px; border-radius: 0 0 1.5rem 1.5rem; }
+  .sf-root .sf-hero-classic { min-height: 310px; }
+  .sf-root .sf-hero::after { background: linear-gradient(0deg, rgb(20 11 14 / .78), rgb(20 11 14 / .08) 88%); }
+  .sf-root .sf-hero-copy { justify-content: flex-end; padding: 1.5rem 1.2rem 2.2rem; }
+  .sf-root .sf-hero-copy h1 { max-width: 10ch; font-size: clamp(2.5rem, 12vw, 4rem); }
+  .sf-root .sf-content { padding-inline: 1rem; }
+  .sf-root .sf-menu-list { grid-template-columns: 1fr; }
+  .sf-root .sf-checkout-layout { grid-template-columns: 1fr; }
+  .sf-root .sf-order-summary { position: static; }
+  .sf-root .sf-mobile-menu-button { display: inline-flex; }
+}
+@media (max-width: 430px) {
+  .sf-root .sf-food-card { grid-template-columns: minmax(0,1fr) 96px; min-height: 128px; }
+  .sf-root .sf-food-card img { width: 96px; min-height: 128px; }
+  .sf-root .sf-food-card-copy { padding: .8rem; }
+}
+@media (max-height: 760px) and (min-width: 600px) {
+  .auth-shell { align-items: flex-start; }
+  .auth-shell > div { margin-block: auto; }
+}
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
-
-/* Storefront theming (Phase 8): the public storefront sets --sf-* custom
- *  properties from the published theme config (defaults = the brand tokens,
- *  so an unthemed shop renders exactly as before). These scoped overrides
- *  re-point the brand/accent utility classes used across the storefront at
- *  the theme tokens. */
-.sf-root .bg-brand {
-  background-color: var(--sf-primary);
-}
-.sf-root .bg-brand-deep {
-  background-color: var(--sf-deep);
-}
-.sf-root .bg-brand-soft {
-  background-color: var(--sf-soft);
-}
-.sf-root .text-brand {
-  color: var(--sf-primary);
-}
-.sf-root .text-brand-deep {
-  color: var(--sf-deep);
-}
-.sf-root .border-brand {
-  border-color: var(--sf-primary);
-}
-.sf-root .bg-accent {
-  background-color: var(--sf-accent);
-  color: var(--sf-accent-fg);
-}
-.sf-root .text-accent {
-  color: var(--sf-accent);
-}
-.sf-root .ring-brand {
-  --tw-ring-color: var(--sf-primary);
-}
-.sf-root .hover\:bg-brand-deep:hover {
-  background-color: var(--sf-deep);
-}
-.sf-root .hover\:bg-brand-soft:hover {
-  background-color: var(--sf-soft);
-}
-/* A-14: checkout radios/checkboxes, focus ring and accent text must follow
- * the shop theme too — they previously stayed Dastarkhwan green under e.g.
- * a maroon theme. */
-.sf-root input[type="radio"],
-.sf-root input[type="checkbox"] {
-  accent-color: var(--sf-primary);
-}
-.sf-root :focus-visible {
-  outline-color: var(--sf-primary);
-}
-.sf-root .hover\:text-brand:hover {
-  color: var(--sf-primary);
-}
-.sf-root .bg-accent.text-accent-foreground {
-  color: var(--sf-accent-fg);
-}
-
-/* Safety net for any remaining hard-coded `text-white` on a filled brand /
- * danger colour (older screens, concurrent lanes): the on-* token is the
- * readable foreground in both modes and for any custom app colour, so it
- * wins over the utility. New code should use text-on-brand directly.
- * Inside .sf-root the shop's dark primary keeps white text. */
-.bg-brand.text-white {
-  color: rgb(var(--color-on-brand));
-}
-.bg-brand-deep.text-white {
-  color: rgb(var(--color-on-brand-deep));
-}
-.bg-danger.text-white {
-  color: rgb(var(--color-on-danger));
-}
-.sf-root .bg-brand.text-white,
-.sf-root .bg-brand-deep.text-white {
-  color: #fff;
-}
-
-/* A hard-coded white surface (e.g. the printable QR card, which must stay
- * white for scanners) is a light surface in both modes, so text tokens
- * inside it stay at their light values instead of flipping near-white. */
-.bg-white {
-  --color-ink: 23 33 28;
-  --color-muted: 95 111 102;
-}
-
-/* ---- Public storefront redesign (Lane J, 2026-12-10) -------------------
- * Reference pattern (Burger Lab / Tasty Bites / Big Bash / OpenMenu):
- * food-first, bold brand surfaces, photo-led cards. Pure CSS decoration —
- * no image weight, no CLS: dotted "dastarkhwan cloth" texture on brand
- * surfaces and a soft warm wash behind the menu. Colours come from the
- * shop's --sf-* tokens (set inline on .sf-root), so custom store colours
- * carry through hero, tiles and placeholders alike. */
-.sf-hero-pattern {
-  background-image:
-    radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px),
-    radial-gradient(circle at -10% 110%, rgb(255 255 255 / 0.14) 0 140px, transparent 141px),
-    radial-gradient(rgb(255 255 255 / 0.13) 1.5px, transparent 1.6px);
-  background-size: auto, auto, 22px 22px;
-}
-.sf-tile-pattern {
-  background-image:
-    radial-gradient(circle at 90% 0%, rgb(255 255 255 / 0.35) 0 34px, transparent 35px),
-    radial-gradient(rgb(255 255 255 / 0.18) 1.2px, transparent 1.3px);
-  background-size: auto, 16px 16px;
-}
-.sf-menu-wash {
-  background-image: radial-gradient(
-    ellipse 90% 420px at 50% -60px,
-    rgb(var(--color-brand) / 0.1),
-    transparent 70%
-  );
-}
-/* Horizontal chip/tile rails: scrollable, but no visible scrollbar
- * (the grey bar under the chips in the old design read as a defect). */
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* Leaflet map container must have an explicit height wherever used. */
-.dk-map {
-  height: 320px;
-  width: 100%;
-  border-radius: 12px;
-  z-index: 0;
-}
-
-/* Print: the receipt view prints cleanly on its own, always on light
- * tokens — a dark-mode user must not print near-white text on white paper.
- * !important beats the theme provider's inline brand variables. */
 @media print {
-  .no-print {
-    display: none !important;
-  }
-  :root {
-    --color-bg: 255 255 255 !important;
-    --color-surface: 255 255 255 !important;
-    --color-ink: 31 41 51 !important;
-    --color-muted: 91 107 132 !important;
-    --color-line: 228 231 236 !important;
-    --color-brand: 20 90 70 !important;
-    --color-brand-deep: 15 68 53 !important;
-    --color-brand-soft: 232 239 237 !important;
-    --color-on-brand: 255 255 255 !important;
-    --color-on-brand-deep: 255 255 255 !important;
-  }
-  body {
-    background: #fff;
-  }
+  .no-print { display: none !important; }
+  :root { --color-bg: 255 255 255 !important; --color-surface: 255 255 255 !important; --color-ink: 36 27 27 !important; --color-muted: 105 93 91 !important; --color-line: 230 220 213 !important; }
+  body { background: #fff; }
 }

@@ -152,9 +152,11 @@ export default function DashboardPage() {
   const s = (summary.data ?? {}) as Record<string, unknown>;
 
   return (
-    <div>
-      <h1 className="mb-1 text-2xl font-semibold">Home</h1>
-      <p className="mb-5 text-muted">Here is what needs your attention today.</p>
+    <div className="shift-dashboard">
+      <header className="shift-dashboard-intro">
+        <div><p className="section-kicker">Restaurant shift desk</p><h1 className="mb-1">Your shift</h1><p className="text-muted">See what is waiting, moving, and ready for handoff.</p></div>
+        {can(PERM.ordersCreate) ? <Link to="/app/orders/new" className="shift-primary-action"><Plus aria-hidden /> New order</Link> : null}
+      </header>
 
       {onboardingIncomplete ? (
         <div className="mb-5 rounded-xl border border-warning/50 bg-warning/10 p-5">
@@ -176,7 +178,7 @@ export default function DashboardPage() {
         ) : newCount > 0 ? (
           <section
             aria-label="New orders"
-            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 p-5"
+            className="shift-priority mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 p-5"
           >
             <div className="flex items-center gap-3">
               <BellRing className="h-8 w-8 shrink-0 text-warning" aria-hidden />
@@ -205,7 +207,7 @@ export default function DashboardPage() {
         )
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="shift-dashboard-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {can(PERM.ordersView) ? (
           <StatCard
             to="/app/orders"
@@ -283,7 +285,7 @@ export default function DashboardPage() {
         ) : null}
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="shift-quick-actions mt-6 flex flex-wrap gap-2">
         {can(PERM.ordersCreate) ? (
           <Link to="/app/orders/new">
             <Button size="lg">

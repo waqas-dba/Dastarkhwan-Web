@@ -38,7 +38,7 @@ export const THEME_COLOR_NAMES: ThemeColorName[] = [
 export const THEME_COLOR_LABELS: Record<ThemeColorName, string> = {
   green: "Green",
   teal: "Blue-green",
-  maroon: "Dark red",
+  maroon: "Tomato red",
   charcoal: "Dark grey",
   "saffron-dark": "Dark yellow",
 };
@@ -59,12 +59,12 @@ export const SECTION_LABELS: Record<StorefrontSectionKey, string> = {
   contact: "Contact — call and WhatsApp",
 };
 
-/** The default config reproduces today's storefront exactly: brand green
- *  (#145A46 family) + saffron accent (#D99A2B), everything shown. */
+/** New public-site default: Dastarkhwan fired tomato with warm citrus accents.
+ *  Values remain inside the backend's published theme allow-list. */
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   // Modern is what unthemed shops have always rendered; Classic is opt-in.
   template: "modern",
-  primaryColor: "green",
+  primaryColor: "maroon",
   accentColor: "saffron-dark",
   showCover: true,
   showHours: true,
@@ -77,17 +77,18 @@ export interface ThemeTokens {
   primary: string;
   deep: string;
   soft: string;
+  darkText: string;
   accent: string;
   /** Foreground that stays readable on the accent colour. */
   accentForeground: string;
 }
 
-const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; soft: string }> = {
-  green: { primary: "#145A46", deep: "#0F3D32", soft: "#E8F3EE" },
-  teal: { primary: "#0F766E", deep: "#115E59", soft: "#E6F4F1" },
-  maroon: { primary: "#7F1D2D", deep: "#5F1622", soft: "#F9E8EA" },
-  charcoal: { primary: "#374151", deep: "#1F2937", soft: "#ECEEF1" },
-  "saffron-dark": { primary: "#8A5A00", deep: "#6E4700", soft: "#FBF2DC" },
+const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; soft: string; darkText: string }> = {
+  green: { primary: "#145A46", deep: "#0F3D32", soft: "#E8F3EE", darkText: "#53C6A2" },
+  teal: { primary: "#0F766E", deep: "#115E59", soft: "#E6F4F1", darkText: "#5CCDC3" },
+  maroon: { primary: "#C33922", deep: "#8F2719", soft: "#FBE7E0", darkText: "#FF9B7D" },
+  charcoal: { primary: "#374151", deep: "#1F2937", soft: "#ECEEF1", darkText: "#C3CDD9" },
+  "saffron-dark": { primary: "#8A5A00", deep: "#6E4700", soft: "#FBF2DC", darkText: "#F5C66E" },
 };
 
 /** Accent = the highlight colour (buttons/badges). Saffron keeps dark text
@@ -95,7 +96,7 @@ const PRIMARY_TOKENS: Record<ThemeColorName, { primary: string; deep: string; so
 const ACCENT_TOKENS: Record<ThemeColorName, { accent: string; accentForeground: string }> = {
   green: { accent: "#145A46", accentForeground: "#FFFFFF" },
   teal: { accent: "#0F766E", accentForeground: "#FFFFFF" },
-  maroon: { accent: "#7F1D2D", accentForeground: "#FFFFFF" },
+  maroon: { accent: "#C33922", accentForeground: "#FFFFFF" },
   charcoal: { accent: "#374151", accentForeground: "#FFFFFF" },
   "saffron-dark": { accent: "#D99A2B", accentForeground: "#1F2933" },
 };
@@ -109,6 +110,7 @@ export function themeTokens(config: StorefrontConfig): ThemeTokens {
     primary: p.primary,
     deep: p.deep,
     soft: p.soft,
+    darkText: p.darkText,
     accent: a.accent,
     accentForeground: a.accentForeground,
   };
@@ -127,6 +129,7 @@ export function themeCssVars(config: StorefrontConfig): Record<string, string> {
     "--sf-primary": t.primary,
     "--sf-deep": t.deep,
     "--sf-soft": t.soft,
+    "--sf-text-brand": t.darkText,
     "--sf-accent": t.accent,
     "--sf-accent-fg": t.accentForeground,
   };

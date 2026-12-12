@@ -10,6 +10,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile, placeOrder } from "./api";
@@ -649,7 +650,7 @@ function CheckoutForm({
 
 
   return (
-    <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
+    <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="sf-checkout-form space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
       {/* Fulfilment */}
       <fieldset>
         <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">
@@ -1050,22 +1051,25 @@ function CheckoutInner({
     : { branch: undefined, unknownBranch: false };
 
   return (
-    <main className="sf-root w-full pb-10" style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}>
-      <div className="bg-brand-deep text-white">
-        <div className="mx-auto w-full max-w-3xl px-4 py-6">
+    <main className="sf-root sf-journey w-full pb-10" style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}>
+      <header className="sf-checkout-intro text-white">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-7">
           <Link
             to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-            className="inline-flex min-h-touch items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-extrabold transition hover:bg-white/20"
+            className="inline-flex min-h-touch items-center gap-1.5 rounded-full px-3.5 text-sm font-extrabold transition hover:bg-white/10"
           >
             ← Back to menu
           </Link>
-          <h1 className="mt-3 text-3xl font-extrabold tracking-tight">Place order</h1>
+          <ThemeToggle onDarkBar />
+        </div>
+        <div className="mx-auto w-full max-w-6xl px-4 pb-5 sm:px-7">
+          <h1 className="text-3xl font-extrabold tracking-tight">Place your order</h1>
           {profile ? (
             <p className="mt-1 text-[15px] font-medium text-white/85">from {profile.name}</p>
           ) : null}
         </div>
-      </div>
-      <div className="mx-auto w-full max-w-3xl px-4 pt-5">
+      </header>
+      <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-7">
       {profileQuery.isLoading ? (
         <p role="status" className="text-base text-muted">
           {"Loading…"}

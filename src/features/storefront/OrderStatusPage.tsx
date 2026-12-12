@@ -7,6 +7,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { enumName } from "@/lib/utils";
 import { cancelOrder, getOrderStatus, getProfile, getReceipt } from "./api";
 import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
@@ -334,8 +335,11 @@ export default function OrderStatusPage() {
   const canCancel = status !== null && statusName === "PendingConfirmation" && !cancelDone;
 
   return (
-    <main className="sf-root mx-auto max-w-3xl p-4 pb-10" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
-      <h1 className="mb-1 text-2xl font-bold text-ink">Check my order</h1>
+    <main className="sf-root sf-journey mx-auto max-w-3xl p-4 pb-10" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div><p className="section-kicker">From {profileQuery.data?.name ?? "the restaurant"}</p><h1 className="mb-1 text-2xl font-bold text-ink">Check my order</h1></div>
+        <ThemeToggle />
+      </div>
       <p className="mb-4 text-base text-muted">
         {"Your order number"}: <bdi className="font-semibold text-ink">{orderNumber}</bdi>
       </p>

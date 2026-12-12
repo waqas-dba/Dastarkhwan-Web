@@ -39,8 +39,8 @@ describe("contrastRatio", () => {
 describe("bestForeground", () => {
   it("picks white on dark colours and near-black on light ones", () => {
     expect(bestForeground("#145A46")).toBe("#FFFFFF");
-    expect(bestForeground("#D99A2B")).toBe("#101613");
-    expect(bestForeground("#FFFFFF")).toBe("#101613");
+    expect(bestForeground("#D99A2B")).toBe("#151116");
+    expect(bestForeground("#FFFFFF")).toBe("#151116");
     expect(bestForeground("#000000")).toBe("#FFFFFF");
   });
 
@@ -116,14 +116,14 @@ describe("deriveBrandTokens", () => {
 
   it("default green: unchanged in light, lightened with dark text in dark", () => {
     const light = deriveBrandTokens(DEFAULT_APP_COLOR, "light");
-    expect(light.brand).toBe("#145A46");
+    expect(light.brand).toBe("#C33922");
     expect(light.onBrand).toBe("#FFFFFF");
     const dark = deriveBrandTokens(DEFAULT_APP_COLOR, "dark");
-    expect(dark.brand).not.toBe("#145A46"); // 2.02:1 on dark surface would be unreadable
-    expect(dark.onBrand).toBe("#101613");
+    expect(dark.brand).not.toBe("#C33922");
+    expect(dark.onBrand).toBe("#151116");
   });
 
-  it("falls back to Dastarkhwan green for an invalid pick", () => {
+  it("falls back to Dastarkhwan tomato for an invalid pick", () => {
     expect(deriveBrandTokens("junk", "light").brand).toBe(DEFAULT_APP_COLOR);
   });
 });
