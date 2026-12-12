@@ -3,17 +3,17 @@ import { PERM } from "@/lib/permissions";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Plus, Search } from "lucide-react";
+import { Download, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { SkeletonPage } from "@/components/ui/misc";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { env } from "@/lib/env";
 import { networkFailureProblem } from "@/lib/api/problem";
 import { getTenantSession } from "@/lib/auth/session";
 import { formatDateTime, pkr } from "@/lib/format";
-import { enumName } from "@/lib/utils";
+import { cn, enumName } from "@/lib/utils";
 import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -34,6 +34,12 @@ const TABS = [
   { label: "Cancelled", status: "6" },
 ] as const;
 
+/** URL parameters behind the "Filters" button. The status tabs and the search
+ *  box are always visible, so they are not counted as hidden filters. */
+const EXTRA_FILTER_KEYS = ["branchId", "channel", "orderType", "paymentStatus", "from", "to"] as const;
+/** Every URL parameter that narrows the list (used for the empty state). */
+const ALL_FILTER_KEYS = ["status", "search", ...EXTRA_FILTER_KEYS] as const;
+
 export default function OrdersPage() {
   const { can } = usePermissions();
   const branchCtx = useBranch();
@@ -42,6 +48,11 @@ export default function OrdersPage() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("search") ?? "");
   const [exportErr, setExportErr] = useState<string | null>(null);
+  const extraFilterCount = EXTRA_FILTER_KEYS.filter((key) => !!params.get(key)).length;
+  const hasAnyFilter = ALL_FILTER_KEYS.some((key) => !!params.get(key));
+  // A link that already carries filters opens with them showing, so a shared
+  // or bookmarked view never hides what is narrowing the list.
+  const [filtersOpen, setFiltersOpen] = useState(extraFilterCount > 0);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -83,6 +94,11 @@ export default function OrdersPage() {
     else next.delete(key);
     if (key !== "page") next.delete("page");
     setParams(next, { replace: true });
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setParams(new URLSearchParams(), { replace: true });
   };
 
   const exportCsv = async () => {
@@ -174,15 +190,18 @@ export default function OrdersPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setParam("status", t.status)}
-              className={`min-h-touch whitespace-nowrap rounded-lg px-3 font-medium ${active ? "bg-brand text-white" : "border border-line bg-surface"}`}
+              className={cn(
+                "min-h-touch whitespace-nowrap rounded-lg px-3 font-medium",
+                active ? "bg-brand text-on-brand" : "border border-line bg-surface",
+              )}
             >
               {t.label}
             </button>
           );
         })}
       </div>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <div className="relative min-w-[200px] flex-1">
+      <div className="mb-3 flex gap-2">
+        <div className="relative min-w-0 flex-1">
           <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
           <Input
             aria-label="Search by order number or phone"
@@ -196,44 +215,64 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </div>
-        {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
-          <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="max-w-[220px]">
-            {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
-            {branchOptions.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
-          </Select>
-        ) : null}
-        <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="max-w-[190px]">
-          <option value="">All ways in</option>
-          <option value="0">Website</option>
-          <option value="1">Counter / phone</option>
-          <option value="2">WhatsApp</option>
-        </Select>
-        <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="max-w-[170px]">
-          <option value="">All kinds</option>
-          <option value="0">Takeaway</option>
-          <option value="1">Walk-in</option>
-          <option value="2">Delivery</option>
-          <option value="3">Dine-in</option>
-        </Select>
-        <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="max-w-[170px]">
-          <option value="">Any payment</option>
-          <option value="0">Unpaid</option>
-          <option value="1">Payment pending</option>
-          <option value="2">Paid</option>
-          <option value="3">Payment failed</option>
-          <option value="4">Refunded</option>
-        </Select>
-        <label className="flex items-center gap-1 text-sm text-muted">
-          From
-          <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-auto" />
-        </label>
-        <label className="flex items-center gap-1 text-sm text-muted">
-          To
-          <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-auto" />
-        </label>
+        <Button
+          variant="outline"
+          aria-expanded={filtersOpen}
+          aria-controls="order-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          <SlidersHorizontal className="h-5 w-5" aria-hidden /> Filters
+          {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
+        </Button>
       </div>
+      {filtersOpen ? (
+        <div id="order-filters" className="mb-4 rounded-xl border border-line bg-surface p-3">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
+              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full">
+                {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
+                {branchOptions.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name}</option>
+                ))}
+              </Select>
+            ) : null}
+            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full">
+              <option value="">All ways in</option>
+              <option value="0">Website</option>
+              <option value="1">Counter / phone</option>
+              <option value="2">WhatsApp</option>
+            </Select>
+            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full">
+              <option value="">All kinds</option>
+              <option value="0">Takeaway</option>
+              <option value="1">Walk-in</option>
+              <option value="2">Delivery</option>
+              <option value="3">Dine-in</option>
+            </Select>
+            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full">
+              <option value="">Any payment</option>
+              <option value="0">Unpaid</option>
+              <option value="1">Payment pending</option>
+              <option value="2">Paid</option>
+              <option value="3">Payment failed</option>
+              <option value="4">Refunded</option>
+            </Select>
+            <label className="flex items-center gap-2 text-sm text-muted">
+              From
+              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full" />
+            </label>
+            <label className="flex items-center gap-2 text-sm text-muted">
+              To
+              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full" />
+            </label>
+          </div>
+          {hasAnyFilter ? (
+            <div className="mt-3">
+              <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {params.get("from") && params.get("to") && params.get("from")! > params.get("to")! ? (
         <div className="mb-4"><ErrorState message="The From date is after the To date, so no orders can match. Please swap the dates." /></div>
       ) : null}
@@ -242,7 +281,15 @@ export default function OrdersPage() {
       {orders.isLoading ? <SkeletonPage /> : null}
       {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
       {orders.data && orders.data.items.length === 0 ? (
-        <EmptyState title="No orders here" body="When customers order, they will appear here." />
+        hasAnyFilter ? (
+          <EmptyState
+            title="No orders match"
+            body="Try a different tab, or clear the filters to see every order."
+            action={<Button variant="outline" onClick={clearFilters}>Show all orders</Button>}
+          />
+        ) : (
+          <EmptyState title="No orders here" body="When customers order, they will appear here." />
+        )
       ) : null}
       <ul className="space-y-3">
         {(orders.data?.items ?? []).map((o) => (

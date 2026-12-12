@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, MessageCircle, Printer } from "lucide-react";
+import { ArrowLeft, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
@@ -19,31 +19,57 @@ import { codState, codStatusName } from "./cod";
 import { PaymentForm } from "./PaymentForm";
 import { hasUsableWhatsAppNumber, openStaffWhatsApp } from "@/lib/whatsapp";
 
+interface NextAction {
+  to: number;
+  label: string;
+  /** Plain-words result shown after the step worked (replaces a bare "Done."). */
+  done: string;
+  danger?: boolean;
+  /** The backend needs a written reason for this step. */
+  reason?: boolean;
+}
+
 /** The legal next steps, mirroring the backend's transition table (display
  *  only — the server decides and refuses anything illegal). */
-const NEXT: Record<string, { to: number; label: string; danger?: boolean; reason?: boolean }[]> = {
+const NEXT: Record<string, NextAction[]> = {
   PendingConfirmation: [
-    { to: 1, label: "Accept order" },
-    { to: 5, label: "Refuse order", danger: true, reason: true },
+    { to: 1, label: "Accept order", done: "Order accepted." },
+    { to: 5, label: "Refuse order", done: "Order refused.", danger: true, reason: true },
     // Cancel from Pending is legal and needs no reason (backend table).
-    { to: 6, label: "Cancel order", danger: true },
+    { to: 6, label: "Cancel order", done: "Order cancelled.", danger: true },
   ],
   Confirmed: [
-    { to: 2, label: "Start preparing" },
-    { to: 6, label: "Cancel order", danger: true, reason: true },
+    { to: 2, label: "Start preparing", done: "Preparing started." },
+    { to: 6, label: "Cancel order", done: "Order cancelled.", danger: true, reason: true },
   ],
   Preparing: [
-    { to: 3, label: "Food is ready" },
-    { to: 6, label: "Cancel order", danger: true, reason: true },
+    { to: 3, label: "Food is ready", done: "Marked as ready." },
+    { to: 6, label: "Cancel order", done: "Order cancelled.", danger: true, reason: true },
   ],
   Ready: [
-    { to: 4, label: "Complete order" },
-    { to: 6, label: "Cancel order", danger: true, reason: true },
+    { to: 4, label: "Complete order", done: "Order completed." },
+    { to: 6, label: "Cancel order", done: "Order cancelled.", danger: true, reason: true },
   ],
   Completed: [],
   Rejected: [],
   Cancelled: [],
 };
+
+/** One plain sentence under "What to do now" so the person knows where the
+ *  order stands before they read any button. */
+const STATUS_HINT: Record<string, string> = {
+  PendingConfirmation: "This order is waiting for your answer.",
+  Confirmed: "You accepted this order. Start preparing when you are ready.",
+  Preparing: "The food is being prepared.",
+  Ready: "The food is ready.",
+};
+
+/** A phone number safe to put in a tel: link, or null when it is too short to
+ *  be a real number. */
+function dialablePhone(phone: string | null | undefined): string | null {
+  const cleaned = (phone ?? "").replace(/[^\d+]/g, "");
+  return cleaned.replace(/\D/g, "").length >= 7 ? cleaned : null;
+}
 
 export default function OrderDetailPage() {
   const { id = "" } = useParams();
@@ -59,7 +85,7 @@ export default function OrderDetailPage() {
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<{ to: number; label: string; reason?: boolean } | null>(null);
+  const [pendingAction, setPendingAction] = useState<NextAction | null>(null);
   const [reason, setReason] = useState("");
   const [waBusy, setWaBusy] = useState(false);
   const paymentKey = useRef<string>(newIdempotencyKey());
@@ -97,10 +123,45 @@ export default function OrderDetailPage() {
   const actions = (NEXT[statusName] ?? []).filter(
     (a) => canUpdate || (canKitchen && (a.to === 2 || a.to === 3)),
   );
+  const mainActions = actions.filter((a) => !a.danger);
+  const stopActions = actions.filter((a) => a.danger);
   const terminal = ["Completed", "Rejected", "Cancelled"].includes(statusName);
   const fulfillmentDone =
     typeName === "Delivery" ? fulfillmentName === "Delivered" : fulfillmentName === "HandedOver";
   const refundable = o.amountPaid - o.amountRefunded;
+  const callPhone = dialablePhone(o.customerPhone);
+  const whatsAppAvailable = !!o.customerWhatsAppUrl || hasUsableWhatsAppNumber(o.customerPhone);
+
+  const renderAction = (a: NextAction) => {
+    const completeBlocked = a.to === 4 && !fulfillmentDone;
+    // Backend refuses refuse/cancel while collected money is
+    // unrefunded (orders.refund_required) — do not offer a
+    // button that must fail; the hint below names the step.
+    const refundBlocked = (a.to === 5 || a.to === 6) && refundable > 0;
+    return (
+      <Button
+        key={a.to}
+        variant={a.danger ? "destructive" : "primary"}
+        size={a.danger ? "default" : "lg"}
+        className="w-full"
+        disabled={completeBlocked || refundBlocked}
+        onClick={() => {
+          if (a.danger) {
+            // Refuse and cancel always ask first; reasons are only
+            // collected where the backend requires one.
+            setReason("");
+            setPendingAction(a);
+          } else if (!canUpdate && canKitchen && (a.to === 2 || a.to === 3)) {
+            void run(() => ordersApi.kitchenTransition(o.id, a.to, null), a.done);
+          } else {
+            void run(() => ordersApi.transition(o.id, a.to, null, o.concurrencyStamp), a.done);
+          }
+        }}
+      >
+        {a.label}
+      </Button>
+    );
+  };
 
   return (
     <div>
@@ -122,151 +183,45 @@ export default function OrderDetailPage() {
         <OrderStatusBadge status={o.status} />
         <PaymentStatusBadge status={o.paymentStatus} />
         <FulfillmentBadge status={o.fulfillmentStatus} />
-        {o.discountApprovalExercised ? <span className="text-sm font-medium text-warning">Large discount — approved at order time{o.discountApprovalThresholdPercent != null ? ` (over ${o.discountApprovalThresholdPercent}%)` : ""}</span> : null}
-        {o.isPossibleDuplicate ? <span className="text-sm font-medium text-warning">Maybe a repeat order — please check before cooking</span> : null}
       </div>
+      {o.isPossibleDuplicate ? (
+        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Maybe a repeat order — please check before cooking.
+        </p>
+      ) : null}
+      {o.discountApprovalExercised ? (
+        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Large discount — approved at order time
+          {o.discountApprovalThresholdPercent != null ? ` (over ${o.discountApprovalThresholdPercent}%)` : ""}.
+        </p>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className="rounded-xl border border-line bg-surface p-5 lg:col-span-2" aria-label="Items">
-          <h2 className="mb-3 text-lg font-semibold">Items</h2>
-          <ul className="divide-y divide-line">
-            {o.items.map((item) => (
-              <li key={item.id} className="py-2">
-                <div className="flex justify-between gap-2">
-                  <span>
-                    <bdi className="font-semibold">{item.quantity} ×</bdi> {item.productName}
-                    {item.variantName ? <span className="text-muted"> ({item.variantName})</span> : ""}
-                  </span>
-                  <bdi className="font-semibold">{pkr(item.lineTotal)}</bdi>
-                </div>
-                {item.modifiers.length > 0 ? (
-                  <p className="text-sm text-muted">
-                    {item.modifiers.map((m) => `${m.modifierName}${m.priceDelta > 0 ? ` (+${pkr(m.priceDelta)})` : ""}`).join(", ")}
-                  </p>
-                ) : null}
-                {item.notes ? <p className="text-sm text-muted">Customer note: {item.notes}</p> : null}
-                {item.prepNotes ? <p className="text-sm text-warning">Kitchen note: {item.prepNotes}</p> : null}
-              </li>
-            ))}
-          </ul>
-          <dl className="mt-4 space-y-1 border-t border-line pt-3 text-base">
-            <div className="flex justify-between"><dt>Items total</dt><dd>{pkr(o.subtotal)}</dd></div>
-            {o.discountAmount > 0 ? (
-              <div className="flex justify-between"><dt>Discount{o.discountReason ? ` (${o.discountReason})` : ""}</dt><dd>−{pkr(o.discountAmount)}</dd></div>
-            ) : null}
-            {o.taxAmount > 0 ? (
-              <div className="flex justify-between"><dt>Tax ({o.taxRatePercent}%)</dt><dd>{pkr(o.taxAmount)}</dd></div>
-            ) : null}
-            {o.serviceChargeAmount > 0 ? (
-              <div className="flex justify-between"><dt>Service charge ({o.serviceChargeRatePercent}%)</dt><dd>{pkr(o.serviceChargeAmount)}</dd></div>
-            ) : null}
-            {o.deliveryCharge > 0 ? (
-              <div className="flex justify-between"><dt>Delivery</dt><dd>{pkr(o.deliveryCharge)}</dd></div>
-            ) : null}
-            <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(o.total)}</dd></div>
-            <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(o.amountPaid)}</dd></div>
-            {o.amountRefunded > 0 ? (
-              <div className="flex justify-between"><dt>Refunded</dt><dd>{pkr(o.amountRefunded)}</dd></div>
-            ) : null}
-            <div className="flex justify-between font-semibold"><dt>Still to collect</dt><dd>{pkr(outstanding)}</dd></div>
-          </dl>
-          {o.deliveryAddress ? (
-            <p className="mt-3 text-sm">
-              <span className="font-semibold">Deliver to:</span> {o.deliveryAddress}
-              {o.deliveryInstructions ? ` — ${o.deliveryInstructions}` : ""}
-            </p>
-          ) : null}
-          {o.notes ? <p className="mt-2 text-sm"><span className="font-semibold">Note:</span> {o.notes}</p> : null}
-          {o.paymentIntent != null ? (
-            <p className="mt-2 text-sm">
-              <span className="font-semibold">To pay:</span>{" "}
-              {{ CashAtCounter: "cash at the counter", CashOnDelivery: "cash on delivery", ManualTransfer: "bank transfer" }[enumName(o.paymentIntent, PAYMENT_INTENT)] ?? enumName(o.paymentIntent, PAYMENT_INTENT)}
-            </p>
-          ) : null}
-          {o.deliveryDistanceKm != null ? (
-            <p className="mt-2 text-sm"><span className="font-semibold">Delivery distance:</span> {o.deliveryDistanceKm} km</p>
-          ) : null}
-          {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
-          {o.tableSessionId ? (
-            <p className="mt-2 text-sm">
-              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="font-semibold text-brand">
-                Open this table&apos;s bill
-              </Link>
-            </p>
-          ) : null}
-          {o.customerWhatsAppUrl || hasUsableWhatsAppNumber(o.customerPhone) ? (
-            <span className="mt-3 inline-block">
-              <Button
-                variant="accent"
-                disabled={waBusy}
-                onClick={() => {
-                  // D-06: gate on a usable (incl. legacy 0300…) phone, not
-                  // only the DTO URL; pre-open inside the tap so popup
-                  // blockers cannot silently eat it; honest retry text
-                  // when blocked. A person presses send in WhatsApp —
-                  // nothing is sent automatically.
-                  setWaBusy(true);
-                  setErr(null);
-                  void openStaffWhatsApp({
-                    fetchLink: () => ordersApi.whatsAppLink(o.id),
-                    customerPhone: o.customerPhone,
-                    customerWhatsAppUrl: o.customerWhatsAppUrl,
-                  })
-                    .then((outcome) => {
-                      if (outcome === "blocked")
-                        setErr("Your browser blocked the WhatsApp window. Please allow pop-ups for this site, then tap the WhatsApp button again.");
-                      else if (outcome === "failed")
-                        setErr("We could not open WhatsApp for this customer. Please check the phone number and try again.");
-                    })
-                    .finally(() => setWaBusy(false));
-                }}
-              >
-                <MessageCircle className="h-5 w-5" aria-hidden /> {waBusy ? "Opening WhatsApp…" : "Message customer on WhatsApp"}
-              </Button>
-            </span>
-          ) : null}
-        </section>
-
-        <div className="space-y-4">
+        {/* On a phone this wrapper disappears (display: contents) so its boxes
+            join the page grid and "What to do now" / "Hand over" can sit above
+            the item list (order-first). From lg up it is the right-hand
+            column again. */}
+        <div className="contents lg:block lg:space-y-4">
           {actions.length > 0 ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
-              <h2 className="mb-3 text-lg font-semibold">What next?</h2>
+            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
+              <h2 className="mb-1 text-lg font-semibold">What to do now</h2>
+              {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
               <div className="space-y-2">
-                {actions.map((a) => {
-                  const completeBlocked = a.to === 4 && !fulfillmentDone;
-                  // Backend refuses refuse/cancel while collected money is
-                  // unrefunded (orders.refund_required) — do not offer a
-                  // button that must fail; the hint below names the step.
-                  const refundBlocked = (a.to === 5 || a.to === 6) && refundable > 0;
-                  return (
-                    <Button
-                      key={a.to}
-                      variant={a.danger ? "destructive" : "primary"}
-                      className="w-full"
-                      disabled={completeBlocked || refundBlocked}
-                      onClick={() => {
-                        if (a.reason) {
-                          setReason("");
-                          setPendingAction(a);
-                        } else if (!canUpdate && canKitchen && (a.to === 2 || a.to === 3)) {
-                          void run(() => ordersApi.kitchenTransition(o.id, a.to, null), "Done.");
-                        } else {
-                          void run(() => ordersApi.transition(o.id, a.to, null, o.concurrencyStamp), "Done.");
-                        }
-                      }}
-                    >
-                      {a.label}
-                    </Button>
-                  );
-                })}
+                {mainActions.map(renderAction)}
                 {statusName === "Ready" && !fulfillmentDone && canUpdate ? (
                   <p className="text-sm text-muted">
                     {typeName === "Delivery"
                       ? "Mark the order delivered in the Delivery area first, then it can be completed."
                       : "Hand the food to the customer below first, then the order can be completed."}
                   </p>
+                ) : null}
+                {stopActions.length > 0 ? (
+                  <div className="mt-3 space-y-2 border-t border-line pt-3">
+                    <p className="text-sm text-muted">Not going ahead with this order?</p>
+                    {stopActions.map(renderAction)}
+                  </div>
                 ) : null}
                 {refundable > 0 && !terminal ? (
                   <p className="text-sm text-muted">
@@ -283,7 +238,7 @@ export default function OrderDetailPage() {
           statusName === "Ready" &&
           (typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") &&
           fulfillmentName === "AwaitingPickup" ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Hand over">
+            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Hand over">
               <h2 className="mb-3 text-lg font-semibold">Hand over</h2>
               <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
                 Handed to customer
@@ -452,6 +407,117 @@ export default function OrderDetailPage() {
             ) : null}
           </section>
         </div>
+
+        <section className="rounded-xl border border-line bg-surface p-5 lg:col-span-2" aria-label="Items">
+          <h2 className="mb-3 text-lg font-semibold">Items</h2>
+          <ul className="divide-y divide-line">
+            {o.items.map((item) => (
+              <li key={item.id} className="py-2">
+                <div className="flex justify-between gap-2">
+                  <span>
+                    <bdi className="font-semibold">{item.quantity} ×</bdi> {item.productName}
+                    {item.variantName ? <span className="text-muted"> ({item.variantName})</span> : ""}
+                  </span>
+                  <bdi className="font-semibold">{pkr(item.lineTotal)}</bdi>
+                </div>
+                {item.modifiers.length > 0 ? (
+                  <p className="text-sm text-muted">
+                    {item.modifiers.map((m) => `${m.modifierName}${m.priceDelta > 0 ? ` (+${pkr(m.priceDelta)})` : ""}`).join(", ")}
+                  </p>
+                ) : null}
+                {item.notes ? <p className="text-sm text-muted">Customer note: {item.notes}</p> : null}
+                {item.prepNotes ? <p className="text-sm text-warning">Kitchen note: {item.prepNotes}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-4 space-y-1 border-t border-line pt-3 text-base">
+            <div className="flex justify-between"><dt>Items total</dt><dd>{pkr(o.subtotal)}</dd></div>
+            {o.discountAmount > 0 ? (
+              <div className="flex justify-between"><dt>Discount{o.discountReason ? ` (${o.discountReason})` : ""}</dt><dd>−{pkr(o.discountAmount)}</dd></div>
+            ) : null}
+            {o.taxAmount > 0 ? (
+              <div className="flex justify-between"><dt>Tax ({o.taxRatePercent}%)</dt><dd>{pkr(o.taxAmount)}</dd></div>
+            ) : null}
+            {o.serviceChargeAmount > 0 ? (
+              <div className="flex justify-between"><dt>Service charge ({o.serviceChargeRatePercent}%)</dt><dd>{pkr(o.serviceChargeAmount)}</dd></div>
+            ) : null}
+            {o.deliveryCharge > 0 ? (
+              <div className="flex justify-between"><dt>Delivery</dt><dd>{pkr(o.deliveryCharge)}</dd></div>
+            ) : null}
+            <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(o.total)}</dd></div>
+            <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(o.amountPaid)}</dd></div>
+            {o.amountRefunded > 0 ? (
+              <div className="flex justify-between"><dt>Refunded</dt><dd>{pkr(o.amountRefunded)}</dd></div>
+            ) : null}
+            <div className="flex justify-between font-semibold"><dt>Still to collect</dt><dd>{pkr(outstanding)}</dd></div>
+          </dl>
+          {o.deliveryAddress ? (
+            <p className="mt-3 text-sm">
+              <span className="font-semibold">Deliver to:</span> {o.deliveryAddress}
+              {o.deliveryInstructions ? ` — ${o.deliveryInstructions}` : ""}
+            </p>
+          ) : null}
+          {o.notes ? <p className="mt-2 text-sm"><span className="font-semibold">Note:</span> {o.notes}</p> : null}
+          {o.paymentIntent != null ? (
+            <p className="mt-2 text-sm">
+              <span className="font-semibold">To pay:</span>{" "}
+              {{ CashAtCounter: "cash at the counter", CashOnDelivery: "cash on delivery", ManualTransfer: "bank transfer" }[enumName(o.paymentIntent, PAYMENT_INTENT)] ?? enumName(o.paymentIntent, PAYMENT_INTENT)}
+            </p>
+          ) : null}
+          {o.deliveryDistanceKm != null ? (
+            <p className="mt-2 text-sm"><span className="font-semibold">Delivery distance:</span> {o.deliveryDistanceKm} km</p>
+          ) : null}
+          {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
+          {o.tableSessionId ? (
+            <p className="mt-2 text-sm">
+              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="font-semibold text-brand">
+                Open this table&apos;s bill
+              </Link>
+            </p>
+          ) : null}
+          {callPhone || whatsAppAvailable ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {callPhone ? (
+                <a
+                  href={`tel:${callPhone}`}
+                  className="inline-flex min-h-touch items-center justify-center gap-2 rounded-lg border border-strong bg-surface px-4 text-[15px] font-semibold text-ink hover:bg-brand-soft"
+                >
+                  <Phone className="h-5 w-5" aria-hidden /> Call customer
+                </a>
+              ) : null}
+              {whatsAppAvailable ? (
+                <Button
+                  variant="accent"
+                  disabled={waBusy}
+                  onClick={() => {
+                    // D-06: gate on a usable (incl. legacy 0300…) phone, not
+                    // only the DTO URL; pre-open inside the tap so popup
+                    // blockers cannot silently eat it; honest retry text
+                    // when blocked. A person presses send in WhatsApp —
+                    // nothing is sent automatically.
+                    setWaBusy(true);
+                    setErr(null);
+                    void openStaffWhatsApp({
+                      fetchLink: () => ordersApi.whatsAppLink(o.id),
+                      customerPhone: o.customerPhone,
+                      customerWhatsAppUrl: o.customerWhatsAppUrl,
+                    })
+                      .then((outcome) => {
+                        if (outcome === "blocked")
+                          setErr("Your browser blocked the WhatsApp window. Please allow pop-ups for this site, then tap the WhatsApp button again.");
+                        else if (outcome === "failed")
+                          setErr("We could not open WhatsApp for this customer. Please check the phone number and try again.");
+                      })
+                      .finally(() => setWaBusy(false));
+                  }}
+                >
+                  <MessageCircle className="h-5 w-5" aria-hidden /> {waBusy ? "Opening WhatsApp…" : "Message customer on WhatsApp"}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
       </div>
 
       <Dialog
@@ -462,11 +528,15 @@ export default function OrderDetailPage() {
         <p className="mb-3 text-base">
           {pendingAction?.to === 5
             ? "The customer will see this order as refused. Please write why."
-            : "This order will be cancelled. Please write why."}
+            : pendingAction?.reason
+              ? "This order will be cancelled. Please write why."
+              : "This order will be cancelled, and a cancelled order cannot be changed back. Are you sure?"}
         </p>
-        <Field label="Reason" htmlFor="actionReason">
-          <Input id="actionReason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Write the reason" />
-        </Field>
+        {pendingAction?.reason ? (
+          <Field label="Reason" htmlFor="actionReason">
+            <Input id="actionReason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Write the reason" />
+          </Field>
+        ) : null}
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" onClick={() => setPendingAction(null)}>
             Go back
@@ -474,11 +544,16 @@ export default function OrderDetailPage() {
           <Button
             variant="destructive"
             className="flex-1"
-            disabled={!reason.trim()}
+            disabled={!!pendingAction?.reason && !reason.trim()}
             onClick={() => {
               const action = pendingAction;
               setPendingAction(null);
-              if (action) void run(() => ordersApi.transition(o.id, action.to, reason.trim(), o.concurrencyStamp), "Done.");
+              if (action) {
+                void run(
+                  () => ordersApi.transition(o.id, action.to, action.reason ? reason.trim() : null, o.concurrencyStamp),
+                  action.done,
+                );
+              }
             }}
           >
             {pendingAction?.label ?? "Confirm"}
@@ -489,4 +564,3 @@ export default function OrderDetailPage() {
     </div>
   );
 }
-

@@ -12,7 +12,7 @@ import { ordersApi } from "@/features/orders/api";
 import { clearAllCachedData } from "./providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { mobileMenuNav, mobileNav, requirementMet, routeRequirement, visibleNav } from "./nav";
+import { mobileBarNav, mobileMoreNav, requirementMet, routeRequirement, visibleNav } from "./nav";
 import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
 import { isClosedBranchStatus } from "@/lib/branch/branchState";
 import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
@@ -241,8 +241,11 @@ function TenantShellInner() {
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const visible = visibleNav(can, canTenant);
-  const mobileItems = mobileNav(can, canTenant);
-  const mobileMenuItems = mobileMenuNav(can, canTenant);
+  // Phone navigation: four daily destinations in the bottom bar plus a
+  // labelled "More" button that opens a sheet with everything else the
+  // person may open (permission-true, same rules as the sidebar).
+  const barItems = mobileBarNav(can, canTenant);
+  const moreItems = mobileMoreNav(can, canTenant);
   const currentBusiness =
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
@@ -255,6 +258,15 @@ function TenantShellInner() {
   };
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  // Escape closes the "More" sheet (keyboard / external keyboard users).
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
   // Direct-URL guard: an unassigned screen shows a plain refusal, never a
   // broken screen or raw server error. Only enforced once /access/me has
   // answered — pre-setup owners (no tenant yet) are not locked out.
@@ -288,6 +300,7 @@ function TenantShellInner() {
   const selectedStatus = branchCtx.selectedBranch
     ? branchStatusLabel(branchCtx.selectedBranch.status)
     : "";
+  const unreadCount = unread.data ?? 0;
 
   const signOut = async () => {
     await logout();
@@ -301,8 +314,11 @@ function TenantShellInner() {
     <div className="flex min-h-screen bg-warm">
       <SkipLink />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
-        <div className="flex items-center gap-2 px-4 pb-1 pt-4 text-lg font-bold text-brand-deep">
-          <StoreIcon className="h-6 w-6" aria-hidden /> Dastarkhwan
+        <div className="flex items-center gap-2.5 px-4 pb-1 pt-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-on-brand">
+            <StoreIcon className="h-5 w-5" aria-hidden />
+          </span>
+          <span className="text-lg font-bold text-brand-deep">Dastarkhwan</span>
         </div>
         {currentBusiness?.tenantName ? (
           <p className="truncate px-4 pb-1 text-sm font-semibold text-ink">{currentBusiness.tenantName}</p>
@@ -345,8 +361,8 @@ function TenantShellInner() {
               >
                 <item.icon className="h-5 w-5" aria-hidden />
                 {item.label}
-                {item.to === "/app/orders" && (unread.data ?? 0) > 0 ? (
-                  <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unread.data}</span>
+                {item.to === "/app/orders" && unreadCount > 0 ? (
+                  <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unreadCount}</span>
                 ) : null}
               </NavLink>
               </Fragment>
@@ -375,24 +391,11 @@ function TenantShellInner() {
               {can(PERM.ordersView) ? (
                 <Link to="/app/notifications" className="relative flex min-h-touch min-w-touch items-center justify-center rounded-lg" aria-label="New order alerts">
                   <Bell className="h-6 w-6" aria-hidden />
-                  {(unread.data ?? 0) > 0 ? (
-                    <span className="absolute end-0.5 top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unread.data}</span>
+                  {unreadCount > 0 ? (
+                    <span className="absolute end-0.5 top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
                   ) : null}
                 </Link>
               ) : null}
-              {/* G1: destinations that do not fit the five-slot bottom quick
-                  menu (Plan & bills, My shop, Your team…) live here, so a
-                  phone owner can reach every screen they are allowed to. */}
-              <button
-                type="button"
-                className="flex min-h-touch min-w-touch items-center justify-center rounded-lg text-brand-deep"
-                aria-expanded={menuOpen}
-                aria-controls="tenant-mobile-nav"
-                aria-label={menuOpen ? "Close menu" : "Open menu"}
-                onClick={() => setMenuOpen((o) => !o)}
-              >
-                {menuOpen ? <X className="h-6 w-6" aria-hidden /> : <Menu className="h-6 w-6" aria-hidden />}
-              </button>
             </div>
           </div>
           {branchCtx.branches.length > 0 ? (
@@ -400,46 +403,8 @@ function TenantShellInner() {
               <BranchSelector compact />
             </div>
           ) : null}
-          {menuOpen ? (
-            <nav id="tenant-mobile-nav" aria-label="More" className="max-h-[70vh] overflow-y-auto border-t border-line px-2 py-2">
-              {isLoading ? (
-                <p className="px-3 py-2 text-sm text-muted">Loading…</p>
-              ) : (
-                <>
-                  {mobileMenuItems.map((item, idx) => (
-                    <Fragment key={item.to}>
-                    {item.group && mobileMenuItems[idx - 1]?.group !== item.group ? (
-                      <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
-                    ) : null}
-                    <NavLink
-                      to={item.to}
-                      end={item.to === "/app" || item.to === "/app/store"}
-                      onClick={() => setMenuOpen(false)}
-                      className={({ isActive }) =>
-                        cn(
-                          "flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-base",
-                          isActive ? "bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
-                        )
-                      }
-                    >
-                      <item.icon className="h-5 w-5 shrink-0" aria-hidden />
-                      {item.label}
-                    </NavLink>
-                    </Fragment>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => void signOut()}
-                    className="flex min-h-touch w-full items-center gap-2.5 rounded-lg px-3 text-start text-base hover:bg-brand-soft/60"
-                  >
-                    <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
-                  </button>
-                </>
-              )}
-            </nav>
-          ) : null}
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 outline-none md:pb-8">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 outline-none md:pb-8">
           {guardLoading ? (
             <SkeletonPage />
           ) : guardError ? (
@@ -474,21 +439,120 @@ function TenantShellInner() {
             </>
           )}
         </main>
-        <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden" aria-label="Quick menu">
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${Math.max(mobileItems.length, 1)}, 1fr)` }}>
-            {mobileItems.map((item) => (
+
+        {/* Phone "More" sheet: everything the person may open that is not in
+            the bottom bar (Plan & bills for the owner, My shop, Your team,
+            Settings…) plus Sign out. It sits below the bottom bar (z-40 vs
+            z-50) so the More button stays tappable to close it. */}
+        {menuOpen ? (
+          <div className="fixed inset-0 z-40 flex flex-col justify-end md:hidden">
+            <button
+              type="button"
+              aria-label="Close menu"
+              tabIndex={-1}
+              onClick={() => setMenuOpen(false)}
+              className="flex-1 cursor-default bg-ink/40"
+            />
+            <nav
+              id="tenant-mobile-nav"
+              aria-label="More"
+              className="max-h-[75vh] overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-2 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-pop"
+            >
+              {isLoading ? (
+                <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+              ) : (
+                <>
+                  {moreItems.map((item, idx) => (
+                    <Fragment key={item.to}>
+                      {item.group && moreItems[idx - 1]?.group !== item.group ? (
+                        <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
+                      ) : null}
+                      <NavLink
+                        to={item.to}
+                        end={item.to === "/app" || item.to === "/app/store"}
+                        onClick={() => setMenuOpen(false)}
+                        className={({ isActive }) =>
+                          cn(
+                            "flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-base",
+                            isActive ? "bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
+                          )
+                        }
+                      >
+                        <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+                        {item.label}
+                      </NavLink>
+                    </Fragment>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-lg border-t border-line px-3 text-start text-base hover:bg-brand-soft/60"
+                  >
+                    <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
+                  </button>
+                </>
+              )}
+            </nav>
+          </div>
+        ) : null}
+
+        <nav
+          className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+          aria-label="Quick menu"
+        >
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${barItems.length + 1}, 1fr)` }}>
+            {barItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
-                  cn("flex min-h-touchlg flex-col items-center justify-center gap-0.5 py-1 text-xs", isActive ? "font-semibold text-brand" : "text-muted")
+                  cn(
+                    "flex min-h-touchlg flex-col items-center justify-center gap-0.5 py-1 text-xs",
+                    isActive ? "font-semibold text-brand-deep" : "text-muted",
+                  )
                 }
               >
-                <item.icon className="h-5 w-5" aria-hidden />
-                {item.label}
+                {({ isActive }) => (
+                  <>
+                    <span
+                      className={cn(
+                        "relative flex h-7 w-12 items-center justify-center rounded-full",
+                        isActive && "bg-brand-soft",
+                      )}
+                    >
+                      <item.icon className="h-5 w-5" aria-hidden />
+                      {item.to === "/app/orders" && unreadCount > 0 ? (
+                        <span className="absolute -end-0.5 -top-1 rounded-full bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
+                          {unreadCount}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span>{item.label}</span>
+                  </>
+                )}
               </NavLink>
             ))}
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="tenant-mobile-nav"
+              onClick={() => setMenuOpen((open) => !open)}
+              className={cn(
+                "flex min-h-touchlg flex-col items-center justify-center gap-0.5 py-1 text-xs",
+                menuOpen ? "font-semibold text-brand-deep" : "text-muted",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-7 w-12 items-center justify-center rounded-full",
+                  menuOpen && "bg-brand-soft",
+                )}
+              >
+                {menuOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
+              </span>
+              <span>More</span>
+            </button>
           </div>
         </nav>
       </div>

@@ -96,24 +96,29 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   requirement?: PermissionRequirement;
-  /** Sidebar group heading (Store redesign P1: one "My shop" group). */
+  /** Sidebar / More-sheet group heading. A heading is drawn whenever an
+   *  item's group differs from the previous visible item's group, so items
+   *  of one group must stay next to each other in NAV. Home has no group
+   *  (no heading above it). */
   group?: string;
 }
 
 export const NAV: NavItem[] = [
   { to: "/app", label: "Home", icon: Home },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, requirement: { allOf: [PERM.ordersView] } },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] } },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
+    group: "Daily work",
     requirement: { anyOf: [PERM.ordersCreate] },
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, requirement: { allOf: [PERM.kitchenView] } },
+  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.kitchenView] } },
   {
     to: "/app/delivery",
     label: "Delivery",
     icon: Bike,
+    group: "Daily work",
     // Board needs orders.view; delivery settings need store.manage.
     // Either one opens the Delivery area (the other tab stays hidden).
     requirement: { anyOf: [PERM.ordersView, PERM.storeManage] },
@@ -122,18 +127,21 @@ export const NAV: NavItem[] = [
     to: "/app/tables",
     label: "Tables",
     icon: LayoutGrid,
+    group: "Daily work",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
   },
   {
     to: "/app/menu/builder",
     label: "Menu builder",
     icon: MenuIcon,
+    group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
   {
     to: "/app/menu/products",
     label: "All foods",
     icon: BookOpen,
+    group: "Menu",
     // Menu view: branch staff may look at the foods; changing them stays
     // whole-business catalog.manage (actions on the page are gated so).
     requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] },
@@ -142,10 +150,11 @@ export const NAV: NavItem[] = [
     to: "/app/menu/import",
     label: "Import menu",
     icon: Upload,
+    group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
-  { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: REPORTS },
+  { to: "/app/customers", label: "Customers", icon: Users, group: "Sales & customers", requirement: CUSTOMERS },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Sales & customers", requirement: REPORTS },
   // Store redesign IA (Phase 0 §8.1): one "My shop" group — Overview,
   // Shop details, Branches, Tables & QR, Orders & payments, Your online
   // shop. Slug/domain/theme live under Your online shop (single home);
@@ -160,10 +169,11 @@ export const NAV: NavItem[] = [
     to: "/app/team",
     label: "Your team",
     icon: Users,
+    group: "Team & account",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
   },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Team & account", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Team & account" },
 ];
 
 export function visibleNav(
@@ -199,19 +209,42 @@ export function mobileNav(
     .slice(0, 5);
 }
 
-/** Mobile header menu ("more"): every destination the person may open that
- *  did not fit the five-slot bottom quick menu — Plan & bills for the
- *  owner, My shop / Branches / Your team, and so on. Without this a phone
- *  owner could not reach Plan & bills from navigation at all (G1): the
- *  bottom bar is daily-work destinations and stays capped at five, so
- *  occasional owner screens live one tap away in the header menu instead
- *  of displacing Orders/Tables/Kitchen. Permission-true like all nav. */
+/** Mobile header menu (legacy "more" list): every destination the person may
+ *  open that did not fit the five-slot quick menu. Kept exported because the
+ *  shell now uses mobileBarNav / mobileMoreNav below, but the contract is
+ *  still covered by nav.test.ts. */
 export function mobileMenuNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
   const quick = new Set(mobileNav(can, canTenant).map((i) => i.to));
   return visibleNav(can, canTenant).filter((i) => !quick.has(i.to));
+}
+
+/** Number of destination slots in the phone bottom bar. The bar always adds
+ *  a fifth, labelled "More" button after these, so five equal columns keep
+ *  every label readable on a small Android phone. */
+export const MOBILE_BAR_SLOTS = 4;
+
+/** Phone bottom bar: the first MOBILE_BAR_SLOTS daily destinations the
+ *  person may open (same preference order as mobileNav). */
+export function mobileBarNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  return mobileNav(can, canTenant).slice(0, MOBILE_BAR_SLOTS);
+}
+
+/** Phone "More" sheet: every destination the person may open that is not in
+ *  the bottom bar, in normal navigation order so group headings stay
+ *  together. Permission-true like all nav: Plan & bills for the owner is
+ *  here, and never appears for staff without subscription.view. */
+export function mobileMoreNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  const bar = new Set(mobileBarNav(can, canTenant).map((i) => i.to));
+  return visibleNav(can, canTenant).filter((i) => !bar.has(i.to));
 }
 
 /**

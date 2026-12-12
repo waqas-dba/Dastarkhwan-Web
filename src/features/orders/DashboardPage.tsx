@@ -1,12 +1,15 @@
+import type { ReactNode } from "react";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
+import { BellRing, CheckCircle2, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
@@ -15,9 +18,42 @@ import { subscriptionApi } from "@/features/subscription/api";
 import { ordersApi } from "./api";
 import { zonedDayWindow } from "./model";
 
-/** The dashboard answers "what needs attention?" first — new orders, orders
- *  waiting for an answer, whether the shop is open, whether the menu is live,
- *  and billing alerts — before any numbers. */
+/** A count that is honest about its state: "…" while loading, "—" when the
+ *  request failed. A failed or pending request must never read as "0". */
+function shownCount(loading: boolean, failed: boolean, value: number | undefined): string {
+  if (failed) return "—";
+  if (loading || value === undefined) return "…";
+  return String(value);
+}
+
+function StatCard({
+  to,
+  icon: Icon,
+  iconClassName,
+  value,
+  label,
+  note,
+}: {
+  to: string;
+  icon: LucideIcon;
+  iconClassName: string;
+  value: string;
+  label: string;
+  note?: ReactNode;
+}) {
+  return (
+    <Link to={to} className="rounded-xl border border-line bg-surface p-5 hover:border-brand">
+      <Icon className={cn("mb-2 h-7 w-7", iconClassName)} aria-hidden />
+      <p className="text-3xl font-bold">{value}</p>
+      <p className="text-muted">{label}</p>
+      {note ? <p className="mt-1 text-sm text-muted">{note}</p> : null}
+    </Link>
+  );
+}
+
+/** The dashboard answers "what needs attention?" first — a single banner for
+ *  new orders waiting for an answer — then the orders being worked on,
+ *  whether the shop is open, whether the menu is live, and billing alerts. */
 export default function DashboardPage() {
   const { can, access, canTenant } = usePermissions();
   const hasScope = useHasTenantScope();
@@ -69,10 +105,12 @@ export default function DashboardPage() {
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
-  // Active = Pending+Confirmed+Preparing+Ready, summed from each filtered
-  // list's totalCount — never counted from one page (M13).
+  // Being worked on = Confirmed (1) + Preparing (2) + Ready (3), each taken
+  // from its own filtered list's totalCount — never counted from one page
+  // (M13). New orders (Pending, 0) are the banner above, so they are not
+  // counted twice here.
   const activeCounts = useQueries({
-    queries: [0, 1, 2, 3].map((status) => ({
+    queries: [1, 2, 3].map((status) => ({
       queryKey: ["orders", "list", "dashboard-active", status],
       queryFn: () => ordersApi.list({ status: String(status), page: 1 }),
       enabled: can(PERM.ordersView),
@@ -103,7 +141,14 @@ export default function DashboardPage() {
 
   if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
-  const activeCount = activeCounts.reduce((sum, q) => sum + (q.data?.totalCount ?? 0), 0);
+  const activeLoading = activeCounts.some((q) => q.isLoading);
+  const activeFailed = activeCounts.some((q) => q.isError);
+  const countAt = (index: number): number => activeCounts[index]?.data?.totalCount ?? 0;
+  const accepted = countAt(0);
+  const preparing = countAt(1);
+  const ready = countAt(2);
+  const activeCount = accepted + preparing + ready;
+  const newCount = newOrders.data?.totalCount;
   const s = (summary.data ?? {}) as Record<string, unknown>;
 
   return (
@@ -121,27 +166,68 @@ export default function DashboardPage() {
         </div>
       ) : null}
 
+      {can(PERM.ordersView) ? (
+        newOrders.isError ? (
+          <div className="mb-5">
+            <ErrorState message={problemMessage(newOrders.error)} onRetry={() => void newOrders.refetch()} />
+          </div>
+        ) : newCount === undefined ? (
+          <Skeleton className="mb-5 h-24 w-full" />
+        ) : newCount > 0 ? (
+          <section
+            aria-label="New orders"
+            className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 p-5"
+          >
+            <div className="flex items-center gap-3">
+              <BellRing className="h-8 w-8 shrink-0 text-warning" aria-hidden />
+              <div>
+                <p className="text-2xl font-bold">
+                  {newCount} new order{newCount === 1 ? "" : "s"} waiting
+                </p>
+                <p className="text-sm">Open {newCount === 1 ? "it" : "them"} and tap Accept or Refuse.</p>
+              </div>
+            </div>
+            <Link to="/app/orders?status=0">
+              <Button size="lg">See new orders</Button>
+            </Link>
+          </section>
+        ) : (
+          <section
+            aria-label="New orders"
+            className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-surface p-5"
+          >
+            <CheckCircle2 className="h-8 w-8 shrink-0 text-success" aria-hidden />
+            <div>
+              <p className="text-lg font-bold">No new orders right now</p>
+              <p className="text-sm text-muted">This page checks for new orders every 30 seconds.</p>
+            </div>
+          </section>
+        )
+      ) : null}
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {can(PERM.ordersView) ? (
-          <Link to="/app/notifications" className="rounded-xl border border-line bg-surface p-5">
-            <BellRing className="mb-2 h-7 w-7 text-brand" aria-hidden />
-            <p className="text-3xl font-bold">{unread.data ?? 0}</p>
-            <p className="text-muted">order alerts not seen yet</p>
-          </Link>
+          <StatCard
+            to="/app/orders"
+            icon={ClipboardList}
+            iconClassName="text-info"
+            value={shownCount(activeLoading, activeFailed, activeCount)}
+            label="orders being worked on"
+            note={
+              activeLoading || activeFailed
+                ? undefined
+                : `Accepted ${accepted} · Being prepared ${preparing} · Ready ${ready}`
+            }
+          />
         ) : null}
         {can(PERM.ordersView) ? (
-          <Link to="/app/orders?status=0" className="rounded-xl border border-line bg-surface p-5">
-            <ClipboardList className="mb-2 h-7 w-7 text-warning" aria-hidden />
-            <p className="text-3xl font-bold">{newOrders.data?.totalCount ?? 0}</p>
-            <p className="text-muted">orders waiting for your answer</p>
-          </Link>
-        ) : null}
-        {can(PERM.ordersView) ? (
-          <Link to="/app/orders" className="rounded-xl border border-line bg-surface p-5">
-            <ClipboardList className="mb-2 h-7 w-7 text-info" aria-hidden />
-            <p className="text-3xl font-bold">{activeCount}</p>
-            <p className="text-muted">orders being worked on</p>
-          </Link>
+          <StatCard
+            to="/app/notifications"
+            icon={BellRing}
+            iconClassName="text-brand"
+            value={shownCount(unread.isLoading, unread.isError, unread.data)}
+            label="order alerts not seen yet"
+          />
         ) : null}
         {canSeeShopCard || !access ? (
         <div className="rounded-xl border border-line bg-surface p-5">
@@ -178,11 +264,13 @@ export default function DashboardPage() {
         </div>
         ) : null}
         {canTenant(PERM.subscriptionView) ? (
-          <Link to="/app/subscription" className="rounded-xl border border-line bg-surface p-5">
-            <CreditCard className="mb-2 h-7 w-7 text-brand" aria-hidden />
-            <p className="text-3xl font-bold">{subAlerts.data ?? 0}</p>
-            <p className="text-muted">billing messages not read</p>
-          </Link>
+          <StatCard
+            to="/app/subscription"
+            icon={CreditCard}
+            iconClassName="text-brand"
+            value={shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
+            label="billing messages not read"
+          />
         ) : null}
         {canSeeSales && summary.data ? (
           <div className="rounded-xl border border-line bg-surface p-5">

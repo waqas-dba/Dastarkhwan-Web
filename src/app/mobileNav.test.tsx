@@ -41,20 +41,21 @@ beforeEach(() => {
   setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
 });
 
-describe("TenantShell mobile menu (G1)", () => {
-  it("owner reaches Plan & bills from the mobile header menu", async () => {
+describe("TenantShell mobile More menu (G1)", () => {
+  it("owner reaches Plan & bills from the mobile More menu", async () => {
     state.permissions = ["orders.view", "subscription.view", "subscription.manage", "store.manage"];
     renderShell();
-    const button = await screen.findByRole("button", { name: "Open menu" });
+    const button = await screen.findByRole("button", { name: "More" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
     // Desktop sidebar is also in the DOM; the mobile menu entry is last.
     const links = await screen.findAllByRole("link", { name: /Plan & bills/ });
     const link = links[links.length - 1] as HTMLElement;
     expect(link.getAttribute("href")).toBe("/app/subscription");
     fireEvent.click(link);
     expect(await screen.findByText("Plan and bills body")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("Delivery is reachable on mobile with orders.view", async () => {
@@ -64,11 +65,21 @@ describe("TenantShell mobile menu (G1)", () => {
     expect(links.some((l) => l.getAttribute("href") === "/app/delivery")).toBe(true);
   });
 
+  it("Escape closes the More menu", async () => {
+    state.permissions = ["orders.view", "subscription.view"];
+    renderShell();
+    const button = await screen.findByRole("button", { name: "More" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {
     state.permissions = ["orders.view", "orders.create", "tables.view"];
     renderShell();
-    fireEvent.click(await screen.findByRole("button", { name: "Open menu" }));
-    expect(await screen.findByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    expect((await screen.findAllByRole("button", { name: "Sign out" })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: /Plan & bills/ })).not.toBeInTheDocument();
   });
 });
