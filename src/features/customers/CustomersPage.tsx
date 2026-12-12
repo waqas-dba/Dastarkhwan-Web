@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Search } from "lucide-react";
@@ -76,7 +77,7 @@ export function CustomerDetailPage() {
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canEdit = can("orders.update");
+  const canEdit = can(PERM.ordersUpdate);
   const customer = useQuery({ queryKey: ["orders", "customers", id], queryFn: () => customersApi.get(id) });
   const [ordersPage, setOrdersPage] = useState(1);
   const orders = useQuery({

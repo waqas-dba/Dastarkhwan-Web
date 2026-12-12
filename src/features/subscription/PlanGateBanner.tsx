@@ -1,4 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
+import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
 
@@ -15,12 +16,12 @@ import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
  */
 export function PlanGateBanner() {
   const location = useLocation();
-  const { can, isLoading: permissionsLoading } = usePermissions();
+  const { isLoading: permissionsLoading, canTenant } = usePermissions();
   const gate = usePlanGate();
   if (gate.state === "loading" || gate.state === "entitled") return null;
   if (permissionsLoading) return null;
   if (location.pathname.startsWith("/app/subscription")) return null;
-  const canViewPlan = can("subscription.view");
+  const canViewPlan = canTenant(PERM.subscriptionView);
   return (
     <div
       role="status"
@@ -33,7 +34,7 @@ export function PlanGateBanner() {
           to="/app/subscription"
           className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand underline"
         >
-          {!can("subscription.manage")
+          {!canTenant(PERM.subscriptionManage)
             ? "See plan & bills"
             : gate.state === "pending-payment"
               ? "See how to pay"

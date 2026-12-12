@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
@@ -46,11 +47,11 @@ export default function ProductEditorPage() {
   const isNew = !id || id === "new";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { canTenant } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const planBlocked = useMenuPlanBlocked();
-  const canManage = can("catalog.manage") && !planBlocked;
+  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
   const detail = useQuery({
     queryKey: ["catalog", "product-detail", id],
     queryFn: () => catalogApi.getProductDetail(id as string),

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -28,9 +29,9 @@ import { BranchTablesTab, QrTab } from "./BranchDetailPage";
  */
 export default function TablesQrPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManageStore = can("store.manage");
-  const canManageTables = can("tables.manage") || canManageStore;
+  const { can, canTenant } = usePermissions();
+  const canManageStore = canTenant(PERM.storeManage);
+  const canManageTables = can(PERM.tablesManage) || canManageStore;
   const { busy, guard } = useBusyGuard();
   const [params, setParams] = useSearchParams();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
@@ -75,7 +76,7 @@ export default function TablesQrPage() {
   }, [branch?.id, branch?.tableSessionLifetimeHours]);
 
   if (branches.isLoading) return <SkeletonPage />;
-  if (options.length === 0 && (branches.isError || summaries.isError) && !can("store.view") && !can("catalog.view"))
+  if (options.length === 0 && (branches.isError || summaries.isError) && !can(PERM.storeView) && !can(PERM.catalogView))
     return (
       <div>
         <PageHeader title="Tables & QR" subtitle="Set up table areas, tables and QR codes." />

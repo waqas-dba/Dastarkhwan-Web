@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Store as StoreIcon } from "lucide-react";
@@ -54,8 +55,8 @@ type Form = Record<string, string>;
  */
 export default function StorePage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const [form, setForm] = useState<Form>({});

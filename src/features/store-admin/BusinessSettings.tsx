@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,19 +17,19 @@ import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
  * the signed-in person may not use is not rendered at all.
  */
 export function BusinessSettings() {
-  const { can } = usePermissions();
+  const { can, canTenant } = usePermissions();
   const tenant = useCurrentTenant();
   const tenantId = tenant?.tenantId ?? "";
   if (!tenantId) return null;
   return (
     <>
-      {can("tenants.read") ? <BusinessProfile tenantId={tenantId} canUpdate={can("tenants.update")} /> : null}
-      {can("tenants.settings.read") ? (
-        <BusinessSettingRows tenantId={tenantId} canUpdate={can("tenants.settings.update")} />
+      {can(PERM.tenantsRead) ? <BusinessProfile tenantId={tenantId} canUpdate={can(PERM.tenantsUpdate)} /> : null}
+      {can(PERM.tenantsSettingsRead) ? (
+        <BusinessSettingRows tenantId={tenantId} canUpdate={can(PERM.tenantsSettingsUpdate)} />
       ) : null}
-      {can("catalog.manage") ? <Downloads /> : null}
-      {can("store.view") || can("catalog.view") ? (
-        <ShopActivity showStore={can("store.view")} showCatalog={can("catalog.view")} />
+      {canTenant(PERM.catalogManage) ? <Downloads /> : null}
+      {can(PERM.storeView) || can(PERM.catalogView) ? (
+        <ShopActivity showStore={can(PERM.storeView)} showCatalog={can(PERM.catalogView)} />
       ) : null}
     </>
   );

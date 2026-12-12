@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, Plus, Search, Upload } from "lucide-react";
@@ -15,14 +16,14 @@ import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { canTenant } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const planBlocked = useMenuPlanBlocked();
   // Writes pause without the plan's online-menu feature (D-146F); saving
   // a copy (export) is exempt server-side and stays available.
-  const canManage = can("catalog.manage") && !planBlocked;
-  const canExport = can("catalog.manage");
+  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  const canExport = canTenant(PERM.catalogManage);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
@@ -260,7 +261,7 @@ export default function ProductsPage() {
               <p className="text-sm text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>
-                  <Button size="sm" variant="outline">Change</Button>
+                  <Button size="sm" variant="outline">{canManage ? "Change" : "View"}</Button>
                 </Link>
                 {canManage ? (
                   <>

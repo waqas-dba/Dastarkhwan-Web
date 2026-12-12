@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Select } from "@/components/ui/input";
-import { useCurrentTenant, useTenantSession } from "@/lib/auth/useSession";
+import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { PERM } from "@/lib/permissions";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
 
@@ -32,11 +34,22 @@ export function TeamMemberPicker({
 }) {
   const tenant = useCurrentTenant();
   const { user } = useTenantSession();
+  const { canInBranch } = usePermissions();
+  const branchCtx = useBranch();
   const tenantId = tenant?.tenantId ?? "";
   const members = useQuery({
     queryKey: ["tenants", tenantId, "members"],
     queryFn: () => teamApi.members(tenantId),
     enabled: !!tenantId,
+    retry: false,
+  });
+  // Working in a branch: offer the people who work at that branch first
+  // (branch staff), not the whole business list.
+  const selectedBranchId = branchCtx.selectedBranchId;
+  const branchStaff = useQuery({
+    queryKey: ["access", "branch-staff", selectedBranchId ?? ""],
+    queryFn: () => teamApi.branchStaff(selectedBranchId as string),
+    enabled: !!selectedBranchId && canInBranch(PERM.accessAssignmentsRead, selectedBranchId),
     retry: false,
   });
 
@@ -47,7 +60,17 @@ export function TeamMemberPicker({
       </Select>
     );
   }
-  const items = members.isError ? [] : (members.data?.items ?? []);
+  const items =
+    branchStaff.isSuccess && branchStaff.data.length > 0
+      ? branchStaff.data.map((person) => ({
+          userId: person.userId,
+          displayName: person.displayName,
+          email: person.email,
+          isOwner: person.isTenantOwner,
+        }))
+      : members.isError
+        ? []
+        : (members.data?.items ?? []);
   const known = items.some((m) => m.userId === value) || value === user?.id;
   return (
     <Select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>

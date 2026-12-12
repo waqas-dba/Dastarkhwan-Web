@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, mobileMenuNav, mobileNav, routeRequirement, visibleNav } from "./nav";
+import { meetsRequirement, mobileMenuNav, mobileNav, requirementMet, routeRequirement, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -35,21 +35,21 @@ describe("permission-true nav", () => {
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
       "Home", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Import menu",
-      "Customers", "Reports", "Tables & QR", "Your team", "Settings",
+      "Customers", "Reports", "Branches", "Tables & QR", "Your team", "Settings",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "Settings"]);
+    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Settings"]);
+    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Branches", "Settings"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "Customers", "Reports", "Settings",
+      "Home", "Orders", "New order", "Delivery", "All foods", "Customers", "Reports", "Branches", "Settings",
     ]);
   });
 
@@ -71,15 +71,15 @@ describe("route guards", () => {
   it("waiter direct URLs to unassigned screens are refused", () => {
     const can = canFor(WAITER);
     for (const path of [
-      "/app/reports", "/app/customers", "/app/menu/builder", "/app/menu/products",
-      "/app/store", "/app/store/branches/abc", "/app/store/domains",
+      "/app/reports", "/app/customers", "/app/menu/builder",
+      "/app/store", "/app/store/domains",
       "/app/team", "/app/subscription", "/app/kitchen",
     ]) {
       const req = routeRequirement(path);
       expect(req, path).not.toBeNull();
       expect(meetsRequirement(can, req ?? undefined), path).toBe(false);
     }
-    for (const path of ["/app", "/app/orders", "/app/orders/new", "/app/tables", "/app/tables/sessions/x", "/app/delivery", "/app/settings"]) {
+    for (const path of ["/app", "/app/orders", "/app/orders/new", "/app/tables", "/app/tables/sessions/x", "/app/delivery", "/app/settings", "/app/menu/products", "/app/store/branches", "/app/store/branches/abc/people"]) {
       expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
     }
   });
@@ -145,5 +145,35 @@ describe("mobile header menu (G1 — Plan & bills reachable on a phone)", () => 
       const labels = [...mobileNav(canFor(perms)), ...mobileMenuNav(canFor(perms))].map((i) => i.label);
       expect(labels).not.toContain("Plan & bills");
     }
+  });
+});
+
+describe("branch-only access (2026-12-12)", () => {
+  // Branch manager: effective set comes from the branch; whole-business set
+  // is empty. Even branch-held store.manage/catalog.manage/subscription.view
+  // must not open shop settings, menu building or plan & bills.
+  const branchEffective = canFor([
+    "store.view", "store.manage", "catalog.view", "catalog.manage", "subscription.view",
+    "orders.view", "orders.create", "orders.update", "tables.view", "tables.manage",
+    "kitchen.view", "access.assignments.read", "access.assignments.manage",
+  ]);
+  const noTenant = canFor([]);
+  it("sees branch work, branches and team — not shop settings or plan", () => {
+    const labels = visibleNav(branchEffective, noTenant).map((i) => i.label);
+    expect(labels).toContain("Branches");
+    expect(labels).toContain("Your team");
+    expect(labels).toContain("All foods");
+    expect(labels).not.toContain("Overview");
+    expect(labels).not.toContain("Shop details");
+    expect(labels).not.toContain("Menu builder");
+    expect(labels).not.toContain("Plan & bills");
+    expect(labels).not.toContain("Your online shop");
+  });
+  it("direct URLs follow the same rule", () => {
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/store/branches/x/people"))).toBe(true);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/team"))).toBe(true);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/store/details"))).toBe(false);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/subscription"))).toBe(false);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/menu/builder"))).toBe(false);
   });
 });

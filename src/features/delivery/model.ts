@@ -1,4 +1,5 @@
 import { polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
+import { PERM } from "@/lib/permissions";
 import { amountError, radiusError } from "@/features/store-admin/validate";
 import type { DeliveryAreaType, DeliverySettings, DeliverySettingsBody } from "./api";
 
@@ -21,7 +22,7 @@ export const DELIVERY_TABS = [
  * store.manage-only — never use this to show the settings editor.
  */
 export function canReadDeliverySettings(can: (permission: string) => boolean): boolean {
-  return can("store.manage") || can("orders.view");
+  return can(PERM.storeManage) || can(PERM.ordersView);
 }
 
 export function deliveryStatusLabel(status: number): string {

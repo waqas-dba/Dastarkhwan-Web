@@ -5,6 +5,7 @@
  *  to separate tenants. */
 export const qk = {
   accessMe: (tenantId: string | null) => ["access", "me", tenantId] as const,
+  myBranches: (tenantId: string | null) => ["access", "my-branches", tenantId] as const,
   tenantsMe: ["tenants", "me"] as const,
   onboardingStatus: ["onboarding", "status"] as const,
   store: ["store"] as const,

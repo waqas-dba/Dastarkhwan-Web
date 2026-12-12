@@ -18,6 +18,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { PERM } from "@/lib/permissions";
 
 /**
  * Permission-true navigation (owner directive 2026-12-10): a screen a person
@@ -27,16 +28,14 @@ import {
  *
  * Two deliberate narrowings, because the backend permission catalogue is
  * coarser than the screens:
- * - Shop settings ("My shop", branches, shop look, web address) gate on
- *   store.manage, not store.view. Waiters and managers hold store.view only
- *   so the tables page can read branches/tables; showing them shop settings
- *   they cannot change would be a false promise. (Manager store.manage is a
- *   pending owner decision in the backend — until then managers run the menu
- *   via catalog.manage and daily work via orders.*.)
- * - Menu screens gate on catalog.manage (the only permission catalog writes enforce;
- *   products.manage is enforced by no endpoint), not catalog.view /
- *   products.view. Waiter/kitchen/cashier hold the view permissions so order
- *   and table screens can read the menu; the menu builder is not their job.
+ * - Shop settings ("My shop" except Branches, shop look, web address) gate
+ *   on whole-business store.manage (tenantOnly): a branch job must not open
+ *   them. Branches read with store.view — branch staff see only their own
+ *   authorized branches, edit actions stay store.manage.
+ * - Menu building gates on whole-business catalog.manage (the only
+ *   permission catalog writes enforce; products.manage is enforced by no
+ *   endpoint). The foods list is viewable with catalog.view so branch staff
+ *   can see the menu; every change action on it stays catalog.manage.
  * - Customers and Reports: the backend enforces only orders.view, which every
  *   role holds — that would show sales reports and the customer book to
  *   waiters and kitchen staff. They additionally require billing.view
@@ -49,6 +48,23 @@ export interface PermissionRequirement {
   anyOf?: string[];
   /** Every one of these must be held. */
   allOf?: string[];
+  /** Whole-business screens (shop settings, plan & bills, menu building):
+   *  a branch-only job must never open them, even if the branch role holds
+   *  the same permission name for its branch. Checked against the
+   *  tenant-wide set, not the branch union. */
+  tenantOnly?: boolean;
+}
+
+/** Requirement check with the branch dimension: tenantOnly requirements use
+ *  the whole-business checker, everything else the effective (whole-business
+ *  ∪ selected branch) checker. */
+export function requirementMet(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean,
+  requirement?: PermissionRequirement | null,
+): boolean {
+  if (!requirement) return true;
+  return meetsRequirement(requirement.tenantOnly ? canTenant : can, requirement);
 }
 
 export function meetsRequirement(
@@ -62,8 +78,8 @@ export function meetsRequirement(
 }
 
 const CUSTOMERS_AND_REPORTS: PermissionRequirement = {
-  allOf: ["orders.view"],
-  anyOf: ["billing.view", "tenants.members.read"],
+  allOf: [PERM.ordersView],
+  anyOf: [PERM.billingView, PERM.tenantsMembersRead],
 };
 
 export interface NavItem {
@@ -77,45 +93,47 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { to: "/app", label: "Home", icon: Home },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, requirement: { allOf: ["orders.view"] } },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, requirement: { allOf: [PERM.ordersView] } },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    requirement: { anyOf: ["orders.create"] },
+    requirement: { anyOf: [PERM.ordersCreate] },
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, requirement: { allOf: ["kitchen.view"] } },
+  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, requirement: { allOf: [PERM.kitchenView] } },
   {
     to: "/app/delivery",
     label: "Delivery",
     icon: Bike,
     // Board needs orders.view; delivery settings need store.manage.
     // Either one opens the Delivery area (the other tab stays hidden).
-    requirement: { anyOf: ["orders.view", "store.manage"] },
+    requirement: { anyOf: [PERM.ordersView, PERM.storeManage] },
   },
   {
     to: "/app/tables",
     label: "Tables",
     icon: LayoutGrid,
-    requirement: { allOf: ["tables.view", "orders.view"] },
+    requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
   },
   {
     to: "/app/menu/builder",
     label: "Menu builder",
     icon: MenuIcon,
-    requirement: { anyOf: ["catalog.manage"] },
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
   {
     to: "/app/menu/products",
     label: "All foods",
     icon: BookOpen,
-    requirement: { anyOf: ["catalog.manage"] },
+    // Menu view: branch staff may look at the foods; changing them stays
+    // whole-business catalog.manage (actions on the page are gated so).
+    requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] },
   },
   {
     to: "/app/menu/import",
     label: "Import menu",
     icon: Upload,
-    requirement: { anyOf: ["catalog.manage"] },
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
   { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS_AND_REPORTS },
   { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: CUSTOMERS_AND_REPORTS },
@@ -123,24 +141,27 @@ export const NAV: NavItem[] = [
   // Shop details, Branches, Tables & QR, Orders & payments, Your online
   // shop. Slug/domain/theme live under Your online shop (single home);
   // /app/store/domains stays routable from there.
-  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "My shop", requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "My shop", requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, group: "My shop", requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "My shop", requirement: { anyOf: ["tables.manage", "store.manage"] } },
-  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "My shop", requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: ["store.manage"] } },
+  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, group: "My shop", requirement: { allOf: [PERM.storeView] } },
+  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "My shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
+  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     to: "/app/team",
     label: "Your team",
     icon: Users,
-    requirement: { anyOf: ["tenants.members.read", "access.roles.read"] },
+    requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
   },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, requirement: { allOf: ["subscription.view"] } },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
   { to: "/app/settings", label: "Settings", icon: SettingsIcon },
 ];
 
-export function visibleNav(can: (permission: string) => boolean): NavItem[] {
-  return NAV.filter((item) => meetsRequirement(can, item.requirement));
+export function visibleNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  return NAV.filter((item) => requirementMet(can, canTenant, item.requirement));
 }
 
 /** Mobile quick menu: the most-used destinations the person may actually
@@ -159,8 +180,11 @@ const MOBILE_PREFERENCE = [
   "/app/settings",
 ];
 
-export function mobileNav(can: (permission: string) => boolean): NavItem[] {
-  const visible = visibleNav(can);
+export function mobileNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  const visible = visibleNav(can, canTenant);
   return MOBILE_PREFERENCE.map((to) => visible.find((i) => i.to === to))
     .filter((i): i is NavItem => !!i)
     .slice(0, 5);
@@ -173,9 +197,12 @@ export function mobileNav(can: (permission: string) => boolean): NavItem[] {
  *  bottom bar is daily-work destinations and stays capped at five, so
  *  occasional owner screens live one tap away in the header menu instead
  *  of displacing Orders/Tables/Kitchen. Permission-true like all nav. */
-export function mobileMenuNav(can: (permission: string) => boolean): NavItem[] {
-  const quick = new Set(mobileNav(can).map((i) => i.to));
-  return visibleNav(can).filter((i) => !quick.has(i.to));
+export function mobileMenuNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  const quick = new Set(mobileNav(can, canTenant).map((i) => i.to));
+  return visibleNav(can, canTenant).filter((i) => !quick.has(i.to));
 }
 
 /**
@@ -188,19 +215,32 @@ export function mobileMenuNav(can: (permission: string) => boolean): NavItem[] {
 const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }[] = [
   // Tables & QR setup is tables.manage OR store.manage (backend any-of);
   // longest-prefix wins over the blanket /app/store rule below.
-  { prefix: "/app/store/tables-qr", requirement: { anyOf: ["tables.manage", "store.manage"] } },
-  { prefix: "/app/orders/new", requirement: { anyOf: ["orders.create"] } },
-  { prefix: "/app/orders", requirement: { allOf: ["orders.view"] } },
-  { prefix: "/app/notifications", requirement: { allOf: ["orders.view"] } },
-  { prefix: "/app/kitchen", requirement: { allOf: ["kitchen.view"] } },
-  { prefix: "/app/delivery", requirement: { anyOf: ["orders.view", "store.manage"] } },
-  { prefix: "/app/tables", requirement: { allOf: ["tables.view", "orders.view"] } },
-  { prefix: "/app/menu", requirement: { anyOf: ["catalog.manage"] } },
+  { prefix: "/app/store/tables-qr", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
+  // Branches: read with store.view (a branch manager sees their own
+  // branches; the page itself limits the list to authorized branches and
+  // edit actions stay whole-business store.manage).
+  { prefix: "/app/store/branches", requirement: { allOf: [PERM.storeView] } },
+  { prefix: "/app/orders/new", requirement: { anyOf: [PERM.ordersCreate] } },
+  { prefix: "/app/orders", requirement: { allOf: [PERM.ordersView] } },
+  { prefix: "/app/notifications", requirement: { allOf: [PERM.ordersView] } },
+  { prefix: "/app/kitchen", requirement: { allOf: [PERM.kitchenView] } },
+  { prefix: "/app/delivery", requirement: { anyOf: [PERM.ordersView, PERM.storeManage] } },
+  { prefix: "/app/tables", requirement: { allOf: [PERM.tablesView, PERM.ordersView] } },
+  // Menu: foods list is viewable with catalog.view; building/importing and
+  // the food editor are whole-business catalog.manage.
+  { prefix: "/app/menu/products/new", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/builder", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/import", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/products", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },
+  { prefix: "/app/menu", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/customers", requirement: CUSTOMERS_AND_REPORTS },
   { prefix: "/app/reports", requirement: CUSTOMERS_AND_REPORTS },
-  { prefix: "/app/store", requirement: { allOf: ["store.manage"] } },
-  { prefix: "/app/team", requirement: { anyOf: ["tenants.members.read", "access.roles.read"] } },
-  { prefix: "/app/subscription", requirement: { allOf: ["subscription.view"] } },
+  { prefix: "/app/store", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  {
+    prefix: "/app/team",
+    requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
+  },
+  { prefix: "/app/subscription", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
 ];
 
 export function routeRequirement(pathname: string): PermissionRequirement | null {

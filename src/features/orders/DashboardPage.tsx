@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { BellRing, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
@@ -18,7 +19,7 @@ import { zonedDayWindow } from "./model";
  *  waiting for an answer, whether the shop is open, whether the menu is live,
  *  and billing alerts — before any numbers. */
 export default function DashboardPage() {
-  const { can, access } = usePermissions();
+  const { can, access, canTenant } = usePermissions();
   const hasScope = useHasTenantScope();
   const myTenants = useMyTenants();
   // Brand-new user: signed in, no business yet, token unscoped. Tenant
@@ -33,17 +34,17 @@ export default function DashboardPage() {
   // Pre-setup (no access answer yet) the store probe still runs once a
   // tenant scope exists — its not-found answer drives the "finish setup"
   // card. Before any scope exists it must not run at all.
-  const canSeeShopCard = can("store.manage") || can("catalog.manage");
-  const canSeeSales = can("orders.view") && (can("billing.view") || can("tenants.members.read"));
+  const canSeeShopCard = canTenant(PERM.storeManage) || canTenant(PERM.catalogManage);
+  const canSeeSales = can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
-    enabled: hasScope && (!access || can("store.view")),
+    enabled: hasScope && (!access || can(PERM.storeView)),
   });
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canSeeShopCard && can("store.view"),
+    enabled: canSeeShopCard && can(PERM.storeView),
   });
   // "Today" is the shop's day, not the UTC day (M14): branch timezone when
   // known, Asia/Karachi otherwise, converted to a UTC window for the API.
@@ -54,18 +55,18 @@ export default function DashboardPage() {
   const menu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
-    enabled: canSeeShopCard && can("catalog.view"),
+    enabled: canSeeShopCard && can(PERM.catalogView),
   });
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
-    enabled: can("orders.view"),
+    enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const newOrders = useQuery({
     queryKey: ["orders", "list", "dashboard-new"],
     queryFn: () => ordersApi.list({ status: "0", page: 1 }),
-    enabled: can("orders.view"),
+    enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   // Active = Pending+Confirmed+Preparing+Ready, summed from each filtered
@@ -74,7 +75,7 @@ export default function DashboardPage() {
     queries: [0, 1, 2, 3].map((status) => ({
       queryKey: ["orders", "list", "dashboard-active", status],
       queryFn: () => ordersApi.list({ status: String(status), page: 1 }),
-      enabled: can("orders.view"),
+      enabled: can(PERM.ordersView),
       refetchInterval: visibleRefetchInterval(30_000),
     })),
   });
@@ -86,7 +87,7 @@ export default function DashboardPage() {
   const subAlerts = useQuery({
     queryKey: ["subscription", "alerts", "unread"],
     queryFn: subscriptionApi.alertsUnread,
-    enabled: can("subscription.view"),
+    enabled: canTenant(PERM.subscriptionView),
   });
   const onboardingIncomplete = noTenantYet || store.isError || (store.data && !store.data.slug);
   // A brand-new user has no tenant yet, and a tenant who finished step 1 has
@@ -121,21 +122,21 @@ export default function DashboardPage() {
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {can("orders.view") ? (
+        {can(PERM.ordersView) ? (
           <Link to="/app/notifications" className="rounded-xl border border-line bg-surface p-5">
             <BellRing className="mb-2 h-7 w-7 text-brand" aria-hidden />
             <p className="text-3xl font-bold">{unread.data ?? 0}</p>
             <p className="text-muted">order alerts not seen yet</p>
           </Link>
         ) : null}
-        {can("orders.view") ? (
+        {can(PERM.ordersView) ? (
           <Link to="/app/orders?status=0" className="rounded-xl border border-line bg-surface p-5">
             <ClipboardList className="mb-2 h-7 w-7 text-warning" aria-hidden />
             <p className="text-3xl font-bold">{newOrders.data?.totalCount ?? 0}</p>
             <p className="text-muted">orders waiting for your answer</p>
           </Link>
         ) : null}
-        {can("orders.view") ? (
+        {can(PERM.ordersView) ? (
           <Link to="/app/orders" className="rounded-xl border border-line bg-surface p-5">
             <ClipboardList className="mb-2 h-7 w-7 text-info" aria-hidden />
             <p className="text-3xl font-bold">{activeCount}</p>
@@ -176,7 +177,7 @@ export default function DashboardPage() {
           )}
         </div>
         ) : null}
-        {can("subscription.view") ? (
+        {canTenant(PERM.subscriptionView) ? (
           <Link to="/app/subscription" className="rounded-xl border border-line bg-surface p-5">
             <CreditCard className="mb-2 h-7 w-7 text-brand" aria-hidden />
             <p className="text-3xl font-bold">{subAlerts.data ?? 0}</p>
@@ -195,21 +196,21 @@ export default function DashboardPage() {
       </div>
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {can("orders.create") ? (
+        {can(PERM.ordersCreate) ? (
           <Link to="/app/orders/new">
             <Button size="lg">
               <Plus className="h-5 w-5" aria-hidden /> New order
             </Button>
           </Link>
         ) : null}
-        {can("catalog.manage") || can("products.manage") ? (
+        {canTenant(PERM.catalogManage) ? (
           <Link to="/app/menu/products/new">
             <Button size="lg" variant="outline">
               <Plus className="h-5 w-5" aria-hidden /> Add a menu item
             </Button>
           </Link>
         ) : null}
-        {can("kitchen.view") ? (
+        {can(PERM.kitchenView) ? (
           <Link to="/app/kitchen">
             <Button size="lg" variant="outline">Open kitchen screen</Button>
           </Link>

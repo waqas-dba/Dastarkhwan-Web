@@ -1,6 +1,7 @@
 import { env } from "../env";
 import { networkFailureProblem, parseProblem } from "./problem";
 import { getPlatformToken, getTenantSession, setTenantSession } from "../auth/session";
+import { getSelectedBranchId, notifyBranchForbidden } from "../branch/branchState";
 
 export type AuthKind = "none" | "tenant" | "platform";
 
@@ -87,6 +88,16 @@ export async function apiRequestWithHeaders<T>(
   if (auth === "tenant") {
     const s = getTenantSession();
     if (s?.accessToken) finalHeaders.set("Authorization", `Bearer ${s.accessToken}`);
+    // Branch context: the server validates the branch against the caller's
+    // assignments on every call — this header only says which branch the
+    // person is working in. Recovery endpoints (my access / my branches /
+    // my businesses) and branch-scoped access endpoints (branch in the path)
+    // must not carry a possibly-stale selection, or a revoked branch would
+    // block the very calls that repair the selection.
+    const branchId = getSelectedBranchId();
+    if (branchId && !finalHeaders.has("X-Branch-Id") && !isBranchHeaderExempt(path)) {
+      finalHeaders.set("X-Branch-Id", branchId);
+    }
   } else if (auth === "platform") {
     const t = getPlatformToken();
     if (t) finalHeaders.set("Authorization", `Bearer ${t}`);
@@ -109,7 +120,14 @@ export async function apiRequestWithHeaders<T>(
     const refreshed = await refreshTenantSession();
     if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
   }
-  if (!res.ok) throw await parseProblem(res);
+  if (!res.ok) {
+    // A refusal while working in a branch may mean that branch access was
+    // taken away: let the branch provider refresh access and drop a stale
+    // selection instead of leaving the person stuck on a dead branch.
+    if (res.status === 403 && auth === "tenant" && getSelectedBranchId() && !isBranchHeaderExempt(path))
+      notifyBranchForbidden();
+    throw await parseProblem(res);
+  }
   if (res.status === 204) return { data: undefined as T, headers: res.headers };
   const text = await res.text();
   if (!text) return { data: undefined as T, headers: res.headers };
@@ -145,4 +163,16 @@ export async function apiDownload(path: string, auth: AuthKind = "tenant"): Prom
   }
   if (!res.ok) throw await parseProblem(res);
   return res.blob();
+}
+
+/** Paths that must never carry X-Branch-Id (see above). */
+function isBranchHeaderExempt(path: string): boolean {
+  const clean = path.split("?")[0] ?? path;
+  return (
+    clean === "/access/me" ||
+    clean === "/access/my-branches" ||
+    clean.startsWith("/access/branches/") ||
+    clean === "/tenants/me" ||
+    clean.startsWith("/identity/")
+  );
 }

@@ -27,6 +27,8 @@ describe("role matrix", () => {
     const labels = visibleNav(can(STAFF)).map((i) => i.label);
     expect(labels).toContain("Orders");
     expect(labels).not.toContain("Menu builder");
+    expect(labels).toContain("All foods");
+    expect(labels).toContain("Branches");
     expect(labels).not.toContain("Reports");
     expect(labels).not.toContain("Your team");
   });

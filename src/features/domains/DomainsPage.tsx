@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -33,8 +34,8 @@ const DOMAINS_KEY = ["store", "domains"] as const;
 
 export default function DomainsPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const domains = useQuery({ queryKey: DOMAINS_KEY, queryFn: domainsApi.listDomains });
   // Plan gate (store.custom_domain): only a positively-read "not
   // included" disables adding — when the plan cannot be read here

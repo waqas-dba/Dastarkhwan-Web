@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -47,12 +48,12 @@ const STATUS_WORDS: Record<string, string> = {
  */
 export default function StoreOverviewPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
-  const mayReadPlan = can("subscription.view");
+  const mayReadPlan = canTenant(PERM.subscriptionView);
   const plan = useQuery({
     queryKey: qk.subscriptionCurrent,
     queryFn: subscriptionApi.current,

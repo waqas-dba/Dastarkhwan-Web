@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -54,8 +55,8 @@ function sameConfig(a: StorefrontConfig | null, b: StorefrontConfig | null): boo
 
 export default function StorefrontThemePage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const configQuery = useQuery({ queryKey: CONFIG_KEY, queryFn: getStorefrontConfig });
   const plan = usePlanEntitlements();
   // M8: writes 403 without storefront.customization - say so up front

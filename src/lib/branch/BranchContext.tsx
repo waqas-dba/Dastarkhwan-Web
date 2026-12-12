@@ -1,0 +1,244 @@
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { MapPin } from "lucide-react";
+import { Select } from "@/components/ui/input";
+import { Badge } from "@/components/ui/misc";
+import {
+  useCurrentTenant,
+  useMyBranches,
+  usePermissions,
+  useTenantSession,
+  type MyBranch,
+} from "@/lib/auth/useSession";
+import {
+  getSelectedBranchId,
+  persistBranch,
+  readPersistedBranch,
+  setSelectedBranchId,
+  subscribeBranch,
+  subscribeBranchForbidden,
+} from "./branchState";
+import { useSyncExternalStore } from "react";
+
+export interface BranchContextValue {
+  /** Only branches this person is authorized for. */
+  branches: MyBranch[];
+  selectedBranch: MyBranch | null;
+  selectedBranchId: string | null;
+  selectBranch: (branchId: string | null) => void;
+  /** Whole-business access (may work across branches / choose "all"). */
+  hasTenantWideAccess: boolean;
+  /** Access only through branch assignments. */
+  isBranchOnly: boolean;
+  isLoading: boolean;
+  /** my-branches could not be read (older backend / network): the shell
+   *  falls back to whole-business permissions and says so where it matters. */
+  branchesUnavailable: boolean;
+  refetch: () => void;
+}
+
+const DEFAULT_VALUE: BranchContextValue = {
+  branches: [],
+  selectedBranch: null,
+  selectedBranchId: null,
+  selectBranch: () => undefined,
+  hasTenantWideAccess: true,
+  isBranchOnly: false,
+  isLoading: false,
+  branchesUnavailable: false,
+  refetch: () => undefined,
+};
+
+const BranchContext = createContext<BranchContextValue>(DEFAULT_VALUE);
+
+export function useBranch(): BranchContextValue {
+  return useContext(BranchContext);
+}
+
+export function branchStatusLabel(status: string): string {
+  switch (status) {
+    case "Active":
+    case "1":
+      return "Open";
+    case "Suspended":
+    case "2":
+      return "Paused";
+    case "Closed":
+    case "3":
+      return "Closed";
+    case "Draft":
+    case "0":
+      return "Not open yet";
+    default:
+      return status;
+  }
+}
+
+export function BranchProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const tenant = useCurrentTenant();
+  const { user } = useTenantSession();
+  const { access, refetch: refetchAccess } = usePermissions();
+  const myBranches = useMyBranches();
+  const selectedBranchId = useSyncExternalStore(subscribeBranch, getSelectedBranchId);
+  const tenantId = tenant?.tenantId ?? "";
+  const userId = user?.id ?? "";
+
+  // Fallback when the branch endpoint is absent (backend still rolling out):
+  // derive branch ids from /access/me so a branch-only person is not locked
+  // out; names/status are unknown and labelled honestly as "Your branch".
+  const branches: MyBranch[] = useMemo(() => {
+    if (myBranches.data) return myBranches.data;
+    if (myBranches.isError && access)
+      return (access.branches ?? []).map((b) => ({
+        branchId: b.branchId,
+        name: "Your branch",
+        status: "",
+        isMain: false,
+        accessLevel: "branch" as const,
+        roles: b.roles,
+        permissions: b.permissions,
+      }));
+    return [];
+  }, [myBranches.data, myBranches.isError, access]);
+
+  const hasTenantWideAccess = useMemo(() => {
+    if (branches.some((b) => b.accessLevel === "tenant")) return true;
+    // A whole-business job (any tenant permission) is tenant-wide access.
+    if ((access?.permissions.length ?? 0) > 0) return true;
+    // Endpoint absent and no branch assignments known: legacy behaviour.
+    if (myBranches.isError && branches.length === 0) return true;
+    return false;
+  }, [branches, access, myBranches.isError]);
+  const isBranchOnly = !hasTenantWideAccess && branches.length > 0;
+
+  const selectBranch = (branchId: string | null) => {
+    if (getSelectedBranchId() === branchId) return;
+    setSelectedBranchId(branchId);
+    if (tenantId && userId) persistBranch(tenantId, userId, branchId);
+    // Branch-scoped screens must refetch for the new branch; access and
+    // business identity do not change with the branch.
+    void queryClient.invalidateQueries({
+      predicate: (q) => q.queryKey[0] !== "access" && q.queryKey[0] !== "tenants",
+    });
+  };
+
+  // Initial selection per tenant+user: persisted branch if still authorized
+  // (stale selections are dropped), else the only branch, else — for a
+  // branch-only person — their first branch. Whole-business users with
+  // several branches start on "all branches" unless they picked one before.
+  const initializedFor = useRef<string>("");
+  const loaded = myBranches.isSuccess || myBranches.isError;
+  useEffect(() => {
+    if (!loaded || !tenantId || !userId) return;
+    const key = `${tenantId}:${userId}`;
+    if (initializedFor.current === key) return;
+    initializedFor.current = key;
+    const persisted = readPersistedBranch(tenantId, userId);
+    const valid = (id: string | null) => !!id && branches.some((b) => b.branchId === id);
+    if (valid(persisted)) setSelectedBranchId(persisted);
+    else if (branches.length === 1) {
+      setSelectedBranchId(branches[0]?.branchId ?? null);
+      persistBranch(tenantId, userId, branches[0]?.branchId ?? null);
+    } else if (isBranchOnly && branches.length > 0) {
+      setSelectedBranchId(branches[0]?.branchId ?? null);
+      persistBranch(tenantId, userId, branches[0]?.branchId ?? null);
+    } else {
+      setSelectedBranchId(null);
+      if (persisted) persistBranch(tenantId, userId, null);
+    }
+    // branches/isBranchOnly are read once at load for this tenant+user.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, tenantId, userId]);
+
+  // Revoked/stale selection: once branches are known, a selected branch that
+  // is no longer authorized is dropped (branch-only users land on their
+  // first remaining branch instead of a dead screen).
+  useEffect(() => {
+    if (!loaded || !selectedBranchId) return;
+    if (branches.some((b) => b.branchId === selectedBranchId)) return;
+    const next = isBranchOnly ? (branches[0]?.branchId ?? null) : null;
+    setSelectedBranchId(next);
+    if (tenantId && userId) persistBranch(tenantId, userId, next);
+  }, [loaded, branches, selectedBranchId, isBranchOnly, tenantId, userId]);
+
+  // 403 while working in a branch: refresh access + branches (debounced) so
+  // a revoked assignment drops the branch instead of erroring forever.
+  const lastForbiddenRefresh = useRef(0);
+  useEffect(
+    () =>
+      subscribeBranchForbidden(() => {
+        const now = Date.now();
+        if (now - lastForbiddenRefresh.current < 5_000) return;
+        lastForbiddenRefresh.current = now;
+        void refetchAccess();
+        void myBranches.refetch();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const value: BranchContextValue = {
+    branches,
+    selectedBranch: branches.find((b) => b.branchId === selectedBranchId) ?? null,
+    selectedBranchId,
+    selectBranch,
+    hasTenantWideAccess,
+    isBranchOnly,
+    isLoading: myBranches.isLoading,
+    branchesUnavailable: myBranches.isError,
+    refetch: () => void myBranches.refetch(),
+  };
+  return <BranchContext.Provider value={value}>{children}</BranchContext.Provider>;
+}
+
+/** Branch selector for the shell: a picker when there is a choice, a plain
+ *  current-branch indicator when there is exactly one, nothing when the
+ *  person has no branch (the shell shows the no-branch state instead). */
+export function BranchSelector({ compact = false }: { compact?: boolean }) {
+  const { branches, selectedBranch, selectedBranchId, selectBranch, hasTenantWideAccess, isLoading } =
+    useBranch();
+  if (isLoading) return <p className="px-3 py-2 text-sm text-muted">Loading branches…</p>;
+  if (branches.length === 0) return null;
+  if (branches.length === 1 && selectedBranch) {
+    const status = branchStatusLabel(selectedBranch.status);
+    return (
+      <p className="flex min-h-touch items-center gap-2 px-3 text-sm font-medium text-ink" role="status">
+        <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+        <span className="min-w-0 truncate">{selectedBranch.name}</span>
+        {status && status !== "Open" ? <Badge tone="warning">{status}</Badge> : null}
+      </p>
+    );
+  }
+  return (
+    <div className={compact ? "min-w-0 flex-1" : "px-2 py-1"}>
+      <label htmlFor={compact ? "branch-select-mobile" : "branch-select"} className="sr-only">
+        Branch you are working in
+      </label>
+      <Select
+        id={compact ? "branch-select-mobile" : "branch-select"}
+        aria-label="Branch you are working in"
+        value={selectedBranchId ?? ""}
+        onChange={(e) => selectBranch(e.target.value || null)}
+        className="w-full"
+      >
+        {hasTenantWideAccess ? <option value="">All branches</option> : null}
+        {branches.map((b) => {
+          const status = branchStatusLabel(b.status);
+          return (
+            <option key={b.branchId} value={b.branchId}>
+              {b.name}
+              {b.isMain ? " (main)" : ""}
+              {status && status !== "Open" ? ` — ${status}` : ""}
+            </option>
+          );
+        })}
+      </Select>
+      {selectedBranch && branchStatusLabel(selectedBranch.status) !== "Open" && selectedBranch.status ? (
+        <p className="px-1 pt-1 text-xs font-medium text-warning" role="note">
+          This branch is {branchStatusLabel(selectedBranch.status).toLowerCase()}.
+        </p>
+      ) : null}
+    </div>
+  );
+}

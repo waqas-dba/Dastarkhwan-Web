@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { PERM } from "@/lib/permissions";
 import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import { usePermissions } from "@/lib/auth/useSession";
 import { usePlanGate } from "@/features/subscription/gate";
@@ -26,8 +27,8 @@ export function useMenuPlanBlocked(): boolean {
 
 export function PlanMenuNote() {
   const blocked = useMenuPlanBlocked();
-  const { can } = usePermissions();
-  const canSeePlans = can("subscription.view");
+  const { canTenant } = usePermissions();
+  const canSeePlans = canTenant(PERM.subscriptionView);
   if (!blocked) return null;
   return (
     <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">

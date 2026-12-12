@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +12,10 @@ import { ordersApi } from "@/features/orders/api";
 import { clearAllCachedData } from "./providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { meetsRequirement, mobileMenuNav, mobileNav, routeRequirement, visibleNav } from "./nav";
+import { mobileMenuNav, mobileNav, requirementMet, routeRequirement, visibleNav } from "./nav";
+import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
+import { Select } from "@/components/ui/input";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 
 /** Skip link + focus-main on route change (G-15): keyboard/screen-reader
@@ -190,12 +194,21 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
 
 
 /** Permission-aware tenant shell: the navigation renders only what
- *  GET /access/me allows (owner sees everything). */
+ *  GET /access/me allows (whole-business ∪ selected branch). */
 export function TenantShell() {
+  return (
+    <BranchProvider>
+      <TenantShellInner />
+    </BranchProvider>
+  );
+}
+
+function TenantShellInner() {
   useFocusMainOnRouteChange();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { can, isLoading, access } = usePermissions();
+  const { can, canTenant, isLoading, access, isError: accessError, error: accessErr, refetch: refetchAccess } = usePermissions();
+  const branchCtx = useBranch();
   const location = useLocation();
 
   // Session bootstrap: sign-in and silent refresh issue UNSCOPED tokens (no
@@ -223,19 +236,45 @@ export function TenantShell() {
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
-    enabled: can("orders.view"),
+    enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
-  const visible = visibleNav(can);
-  const mobileItems = mobileNav(can);
-  const mobileMenuItems = mobileMenuNav(can);
+  const visible = visibleNav(can, canTenant);
+  const mobileItems = mobileNav(can, canTenant);
+  const mobileMenuItems = mobileMenuNav(can, canTenant);
+  const currentBusiness =
+    myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
+    myTenants.data?.find((t) => t.isDefault) ??
+    myTenants.data?.[0];
+  const switchBusiness = async (tenantId: string) => {
+    if (!tenantId || tenantId === currentBusiness?.tenantId) return;
+    await switchTenant(tenantId);
+    clearAllCachedData(queryClient);
+    navigate("/app", { replace: true });
+  };
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [location.pathname]);
   // Direct-URL guard: an unassigned screen shows a plain refusal, never a
   // broken screen or raw server error. Only enforced once /access/me has
   // answered — pre-setup owners (no tenant yet) are not locked out.
   const requirement = routeRequirement(location.pathname);
-  const refused = !!access && !!requirement && !meetsRequirement(can, requirement);
+  const refused = !!access && !!requirement && !requirementMet(can, canTenant, requirement);
+  // D-10: a gated direct URL waits for /access/me instead of mounting the
+  // page and firing queries that can only refuse.
+  const guardLoading = !!requirement && !access && isLoading;
+  const guardError = !!requirement && !access && accessError;
+  // No branch and no whole-business job: say so plainly instead of empty
+  // screens. Settings stays reachable so the person can sign out.
+  const noBranchAccess =
+    !!access &&
+    !branchCtx.isLoading &&
+    !branchCtx.branchesUnavailable &&
+    branchCtx.branches.length === 0 &&
+    !branchCtx.hasTenantWideAccess &&
+    !location.pathname.startsWith("/app/settings");
+  const selectedStatus = branchCtx.selectedBranch
+    ? branchStatusLabel(branchCtx.selectedBranch.status)
+    : "";
 
   const signOut = async () => {
     await logout();
@@ -249,9 +288,29 @@ export function TenantShell() {
     <div className="flex min-h-screen bg-warm">
       <SkipLink />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
-        <div className="flex items-center gap-2 px-4 py-4 text-lg font-bold text-brand-deep">
+        <div className="flex items-center gap-2 px-4 pb-1 pt-4 text-lg font-bold text-brand-deep">
           <StoreIcon className="h-6 w-6" aria-hidden /> Dastarkhwan
         </div>
+        {currentBusiness?.tenantName ? (
+          <p className="truncate px-4 pb-1 text-sm font-semibold text-ink">{currentBusiness.tenantName}</p>
+        ) : null}
+        {(myTenants.data?.length ?? 0) > 1 ? (
+          <div className="px-2 py-1">
+            <label htmlFor="business-select" className="sr-only">Business</label>
+            <Select
+              id="business-select"
+              aria-label="Business"
+              value={currentBusiness?.tenantId ?? ""}
+              onChange={(e) => void switchBusiness(e.target.value)}
+              className="w-full"
+            >
+              {(myTenants.data ?? []).map((t) => (
+                <option key={t.tenantId} value={t.tenantId}>{t.tenantName ?? "Business"}</option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
+        <BranchSelector />
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2">
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">Loading…</p>
@@ -295,11 +354,12 @@ export function TenantShell() {
         <header className="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
           <div className="flex h-14 items-center justify-between px-4">
             <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
-              <StoreIcon className="h-5 w-5 shrink-0" aria-hidden /> Dastarkhwan
+              <StoreIcon className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="truncate">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
             </span>
             <div className="flex shrink-0 items-center gap-1">
               <ThemeToggle />
-              {can("orders.view") ? (
+              {can(PERM.ordersView) ? (
                 <Link to="/app/notifications" className="relative flex min-h-touch min-w-touch items-center justify-center rounded-lg" aria-label="New order alerts">
                   <Bell className="h-6 w-6" aria-hidden />
                   {(unread.data ?? 0) > 0 ? (
@@ -322,6 +382,11 @@ export function TenantShell() {
               </button>
             </div>
           </div>
+          {branchCtx.branches.length > 0 ? (
+            <div className="flex items-center gap-2 border-t border-line px-4 py-1.5">
+              <BranchSelector compact />
+            </div>
+          ) : null}
           {menuOpen ? (
             <nav id="tenant-mobile-nav" aria-label="More" className="max-h-[70vh] overflow-y-auto border-t border-line px-2 py-2">
               {isLoading ? (
@@ -362,19 +427,30 @@ export function TenantShell() {
           ) : null}
         </header>
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 outline-none md:pb-8">
-          {refused ? (
-            <div className="mx-auto max-w-md px-4 py-16 text-center">
-              <h1 className="mb-2 text-2xl font-semibold">You don&apos;t have access to this</h1>
-              <p className="mb-5 text-muted">
-                This part of the shop is not part of your job. If you need it, ask the owner to
-                change your job on the Your team page.
+          {guardLoading ? (
+            <SkeletonPage />
+          ) : guardError ? (
+            <ErrorState message={problemMessage(accessErr)} onRetry={() => void refetchAccess()} />
+          ) : refused ? (
+            <>
+              <AccessDeniedState />
+              <p className="text-center">
+                <Link to="/app" className="font-semibold text-brand">Go to Home</Link>
               </p>
-              <Link to="/app" className="font-semibold text-brand">
-                Go to Home
-              </Link>
-            </div>
+            </>
+          ) : noBranchAccess ? (
+            <AccessDeniedState
+              title="No branch yet"
+              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Your team page."
+            />
           ) : (
             <>
+              {branchCtx.selectedBranch && selectedStatus && selectedStatus !== "Open" ? (
+                <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+                  {branchCtx.selectedBranch.name} is {selectedStatus.toLowerCase()}
+                  {selectedStatus === "Paused" ? " — work here is paused until the owner opens it again." : "."}
+                </p>
+              ) : null}
               <PlanGateBanner />
               <Outlet />
             </>

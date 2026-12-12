@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Copy, Pencil, Plus, Search } from "lucide-react";
@@ -65,11 +66,11 @@ import { invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, use
  */
 export default function MenuBuilderPage() {
   const queryClient = useQueryClient();
-  const { can, isLoading: accessLoading } = usePermissions();
+  const { isLoading: accessLoading, canTenant } = usePermissions();
   // D-146F: without the plan's online-menu feature every catalog write is
   // refused server-side, so write actions pause up front (reads stay).
   const planBlocked = useMenuPlanBlocked();
-  const canManage = can("catalog.manage") && !planBlocked;
+  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
   const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });

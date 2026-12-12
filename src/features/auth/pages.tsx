@@ -215,7 +215,7 @@ export function RegisterPage() {
   return (
     <div>
       <h1 className="mb-1 text-2xl font-semibold">Create your account</h1>
-      <p className="mb-6 text-muted">For restaurant and café owners. Choose your plan when you set up your shop — first confirm your email.</p>
+      <p className="mb-6 text-muted">For restaurant and café owners and their staff. Owners choose a plan when setting up the shop; staff sign up here, confirm their email, then the owner adds them by email or mobile.</p>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />

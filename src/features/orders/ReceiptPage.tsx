@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { PERM } from "@/lib/permissions";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ export default function ReceiptPage() {
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
-    enabled: can("store.view"),
+    enabled: can(PERM.storeView),
   });
   if (receipt.isLoading) return <SkeletonPage />;
   if (receipt.isError || !receipt.data)

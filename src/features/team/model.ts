@@ -1,12 +1,10 @@
 /**
  * Pure helpers for the Your team page.
  *
- * Backend truth (verified 2026-12-10): there is no invite flow — a person
- * signs up themselves (email +
- * mobile, email verification), then the owner adds them by their account
- * number (user GUID, shown in their Settings). Membership is shop-wide;
- * there is no staff-to-branch assignment. These helpers keep that flow
- * forgiving and honest.
+ * People sign up themselves (email + mobile, email confirmation), then the
+ * owner finds them by email/mobile lookup and gives them a job — at one
+ * branch, several branches, or the whole business. There is no invite
+ * message yet; the UI says so plainly.
  */
 
 const GUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;

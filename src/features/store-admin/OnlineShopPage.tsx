@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Globe, MessageCircle, Palette } from "lucide-react";
@@ -33,8 +34,8 @@ const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
  */
 export default function OnlineShopPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const [slug, setSlug] = useState("");

@@ -1,11 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, ScopeBanner, problemMessage } from "@/components/shared";
+import { AccessDeniedState, Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, ScopeBanner, problemMessage } from "@/components/shared";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { useCurrentTenant } from "@/lib/auth/useSession";
+import { BranchStaffSection } from "@/features/team/BranchStaff";
 import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
@@ -35,6 +39,7 @@ const MapPicker = lazy(() => import("@/components/shared/MapPicker").then((m) =>
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SECTIONS = [
+  { key: "people", label: "People" },
   { key: "basics", label: "Basics" },
   { key: "address", label: "Address & place" },
   { key: "hours", label: "Opening hours" },
@@ -45,8 +50,13 @@ type SectionKey = (typeof SECTIONS)[number]["key"];
 export default function BranchDetailPage() {
   const { branchId: id = "", section } = useParams();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { can, canTenant, canInBranch } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
+  const branchCtx = useBranch();
+  const tenant = useCurrentTenant();
+  const canSeePeople =
+    canInBranch(PERM.accessAssignmentsRead, id) || canTenant(PERM.accessAssignmentsRead);
+  const sections = SECTIONS.filter((t) => t.key !== "people" || canSeePeople);
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const hours = useQuery({
@@ -89,7 +99,7 @@ export default function BranchDetailPage() {
       }
     });
 
-  const activeSection: SectionKey = SECTIONS.some((x) => x.key === section)
+  const activeSection: SectionKey = sections.some((x) => x.key === section)
     ? (section as SectionKey)
     : "basics";
   // Old tab names land on their new single homes, not silently on Basics.
@@ -97,6 +107,22 @@ export default function BranchDetailPage() {
   if (section === "qr" || section === "tables") return <Navigate to={`/app/store/tables-qr?branchId=${id}`} replace />;
   if (section !== undefined && !SECTIONS.some((x) => x.key === section))
     return <Navigate to={`/app/store/branches/${id}/basics`} replace />;
+  // Branch detail read is for authorized branches only: a branch-only person
+  // opening another branch by URL gets a plain refusal (server enforces too).
+  if (
+    !branchCtx.isLoading &&
+    !branchCtx.branchesUnavailable &&
+    !branchCtx.hasTenantWideAccess &&
+    branchCtx.branches.length > 0 &&
+    !branchCtx.branches.some((b) => b.branchId === id)
+  ) {
+    return (
+      <AccessDeniedState
+        title="This is not your branch"
+        body="You can only open branches you work at. Choose your branch above, or ask the owner if you need this one."
+      />
+    );
+  }
   if (branch.isLoading) return <SkeletonPage />;
   if (branch.isError || !branch.data)
     return <ErrorState message={problemMessage(branch.error)} onRetry={() => void branch.refetch()} />;
@@ -135,7 +161,7 @@ export default function BranchDetailPage() {
 
       <ScopeBanner scope={b.name} />
       <nav className="mb-4 flex gap-1 overflow-x-auto pb-1" aria-label="Branch settings">
-        {SECTIONS.map((t) => (
+        {sections.map((t) => (
           <NavLink
             key={t.key}
             to={`/app/store/branches/${id}/${t.key}`}
@@ -145,12 +171,16 @@ export default function BranchDetailPage() {
             {t.label}
           </NavLink>
         ))}
-        <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
-          Payment
-        </Link>
-        <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
-          Tables &amp; QR
-        </Link>
+        {canManage ? (
+          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+            Payment
+          </Link>
+        ) : null}
+        {can(PERM.tablesManage) || canManage ? (
+          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+            Tables &amp; QR
+          </Link>
+        ) : null}
       </nav>
       {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
 
@@ -158,6 +188,9 @@ export default function BranchDetailPage() {
         <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess)} />
       ) : null}
 
+      {activeSection === "people" ? (
+        <BranchStaffSection branchId={id} branchName={b.name} tenantId={tenant?.tenantId ?? ""} />
+      ) : null}
       {activeSection === "basics" ? (
         <BasicsTab
           b={b}
@@ -209,7 +242,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
     setBaseline(JSON.stringify(next));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
-  const allBranches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
+  const allBranches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches, enabled: canManage });
   const otherOpenBranches = (allBranches.data?.items ?? []).filter(
     (x) => x.id !== b.id && enumName(x.status, BRANCH_STATUS) !== "Closed",
   ).length;

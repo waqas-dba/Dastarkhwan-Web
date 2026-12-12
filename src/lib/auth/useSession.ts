@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "../api/client";
 import { qk } from "../api/queryKeys";
@@ -8,6 +8,8 @@ import {
   subscribeSession,
   type SessionUser,
 } from "./session";
+import { getSelectedBranchId, subscribeBranch } from "../branch/branchState";
+import type { Permission } from "../permissions";
 
 export function useTenantSession(): { user: SessionUser | null; isSignedIn: boolean } {
   const session = useSyncExternalStore(subscribeSession, getTenantSession);
@@ -73,19 +75,67 @@ export function useCurrentTenant(): TenantMembership | null {
   );
 }
 
+/** One branch the person may work in, from GET /access/me. */
+export interface BranchAccess {
+  branchId: string;
+  roles: string[];
+  permissions: string[];
+}
+
 export interface EffectiveAccess {
   isMember: boolean;
   isOwner: boolean;
+  /** Whole-business (tenant-wide) permissions only. */
   permissions: string[];
   roles: string[];
+  /** Per-branch permissions for branches the person is assigned to. */
+  branches?: BranchAccess[];
+}
+
+/** A branch the person is authorized for (GET /access/my-branches — only
+ *  authorized branches are returned; accessLevel says whether the access is
+ *  whole-business or only this branch). */
+export interface MyBranch {
+  branchId: string;
+  name: string;
+  status: string;
+  isMain: boolean;
+  accessLevel: "tenant" | "branch";
+  roles: string[];
+  permissions: string[];
+}
+
+export function useMyBranches() {
+  const tenant = useCurrentTenant();
+  const { isSignedIn } = useTenantSession();
+  const hasScope = useHasTenantScope();
+  return useQuery({
+    queryKey: qk.myBranches(tenant?.tenantId ?? null),
+    enabled: isSignedIn && hasScope && !!tenant,
+    retry: false,
+    queryFn: async () => {
+      const raw = await apiRequest<unknown>("/access/my-branches");
+      const list = (Array.isArray(raw) ? raw : ((raw as { items?: unknown[] })?.items ?? [])) as Array<
+        Record<string, unknown>
+      >;
+      return list
+        .filter((b) => typeof b.branchId === "string" && b.branchId)
+        .map((b) => ({
+          branchId: String(b.branchId),
+          name: typeof b.name === "string" && b.name ? b.name : "Branch",
+          status: typeof b.status === "string" ? b.status : "",
+          isMain: Boolean(b.isMain),
+          accessLevel: b.accessLevel === "tenant" ? "tenant" : "branch",
+          roles: Array.isArray(b.roles) ? b.roles.map(String) : [],
+          permissions: Array.isArray(b.permissions) ? b.permissions.map(String) : [],
+        })) as MyBranch[];
+    },
+  });
 }
 
 /** Permission-true check (T-3): the backend grants exactly the union of the
  *  user's role permissions — `isOwner` is a separate flag that grants
- *  nothing server-side (AccessService.ResolveAsync). An owner bypass here
- *  showed every screen to an owner whose Owner-role assignment was removed
- *  while every API call 403'd. The Owner template already carries every
- *  tenant permission, so a correctly provisioned owner loses nothing. */
+ *  nothing server-side. No owner bypass here either. */
 export function canAccess(
   access: EffectiveAccess | null | undefined,
   permission: string,
@@ -93,12 +143,38 @@ export function canAccess(
   return !!access && access.permissions.includes(permission);
 }
 
+/** Whole-business set ∪ one branch's set (or, with no branch named, the
+ *  selected branch's; before a selection exists, the union of the person's
+ *  branches so navigation does not flicker empty while the provider picks
+ *  the working branch). */
+export function effectivePermissions(
+  access: EffectiveAccess | null | undefined,
+  branchId?: string | null,
+): Set<string> {
+  const set = new Set(access?.permissions ?? []);
+  if (!access) return set;
+  const branches =
+    branchId === undefined
+      ? getSelectedBranchId()
+        ? (access.branches ?? []).filter((b) => b.branchId === getSelectedBranchId())
+        : (access.branches ?? [])
+      : branchId
+        ? (access.branches ?? []).filter((b) => b.branchId === branchId)
+        : [];
+  for (const b of branches) for (const p of b.permissions) set.add(p);
+  return set;
+}
+
 /** Effective permissions from GET /access/me — navigation and buttons render
- *  from THIS, never from a role-template name. Route guards are UX only; the
+ *  from THIS, never from a role-template name. `can` is the effective set for
+ *  the branch being worked in (whole-business ∪ selected branch);
+ *  `canTenant` is whole-business only (shop settings, plan & bills);
+ *  `canInBranch` checks a named branch. Route guards are UX only; the
  *  server re-checks every permission on every call. */
 export function usePermissions() {
   const tenant = useCurrentTenant();
   const { isSignedIn } = useTenantSession();
+  const selectedBranchId = useSyncExternalStore(subscribeBranch, getSelectedBranchId);
   const query = useQuery({
     queryKey: qk.accessMe(tenant?.tenantId ?? null),
     enabled: isSignedIn && !!tenant,
@@ -108,15 +184,51 @@ export function usePermissions() {
         console.warn("[contract] /access/me missing permissions[]", raw);
       const perms = (Array.isArray(raw.permissions) ? raw.permissions : []) as unknown[];
       const roles = (Array.isArray(raw.roles) ? raw.roles : []) as unknown[];
+      const rawBranches = (Array.isArray(raw.branches) ? raw.branches : []) as Array<
+        Record<string, unknown>
+      >;
       return {
         isMember: Boolean(raw.isMember ?? true),
         isOwner: Boolean(raw.isOwner),
         permissions: perms.map(String),
         roles: roles.map(String),
+        branches: rawBranches
+          .filter((b) => typeof b?.branchId === "string" && b.branchId)
+          .map((b) => ({
+            branchId: String(b.branchId),
+            roles: Array.isArray(b.roles) ? b.roles.map(String) : [],
+            permissions: Array.isArray(b.permissions) ? b.permissions.map(String) : [],
+          })),
       } as EffectiveAccess;
     },
   });
   const access = query.data;
-  const can = (permission: string): boolean => canAccess(access, permission);
-  return { access, can, isLoading: query.isLoading };
+  const effective = useMemo(
+    () => effectivePermissions(access, selectedBranchId ?? undefined),
+    [access, selectedBranchId],
+  );
+  const can = (permission: Permission | string): boolean => effective.has(permission);
+  const canTenant = (permission: Permission | string): boolean => canAccess(access, permission);
+  const canInBranch = (permission: Permission | string, branchId?: string | null): boolean =>
+    effectivePermissions(access, branchId === undefined ? (selectedBranchId ?? undefined) : branchId).has(
+      permission,
+    );
+  const canAny = (permissions: readonly (Permission | string)[]): boolean =>
+    permissions.some((p) => effective.has(p));
+  const canAll = (permissions: readonly (Permission | string)[]): boolean =>
+    permissions.every((p) => effective.has(p));
+  return {
+    access,
+    can,
+    canTenant,
+    canInBranch,
+    canAny,
+    canAll,
+    effectivePermissions: effective,
+    selectedBranchId,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
 }

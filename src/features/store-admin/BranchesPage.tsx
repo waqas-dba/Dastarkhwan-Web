@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus } from "lucide-react";
@@ -10,6 +11,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
+import { branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { roleLabel } from "@/lib/rolePresentation";
 import { storeApi } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { ScopeBanner } from "@/components/shared";
@@ -23,15 +26,22 @@ export default function BranchesPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { busy, guard } = useBusyGuard();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
-  const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
+  const { can, canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
+  const branchCtx = useBranch();
+  const branches = useQuery({
+    queryKey: qk.branches,
+    queryFn: storeApi.listBranches,
+    // Branch-only staff get their authorized branches from my-branches;
+    // the whole-shop branch list is not theirs to read.
+    enabled: branchCtx.hasTenantWideAccess,
+  });
   const canReadDelivery = canReadDeliverySettings(can);
   const deliverySettings = useQueries({
     queries: (branches.data?.items ?? []).map((b) => ({
       queryKey: qk.deliverySettings(b.id),
       queryFn: () => deliveryApi.getSettings(b.id),
-      enabled: canReadDelivery,
+      enabled: canReadDelivery && canManage,
       retry: false,
     })),
   });
@@ -47,6 +57,36 @@ export default function BranchesPage() {
   const [codeTouched, setCodeTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
+    return (
+      <div>
+        <PageHeader title="Branches" subtitle="The branches you work at. Open one to see its people and details." />
+        <ul className="space-y-3">
+          {branchCtx.branches.map((b) => {
+            const status = branchStatusLabel(b.status);
+            return (
+              <li key={b.branchId} className="rounded-xl border border-line bg-surface p-4">
+                <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-semibold text-ink">{b.name}</span>
+                    {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
+                    {status ? (
+                      <Badge tone={status === "Open" ? "success" : status === "Closed" ? "danger" : "warning"}>{status}</Badge>
+                    ) : null}
+                  </span>
+                  {b.roles.length > 0 ? (
+                    <span className="mt-1 block text-sm text-muted">
+                      Your job here: {b.roles.map(roleLabel).join(", ")}
+                    </span>
+                  ) : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
   if (branches.isLoading) return <SkeletonPage />;
   if (branches.isError || !branches.data)
     return <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />;
@@ -75,7 +115,7 @@ export default function BranchesPage() {
           ) : undefined
         }
       />
-      {data.isOverLimit ? (
+      {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
           you cannot add more until you upgrade.{" "}
@@ -83,7 +123,7 @@ export default function BranchesPage() {
             See plans
           </Link>
         </div>
-      ) : !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
+      ) : canManage && !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
         <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You have used all {data.branchLimit} branch{data.branchLimit === 1 ? "" : "es"} in your plan. To add
           another branch, move to a bigger plan.{" "}
@@ -92,7 +132,7 @@ export default function BranchesPage() {
           </Link>
         </div>
       ) : null}
-      <ScopeBanner scope="shop" />
+      {canManage ? <ScopeBanner scope="shop" /> : null}
       {data.items.length === 0 ? (
         <EmptyState
           title="No branches yet"

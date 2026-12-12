@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +16,8 @@ import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { getSelectedBranchId } from "@/lib/branch/branchState";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
@@ -33,6 +36,7 @@ const TABS = [
 
 export default function OrdersPage() {
   const { can } = usePermissions();
+  const branchCtx = useBranch();
   const gate = usePlanGate();
   const planBlocked = gate.state !== "loading" && gate.state !== "entitled";
   const [params, setParams] = useSearchParams();
@@ -41,16 +45,27 @@ export default function OrdersPage() {
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: can("store.view"),
+    enabled: can(PERM.storeView) && branchCtx.hasTenantWideAccess,
   });
 
   const range = dateRangeWindow(params.get("from") ?? "", params.get("to") ?? "");
+  // Branch-only staff work in their selected authorized branch; "all
+  // branches" is only for whole-business access.
+  const paramBranch = params.get("branchId") ?? "";
+  const effectiveBranchId = branchCtx.isBranchOnly
+    ? branchCtx.branches.some((b) => b.branchId === paramBranch)
+      ? paramBranch
+      : (branchCtx.selectedBranchId ?? "")
+    : paramBranch;
+  const branchOptions = branchCtx.isBranchOnly
+    ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
+    : (branches.data?.items ?? []);
   const filters: OrderFilters = {
     status: params.get("status") ?? undefined,
     channel: params.get("channel") ?? undefined,
     orderType: params.get("orderType") ?? undefined,
     paymentStatus: params.get("paymentStatus") ?? undefined,
-    branchId: params.get("branchId") ?? undefined,
+    branchId: effectiveBranchId || undefined,
     search: params.get("search") ?? undefined,
     fromUtc: range.fromUtc,
     toUtc: range.toUtc,
@@ -86,7 +101,11 @@ export default function OrdersPage() {
       if (filters.fromUtc) qs.set("fromUtc", filters.fromUtc);
       if (filters.toUtc) qs.set("toUtc", filters.toUtc);
       res = await fetch(`${env.apiBaseUrl}/orders/export.csv${qs.toString() ? `?${qs.toString()}` : ""}`, {
-        headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: {
+          "X-Requested-With": "DastarkhwanWeb",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(getSelectedBranchId() ? { "X-Branch-Id": getSelectedBranchId() as string } : {}),
+        },
         credentials: "include",
       });
     } catch {
@@ -125,7 +144,7 @@ export default function OrdersPage() {
             <Button variant="outline" onClick={() => void exportCsv()}>
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
-            {can("orders.create") ? (
+            {can(PERM.ordersCreate) ? (
               planBlocked ? (
                 <Button disabled aria-describedby="new-order-plan-note">
                   <Plus className="h-5 w-5" aria-hidden /> New order
@@ -141,7 +160,7 @@ export default function OrdersPage() {
           </div>
         }
       />
-      {planBlocked && can("orders.create") ? (
+      {planBlocked && can(PERM.ordersCreate) ? (
         <p id="new-order-plan-note" className="mb-3 text-sm font-medium text-warning" role="note">
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
@@ -177,10 +196,10 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </div>
-        {(branches.data?.items.length ?? 0) > 0 ? (
-          <Select aria-label="Branch" value={params.get("branchId") ?? ""} onChange={(e) => setParam("branchId", e.target.value)} className="max-w-[220px]">
-            <option value="">All branches</option>
-            {(branches.data?.items ?? []).map((b) => (
+        {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
+          <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="max-w-[220px]">
+            {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
+            {branchOptions.map((b) => (
               <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </Select>

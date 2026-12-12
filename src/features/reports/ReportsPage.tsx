@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
 import { formatDate, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
 import { downloadCsv, storeApi } from "@/features/store-admin/api";
@@ -30,7 +32,8 @@ import {
 const Charts = lazy(() => import("./ReportCharts"));
 
 export default function ReportsPage() {
-  const { can } = usePermissions();
+  const { can, canTenant } = usePermissions();
+  const branchCtx = useBranch();
   const [downloadErr, setDownloadErr] = useState<string | null>(null);
   const [preset, setPreset] = useState("week");
   const [customFrom, setCustomFrom] = useState(() => pktDaysAgo(6));
@@ -46,13 +49,21 @@ export default function ReportsPage() {
   const rangeValid = range !== null;
   // The branch list needs store.view; without it, do not fire a query
   // that 403s and silently leaves an empty picker.
-  const canSeeBranches = can("store.view");
+  const canSeeBranches = can(PERM.storeView);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canSeeBranches,
+    enabled: canSeeBranches && branchCtx.hasTenantWideAccess,
   });
-  const branch = canSeeBranches && branchId ? branchId : undefined;
+  const branchOptions = branchCtx.isBranchOnly
+    ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
+    : (branches.data?.items ?? []);
+  const effectiveBranchId = branchCtx.isBranchOnly
+    ? branchCtx.branches.some((b) => b.branchId === branchId)
+      ? branchId
+      : (branchCtx.selectedBranchId ?? "")
+    : branchId;
+  const branch = effectiveBranchId ? effectiveBranchId : undefined;
   const summary = useQuery({
     queryKey: ["orders", "reports", "summary", from, to, branch ?? ""],
     queryFn: () => ordersApi.summary(from, to, branch) as Promise<unknown> as Promise<SummaryDto>,
@@ -89,7 +100,7 @@ export default function ReportsPage() {
   const members = useQuery({
     queryKey: ["tenants", tenant?.tenantId ?? "", "members"],
     queryFn: () => teamApi.members(tenant!.tenantId),
-    enabled: !!tenant?.tenantId && can("tenants.members.read"),
+    enabled: !!tenant?.tenantId && canTenant(PERM.tenantsMembersRead),
     retry: false,
   });
   const memberName = (userId: string): string => {
@@ -120,7 +131,7 @@ export default function ReportsPage() {
         title="Reports"
         subtitle="How your shop is doing. All numbers come from your real orders, counted in Pakistan time."
         action={
-          can("orders.view") && rangeValid ? (
+          can(PERM.ordersView) && rangeValid ? (
             <Button
               variant="outline"
               onClick={() => {
@@ -167,19 +178,23 @@ export default function ReportsPage() {
             </div>
           </>
         ) : null}
-        {canSeeBranches ? (
+        {branchOptions.length > 0 ? (
           <div className="w-52">
             <Field label="Branch" htmlFor="rbranch">
-              <Select id="rbranch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-                <option value="">All branches</option>
-                {(branches.data?.items ?? []).map((b) => (
+              <Select id="rbranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
+                {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
+                {branchOptions.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </Select>
             </Field>
           </div>
         ) : (
-          <p className="self-end pb-2 text-sm text-muted">Showing all branches together.</p>
+          <p className="self-end pb-2 text-sm text-muted">
+            {branchCtx.selectedBranch
+              ? `Showing ${branchCtx.selectedBranch.name}.`
+              : "Showing all branches together."}
+          </p>
         )}
       </div>
       {!rangeValid ? (

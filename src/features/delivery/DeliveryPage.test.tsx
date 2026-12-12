@@ -20,7 +20,7 @@ vi.mock("@/components/shared/MapPicker", () => ({
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
-  usePermissions: () => ({ can: (p: string) => state.permissions.includes(p) }),
+  usePermissions: () => ({ can: (p: string) => state.permissions.includes(p), canTenant: (p: string) => state.permissions.includes(p), canInBranch: (p: string) => state.permissions.includes(p), canAny: (ps: string[]) => ps.some((p) => state.permissions.includes(p)), canAll: (ps: string[]) => ps.every((p) => state.permissions.includes(p)) }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
   useTenantSession: () => ({ user: { id: "u1", email: "a@b.c" }, isSignedIn: true }),
 }));

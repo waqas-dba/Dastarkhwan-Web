@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, Printer } from "lucide-react";
@@ -88,8 +89,8 @@ export default function OrderDetailPage() {
   const statusName = enumName(o.status, ORDER_STATUS);
   const typeName = enumName(o.orderType, ORDER_TYPE);
   const outstanding = Math.max(0, o.total - o.amountPaid + o.amountRefunded);
-  const canUpdate = can("orders.update");
-  const canKitchen = can("kitchen.update");
+  const canUpdate = can(PERM.ordersUpdate);
+  const canKitchen = can(PERM.kitchenUpdate);
   const fulfillmentName = enumName(o.fulfillmentStatus, FULFILLMENT_STATUS);
   // Kitchen moves (Preparing/Ready) are open to kitchen.update via the
   // kitchen route; every other transition needs orders.update (M15).
@@ -270,7 +271,7 @@ export default function OrderDetailPage() {
                 {refundable > 0 && !terminal ? (
                   <p className="text-sm text-muted">
                     Money was taken for this order ({pkr(refundable)}). Give a refund{" "}
-                    {can("payments.confirm") ? "below" : "(ask a team member who can take payments)"}{" "}
+                    {can(PERM.paymentsConfirm) ? "below" : "(ask a team member who can take payments)"}{" "}
                     before refusing or cancelling — the system will not cancel a paid order.
                   </p>
                 ) : null}
@@ -345,7 +346,7 @@ export default function OrderDetailPage() {
                     {cod.status === "cancelled" ? (
                       <p className="mb-3 text-sm font-medium text-ink">Cash on delivery cancelled — nothing to collect.</p>
                     ) : cod.due > 0 ? (
-                      can("payments.confirm") ? (
+                      can(PERM.paymentsConfirm) ? (
                         <Button
                           className="w-full"
                           onClick={() =>
@@ -381,7 +382,7 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {typeName !== "Delivery" && can("payments.confirm") && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
+          {typeName !== "Delivery" && can(PERM.paymentsConfirm) && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Take payment">
               <h2 className="mb-2 text-lg font-semibold">Take payment</h2>
               <p className="mb-3 text-sm text-muted">
@@ -399,7 +400,7 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {can("payments.confirm") && refundable > 0 ? (
+          {can(PERM.paymentsConfirm) && refundable > 0 ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Refund">
               <h2 className="mb-2 text-lg font-semibold">Give a refund</h2>
               <p className="mb-3 text-sm text-muted">

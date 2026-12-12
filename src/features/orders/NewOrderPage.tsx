@@ -1,4 +1,5 @@
 import { Suspense, lazy, useMemo, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, Search } from "lucide-react";
@@ -9,6 +10,7 @@ import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/com
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi, staffMenuItems, type MenuItemDto } from "@/features/catalog/api";
 import { ApiProblem } from "@/lib/api/problem";
@@ -36,10 +38,11 @@ const MapPicker = lazy(() =>
 export default function NewOrderPage() {
   const navigate = useNavigate();
   const { can } = usePermissions();
-  const canCreate = can("orders.create");
+  const branchCtx = useBranch();
+  const canCreate = can(PERM.ordersCreate);
   // Branch list enforces store.view; the published menu (B7) accepts
   // orders.create itself, so no catalog.view is needed here any more.
-  const canReadStore = can("store.view");
+  const canReadStore = can(PERM.storeView);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -71,7 +74,15 @@ export default function NewOrderPage() {
   const idemKey = useRef<string>(newIdempotencyKey());
   const failedPayload = useRef<string | null>(null);
 
-  const branch = (branches.data?.items ?? []).find((b) => b.id === (branchId || branches.data?.items[0]?.id));
+  const branchOptions = branchCtx.isBranchOnly
+    ? (branches.data?.items ?? []).filter((b) =>
+        branchCtx.branches.some((x) => x.branchId === b.id),
+      )
+    : (branches.data?.items ?? []);
+  const branch =
+    branchOptions.find((b) => b.id === branchId) ??
+    branchOptions.find((b) => b.id === branchCtx.selectedBranchId) ??
+    branchOptions[0];
   const menu = useQuery({
     queryKey: ["catalog", "published-menu", branch?.id ?? ""],
     queryFn: () => catalogApi.getPublishedMenu(branch!.id),
@@ -109,7 +120,7 @@ export default function NewOrderPage() {
   const deliveryOff = deliverySettings.data != null && !deliverySettings.data.enabled;
   const branchHasDeliveryArea = deliveryPinRequired(deliverySettings.data);
   const pinMissing = isDelivery && branchHasDeliveryArea && (pin.latitude == null || pin.longitude == null);
-  const discProblem = can("orders.discount")
+  const discProblem = can(PERM.ordersDiscount)
     ? discountProblem(discountType, discountValue, discountReason, subtotalPreview)
     : null;
   const phoneProblem =
@@ -186,9 +197,9 @@ export default function NewOrderPage() {
       deliveryAddress: isDelivery ? deliveryAddress.trim() : null,
       deliveryInstructions: isDelivery ? deliveryInstructions.trim() || null : null,
       notes: notes.trim() || null,
-      discountType: can("orders.discount") ? Number(discountType) : 0,
-      discountValue: discountType === "0" || !can("orders.discount") ? null : Number(discountValue),
-      discountReason: discountType === "0" || !can("orders.discount") ? null : discountReason.trim(),
+      discountType: can(PERM.ordersDiscount) ? Number(discountType) : 0,
+      discountValue: discountType === "0" || !can(PERM.ordersDiscount) ? null : Number(discountValue),
+      discountReason: discountType === "0" || !can(PERM.ordersDiscount) ? null : discountReason.trim(),
       deliveryLatitude: isDelivery ? pin.latitude : null,
       deliveryLongitude: isDelivery ? pin.longitude : null,
       paymentIntent: paymentIntent === "" ? null : Number(paymentIntent),
@@ -284,8 +295,8 @@ export default function NewOrderPage() {
 
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order details">
           <Field label="Branch" htmlFor="noBranch">
-            <Select id="noBranch" value={branch?.id ?? ""} onChange={(e) => setBranchId(e.target.value)}>
-              {(branches.data?.items ?? []).map((b) => (
+            <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
+              {branchOptions.map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
               ))}
             </Select>
@@ -389,7 +400,7 @@ export default function NewOrderPage() {
             </span>
           </p>
 
-          {can("orders.discount") ? (
+          {can(PERM.ordersDiscount) ? (
             <div className="mt-4 rounded-lg bg-brand-soft/60 p-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Discount" htmlFor="noDiscType">
@@ -413,7 +424,7 @@ export default function NewOrderPage() {
                 {threshold != null
                   ? `Discounts over ${threshold}% need manager approval.`
                   : "Large discounts may need approval from a manager."}
-                {!can("discounts.approve")
+                {!can(PERM.discountsApprove)
                   ? " Your access cannot approve a large discount, so one over the limit will be refused — ask a manager to enter it."
                   : ""}
               </p>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -137,10 +138,10 @@ type ConfirmState =
 
 export default function SubscriptionPage() {
   const queryClient = useQueryClient();
-  const { can, isLoading: permissionsLoading } = usePermissions();
-  const canManage = can("subscription.manage");
-  const canSubmit = can("subscription.payments.submit");
-  const canView = can("subscription.view");
+  const { isLoading: permissionsLoading, canTenant } = usePermissions();
+  const canManage = canTenant(PERM.subscriptionManage);
+  const canSubmit = canTenant(PERM.subscriptionPaymentsSubmit);
+  const canView = canTenant(PERM.subscriptionView);
 
   // Payments first: while one is waiting for checking, the page quietly
   // re-checks every 30s so approval appears without a revisit (G13) —

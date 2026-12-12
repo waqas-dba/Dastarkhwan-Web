@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { subscriptionApi } from "@/features/subscription/api";
 
@@ -22,8 +23,8 @@ export interface PlanEntitlements {
 }
 
 export function usePlanEntitlements(): PlanEntitlements {
-  const { can } = usePermissions();
-  const mayRead = can("subscription.view");
+  const { canTenant } = usePermissions();
+  const mayRead = canTenant(PERM.subscriptionView);
   const current = useQuery({
     queryKey: ["subscription", "current"],
     queryFn: subscriptionApi.current,

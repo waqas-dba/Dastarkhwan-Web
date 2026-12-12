@@ -41,9 +41,34 @@ export interface AuditEntryDto {
   occurredAt: string;
 }
 
+/** POST /tenants/{id}/members/lookup — find a signed-up person by email or
+ *  mobile before adding them. No invite is sent by this call. */
+export interface MemberLookupDto {
+  found: boolean;
+  userId?: string | null;
+  displayName?: string | null;
+  emailConfirmed: boolean;
+  isAlreadyMember: boolean;
+}
+
+/** One person working at a branch (GET /access/branches/{id}/staff). */
+export interface BranchStaffDto {
+  userId: string;
+  displayName?: string | null;
+  email?: string | null;
+  mobile?: string | null;
+  isTenantOwner: boolean;
+  roles: { id: string; name: string }[];
+}
+
 export const teamApi = {
   members: (tenantId: string): Promise<Page<MemberDto>> =>
     apiRequest(`/tenants/${tenantId}/members?page=1&pageSize=100`).then(toPage<MemberDto>),
+  lookupMember: (tenantId: string, identifier: string) =>
+    apiRequest<MemberLookupDto>(`/tenants/${tenantId}/members/lookup`, {
+      method: "POST",
+      body: { identifier },
+    }),
   addMember: (tenantId: string, userId: string, isOwner: boolean) =>
     apiRequest(`/tenants/${tenantId}/members`, { method: "POST", body: { userId, isOwner } }),
   removeMember: (tenantId: string, userId: string) =>
@@ -75,6 +100,17 @@ export const teamApi = {
   userRoles: (userId: string) => apiRequest<RoleDto[]>(`/access/users/${userId}/roles`),
   setUserRoles: (userId: string, roleIds: string[]) =>
     apiRequest(`/access/users/${userId}/roles`, { method: "PUT", body: setUserRolesPayload(roleIds) }),
+  // Branch-scoped access (same role item shape as /access/roles).
+  branchRoles: (branchId: string) => apiRequest<RoleDto[]>(`/access/branches/${branchId}/roles`),
+  branchStaff: (branchId: string) =>
+    apiRequest<BranchStaffDto[]>(`/access/branches/${branchId}/staff`),
+  branchUserRoles: (branchId: string, userId: string) =>
+    apiRequest<RoleDto[]>(`/access/branches/${branchId}/users/${userId}/roles`),
+  setBranchUserRoles: (branchId: string, userId: string, roleIds: string[]) =>
+    apiRequest(`/access/branches/${branchId}/users/${userId}/roles`, {
+      method: "PUT",
+      body: setUserRolesPayload(roleIds),
+    }),
   accessAudit: (): Promise<Page<AuditEntryDto>> =>
     apiRequest("/access/audit?page=1&pageSize=50").then(toPage<AuditEntryDto>),
 };

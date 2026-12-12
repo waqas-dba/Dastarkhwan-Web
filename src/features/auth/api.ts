@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
+import { setSelectedBranchId } from "@/lib/branch/branchState";
 import { clearClientSessionData, getTenantSession, setTenantSession, type SessionUser } from "@/lib/auth/session";
 
 export interface LoginResponse {
@@ -114,6 +115,9 @@ export async function switchTenant(tenantId: string): Promise<LoginResponse> {
   const res = await apiRequest<LoginResponse>("/identity/auth/switch-tenant", {
     body: { tenantId },
   });
+  // The old business's branch selection must not leak into the new one; the
+  // branch provider revalidates against the new business's branches.
+  setSelectedBranchId(null);
   return adoptSession(res);
 }
 

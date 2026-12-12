@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { cloneElement, isValidElement, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
@@ -268,5 +268,23 @@ export function ScopeBanner({ scope }: { scope: "shop" | string }) {
     <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
       {scope === "shop" ? "This changes your whole shop." : `Only for ${scope}. Other branches keep their own settings.`}
     </p>
+  );
+}
+
+/** Plain access-denied state for direct URLs and branch screens the person
+ *  is not assigned to — never a broken screen or raw server error. */
+export function AccessDeniedState({
+  title = "You don't have access to this",
+  body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Your team page.",
+}: {
+  title?: string;
+  body?: string;
+}) {
+  return (
+    <div className="mx-auto max-w-md px-4 py-16 text-center" role="alert">
+      <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-warning" aria-hidden />
+      <h1 className="mb-2 text-2xl font-semibold">{title}</h1>
+      <p className="text-muted">{body}</p>
+    </div>
   );
 }

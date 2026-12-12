@@ -1,6 +1,42 @@
-/** Permission names verified in backend code at acc5d24 (ServiceComposition /
- *  module contract files). Plain-language labels are for the role editor —
- *  owners should never have to read raw permission codes. */
+/** Typed permission constants for the tenant workspace (D-04). Every
+ *  `can(...)` call site uses PERM so a typo is a compile error, not silently
+ *  hidden UI. Plain-language labels below are for the role editor — owners
+ *  should never have to read raw permission codes. The backend catalogue
+ *  (GET /access/permissions) stays authoritative for what may be granted. */
+export const PERM = {
+  accessRolesRead: "access.roles.read",
+  accessRolesManage: "access.roles.manage",
+  accessAssignmentsRead: "access.assignments.read",
+  accessAssignmentsManage: "access.assignments.manage",
+  accessAuditRead: "access.audit.read",
+  tenantsRead: "tenants.read",
+  tenantsUpdate: "tenants.update",
+  tenantsSettingsRead: "tenants.settings.read",
+  tenantsSettingsUpdate: "tenants.settings.update",
+  tenantsMembersRead: "tenants.members.read",
+  tenantsMembersManage: "tenants.members.manage",
+  tenantsAuditRead: "tenants.audit.read",
+  subscriptionView: "subscription.view",
+  subscriptionManage: "subscription.manage",
+  subscriptionPaymentsSubmit: "subscription.payments.submit",
+  storeView: "store.view",
+  storeManage: "store.manage",
+  catalogView: "catalog.view",
+  catalogManage: "catalog.manage",
+  ordersView: "orders.view",
+  ordersCreate: "orders.create",
+  ordersUpdate: "orders.update",
+  ordersDiscount: "orders.discount",
+  discountsApprove: "discounts.approve",
+  kitchenView: "kitchen.view",
+  kitchenUpdate: "kitchen.update",
+  tablesView: "tables.view",
+  tablesManage: "tables.manage",
+  paymentsConfirm: "payments.confirm",
+  billingView: "billing.view",
+} as const;
+export type Permission = (typeof PERM)[keyof typeof PERM];
+
 export interface PermissionInfo {
   name: string;
   label: string;
@@ -47,13 +83,6 @@ export const PERMISSIONS: PermissionInfo[] = [
   { name: "products.manage", label: "Change menu items (old)", group: "Menu", legacy: true },
 ];
 
-export const PLATFORM_PERMISSIONS = {
-  subscriptionsManage: "platform.subscriptions.manage",
-  subscriptionsAudit: "platform.subscriptions.audit",
-  ordersDataErasure: "platform.orders.data_erasure",
-  membersManage: "platform.members.manage",
-  supportRead: "platform.support.read",
-} as const;
 
 /** Permissions the role editor may offer (legacy grants hidden). */
 export const EDITABLE_PERMISSIONS = PERMISSIONS.filter((p) => !p.legacy);

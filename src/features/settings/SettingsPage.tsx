@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
@@ -25,8 +26,8 @@ export default function SettingsPage() {
   const queryClient = useQueryClient();
   const { user } = useTenantSession();
   const tenants = useMyTenants();
-  const { can } = usePermissions();
-  const canReadStore = can("store.view") || can("store.manage");
+  const { can, canTenant } = usePermissions();
+  const canReadStore = can(PERM.storeView) || canTenant(PERM.storeManage);
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
@@ -182,13 +183,6 @@ export default function SettingsPage() {
           </div>
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Email</dt><dd><bdi>{account?.email ?? "—"}</bdi></dd></div>
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
-          <div className="flex flex-wrap justify-between gap-2">
-            <dt className="text-muted">Your account number</dt>
-            <dd>
-              <bdi className="font-mono text-sm">{account?.id ?? getTenantSession()?.user.id ?? "—"}</bdi>
-              <span className="block text-sm text-muted">Give this number to a restaurant owner who wants to add you to their team.</span>
-            </dd>
-          </div>
         </dl>
         {(tenants.data ?? []).length > 1 ? (
           <div className="mt-4 max-w-sm">
@@ -238,7 +232,7 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      {can("store.manage") && store.data ? (
+      {canTenant(PERM.storeManage) && store.data ? (
         <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your online shop">
           <h2 className="mb-2 text-lg font-semibold">Your online shop</h2>
           <p className="text-base text-muted">

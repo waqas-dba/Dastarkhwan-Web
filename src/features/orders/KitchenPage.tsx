@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
@@ -9,67 +10,65 @@ import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 
-const LAST_BRANCH_KEY = "dk-kitchen-branch";
 
 /**
  * Kitchen screen: a deliberately small, high-visibility view fed by
  * GET /orders/kitchen/queue — a need-to-know projection (no prices, no phone
  * numbers). Polls every 30s and pauses while the tab is hidden.
  *
- * The queue needs a branchId; the branch list (GET /store/branches)
- * needs store.view, which the Kitchen template now holds (D-146A). For a
- * custom role without store.view we still derive candidate branchIds from
- * live orders (orders.view: Confirmed + Preparing) and remember the
- * last-used branch on this device. Honest limit: branch *names* and a
- * branch with zero live orders cannot be discovered that way.
+ * The queue needs a branchId: the global branch context (authorized
+ * branches only, persisted per tenant+user) provides it. For a custom role
+ * without store.view and no branch assignment we still derive candidate
+ * branchIds from live orders (orders.view: Confirmed + Preparing). Honest
+ * limit: branch *names* and a branch with zero live orders cannot be
+ * discovered that way.
  */
 export default function KitchenPage() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
-  const canReadStore = can("store.view");
-  const canAct = can("kitchen.update");
+  const branchCtx = useBranch();
+  const canReadStore = can(PERM.storeView);
+  const canAct = can(PERM.kitchenUpdate);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canReadStore,
+    enabled: canReadStore && branchCtx.hasTenantWideAccess,
   });
   // Branch discovery for kitchen-only users (see B1 note above).
   const liveConfirmed = useQuery({
     queryKey: ["orders", "list", "kitchen-branch-discovery", "1"],
     queryFn: () => ordersApi.list({ status: "1", page: 1 }),
-    enabled: !canReadStore && can("orders.view"),
+    enabled: !canReadStore && can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const livePreparing = useQuery({
     queryKey: ["orders", "list", "kitchen-branch-discovery", "2"],
     queryFn: () => ordersApi.list({ status: "2", page: 1 }),
-    enabled: !canReadStore && can("orders.view"),
+    enabled: !canReadStore && can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const [branchId, setBranchId] = useState("");
-  const remembered = useMemo(() => {
-    try {
-      return window.localStorage.getItem(LAST_BRANCH_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  }, []);
   const derivedBranchIds = useMemo(() => {
     const ids = new Set<string>();
     for (const o of [...(liveConfirmed.data?.items ?? []), ...(livePreparing.data?.items ?? [])])
       if (o.branchId) ids.add(o.branchId);
-    if (remembered) ids.add(remembered);
     return [...ids];
-  }, [liveConfirmed.data, livePreparing.data, remembered]);
+  }, [liveConfirmed.data, livePreparing.data]);
 
-  const namedBranches = branches.data?.items ?? [];
+  const namedBranches = branchCtx.isBranchOnly
+    ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
+    : (branches.data?.items ?? []);
   const activeBranch =
+    (branchCtx.selectedBranchId &&
+    (namedBranches.some((b) => b.id === branchCtx.selectedBranchId) || branchCtx.isBranchOnly)
+      ? branchCtx.selectedBranchId
+      : "") ||
     branchId ||
     namedBranches[0]?.id ||
-    (remembered && derivedBranchIds.includes(remembered) ? remembered : "") ||
     derivedBranchIds[0] ||
     "";
   const queue = useQuery({
@@ -82,11 +81,7 @@ export default function KitchenPage() {
 
   const chooseBranch = (id: string) => {
     setBranchId(id);
-    try {
-      window.localStorage.setItem(LAST_BRANCH_KEY, id);
-    } catch {
-      /* device storage unavailable — selection still applies for this visit */
-    }
+    branchCtx.selectBranch(id);
   };
 
   const act = async (orderId: string, target: number) => {

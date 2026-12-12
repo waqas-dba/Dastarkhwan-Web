@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,7 @@ import { StaffLineDialog, type StaffLine } from "@/features/orders/StaffLineDial
 import { discountProblem, isPakistaniMobile } from "@/features/orders/model";
 import type { MenuItemDto } from "@/features/catalog/api";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi, staffMenuItems } from "@/features/catalog/api";
@@ -56,6 +58,7 @@ const STATE_CARD: Record<TableState, string> = {
 
 export function TablesPage() {
   const { can } = usePermissions();
+  const branchCtx = useBranch();
   const { user } = useTenantSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -64,9 +67,9 @@ export function TablesPage() {
   // section reads accept tables.view or store.view; table setup accepts
   // tables.manage or store.manage; sessions need orders.*. A Manager
   // (tables.manage, no store.manage) can therefore set up tables.
-  const canReadStore = can("store.view");
-  const canReadTables = can("tables.view") || can("store.view");
-  const canManageTables = can("tables.manage") || can("store.manage");
+  const canReadStore = can(PERM.storeView);
+  const canReadTables = can(PERM.tablesView) || can(PERM.storeView);
+  const canManageTables = can(PERM.tablesManage) || can(PERM.storeManage);
   // Permission-true UI (owner directive 2026-12-10): visibility is driven
   // by backend-reported permissions only — never role names. Floor staff
   // are simply users without table-management permission.
@@ -78,14 +81,28 @@ export function TablesPage() {
     enabled: canReadStore,
   });
   const [branchId, setBranchId] = useState("");
-  const activeBranch = branchId || branches.data?.items[0]?.id || "";
+  const branchOptions = branchCtx.isBranchOnly
+    ? (branches.data?.items ?? []).filter((b) =>
+        branchCtx.branches.some((x) => x.branchId === b.id),
+      )
+    : (branches.data?.items ?? []);
+  const activeBranch =
+    (branchId && branchOptions.some((b) => b.id === branchId) ? branchId : "") ||
+    (branchCtx.selectedBranchId &&
+    branchOptions.some((b) => b.id === branchCtx.selectedBranchId)
+      ? branchCtx.selectedBranchId
+      : "") ||
+    branchOptions[0]?.id ||
+    (branchCtx.isBranchOnly ? (branchCtx.selectedBranchId ?? "") : "");
   const activeBranchName =
-    branches.data?.items.find((b) => b.id === activeBranch)?.name ?? "";
+    branchOptions.find((b) => b.id === activeBranch)?.name ??
+    branchCtx.selectedBranch?.name ??
+    "";
 
   const sessions = useQuery({
     queryKey: ["orders", "table-sessions", activeBranch],
     queryFn: () => tablesApi.listLive(activeBranch),
-    enabled: !!activeBranch && can("orders.view"),
+    enabled: !!activeBranch && can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const tables = useQuery({
@@ -185,10 +202,10 @@ export function TablesPage() {
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            {(branches.data?.items.length ?? 0) > 1 ? (
+            {branchOptions.length > 1 ? (
               <div className="w-56">
-                <Select aria-label="Branch" value={activeBranch} onChange={(e) => setBranchId(e.target.value)}>
-                  {(branches.data?.items ?? []).map((b) => (
+                <Select aria-label="Branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
+                  {branchOptions.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </Select>
@@ -311,7 +328,7 @@ export function TablesPage() {
                       ) : (
                         <div className={`rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
-                          {state === "free" && can("orders.create") &&
+                          {state === "free" && can(PERM.ordersCreate) &&
                           branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
                             <Button size="sm" className="mt-3" onClick={() => startOpen(table)}>
                               <Plus className="h-4 w-4" aria-hidden /> Open table
@@ -396,7 +413,7 @@ export function SessionDetailPage() {
   const branchId = detail.data?.session.branchId ?? "";
   // Table name needs the table list (tables.view or store.view); without
   // it the bill still works and is simply titled "Table bill".
-  const canReadTables = can("tables.view") || can("store.view");
+  const canReadTables = can(PERM.tablesView) || can(PERM.storeView);
   const tables = useQuery({
     queryKey: ["store", "tables", branchId],
     queryFn: () => tablesApi.listTables(branchId),
@@ -404,7 +421,7 @@ export function SessionDetailPage() {
   });
   // B7 staff add-food reads the PUBLISHED menu for this table's branch
   // (catalog.view / orders.create / orders.update may read it).
-  const canReadCatalog = can("catalog.view") || can("orders.create") || can("orders.update");
+  const canReadCatalog = can(PERM.catalogView) || can(PERM.ordersCreate) || can(PERM.ordersUpdate);
   const menu = useQuery({
     queryKey: ["catalog", "published-menu", branchId],
     queryFn: () => catalogApi.getPublishedMenu(branchId),
@@ -462,13 +479,13 @@ export function SessionDetailPage() {
   const guestPhoneOk =
     (!needsGuestPhone || isPakistaniMobile(guestPhone)) &&
     (!needsGuestName || guestName.trim().length > 0);
-  const discProblem = can("orders.discount")
+  const discProblem = can(PERM.ordersDiscount)
     ? discountProblem(discountType, discountValue, discountReason, pendingLine ? (pendingLine.unitPrice ?? 0) * pendingLine.quantity : Number.MAX_SAFE_INTEGER)
     : null;
 
   const submitLine = async (line: StaffLine) => {
     const lineTotal = (line.unitPrice ?? 0) * line.quantity;
-    const problem = can("orders.discount")
+    const problem = can(PERM.ordersDiscount)
       ? discountProblem(discountType, discountValue, discountReason, lineTotal)
       : null;
     if (problem) {
@@ -487,9 +504,9 @@ export function SessionDetailPage() {
       customerName: session.customerName ?? (guestName.trim() || null),
       customerPhone: session.customerPhone ?? (guestPhone.trim() || null),
       notes: null,
-      discountType: can("orders.discount") ? Number(discountType) : 0,
-      discountValue: discountType === "0" || !can("orders.discount") ? null : Number(discountValue),
-      discountReason: discountType === "0" || !can("orders.discount") ? null : discountReason.trim(),
+      discountType: can(PERM.ordersDiscount) ? Number(discountType) : 0,
+      discountValue: discountType === "0" || !can(PERM.ordersDiscount) ? null : Number(discountValue),
+      discountReason: discountType === "0" || !can(PERM.ordersDiscount) ? null : discountReason.trim(),
     };
     const payloadJson = JSON.stringify(payload);
     if (failedPayload.current && failedPayload.current !== payloadJson)
@@ -572,7 +589,7 @@ export function SessionDetailPage() {
             <div className="flex justify-between font-semibold"><dt>Still to pay</dt><dd>{pkr(bill.outstandingAmount)}</dd></div>
           </dl>
 
-          {isLive && can("orders.update") ? (
+          {isLive && can(PERM.ordersUpdate) ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {status === "Open" ? (
                 <Button
@@ -618,7 +635,7 @@ export function SessionDetailPage() {
             </div>
           ) : null}
 
-          {isLive && can("orders.update") ? (
+          {isLive && can(PERM.ordersUpdate) ? (
             <div className="mt-6 border-t border-line pt-4">
               <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”.">
                 <TeamMemberPicker id="waiterId" value={waiterValue} onChange={setWaiterId} nobodyLabel="No waiter" />
@@ -641,7 +658,7 @@ export function SessionDetailPage() {
               the table to finish.
             </p>
           </section>
-        ) : status === "Open" && can("orders.create") && canReadCatalog ? (
+        ) : status === "Open" && can(PERM.ordersCreate) && canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
             {menuNotPublished ? (
@@ -674,7 +691,7 @@ export function SessionDetailPage() {
                 ) : null}
               </div>
             ) : null}
-            {can("orders.discount") ? (
+            {can(PERM.ordersDiscount) ? (
               <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Discount on this round" htmlFor="sessDiscType">
@@ -696,7 +713,7 @@ export function SessionDetailPage() {
                 {discProblem && discountType !== "0" ? <p className="text-sm font-medium text-warning">{discProblem}</p> : null}
                 <p className="text-xs text-muted">
                   The discount applies to the round you add next.
-                  {!can("discounts.approve") ? " A large discount over the shop limit will be refused — ask a manager." : ""}
+                  {!can(PERM.discountsApprove) ? " A large discount over the shop limit will be refused — ask a manager." : ""}
                 </p>
               </div>
             ) : null}
@@ -753,7 +770,7 @@ export function SessionDetailPage() {
               </>
             )}
           </section>
-        ) : status === "Open" && can("orders.create") && !canReadCatalog ? (
+        ) : status === "Open" && can(PERM.ordersCreate) && !canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-2 text-lg font-semibold">Add food to this table</h2>
             <p className="text-sm text-muted">

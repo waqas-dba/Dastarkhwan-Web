@@ -49,7 +49,7 @@ vi.mock("./PlanMenuNote", () => ({
   useMenuPlanBlocked: () => false,
 }));
 vi.mock("@/lib/auth/useSession", () => ({
-  usePermissions: () => ({ can: () => true, isLoading: false }),
+  usePermissions: () => ({ can: () => true, canTenant: () => true, canInBranch: () => true, canAny: () => true, canAll: () => true, isLoading: false }),
 }));
 vi.mock("@/features/store-admin/api", () => ({
   storeApi: {

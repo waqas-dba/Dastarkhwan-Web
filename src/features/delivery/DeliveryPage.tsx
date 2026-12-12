@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { PERM } from "@/lib/permissions";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,7 @@ import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { qk } from "@/lib/api/queryKeys";
 import { formatDateTime, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
@@ -44,10 +46,10 @@ import { DeliverySettings } from "./DeliverySettings";
  * Delivery steps and rider assignment happen HERE, not on the order page.
  */
 export default function DeliveryPage() {
-  const { can } = usePermissions();
+  const { can, canTenant } = usePermissions();
   const [params] = useSearchParams();
-  const canBoard = can("orders.view");
-  const canSettings = can("store.manage");
+  const canBoard = can(PERM.ordersView);
+  const canSettings = canTenant(PERM.storeManage);
   const [tab, setTab] = useState<"board" | "settings">(
     params.get("tab") === "settings" && canSettings ? "settings" : canBoard ? "board" : "settings",
   );
@@ -90,16 +92,17 @@ export default function DeliveryPage() {
 
 function DeliveryBoard() {
   const { can } = usePermissions();
+  const branchCtx = useBranch();
   const queryClient = useQueryClient();
-  const canUpdate = can("orders.update");
+  const canUpdate = can(PERM.ordersUpdate);
   // Collecting cash needs payments.confirm (checked fresh by the
   // server) — orders.update alone is refused, so it never enables the
   // collect button here. Finishing the delivery also needs
   // orders.update; the combined button needs both.
-  const canCollectCod = can("payments.confirm");
+  const canCollectCod = can(PERM.paymentsConfirm);
   const [codFor, setCodFor] = useState<DeliveryBoardItem | null>(null);
   const codKey = useRef<string>(newIdempotencyKey());
-  const canReadBranches = can("store.view");
+  const canReadBranches = can(PERM.storeView);
   const [status, setStatus] = useState<number>(2);
   const [branchId, setBranchId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -110,12 +113,22 @@ function DeliveryBoard() {
   const branches = useQuery({
     queryKey: qk.branches,
     queryFn: storeApi.listBranches,
-    enabled: canReadBranches,
+    enabled: canReadBranches && branchCtx.hasTenantWideAccess,
     retry: false,
   });
+  // Branch-only staff see their selected authorized branch; "all branches"
+  // is whole-business only.
+  const effectiveBranchId = branchCtx.isBranchOnly
+    ? branchCtx.branches.some((b) => b.branchId === branchId)
+      ? branchId
+      : (branchCtx.selectedBranchId ?? "")
+    : branchId;
+  const branchOptions = branchCtx.isBranchOnly
+    ? branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }))
+    : (branches.data?.items ?? []);
   const board = useQuery({
-    queryKey: qk.deliveryBoard(branchId || "all"),
-    queryFn: () => deliveryApi.board(branchId || undefined),
+    queryKey: qk.deliveryBoard(effectiveBranchId || "all"),
+    queryFn: () => deliveryApi.board(effectiveBranchId || undefined),
     refetchInterval: visibleRefetchInterval(20_000),
   });
   // Cash state lives in Payments, not on the board DTO: read the COD
@@ -123,8 +136,8 @@ function DeliveryBoard() {
   // orderId. If this read fails the cards fall back to order totals for
   // display, and collecting re-reads the one row before sending money.
   const codRows = useQuery({
-    queryKey: ["payments", "cod", branchId || "all"],
-    queryFn: () => ordersApi.listCod(branchId || undefined),
+    queryKey: ["payments", "cod", effectiveBranchId || "all"],
+    queryFn: () => ordersApi.listCod(effectiveBranchId || undefined),
     refetchInterval: visibleRefetchInterval(20_000),
     retry: false,
   });
@@ -148,7 +161,9 @@ function DeliveryBoard() {
     return member ? memberLabel(member) : "Rider assigned";
   };
   const branchName = (id: string): string | null =>
-    branches.data?.items.find((b) => b.id === id)?.name ?? null;
+    branches.data?.items.find((b) => b.id === id)?.name ??
+    branchCtx.branches.find((b) => b.branchId === id)?.name ??
+    null;
 
   const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusyKey(key);
@@ -203,11 +218,11 @@ function DeliveryBoard() {
         </p>
       ) : null}
 
-      {canReadBranches && (branches.data?.items.length ?? 0) > 1 ? (
+      {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 1) ? (
         <Field label="Branch" htmlFor="boardBranch">
-          <Select id="boardBranch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            <option value="">All branches</option>
-            {branches.data!.items.map((b) => (
+          <Select id="boardBranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
+            {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
+            {branchOptions.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>

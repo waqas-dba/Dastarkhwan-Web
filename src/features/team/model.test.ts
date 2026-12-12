@@ -5,7 +5,6 @@ import {
   canEditRole,
   unheldPermissions,
   isOwnerRole,
-  normalizeAccountNumber,
   personLabel,
   roleIdsFromResponse,
   setUserRolesPayload,
@@ -14,22 +13,6 @@ import {
 import { canAccess } from "@/lib/auth/useSession";
 
 const GUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
-
-describe("account number entry", () => {
-  it("accepts a clean GUID", () => {
-    expect(normalizeAccountNumber(GUID)).toBe(GUID);
-  });
-  it("forgives spaces, braces and capitals from copy-paste", () => {
-    expect(normalizeAccountNumber(`  {${GUID.toUpperCase()}} `)).toBe(GUID);
-    expect(normalizeAccountNumber("3fa85f64-5717-4562-b3fc- 2c963f66afa6")).toBe(GUID);
-  });
-  it("rejects emails, mobiles and partial numbers", () => {
-    expect(normalizeAccountNumber("ahmed@example.com")).toBeNull();
-    expect(normalizeAccountNumber("03001234567")).toBeNull();
-    expect(normalizeAccountNumber("3fa85f64")).toBeNull();
-    expect(normalizeAccountNumber("")).toBeNull();
-  });
-});
 
 describe("person label", () => {
   it("shortens the id honestly", () => {

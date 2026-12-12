@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PERM } from "@/lib/permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike } from "lucide-react";
@@ -31,8 +32,8 @@ import { percentError } from "./validate";
  */
 export default function OrdersPaymentsPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canManage = can("store.manage");
+  const { canTenant } = usePermissions();
+  const canManage = canTenant(PERM.storeManage);
   const { busy, guard } = useBusyGuard();
   const [params, setParams] = useSearchParams();
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });

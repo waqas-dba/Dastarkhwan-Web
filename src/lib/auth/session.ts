@@ -1,3 +1,4 @@
+import { clearPersistedBranches } from "../branch/branchState";
 /**
  * Session storage rules (planning package §17.1, Option A — landed):
  * - Access token: MEMORY ONLY. Never localStorage, never sessionStorage, never a URL.
@@ -126,6 +127,9 @@ export function msUntilProactiveRefresh(now = Date.now()): number | null {
  *  tenant-scoped scratch state. Theme preference (device, not identity)
  *  is kept. */
 export function clearClientSessionData(): void {
+  // Branch selections are per tenant+user; none may survive sign-out on a
+  // shared device (also drops the legacy unkeyed kitchen branch key).
+  clearPersistedBranches();
   try {
     localStorage.removeItem(SESSION_HINT_KEY);
   } catch { /* storage unavailable */ }

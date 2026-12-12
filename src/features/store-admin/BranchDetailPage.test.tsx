@@ -13,7 +13,8 @@ const fx = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
-  usePermissions: () => ({ can: () => true }),
+  usePermissions: () => ({ can: () => true, canTenant: () => true, canInBranch: () => true, canAny: () => true, canAll: () => true }),
+  useCurrentTenant: () => ({ tenantId: "t1" }),
 }));
 
 vi.mock("@/lib/api/client", () => ({
