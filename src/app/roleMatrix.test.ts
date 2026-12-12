@@ -30,7 +30,7 @@ describe("role matrix", () => {
     expect(labels).toContain("All foods");
     expect(labels).toContain("Branches");
     expect(labels).not.toContain("Reports");
-    expect(labels).not.toContain("Your team");
+    expect(labels).not.toContain("Manage employees");
   });
   it("kitchen: kitchen screen, no new order", () => {
     const labels = visibleNav(can(KITCHEN)).map((i) => i.label);

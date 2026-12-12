@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Field, SuccessNote } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import {
+  activateEmployee,
   changePassword,
   forgotPassword,
   login,
@@ -671,6 +672,113 @@ export function ChangePasswordPage() {
       >
         Sign out instead
       </Button>
+    </div>
+  );
+}
+
+
+/** Public activation page (D-154): the employee opens the one-time link
+ *  the owner/manager shared (copy or WhatsApp), sets their own password,
+ *  then signs in. The token is scrubbed from the URL like reset-password. */
+export function ActivateEmployeePage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [token] = useState(() => params.get("token") ?? "");
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting, submitCount },
+  } = useForm<{ newPassword: string; confirm: string }>({
+    resolver: zodResolver(resetSchema),
+  });
+  const onSubmit = async (v: { newPassword: string }) => {
+    setServerError(null);
+    try {
+      await activateEmployee(token, v.newPassword);
+      setDone(true);
+    } catch (e) {
+      if (e instanceof ApiProblem && e.code.includes("validation")) {
+        setServerError(e.detail);
+      } else if (e instanceof ApiProblem && e.isRateLimited) {
+        setServerError("Too many tries. Please wait a few minutes and try again.");
+      } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {
+        setServerError(e.detail);
+      } else {
+        setServerError(
+          "This link did not work. It may have expired or already been used — please ask your manager for a new activation link.",
+        );
+      }
+    }
+  };
+  if (!token) {
+    return (
+      <div className="text-center">
+        <h1 className="mb-2 text-2xl font-semibold">This link is not complete</h1>
+        <p className="mb-6 text-muted">
+          Please open the full activation link your manager sent you, or ask them for a new one.
+        </p>
+        <Button className="w-full" onClick={() => navigate("/login")}>
+          {"Sign in"}
+        </Button>
+      </div>
+    );
+  }
+  if (done) {
+    return (
+      <div className="text-center">
+        <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
+        <h1 className="mb-2 text-2xl font-semibold">Your account is ready</h1>
+        <p className="mb-6 text-muted">
+          Your password is set. Sign in with your email or mobile number and your new password.
+        </p>
+        <Button className="w-full" onClick={() => navigate("/login", { replace: true })}>
+          {"Sign in"}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <h1 className="mb-1 text-2xl font-semibold">Welcome to the team</h1>
+      <p className="mb-6 text-muted">
+        Choose your own password to activate your employee account. Only you should know it —
+        never share it with anyone.
+      </p>
+      <FormError message={serverError} />
+      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <ErrorSummary errors={errors} submitCount={submitCount} />
+        <Field
+          label="New password"
+          htmlFor="newPassword"
+          helper={PASSWORD_HELPER}
+          error={errors.newPassword?.message}
+        >
+          <PasswordInput
+            label="New password"
+            id="newPassword"
+            autoComplete="new-password"
+            {...register("newPassword")}
+            maxLength={256}
+          />
+        </Field>
+        <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>
+          <PasswordInput
+            label="Write it again"
+            id="confirm"
+            autoComplete="new-password"
+            {...register("confirm")}
+            maxLength={256}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+          {isSubmitting ? "Please wait…" : "Set password and activate"}
+        </Button>
+      </form>
     </div>
   );
 }

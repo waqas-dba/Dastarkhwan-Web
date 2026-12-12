@@ -443,7 +443,7 @@ function TenantShellInner() {
           ) : noBranchAccess ? (
             <AccessDeniedState
               title="No branch yet"
-              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Your team page."
+              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Manage employees page."
             />
           ) : closedOnlyAccess ? (
             <AccessDeniedState
@@ -465,7 +465,7 @@ function TenantShellInner() {
         </main>
 
         {/* Phone "More" sheet: everything the person may open that is not in
-            the bottom bar (Plan & bills for the owner, My shop, Your team,
+            the bottom bar (Plan & bills for the owner, My shop, Manage employees,
             Settings…) plus Sign out. It sits below the bottom bar (z-40 vs
             z-50) so the More button stays tappable to close it. */}
         {menuOpen ? (

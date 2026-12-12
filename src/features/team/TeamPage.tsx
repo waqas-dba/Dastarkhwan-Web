@@ -1,14 +1,12 @@
 import { useMemo, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, ShieldCheck, Users } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { SkeletonPage } from "@/components/ui/misc";
 import {
-  AccessDeniedState,
   ConfirmDialog,
-  EmptyState,
   ErrorState,
   Field,
   PageHeader,
@@ -17,113 +15,56 @@ import {
 } from "@/components/shared";
 import { PERM, PERMISSIONS } from "@/lib/permissions";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
-import { useBranch } from "@/lib/branch/BranchContext";
-import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
-import {
-  teamApi,
-  type AuditEntryDto,
-  type MemberDto,
-  type MemberLookupDto,
-  type RoleDto,
-} from "./api";
-import { BranchStaffSection, ChangeBranchRolesDialog, LookupPreview } from "./BranchStaff";
+import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
+import { teamApi, type AuditEntryDto, type RoleDto } from "./api";
+import { EmployeesSection } from "./EmployeesSection";
 import {
   auditActionLabel,
   canAssignRole,
   canEditRole,
   isOwnerRole,
-  memberLabel,
   personLabel,
   roleIdsFromResponse,
   toggleRoleId,
 } from "./model";
 
-/** Branch staff composition cap: one staff call per branch. Businesses with
- *  more branches than this still get the full people list; branch jobs are
- *  shown for the first branches and the page says so (no silent truncation). */
-const STAFF_BRANCH_CAP = 20;
-
-interface BranchAssignment {
-  branchId: string;
-  branchName: string;
-  roles: { id: string; name: string }[];
-}
-
+/**
+ * Manage employees (D-154): the employee lifecycle (add, edit, branch/job,
+ * deactivate, activate, remove, activation links, per-branch plan limits)
+ * lives in EmployeesSection; this page keeps the Jobs (roles) editor and
+ * Recent activity below it, permission-true as before.
+ */
 export default function TeamPage() {
   const tenant = useCurrentTenant();
-  const { access, canTenant, canInBranch } = usePermissions();
-  const branchCtx = useBranch();
+  const { access, canTenant } = usePermissions();
   const queryClient = useQueryClient();
   const tenantId = tenant?.tenantId ?? "";
-  const { user: me } = useTenantSession();
 
-  const canReadMembers = canTenant(PERM.tenantsMembersRead);
   const canReadRoles = canTenant(PERM.accessRolesRead);
-  const members = useQuery({
-    queryKey: ["tenants", tenantId, "members"],
-    queryFn: () => teamApi.members(tenantId),
-    enabled: !!tenantId && canReadMembers,
-  });
   const roles = useQuery({
     queryKey: ["access", "roles"],
     queryFn: teamApi.roles,
     enabled: canReadRoles,
   });
-  const memberList = useMemo(() => members.data?.items ?? [], [members.data]);
-  const memberRoles = useQueries({
-    queries: memberList.map((m) => ({
-      queryKey: ["access", "user-roles", m.userId],
-      queryFn: () => teamApi.userRoles(m.userId),
-      enabled: canTenant(PERM.accessAssignmentsRead),
-    })),
-  });
-  const staffBranches = branchCtx.branches.slice(0, STAFF_BRANCH_CAP);
-  const branchStaff = useQueries({
-    queries: staffBranches.map((b) => ({
-      queryKey: ["access", "branch-staff", b.branchId],
-      queryFn: () => teamApi.branchStaff(b.branchId),
-      enabled: canReadMembers && canInBranch(PERM.accessAssignmentsRead, b.branchId),
-      retry: false,
-    })),
-  });
-  const staffStamp = branchStaff.map((q) => q.dataUpdatedAt).join(",");
-  const assignmentsByUser = useMemo(() => {
-    const map = new Map<string, BranchAssignment[]>();
-    staffBranches.forEach((b, i) => {
-      for (const person of branchStaff[i]?.data ?? []) {
-        const list = map.get(person.userId) ?? [];
-        list.push({ branchId: b.branchId, branchName: b.name, roles: person.roles });
-        map.set(person.userId, list);
-      }
-    });
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [staffStamp, branchCtx.branches]);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [branchFilter, setBranchFilter] = useState("");
-  const [addOpen, setAddOpen] = useState(false);
-  const [detailFor, setDetailFor] = useState<MemberDto | null>(null);
   const [editingRole, setEditingRole] = useState<RoleDto | null>(null);
-  const [assignFor, setAssignFor] = useState<string | null>(null);
-  const [removeMemberId, setRemoveMemberId] = useState<string | null>(null);
-  const [ownerToggle, setOwnerToggle] = useState<{ userId: string; makeOwner: boolean } | null>(null);
+  const [assignFor, setAssignFor] = useState<{ userId: string; name: string } | null>(null);
   const [deleteRole, setDeleteRole] = useState<RoleDto | null>(null);
 
-  const canAssign =
+  // Levels of access: whole-business jobs are the owner's alone; business
+  // and branch managers give branch jobs only.
+  const canAssignWholeBusiness =
+    !!access?.isOwner &&
     canTenant(PERM.accessAssignmentsManage) &&
     canTenant(PERM.accessRolesRead) &&
     canTenant(PERM.accessAssignmentsRead);
-  const ownerCount = memberList.filter((m) => m.isOwner).length;
-  const roleName = (id: string) => (roles.data ?? []).find((r) => r.id === id)?.name;
 
   const refresh = async () => {
-    await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "members"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "roles"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "user-roles"] });
-    await queryClient.invalidateQueries({ queryKey: ["access", "branch-staff"] });
+    await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "employees"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "my-branches"] });
   };
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -140,170 +81,20 @@ export default function TeamPage() {
 
   if (!tenantId) return <ErrorState message="We could not find your business. Please sign in again." />;
 
-  // Branch-only view: a branch manager sees the people at their branch, not
-  // the whole business list, roles editor or audit.
-  if (!canReadMembers && !canReadRoles) {
-    const branch = branchCtx.selectedBranch;
-    return (
-      <div>
-        <PageHeader
-          title="Your team"
-          subtitle={
-            branch
-              ? `The people who work at ${branch.name}, and their jobs there.`
-              : "The people at your branch, and their jobs there."
-          }
-        />
-        {branchCtx.isLoading ? (
-          <SkeletonPage />
-        ) : branch ? (
-          <BranchStaffSection branchId={branch.branchId} branchName={branch.name} tenantId={tenantId} />
-        ) : (
-          <AccessDeniedState
-            title="No branch yet"
-            body="You are not assigned to any branch yet. Ask the owner to add you to a branch."
-          />
-        )}
-      </div>
-    );
-  }
-
-  const visibleMembers = memberList.filter((m) => {
-    const q = search.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      memberLabel(m).toLowerCase().includes(q) ||
-      (m.email ?? "").toLowerCase().includes(q) ||
-      (m.mobile ?? "").toLowerCase().includes(q);
-    const matchesBranch =
-      !branchFilter ||
-      (assignmentsByUser.get(m.userId) ?? []).some((a) => a.branchId === branchFilter);
-    return matchesSearch && matchesBranch;
-  });
-
   return (
     <div>
       <PageHeader
-        title="Your team"
-        subtitle="The people who work in your business. A job says what a person may do — at one branch, at a few branches, or in the whole business."
+        title="Manage employees"
+        subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
-      {canReadMembers ? (
-        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Team members">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <Users className="h-5 w-5 text-brand" aria-hidden /> People
-            </h2>
-            {canTenant(PERM.tenantsMembersManage) ? (
-              <Button size="sm" onClick={() => setAddOpen(true)}>
-                <Plus className="h-4 w-4" aria-hidden /> Add a person
-              </Button>
-            ) : null}
-          </div>
-          <p className="mb-3 text-sm text-muted">
-            To add someone: ask them to sign up first with their email and mobile and confirm
-            their email. Then add them here by their email or mobile number and choose their
-            branch and job. There is no invite message yet, so please tell them yourself.
-          </p>
-          <div className="mb-3 flex flex-wrap gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-              <Input
-                aria-label="Find a person"
-                placeholder="Find a person by name, email or mobile…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="ps-10"
-              />
-            </div>
-            {branchCtx.branches.length > 1 ? (
-              <Select
-                aria-label="Show people at one branch"
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-                className="max-w-[220px]"
-              >
-                <option value="">All branches</option>
-                {branchCtx.branches.map((b) => (
-                  <option key={b.branchId} value={b.branchId}>{b.name}</option>
-                ))}
-              </Select>
-            ) : null}
-          </div>
-          {branchCtx.branches.length > STAFF_BRANCH_CAP ? (
-            <p className="mb-3 text-sm text-muted" role="note">
-              Branch jobs are shown for the first {STAFF_BRANCH_CAP} branches. Open a branch to
-              see its people.
-            </p>
-          ) : null}
-          {members.isLoading ? <SkeletonPage /> : null}
-          {members.isError ? (
-            <ErrorState message={problemMessage(members.error)} onRetry={() => void members.refetch()} />
-          ) : null}
-          <ul className="space-y-3">
-            {visibleMembers.map((m) => {
-              const i = memberList.indexOf(m);
-              const isMe = !!me && me.id === m.userId;
-              const jobsKnown = canTenant(PERM.accessAssignmentsRead) && memberRoles[i]?.isSuccess;
-              const jobIds = jobsKnown ? roleIdsFromResponse(memberRoles[i]?.data) : null;
-              const branchJobs = assignmentsByUser.get(m.userId) ?? [];
-              const hasAnyJob = (jobIds?.length ?? 0) > 0 || branchJobs.some((a) => a.roles.length > 0);
-              return (
-                <li key={m.userId} className="rounded-xl border border-line p-4">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <span className="min-w-0">
-                      <span className="font-semibold">
-                        {isMe && me?.displayName ? me.displayName : memberLabel(m)}
-                      </span>{" "}
-                      {isMe ? <Badge tone="info">You</Badge> : null}{" "}
-                      {m.isOwner ? <Badge tone="brand">Owner</Badge> : null}
-                      <span className="block text-sm text-muted">
-                        {[m.email, m.mobile].filter(Boolean).join(" · ")}
-                        {m.email || m.mobile ? " · " : ""}
-                        Joined {new Date(m.joinedAt).toLocaleDateString("en-PK")}
-                      </span>
-                    </span>
-                    <Button size="sm" variant="outline" onClick={() => setDetailFor(m)}>
-                      View &amp; change
-                    </Button>
-                  </div>
-                  {jobIds !== null && jobIds.length > 0 ? (
-                    <span className="mt-2 flex flex-wrap items-center gap-1">
-                      <span className="text-sm text-muted">Whole business:</span>
-                      {jobIds.map((id) => (
-                        <Badge key={id}>{roleLabel(roleName(id) ?? "Job")}</Badge>
-                      ))}
-                    </span>
-                  ) : null}
-                  {branchJobs.map((a) => (
-                    <span key={a.branchId} className="mt-1 flex flex-wrap items-center gap-1">
-                      <span className="text-sm text-muted">{a.branchName}:</span>
-                      {a.roles.length > 0 ? (
-                        a.roles.map((r) => <Badge key={r.id}>{roleLabel(r.name)}</Badge>)
-                      ) : (
-                        <span className="text-sm text-warning">no job at this branch yet</span>
-                      )}
-                    </span>
-                  ))}
-                  {jobsKnown && !hasAnyJob ? (
-                    <span className="mt-1 block text-sm text-warning">
-                      No job yet — they cannot do anything until you give them a job.
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {members.data && memberList.length === 0 ? (
-            <EmptyState title="Only you so far" body="Add your team so they can help with orders." />
-          ) : null}
-          {members.data && memberList.length > 0 && visibleMembers.length === 0 ? (
-            <EmptyState title="No person matches" body="Try a different name, email, mobile or branch." />
-          ) : null}
-        </section>
-      ) : null}
+      <EmployeesSection
+        tenantId={tenantId}
+        canAssignWholeBusiness={canAssignWholeBusiness}
+        onAssignWholeBusiness={(userId, name) => setAssignFor({ userId, name })}
+      />
 
       {canReadRoles ? (
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Roles">
@@ -383,34 +174,6 @@ export default function TeamPage() {
         />
       ) : null}
 
-      {addOpen ? (
-        <AddEmployeeDialog
-          tenantId={tenantId}
-          onClose={() => setAddOpen(false)}
-          onDone={(ok) => {
-            setAddOpen(false);
-            void run(async () => undefined, ok);
-          }}
-        />
-      ) : null}
-
-      {detailFor ? (
-        <EmployeeDetail
-          member={detailFor}
-          isMe={!!me && me.id === detailFor.userId}
-          branchJobs={assignmentsByUser.get(detailFor.userId) ?? []}
-          canAssignWholeBusiness={canAssign}
-          onAssignWholeBusiness={() => setAssignFor(detailFor.userId)}
-          canManageMembers={canTenant(PERM.tenantsMembersManage)}
-          callerIsOwner={!!access?.isOwner}
-          ownerCount={ownerCount}
-          onOwnerToggle={(makeOwner) => setOwnerToggle({ userId: detailFor.userId, makeOwner })}
-          onRemoveFromBusiness={() => setRemoveMemberId(detailFor.userId)}
-          onChanged={(ok) => void run(async () => undefined, ok)}
-          onClose={() => setDetailFor(null)}
-        />
-      ) : null}
-
       {editingRole ? (
         <RoleEditor
           role={editingRole}
@@ -426,11 +189,8 @@ export default function TeamPage() {
 
       {assignFor ? (
         <AssignRoles
-          userId={assignFor}
-          personName={(() => {
-            const m = memberList.find((x) => x.userId === assignFor);
-            return m ? memberLabel(m) : personLabel(assignFor);
-          })()}
+          userId={assignFor.userId}
+          personName={assignFor.name}
           roles={roles.data ?? []}
           rolesLoaded={roles.isSuccess}
           rolesError={roles.isError ? problemMessage(roles.error) : null}
@@ -445,50 +205,6 @@ export default function TeamPage() {
       ) : null}
 
       <ConfirmDialog
-        open={removeMemberId !== null}
-        title="Remove this person from the business?"
-        body="They will no longer be able to work in your business at any branch. Their past work stays in your records."
-        confirmLabel="Remove person"
-        destructive
-        onClose={() => setRemoveMemberId(null)}
-        onConfirm={() => {
-          const uid = removeMemberId;
-          setRemoveMemberId(null);
-          setDetailFor(null);
-          if (uid)
-            void run(async () => {
-              try {
-                await teamApi.removeMember(tenantId, uid);
-              } catch (e) {
-                throw new Error(
-                  `${problemMessage(e)} If this is the last owner, make someone else an owner first.`,
-                );
-              }
-            }, "Person removed from the business.");
-        }}
-      />
-      <ConfirmDialog
-        open={ownerToggle !== null}
-        title={ownerToggle?.makeOwner ? "Make this person an owner?" : "Remove owner from this person?"}
-        body={
-          ownerToggle?.makeOwner
-            ? "An owner can do everything in the whole business, including adding and removing people and changing the plan and bills. Only do this for someone you fully trust."
-            : "They will stay on the team with their jobs, but they will no longer have owner powers. The last owner cannot be removed — make someone else an owner first."
-        }
-        confirmLabel={ownerToggle?.makeOwner ? "Make owner" : "Remove owner"}
-        destructive={!ownerToggle?.makeOwner}
-        onClose={() => setOwnerToggle(null)}
-        onConfirm={() => {
-          const t = ownerToggle;
-          setOwnerToggle(null);
-          if (t)
-            void run(
-              () => teamApi.setOwner(tenantId, t.userId, t.makeOwner),
-              t.makeOwner ? "They are now an owner." : "Owner removed.",
-            );
-        }}
-      />
-      <ConfirmDialog
         open={deleteRole !== null}
         title={`Delete the job "${deleteRole ? roleLabel(deleteRole.name) : ""}"?`}
         body="Nobody has this job. Deleting it cannot be undone."
@@ -502,435 +218,6 @@ export default function TeamPage() {
         }}
       />
     </div>
-  );
-}
-
-/**
- * Add-employee flow (standard pattern): email/mobile → lookup preview →
- * branch(es) + job per branch (and/or a whole-business job) → summary →
- * confirm. Adding to the business happens first when needed, then each
- * branch job; a partial failure says exactly what worked and can be retried
- * without duplicating what already succeeded.
- */
-function AddEmployeeDialog({
-  tenantId,
-  onClose,
-  onDone,
-}: {
-  tenantId: string;
-  onClose: () => void;
-  onDone: (ok: string) => void;
-}) {
-  const branchCtx = useBranch();
-  const { canTenant, canInBranch } = usePermissions();
-  const [identifier, setIdentifier] = useState("");
-  const [lookup, setLookup] = useState<MemberLookupDto | null>(null);
-  const [branchRoles, setBranchRoles] = useState<Record<string, string>>({});
-  const [wholeBusinessRoleId, setWholeBusinessRoleId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [doneSteps, setDoneSteps] = useState<string[]>([]);
-  const [failedSteps, setFailedSteps] = useState<string[]>([]);
-
-  const branches = branchCtx.branches.slice(0, STAFF_BRANCH_CAP);
-  const branchRoleQueries = useQueries({
-    queries: branches.map((b) => ({
-      queryKey: ["access", "branch-roles", b.branchId],
-      queryFn: () => teamApi.branchRoles(b.branchId),
-      enabled: !!lookup?.found && lookup.emailConfirmed,
-      retry: false,
-    })),
-  });
-  const tenantRoles = useQuery({
-    queryKey: ["access", "roles"],
-    queryFn: teamApi.roles,
-    enabled: !!lookup?.found && lookup.emailConfirmed && canTenant(PERM.accessRolesRead),
-  });
-  const canAssignWholeBusiness =
-    canTenant(PERM.accessAssignmentsManage) && canTenant(PERM.accessRolesRead);
-  const selectedBranches = branches.filter((b) => branchRoles[b.branchId]);
-  const ready =
-    !!lookup?.found &&
-    lookup.emailConfirmed &&
-    (selectedBranches.length > 0 || !!wholeBusinessRoleId);
-
-  const doLookup = async () => {
-    setBusy(true);
-    setErr(null);
-    setLookup(null);
-    setDoneSteps([]);
-    setFailedSteps([]);
-    try {
-      setLookup(await teamApi.lookupMember(tenantId, identifier.trim()));
-    } catch (e) {
-      setErr(problemMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirm = async () => {
-    if (!lookup?.userId) return;
-    const userId = lookup.userId;
-    setBusy(true);
-    setErr(null);
-    const done: string[] = [];
-    const failed: string[] = [];
-    // Retry-safe: membership add is skipped once the person is a member
-    // (lookup said so, or a previous attempt already added them).
-    if (!lookup.isAlreadyMember && !doneSteps.includes("member")) {
-      try {
-        await teamApi.addMember(tenantId, userId, false);
-        done.push("member");
-      } catch (e) {
-        setFailedSteps(["Adding them to the business"]);
-        setErr(problemMessage(e));
-        setBusy(false);
-        return;
-      }
-    }
-    if (wholeBusinessRoleId && !doneSteps.includes("whole")) {
-      try {
-        const current = roleIdsFromResponse(await teamApi.userRoles(userId).catch(() => []));
-        await teamApi.setUserRoles(userId, [...new Set([...current, wholeBusinessRoleId])]);
-        done.push("whole");
-      } catch {
-        failed.push("Whole-business job");
-      }
-    }
-    for (const b of selectedBranches) {
-      const step = `branch:${b.branchId}`;
-      if (doneSteps.includes(step)) continue;
-      try {
-        await teamApi.setBranchUserRoles(b.branchId, userId, [branchRoles[b.branchId] as string]);
-        done.push(step);
-      } catch {
-        failed.push(`Job at ${b.name}`);
-      }
-    }
-    const allDone = [...doneSteps, ...done];
-    setDoneSteps(allDone);
-    setFailedSteps(failed);
-    setBusy(false);
-    if (failed.length === 0) {
-      onDone(
-        lookup.isAlreadyMember
-          ? "Jobs given. They can start work now."
-          : "Person added and jobs given. They can start work now.",
-      );
-    } else {
-      setErr(
-        `Some parts worked and some did not. Not done yet: ${failed.join(", ")}. Press Try again — what already worked will not be repeated.`,
-      );
-    }
-  };
-
-  const personName = lookup?.displayName?.trim() || identifier.trim();
-  return (
-    <Dialog open onClose={onClose} title="Add a person" wide>
-      <p className="mb-3 text-sm text-muted">
-        Ask them to sign up first with their email and mobile and confirm their email. There is
-        no invite message yet, so please tell them yourself.
-      </p>
-      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-      <Field label="Their email or mobile number" htmlFor="add-identifier">
-        <Input
-          id="add-identifier"
-          value={identifier}
-          onChange={(e) => {
-            setIdentifier(e.target.value);
-            setLookup(null);
-          }}
-          placeholder="e.g. ali@example.com or 0300 1234567"
-          autoComplete="off"
-        />
-      </Field>
-      <Button variant="outline" className="mb-3 w-full" disabled={busy || !identifier.trim()} onClick={() => void doLookup()}>
-        {busy && !lookup ? "Checking…" : "Check this person"}
-      </Button>
-      {lookup ? <LookupPreview lookup={lookup} identifier={identifier.trim()} /> : null}
-
-      {lookup?.found && lookup.emailConfirmed ? (
-        <>
-          <p className="mb-2 font-semibold">Where will {personName} work?</p>
-          {branches.length === 0 ? (
-            <p className="mb-3 text-sm text-muted">
-              No branches yet. You can still give a whole-business job below.
-            </p>
-          ) : null}
-          <ul className="space-y-3">
-            {branches.map((b, i) => {
-              const roleQuery = branchRoleQueries[i];
-              const chosen = branchRoles[b.branchId] ?? "";
-              const canManageHere = canInBranch(PERM.accessAssignmentsManage, b.branchId);
-              return (
-                <li key={b.branchId} className="rounded-lg border border-line p-3">
-                  <label className="flex min-h-touch items-center gap-2">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5"
-                      disabled={!canManageHere}
-                      checked={!!chosen}
-                      onChange={(e) =>
-                        setBranchRoles((s) => ({ ...s, [b.branchId]: e.target.checked ? (roleQuery?.data?.[0]?.id ?? "") : "" }))
-                      }
-                    />
-                    <span className="font-medium">{b.name}</span>
-                    {!canManageHere ? (
-                      <span className="text-sm text-muted">(you cannot give jobs here)</span>
-                    ) : null}
-                  </label>
-                  {chosen || branchRoles[b.branchId] !== undefined ? (
-                    roleQuery?.isError ? (
-                      <ErrorState message={problemMessage(roleQuery.error)} onRetry={() => void roleQuery.refetch()} />
-                    ) : (
-                      <Select
-                        aria-label={`Job at ${b.name}`}
-                        value={chosen}
-                        onChange={(e) => setBranchRoles((s) => ({ ...s, [b.branchId]: e.target.value }))}
-                        className="mt-1 w-full"
-                      >
-                        <option value="">Choose a job…</option>
-                        {(roleQuery?.data ?? []).map((r) => (
-                          <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
-                        ))}
-                      </Select>
-                    )
-                  ) : null}
-                  {chosen ? (
-                    <p className="mt-1 text-sm text-muted">
-                      {roleDescription(
-                        (roleQuery?.data ?? []).find((r) => r.id === chosen) ?? { name: "" },
-                      )}
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {canAssignWholeBusiness ? (
-            <div className="mt-3">
-              <Field
-                label="Whole-business job (optional)"
-                htmlFor="add-whole-role"
-                helper="Works at every branch. Most staff only need a branch job above."
-              >
-                <Select
-                  id="add-whole-role"
-                  value={wholeBusinessRoleId}
-                  onChange={(e) => setWholeBusinessRoleId(e.target.value)}
-                >
-                  <option value="">No whole-business job</option>
-                  {(tenantRoles.data ?? [])
-                    .filter((r) => !isOwnerRole(r))
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
-                    ))}
-                </Select>
-              </Field>
-            </div>
-          ) : null}
-          {ready ? (
-            <div className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm" role="status">
-              <p className="font-semibold">Check before you confirm:</p>
-              <ul className="list-disc ps-5">
-                {!lookup.isAlreadyMember ? <li>{personName} joins this business.</li> : null}
-                {selectedBranches.map((b) => (
-                  <li key={b.branchId}>
-                    {roleLabel(
-                      (branchRoleQueries[branches.indexOf(b)]?.data ?? []).find(
-                        (r) => r.id === branchRoles[b.branchId],
-                      )?.name ?? "Job",
-                    )}{" "}
-                    at {b.name}
-                  </li>
-                ))}
-                {wholeBusinessRoleId ? (
-                  <li>
-                    {roleLabel((tenantRoles.data ?? []).find((r) => r.id === wholeBusinessRoleId)?.name ?? "Job")}{" "}
-                    for the whole business
-                  </li>
-                ) : null}
-              </ul>
-            </div>
-          ) : (
-            <p className="mb-3 text-sm text-muted">Choose at least one branch and job.</p>
-          )}
-          <Button className="w-full" disabled={busy || !ready} onClick={() => void confirm()}>
-            {busy ? "Please wait…" : failedSteps.length > 0 ? "Try again" : "Confirm"}
-          </Button>
-        </>
-      ) : null}
-    </Dialog>
-  );
-}
-
-/** One person's assignments and the changes an authorized person may make. */
-function EmployeeDetail({
-  member,
-  isMe,
-  branchJobs,
-  canAssignWholeBusiness,
-  onAssignWholeBusiness,
-  canManageMembers,
-  callerIsOwner,
-  ownerCount,
-  onOwnerToggle,
-  onRemoveFromBusiness,
-  onChanged,
-  onClose,
-}: {
-  member: MemberDto;
-  isMe: boolean;
-  branchJobs: BranchAssignment[];
-  canAssignWholeBusiness: boolean;
-  onAssignWholeBusiness: () => void;
-  canManageMembers: boolean;
-  callerIsOwner: boolean;
-  ownerCount: number;
-  onOwnerToggle: (makeOwner: boolean) => void;
-  onRemoveFromBusiness: () => void;
-  onChanged: (ok: string) => void;
-  onClose: () => void;
-}) {
-  const branchCtx = useBranch();
-  const { canInBranch } = usePermissions();
-  const queryClient = useQueryClient();
-  const [changeBranch, setChangeBranch] = useState<BranchAssignment | null>(null);
-  const [removeBranch, setRemoveBranch] = useState<BranchAssignment | null>(null);
-  const [addBranchId, setAddBranchId] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const name = memberLabel(member);
-  const otherBranches = branchCtx.branches.filter(
-    (b) => !branchJobs.some((a) => a.branchId === b.branchId),
-  );
-  const addTarget = otherBranches.find((b) => b.branchId === addBranchId);
-
-  return (
-    <Dialog open onClose={onClose} title={name} wide>
-      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-      <p className="mb-1 text-sm text-muted">
-        {[member.email, member.mobile].filter(Boolean).join(" · ") || "No contact shown"}
-      </p>
-      <p className="mb-4 text-sm text-muted">
-        Joined {new Date(member.joinedAt).toLocaleDateString("en-PK")}
-        {member.isOwner ? " · Owner of this business" : ""}
-        {isMe ? " · This is you" : ""}
-      </p>
-
-      <h3 className="mb-2 font-semibold">Branch jobs</h3>
-      {branchJobs.length === 0 ? (
-        <p className="mb-3 text-sm text-muted">No branch job yet.</p>
-      ) : (
-        <ul className="mb-3 space-y-2">
-          {branchJobs.map((a) => (
-            <li key={a.branchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
-              <span>
-                <span className="font-medium">{a.branchName}</span>{" "}
-                {a.roles.map((r) => (
-                  <Badge key={r.id}>{roleLabel(r.name)}</Badge>
-                ))}
-                {a.roles.length === 0 ? <span className="text-sm text-warning">no job yet</span> : null}
-              </span>
-              {canInBranch(PERM.accessAssignmentsManage, a.branchId) && !member.isOwner ? (
-                <span className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setChangeBranch(a)}>
-                    Change job
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setRemoveBranch(a)}>
-                    Remove from branch
-                  </Button>
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      {otherBranches.length > 0 && !member.isOwner ? (
-        <div className="mb-4 flex flex-wrap items-end gap-2">
-          <div className="min-w-0 flex-1">
-            <Field label="Add to another branch" htmlFor="detail-add-branch">
-              <Select id="detail-add-branch" value={addBranchId} onChange={(e) => setAddBranchId(e.target.value)}>
-                <option value="">Choose a branch…</option>
-                {otherBranches.map((b) => (
-                  <option key={b.branchId} value={b.branchId}>{b.name}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-          <Button
-            variant="outline"
-            disabled={!addTarget}
-            onClick={() =>
-              addTarget &&
-              setChangeBranch({ branchId: addTarget.branchId, branchName: addTarget.name, roles: [] })
-            }
-          >
-            Choose job
-          </Button>
-        </div>
-      ) : null}
-
-      <h3 className="mb-2 font-semibold">Whole business</h3>
-      <div className="flex flex-wrap gap-2">
-        {canAssignWholeBusiness && !member.isOwner ? (
-          <Button size="sm" variant="outline" onClick={onAssignWholeBusiness}>
-            Whole-business jobs
-          </Button>
-        ) : null}
-        {canManageMembers && callerIsOwner && !isMe && !(member.isOwner && ownerCount <= 1) ? (
-          <Button size="sm" variant="ghost" onClick={() => onOwnerToggle(!member.isOwner)}>
-            {member.isOwner ? "Remove owner" : "Make owner"}
-          </Button>
-        ) : null}
-        {member.isOwner && ownerCount <= 1 ? (
-          <span className="text-sm text-muted">
-            The last owner cannot be removed — make someone else an owner first.
-          </span>
-        ) : null}
-        {canManageMembers && !isMe && (!member.isOwner || (callerIsOwner && ownerCount > 1)) ? (
-          <Button size="sm" variant="ghost" onClick={onRemoveFromBusiness}>
-            Remove from business
-          </Button>
-        ) : null}
-      </div>
-
-      {changeBranch ? (
-        <ChangeBranchRolesDialog
-          branchId={changeBranch.branchId}
-          branchName={changeBranch.branchName}
-          userId={member.userId}
-          personName={name}
-          currentRoleIds={changeBranch.roles.map((r) => r.id)}
-          onClose={() => setChangeBranch(null)}
-          onSaved={() => {
-            setChangeBranch(null);
-            void queryClient.invalidateQueries({ queryKey: ["access", "branch-staff"] });
-            onChanged("Job updated.");
-          }}
-        />
-      ) : null}
-      <ConfirmDialog
-        open={removeBranch !== null}
-        title="Remove from this branch?"
-        body={`They will no longer work at ${removeBranch?.branchName ?? "this branch"}. They stay in the business and at any other branch.`}
-        confirmLabel="Remove from branch"
-        destructive
-        onClose={() => setRemoveBranch(null)}
-        onConfirm={() => {
-          const target = removeBranch;
-          setRemoveBranch(null);
-          if (!target) return;
-          void teamApi
-            .setBranchUserRoles(target.branchId, member.userId, [])
-            .then(async () => {
-              await queryClient.invalidateQueries({ queryKey: ["access", "branch-staff"] });
-              onChanged("Removed from this branch.");
-            })
-            .catch((e: unknown) => setErr(problemMessage(e)));
-        }}
-      />
-    </Dialog>
   );
 }
 

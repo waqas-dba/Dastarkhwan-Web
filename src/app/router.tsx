@@ -26,6 +26,7 @@ const RegisterPage = lazyDefault(() => import("@/features/auth/pages"), "Registe
 const VerifyEmailPage = lazyDefault(() => import("@/features/auth/pages"), "VerifyEmailPage");
 const ForgotPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ForgotPasswordPage");
 const ResetPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ResetPasswordPage");
+const ActivateEmployeePage = lazyDefault(() => import("@/features/auth/pages"), "ActivateEmployeePage");
 const ChangePasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ChangePasswordPage");
 
 // Storefront (own bundle: no tenant/platform code may land here)
@@ -112,6 +113,7 @@ export const router = createBrowserRouter([
       { path: "/verify-email", element: wrap(<VerifyEmailPage />) },
       { path: "/forgot-password", element: wrap(<ForgotPasswordPage />) },
       { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
+      { path: "/activate-employee", element: wrap(<ActivateEmployeePage />) },
       { path: "/change-password", element: wrap(<ChangePasswordPage />) },
     ],
   },

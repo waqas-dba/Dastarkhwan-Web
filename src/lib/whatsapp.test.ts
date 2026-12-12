@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasUsableWhatsAppNumber, normalizeWhatsAppDigits, openStaffWhatsApp, whatsAppContactLink } from "./whatsapp";
+import { hasUsableWhatsAppNumber, normalizeWhatsAppDigits, openStaffWhatsApp, whatsAppContactLink, whatsAppShareLink } from "./whatsapp";
 
 describe("WhatsApp number normalization", () => {
   it("local Pakistani mobile becomes international wa.me digits", () => {
@@ -86,5 +86,18 @@ describe("staff WhatsApp open (D-06)", () => {
       customerPhone: "03001234567",
     });
     expect(outcome).toBe("blocked");
+  });
+});
+
+
+describe("WhatsApp share link with prefilled text (activation link)", () => {
+  it("sends to the person's own number when usable", () => {
+    expect(whatsAppShareLink("0300 1234567", "Open this link: https://x/a?token=t")).toBe(
+      "https://wa.me/923001234567?text=Open%20this%20link%3A%20https%3A%2F%2Fx%2Fa%3Ftoken%3Dt",
+    );
+  });
+  it("falls back to the share picker when the number is unusable", () => {
+    expect(whatsAppShareLink("042 35770000", "hello")).toBe("https://wa.me/?text=hello");
+    expect(whatsAppShareLink(null, "hello")).toBe("https://wa.me/?text=hello");
   });
 });

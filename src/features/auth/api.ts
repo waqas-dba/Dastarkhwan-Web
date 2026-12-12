@@ -90,6 +90,16 @@ export async function resetPassword(token: string, newPassword: string): Promise
   await apiRequest("/identity/auth/reset-password", { auth: "none", body: { token, newPassword } });
 }
 
+/** POST /identity/auth/activate-employee (D-154) — redeem the one-time
+ *  activation link an owner/manager shared: sets the password, confirms
+ *  the email. No auto-login; the employee signs in afterwards. */
+export async function activateEmployee(token: string, newPassword: string): Promise<void> {
+  await apiRequest("/identity/auth/activate-employee", {
+    auth: "none",
+    body: { token, newPassword },
+  });
+}
+
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   await apiRequest("/identity/auth/change-password", { body: { currentPassword, newPassword } });
 }

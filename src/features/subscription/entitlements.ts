@@ -20,6 +20,7 @@ export interface Entitlement {
 
 export const FEATURE_LABELS: Record<string, string> = {
   "store.max_branches": "Branches",
+  "store.max_employees_per_branch": "Employees per branch",
   "ordering.dine_in": "Dine-in ordering (at the table)",
   "ordering.takeaway": "Takeaway ordering",
   "ordering.whatsapp": "WhatsApp ordering",

@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
+  activationShareText,
   auditActionLabel,
+  buildActivationLink,
+  canAddEmployee,
+  canAddEmployeeAtBranch,
+  canChangeBranchJob,
+  canChangeEmployeeBranchJob,
+  canOfferAssignmentManagingRoleOnAdd,
+  canOfferAssignmentManagingRoleOnChange,
+  canRemoveFromBranch,
+  employeeActionAccess,
+  employeeActorAccess,
+  employeeEditPayload,
+  employeeStatusLabel,
+  employeeUsageState,
+  employeeUsageSummary,
+  filterEmployees,
+  isAssignmentManagingRole,
+  knownOwnerCount,
+  mobileWithheld,
+  normalizeEmployeesResponse,
+  offerableBranchRoles,
+  validateEmployeeDetails,
+  validateEmployeeEdit,
   canAssignRole,
   canEditRole,
   unheldPermissions,
@@ -9,6 +32,8 @@ import {
   roleIdsFromResponse,
   setUserRolesPayload,
   toggleRoleId,
+  type EmployeeActorAccess,
+  type EmployeeLike,
 } from "./model";
 import { canAccess } from "@/lib/auth/useSession";
 
@@ -93,5 +118,584 @@ describe("role-edit escalation lock", () => {
     expect(canEditRole(["orders.view"], ["orders.view", "access.roles.manage"])).toBe(true);
     expect(canEditRole(["subscription.manage"], ["access.roles.manage"])).toBe(false);
     expect(unheldPermissions(["a", "b", "c"], ["b"])).toEqual(["a", "c"]);
+  });
+});
+
+describe("employee list shape adaptation (D-154)", () => {
+  it("accepts a bare array and an { employees } wrapper in one place", () => {
+    expect(normalizeEmployeesResponse([{ userId: "a" }])).toEqual([{ userId: "a" }]);
+    expect(normalizeEmployeesResponse({ employees: [{ userId: "b" }] })).toEqual([{ userId: "b" }]);
+    expect(normalizeEmployeesResponse(null)).toEqual([]);
+    expect(normalizeEmployeesResponse({})).toEqual([]);
+  });
+  it("words statuses in plain language", () => {
+    expect(employeeStatusLabel("pending")).toBe("Waiting to activate");
+    expect(employeeStatusLabel("active")).toBe("Active");
+    expect(employeeStatusLabel("suspended")).toBe("Deactivated");
+  });
+  it("searches by name, email or mobile", () => {
+    const list = [
+      {
+        userId: "1",
+        displayName: "Ali Raza",
+        email: "ali@example.com",
+        mobile: "0300 1234567",
+        status: "active" as const,
+        isOwner: false,
+        branches: [],
+      },
+      {
+        userId: "2",
+        displayName: "Sara Khan",
+        email: "sara@example.com",
+        mobile: "0321 7654321",
+        status: "pending" as const,
+        isOwner: false,
+        branches: [],
+      },
+    ];
+    expect(filterEmployees(list, "sara")).toHaveLength(1);
+    expect(filterEmployees(list, "0300")).toHaveLength(1);
+    expect(filterEmployees(list, "")).toHaveLength(2);
+  });
+});
+
+describe("per-branch employee usage states (D-154)", () => {
+  const base = {
+    branchId: "b1",
+    used: 2,
+    limit: 5,
+    isUnlimited: false,
+    isConfigured: true,
+    remaining: 3,
+    isOverLimit: false,
+  };
+  it("available under the limit", () => {
+    expect(employeeUsageState(base)).toBe("available");
+    expect(canAddEmployee(base)).toBe(true);
+    expect(employeeUsageSummary(base)).toEqual({
+      active: "2",
+      allowed: "5",
+      available: "3",
+      state: "available",
+    });
+  });
+  it("limit reached blocks adding", () => {
+    const full = { ...base, used: 5, remaining: 0 };
+    expect(employeeUsageState(full)).toBe("limit-reached");
+    expect(canAddEmployee(full)).toBe(false);
+    expect(employeeUsageSummary(full).available).toBe("0");
+  });
+  it("over limit blocks adding but keeps the honest counts", () => {
+    const over = { ...base, used: 7, remaining: 0, isOverLimit: true };
+    expect(employeeUsageState(over)).toBe("over-limit");
+    expect(canAddEmployee(over)).toBe(false);
+    expect(employeeUsageSummary(over)).toEqual({
+      active: "7",
+      allowed: "5",
+      available: "0",
+      state: "over-limit",
+    });
+  });
+  it("unlimited never blocks (backend limit is null when unlimited)", () => {
+    const unlimited = { ...base, used: 99, limit: null, isUnlimited: true, remaining: null };
+    expect(employeeUsageState(unlimited)).toBe("unlimited");
+    expect(canAddEmployee(unlimited)).toBe(true);
+    expect(employeeUsageSummary(unlimited).allowed).toBe("Unlimited");
+  });
+  it("a null limit without unlimited is not-configured, never unlimited", () => {
+    const unset = { ...base, used: 0, limit: null, isConfigured: false, remaining: null };
+    expect(employeeUsageState(unset)).toBe("not-configured");
+    expect(canAddEmployee(unset)).toBe(false);
+    expect(employeeUsageSummary(unset).allowed).toBe("Not set up yet");
+  });
+  it("unconfigured is fail-closed, never unlimited", () => {
+    const unset = { ...base, used: 0, limit: 0, isConfigured: false, remaining: 0 };
+    expect(employeeUsageState(unset)).toBe("not-configured");
+    expect(canAddEmployee(unset)).toBe(false);
+    expect(employeeUsageSummary(unset).allowed).toBe("Not set up yet");
+  });
+  it("unknown usage does not pre-gate; the server refusal is surfaced", () => {
+    expect(employeeUsageState(undefined)).toBe("unknown");
+    expect(canAddEmployee(undefined)).toBe(true);
+    expect(employeeUsageSummary(undefined).active).toBe("—");
+  });
+});
+
+describe("add-employee details validation mirrors the backend", () => {
+  it("accepts a valid name, email and Pakistani mobile", () => {
+    expect(
+      validateEmployeeDetails({
+        displayName: "Ali Raza",
+        email: "ali@example.com",
+        mobile: "0300 1234567",
+      }),
+    ).toEqual({});
+    expect(
+      validateEmployeeDetails({
+        displayName: "Ali",
+        email: "ali@example.pk",
+        mobile: "+92 300 1234567",
+      }),
+    ).toEqual({});
+  });
+  it("rejects blank name, bad email and non-PK mobile at their fields", () => {
+    const errors = validateEmployeeDetails({
+      displayName: "  ",
+      email: "ali@localhost",
+      mobile: "042 35770000",
+    });
+    expect(errors.displayName).toBeTruthy();
+    expect(errors.email).toBeTruthy();
+    expect(errors.mobile).toBeTruthy();
+  });
+  it("rejects over-long names and empty contacts", () => {
+    const errors = validateEmployeeDetails({ displayName: "x".repeat(201), email: "", mobile: "" });
+    expect(errors.displayName).toContain("200");
+    expect(errors.email).toContain("email");
+    expect(errors.mobile).toContain("mobile");
+  });
+});
+
+describe("activation link and share text", () => {
+  it("builds the public activation link from the one-time token", () => {
+    expect(buildActivationLink("https://shop.example.com/", "tok en/+")).toBe(
+      "https://shop.example.com/activate-employee?token=tok%20en%2F%2B",
+    );
+  });
+  it("share text carries the link and the single-use warning", () => {
+    const text = activationShareText("Ali Raza", "https://x/activate-employee?token=t", null);
+    expect(text).toContain("Ali");
+    expect(text).toContain("https://x/activate-employee?token=t");
+    expect(text).toContain("only once");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Permission matrix (D-154 review M6/M7): action visibility by level of
+// access, mirroring the backend gates. No button may be shown that the
+// server would refuse.
+// ---------------------------------------------------------------------------
+
+const MEMBERS = "tenants.members.manage";
+const ASSIGNMENTS = "access.assignments.manage";
+
+const owner: EmployeeActorAccess = {
+  isOwner: true,
+  tenantPermissions: [MEMBERS, ASSIGNMENTS, "tenants.members.read"],
+  branchPermissions: {},
+};
+const businessManager: EmployeeActorAccess = {
+  isOwner: false,
+  tenantPermissions: [MEMBERS, ASSIGNMENTS],
+  branchPermissions: {},
+};
+const branchManager: EmployeeActorAccess = {
+  isOwner: false,
+  tenantPermissions: [],
+  branchPermissions: { b1: [ASSIGNMENTS, "access.assignments.read", "orders.view"] },
+};
+const membersOnly: EmployeeActorAccess = {
+  isOwner: false,
+  tenantPermissions: [MEMBERS],
+  branchPermissions: {},
+};
+const assignmentsOnly: EmployeeActorAccess = {
+  isOwner: false,
+  tenantPermissions: [ASSIGNMENTS],
+  branchPermissions: {},
+};
+const cashier: EmployeeActorAccess = {
+  isOwner: false,
+  tenantPermissions: [],
+  branchPermissions: { b1: ["orders.view", "orders.create"] },
+};
+
+function employeeAt(
+  branchIds: string[],
+  over: Partial<EmployeeLike> = {},
+): Pick<
+  EmployeeLike,
+  "status" | "isOwner" | "branches" | "isTenantPeerManager" | "isBranchPeerManager"
+> {
+  return {
+    status: "active",
+    isOwner: false,
+    branches: branchIds.map((branchId) => ({ branchId, branchName: branchId, roles: [] })),
+    ...over,
+  };
+}
+
+describe("permission matrix: whole-business remove is never a branch manager's", () => {
+  it("branch manager: sole-branch employee gets edit/deactivate/remove-from-branch, never Remove employee", () => {
+    const access = employeeActionAccess(branchManager, employeeAt(["b1"]), false);
+    expect(access.canRemoveEmployee).toBe(false);
+    expect(access.canEdit).toBe(true);
+    expect(access.canDeactivate).toBe(true);
+    expect(access.canReactivate).toBe(false);
+    expect(canRemoveFromBranch(branchManager, employeeAt(["b1"]), "b1")).toBe(true);
+  });
+  it("branch manager: multi-branch employee is remove-from-own-branch only, with the note", () => {
+    const emp = employeeAt(["b1", "b2"]);
+    const access = employeeActionAccess(branchManager, emp, false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      canReactivate: false,
+      canReissueActivationLink: false,
+      showMultiBranchNote: true,
+    });
+    expect(canRemoveFromBranch(branchManager, emp, "b1")).toBe(true);
+    expect(canRemoveFromBranch(branchManager, emp, "b2")).toBe(false);
+  });
+  it("branch manager: employee at another branch only — nothing", () => {
+    const access = employeeActionAccess(branchManager, employeeAt(["b2"]), false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      showMultiBranchNote: false,
+    });
+    expect(canRemoveFromBranch(branchManager, employeeAt(["b2"]), "b2")).toBe(false);
+  });
+  it("owner and business manager: full lifecycle at any branch", () => {
+    for (const actor of [owner, businessManager]) {
+      const access = employeeActionAccess(actor, employeeAt(["b2"]), false);
+      expect(access).toMatchObject({
+        canEdit: true,
+        canDeactivate: true,
+        canRemoveEmployee: true,
+        showMultiBranchNote: false,
+      });
+      expect(
+        employeeActionAccess(actor, employeeAt([], { status: "suspended" }), false).canReactivate,
+      ).toBe(true);
+    }
+  });
+  it("cashier: no lifecycle actions at all", () => {
+    const access = employeeActionAccess(cashier, employeeAt(["b1"]), false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      canReactivate: false,
+      canReissueActivationLink: false,
+    });
+    expect(canRemoveFromBranch(cashier, employeeAt(["b1"]), "b1")).toBe(false);
+  });
+});
+
+describe("permission matrix: Edit gate is members + assignments at tenant level", () => {
+  it("members-only custom role: remove/reactivate yes, Edit/Deactivate no (pair-or-branch-sole)", () => {
+    const access = employeeActionAccess(membersOnly, employeeAt(["b1"]), false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      // Backend deactivate needs the tenant pair or branch-sole;
+      // members.manage alone was a guaranteed 403 button.
+      canDeactivate: false,
+      canRemoveEmployee: true,
+    });
+    expect(
+      employeeActionAccess(membersOnly, employeeAt([], { status: "suspended" }), false)
+        .canReactivate,
+    ).toBe(true);
+    expect(canAddEmployeeAtBranch(membersOnly, "b1")).toBe(false);
+  });
+  it("assignments-only tenant role: change branch jobs yes, Edit/Add/remove no", () => {
+    const access = employeeActionAccess(assignmentsOnly, employeeAt(["b1"]), false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      canReactivate: false,
+    });
+    expect(canChangeBranchJob(assignmentsOnly, "b1")).toBe(true);
+    expect(canChangeBranchJob(assignmentsOnly, "b2")).toBe(true);
+    // A tenant grant alone is not branch level: Add would be refused.
+    expect(canAddEmployeeAtBranch(assignmentsOnly, "b1")).toBe(false);
+  });
+  it("add-at-branch by level: tenant level anywhere, branch manager own branch only", () => {
+    expect(canAddEmployeeAtBranch(owner, "b2")).toBe(true);
+    expect(canAddEmployeeAtBranch(businessManager, "b2")).toBe(true);
+    expect(canAddEmployeeAtBranch(branchManager, "b1")).toBe(true);
+    expect(canAddEmployeeAtBranch(branchManager, "b2")).toBe(false);
+    expect(canAddEmployeeAtBranch(cashier, "b1")).toBe(false);
+  });
+  it("nobody acts on themself; owner targets are owner-caller only", () => {
+    expect(employeeActionAccess(owner, employeeAt(["b1"]), true).canEdit).toBe(false);
+    expect(employeeActionAccess(owner, employeeAt(["b1"]), true).canRemoveEmployee).toBe(false);
+    const ownerEmployee = employeeAt(["b1"], { isOwner: true });
+    for (const actor of [businessManager, branchManager, membersOnly]) {
+      const access = employeeActionAccess(actor, ownerEmployee, false);
+      expect(access).toMatchObject({
+        canEdit: false,
+        canDeactivate: false,
+        canRemoveEmployee: false,
+      });
+      expect(
+        employeeActionAccess(actor, { ...ownerEmployee, status: "pending" }, false)
+          .canReissueActivationLink,
+      ).toBe(false);
+      expect(
+        employeeActionAccess(actor, { ...ownerEmployee, status: "suspended" }, false).canReactivate,
+      ).toBe(false);
+    }
+    // Another owner may edit/reactivate an owner, never deactivate/remove one here.
+    expect(employeeActionAccess(owner, ownerEmployee, false).canEdit).toBe(true);
+    expect(employeeActionAccess(owner, ownerEmployee, false).canRemoveEmployee).toBe(false);
+  });
+  it("activation-link reissue: members, or sole-branch branch manager; pending only", () => {
+    const pendingSole = employeeAt(["b1"], { status: "pending" });
+    const pendingMulti = employeeAt(["b1", "b2"], { status: "pending" });
+    expect(employeeActionAccess(branchManager, pendingSole, false).canReissueActivationLink).toBe(
+      true,
+    );
+    expect(employeeActionAccess(branchManager, pendingMulti, false).canReissueActivationLink).toBe(
+      false,
+    );
+    expect(
+      employeeActionAccess(businessManager, pendingMulti, false).canReissueActivationLink,
+    ).toBe(true);
+    expect(
+      employeeActionAccess(branchManager, employeeAt(["b1"]), false).canReissueActivationLink,
+    ).toBe(false);
+  });
+  it("actor is built from /access/me without unioning tenant and branch sets", () => {
+    const actor = employeeActorAccess({
+      isOwner: false,
+      permissions: [ASSIGNMENTS],
+      branches: [{ branchId: "b1", permissions: ["orders.view"] }],
+    });
+    // Tenant assignments does not make b1 "solely mine" for lifecycle.
+    expect(employeeActionAccess(actor, employeeAt(["b1"]), false).solelyMine).toBe(false);
+    expect(employeeActorAccess(null)).toEqual({
+      isOwner: false,
+      tenantPermissions: [],
+      branchPermissions: {},
+    });
+  });
+});
+
+describe("permission matrix: peer managers (backend actor-relative flags)", () => {
+  const branchPeer = employeeAt(["b1"], { isBranchPeerManager: true });
+  const tenantPeer = employeeAt(["b1"], { isTenantPeerManager: true });
+
+  it("branch manager vs sole-branch peer branch manager: no lifecycle, plain note", () => {
+    const access = employeeActionAccess(branchManager, branchPeer, false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      canReactivate: false,
+      showPeerManagerNote: true,
+    });
+    expect(
+      employeeActionAccess(branchManager, { ...branchPeer, status: "pending" }, false)
+        .canReissueActivationLink,
+    ).toBe(false);
+    expect(canRemoveFromBranch(branchManager, branchPeer, "b1")).toBe(false);
+    // Changing their non-managing jobs stays allowed (managing job
+    // locked in the dialog); stripping it via remove-from-branch is not.
+    expect(canChangeEmployeeBranchJob(branchManager, branchPeer, "b1")).toBe(true);
+  });
+
+  it("store manager vs peer store manager: no lifecycle at all, plain note", () => {
+    const access = employeeActionAccess(businessManager, tenantPeer, false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: false,
+      showPeerManagerNote: true,
+    });
+    expect(
+      employeeActionAccess(businessManager, { ...tenantPeer, status: "pending" }, false)
+        .canReissueActivationLink,
+    ).toBe(false);
+    expect(
+      employeeActionAccess(businessManager, { ...tenantPeer, status: "suspended" }, false)
+        .canReactivate,
+    ).toBe(false);
+    expect(canRemoveFromBranch(businessManager, tenantPeer, "b1")).toBe(false);
+    expect(canChangeEmployeeBranchJob(businessManager, tenantPeer, "b1")).toBe(false);
+    // Members-only and branch-level actors are denied a tenant peer too.
+    expect(employeeActionAccess(membersOnly, tenantPeer, false)).toMatchObject({
+      canRemoveEmployee: false,
+      showPeerManagerNote: true,
+    });
+    expect(employeeActionAccess(branchManager, tenantPeer, false)).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      showPeerManagerNote: true,
+    });
+    expect(canRemoveFromBranch(branchManager, tenantPeer, "b1")).toBe(false);
+  });
+
+  it("store manager may still manage a branch manager (branch peer is branch-level only)", () => {
+    const access = employeeActionAccess(businessManager, branchPeer, false);
+    expect(access).toMatchObject({
+      canEdit: true,
+      canDeactivate: true,
+      canRemoveEmployee: true,
+      showPeerManagerNote: false,
+    });
+    expect(
+      employeeActionAccess(businessManager, { ...branchPeer, status: "pending" }, false)
+        .canReissueActivationLink,
+    ).toBe(true);
+    expect(canRemoveFromBranch(businessManager, branchPeer, "b1")).toBe(true);
+    expect(canChangeEmployeeBranchJob(businessManager, branchPeer, "b1")).toBe(true);
+  });
+
+  it("members-only delegate vs branch manager: remove/reactivate/reissue yes, deactivate no", () => {
+    const access = employeeActionAccess(membersOnly, branchPeer, false);
+    expect(access).toMatchObject({
+      canEdit: false,
+      canDeactivate: false,
+      canRemoveEmployee: true,
+      showPeerManagerNote: false,
+    });
+    expect(
+      employeeActionAccess(membersOnly, { ...branchPeer, status: "pending" }, false)
+        .canReissueActivationLink,
+    ).toBe(true);
+    expect(
+      employeeActionAccess(membersOnly, { ...branchPeer, status: "suspended" }, false)
+        .canReactivate,
+    ).toBe(true);
+    // No whole-business assignments.manage: remove-from-branch denied.
+    expect(canRemoveFromBranch(membersOnly, branchPeer, "b1")).toBe(false);
+    // Assignments-only tenant role may remove a branch peer from a branch.
+    expect(canRemoveFromBranch(assignmentsOnly, branchPeer, "b1")).toBe(true);
+    expect(canRemoveFromBranch(assignmentsOnly, tenantPeer, "b1")).toBe(false);
+  });
+
+  it("owner actor is never peer-blocked; absent flags read as not-a-peer", () => {
+    expect(employeeActionAccess(owner, tenantPeer, false)).toMatchObject({
+      canEdit: true,
+      canDeactivate: true,
+      canRemoveEmployee: true,
+      showPeerManagerNote: false,
+    });
+    expect(canRemoveFromBranch(owner, branchPeer, "b1")).toBe(true);
+    expect(employeeActionAccess(branchManager, employeeAt(["b1"]), false)).toMatchObject({
+      canEdit: true,
+      canDeactivate: true,
+      showPeerManagerNote: false,
+    });
+  });
+
+  it("members-only plus branch manager of the branch: deactivate via branch-sole", () => {
+    const membersAndBranch: EmployeeActorAccess = {
+      isOwner: false,
+      tenantPermissions: [MEMBERS],
+      branchPermissions: { b1: [ASSIGNMENTS] },
+    };
+    expect(employeeActionAccess(membersAndBranch, employeeAt(["b1"]), false).canDeactivate).toBe(
+      true,
+    );
+    expect(employeeActionAccess(membersAndBranch, branchPeer, false).canDeactivate).toBe(false);
+  });
+});
+
+describe("permission matrix: Branch Manager job is not offered to branch managers", () => {
+  const roles = [
+    { id: "owner", name: "Owner", isProtected: true, permissions: [MEMBERS, ASSIGNMENTS] },
+    { id: "bm", name: "Branch Manager", permissions: [ASSIGNMENTS, "orders.view"] },
+    // Renamed/cloned manager job: judged on permission content, not name.
+    { id: "lead", name: "Shift Lead", permissions: [ASSIGNMENTS] },
+    { id: "cashier", name: "Cashier", permissions: ["orders.view"] },
+    { id: "kitchen", name: "Kitchen", permissions: ["kitchen.view"] },
+  ];
+  it("assignment-managing is permission content, not the job name", () => {
+    expect(isAssignmentManagingRole(roles[1]!)).toBe(true);
+    expect(isAssignmentManagingRole(roles[2]!)).toBe(true);
+    expect(isAssignmentManagingRole(roles[3]!)).toBe(false);
+  });
+  it("add flow: branch manager sees no assignment-managing job; tenant level does", () => {
+    expect(canOfferAssignmentManagingRoleOnAdd(branchManager)).toBe(false);
+    expect(canOfferAssignmentManagingRoleOnAdd(assignmentsOnly)).toBe(false);
+    expect(canOfferAssignmentManagingRoleOnAdd(membersOnly)).toBe(false);
+    expect(canOfferAssignmentManagingRoleOnAdd(businessManager)).toBe(true);
+    expect(canOfferAssignmentManagingRoleOnAdd(owner)).toBe(true);
+    const offered = offerableBranchRoles(roles, {
+      canOfferAssignmentManaging: canOfferAssignmentManagingRoleOnAdd(branchManager),
+    });
+    expect(offered.map((r) => r.id)).toEqual(["cashier", "kitchen"]);
+  });
+  it("change flow: branch manager sees none; tenant assignments may offer them", () => {
+    expect(canOfferAssignmentManagingRoleOnChange(branchManager)).toBe(false);
+    expect(canOfferAssignmentManagingRoleOnChange(assignmentsOnly)).toBe(true);
+    expect(canOfferAssignmentManagingRoleOnChange(businessManager)).toBe(true);
+    const offered = offerableBranchRoles(roles, {
+      canOfferAssignmentManaging: canOfferAssignmentManagingRoleOnChange(branchManager),
+    });
+    expect(offered.map((r) => r.id)).toEqual(["cashier", "kitchen"]);
+  });
+  it("change flow: an already-held assignment-managing job stays visible (locked), never dropped", () => {
+    const offered = offerableBranchRoles(roles, {
+      canOfferAssignmentManaging: false,
+      currentRoleIds: ["bm", "cashier"],
+    });
+    expect(offered.map((r) => r.id)).toEqual(["bm", "cashier", "kitchen"]);
+  });
+  it("Owner job is never offered at any level", () => {
+    for (const canOfferAssignmentManaging of [true, false]) {
+      const offered = offerableBranchRoles(roles, { canOfferAssignmentManaging });
+      expect(offered.some((r) => r.id === "owner")).toBe(false);
+    }
+  });
+});
+
+describe("edit with withheld mobile never forces a mobile change", () => {
+  const withheld = { mobile: null };
+  const shown = { mobile: "0300 1234567" };
+  it("withheld: name-only validation and payload, whatever the field holds", () => {
+    expect(mobileWithheld(withheld)).toBe(true);
+    expect(validateEmployeeEdit(withheld, { displayName: "Ali Raza", mobile: "" })).toEqual({});
+    expect(employeeEditPayload(withheld, { displayName: " Ali Raza ", mobile: "" })).toEqual({
+      displayName: "Ali Raza",
+    });
+    expect(employeeEditPayload(withheld, { displayName: "Ali", mobile: "0321 7654321" })).toEqual({
+      displayName: "Ali",
+    });
+  });
+  it("shown and unchanged: mobile omitted from the PATCH", () => {
+    expect(mobileWithheld(shown)).toBe(false);
+    expect(validateEmployeeEdit(shown, { displayName: "Ali", mobile: "0300 1234567" })).toEqual({});
+    expect(employeeEditPayload(shown, { displayName: "Ali", mobile: "0300 1234567" })).toEqual({
+      displayName: "Ali",
+    });
+  });
+  it("shown and changed: validated like the backend and included", () => {
+    expect(employeeEditPayload(shown, { displayName: "Ali", mobile: "0321 7654321" })).toEqual({
+      displayName: "Ali",
+      mobile: "0321 7654321",
+    });
+    expect(
+      validateEmployeeEdit(shown, { displayName: "Ali", mobile: "042 35770000" }).mobile,
+    ).toBeTruthy();
+    expect(validateEmployeeEdit(shown, { displayName: "Ali", mobile: "" }).mobile).toBeTruthy();
+  });
+  it("blank or over-long name is refused in both cases", () => {
+    expect(
+      validateEmployeeEdit(withheld, { displayName: " ", mobile: "" }).displayName,
+    ).toBeTruthy();
+    expect(
+      validateEmployeeEdit(shown, { displayName: "x".repeat(201), mobile: shown.mobile })
+        .displayName,
+    ).toContain("200");
+  });
+});
+
+describe("last-owner count comes from the unfiltered list only", () => {
+  it("unknown until the unfiltered list loads — UI must not claim last owner", () => {
+    expect(knownOwnerCount(undefined)).toBeNull();
+    expect(knownOwnerCount(null)).toBeNull();
+  });
+  it("counts owners in the whole business", () => {
+    expect(knownOwnerCount([{ isOwner: true }, { isOwner: false }])).toBe(1);
+    expect(knownOwnerCount([{ isOwner: true }, { isOwner: true }])).toBe(2);
+    expect(knownOwnerCount([])).toBe(0);
   });
 });

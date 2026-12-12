@@ -167,7 +167,7 @@ export const NAV: NavItem[] = [
   { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     to: "/app/team",
-    label: "Your team",
+    label: "Manage employees",
     icon: Users,
     group: "Team & account",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },

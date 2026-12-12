@@ -99,6 +99,14 @@ export function problemMessage(err: unknown): string {
       return "This payment has already been checked, so it cannot be withdrawn now.";
     if (err.code === "subscription.downgrade_blocked")
       return "This plan change cannot be made because your shop is using more than the smaller plan allows. Reduce what you use first, or keep your current plan.";
+    if (err.code === "access.employee_limit_reached")
+      return "Your employee limit for this branch has been reached. Deactivate an employee at this branch, or choose a plan with more employees under Plan & bills.";
+    if (err.code === "access.employees_not_entitled")
+      return "Your plan does not include employees for this branch yet. Choose a plan with employees under Plan & bills, then try again.";
+    if (err.code === "employee.account_exists_unconfirmed")
+      return "An account with this email or mobile already exists but is not confirmed yet. Ask the person to confirm their email first, then try again.";
+    if (err.code === "employee.contact_conflict")
+      return "This email and mobile do not belong to the same account. Please check both and try again.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
     return err.detail || "Something went wrong. Please try again.";
@@ -275,7 +283,7 @@ export function ScopeBanner({ scope }: { scope: "shop" | string }) {
  *  is not assigned to — never a broken screen or raw server error. */
 export function AccessDeniedState({
   title = "You don't have access to this",
-  body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Your team page.",
+  body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Manage employees page.",
 }: {
   title?: string;
   body?: string;

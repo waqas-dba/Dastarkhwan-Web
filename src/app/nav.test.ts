@@ -35,7 +35,7 @@ describe("permission-true nav", () => {
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
       "Home", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Import menu",
-      "Customers", "Reports", "Branches", "Tables & QR", "Your team", "Settings",
+      "Customers", "Reports", "Branches", "Tables & QR", "Manage employees", "Settings",
     ]);
   });
 
@@ -129,7 +129,7 @@ describe("mobile header menu (G1 — Plan & bills reachable on a phone)", () => 
     expect(menu).toContain("Plan & bills");
     expect(menu).toContain("Overview");
     expect(menu).toContain("Your online shop");
-    expect(menu).toContain("Your team");
+    expect(menu).toContain("Manage employees");
     // No destination is in both, and together they cover the whole nav.
     expect(menu.filter((l) => quick.includes(l))).toEqual([]);
     expect([...quick, ...menu].sort()).toEqual(visibleNav(() => true).map((i) => i.label).sort());
@@ -162,7 +162,7 @@ describe("branch-only access (2026-12-12)", () => {
   it("sees branch work, branches and team — not shop settings or plan", () => {
     const labels = visibleNav(branchEffective, noTenant).map((i) => i.label);
     expect(labels).toContain("Branches");
-    expect(labels).toContain("Your team");
+    expect(labels).toContain("Manage employees");
     expect(labels).toContain("All foods");
     expect(labels).not.toContain("Overview");
     expect(labels).not.toContain("Shop details");

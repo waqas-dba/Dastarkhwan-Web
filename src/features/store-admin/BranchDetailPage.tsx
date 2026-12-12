@@ -9,7 +9,7 @@ import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
 import { AccessDeniedState, Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, ScopeBanner, problemMessage } from "@/components/shared";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { useCurrentTenant } from "@/lib/auth/useSession";
-import { BranchStaffSection } from "@/features/team/BranchStaff";
+import { EmployeesSection } from "@/features/team/EmployeesSection";
 import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
@@ -39,7 +39,7 @@ const MapPicker = lazy(() => import("@/components/shared/MapPicker").then((m) =>
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SECTIONS = [
-  { key: "people", label: "People" },
+  { key: "people", label: "Employees" },
   { key: "basics", label: "Basics" },
   { key: "address", label: "Address & place" },
   { key: "hours", label: "Opening hours" },
@@ -189,7 +189,7 @@ export default function BranchDetailPage() {
       ) : null}
 
       {activeSection === "people" ? (
-        <BranchStaffSection branchId={id} branchName={b.name} tenantId={tenant?.tenantId ?? ""} />
+        <EmployeesSection tenantId={tenant?.tenantId ?? ""} fixedBranchId={id} fixedBranchName={b.name} />
       ) : null}
       {activeSection === "basics" ? (
         <BasicsTab

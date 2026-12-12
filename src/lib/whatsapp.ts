@@ -120,3 +120,14 @@ export async function openStaffWhatsApp(args: {
   }
   return navigateWhatsAppWindow(win, url) ? "opened" : "blocked";
 }
+
+
+/** WhatsApp share link carrying prefilled text: to the person's own number
+ *  when it is a usable Pakistani mobile, otherwise the generic share
+ *  picker (wa.me/?text=…) so the sender chooses the chat. The person
+ *  still presses send — manual share only, no automation. */
+export function whatsAppShareLink(number: string | null | undefined, text: string): string {
+  const digits = normalizeWhatsAppDigits(number);
+  const encoded = encodeURIComponent(text);
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}

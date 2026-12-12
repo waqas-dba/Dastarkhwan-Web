@@ -1,11 +1,14 @@
 /**
- * Pure helpers for the Your team page.
+ * Pure helpers for the Manage employees page (D-154).
  *
- * People sign up themselves (email + mobile, email confirmation), then the
- * owner finds them by email/mobile lookup and gives them a job — at one
- * branch, several branches, or the whole business. There is no invite
- * message yet; the UI says so plainly.
+ * An employee is created by the business (name, email, mobile, branch,
+ * job) and activates their own account from a one-time link the creator
+ * shares by copy or WhatsApp. Each branch has a plan limit on employees
+ * (store.max_employees_per_branch); the backend composes usage and the
+ * UI only turns it into plain words.
  */
+import { emailFieldSchema, isValidPakistaniMobile } from "@/features/auth/schemas";
+import { PERM } from "@/lib/permissions";
 
 const GUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -13,7 +16,11 @@ const GUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
  *  braces people copy along, lower-cases. Returns null when what remains
  *  is not a GUID shape, so the page can explain instead of failing raw. */
 export function normalizeAccountNumber(raw: string): string | null {
-  const cleaned = raw.trim().replace(/^\{|\}$/g, "").replace(/\s+/g, "").toLowerCase();
+  const cleaned = raw
+    .trim()
+    .replace(/^\{|\}$/g, "")
+    .replace(/\s+/g, "")
+    .toLowerCase();
   return GUID_RE.test(cleaned) ? cleaned : null;
 }
 
@@ -37,11 +44,7 @@ export function memberLabel(member: {
  *  shapes below never arrive, and reading only them left every person
  *  showing "No job yet" after a successful assignment. */
 export function roleIdsFromResponse(
-  data:
-    | { id: string }[]
-    | { roleIds?: string[]; roles?: { id: string }[] }
-    | null
-    | undefined,
+  data: { id: string }[] | { roleIds?: string[]; roles?: { id: string }[] } | null | undefined,
 ): string[] {
   if (!data) return [];
   if (Array.isArray(data)) return [...new Set(data.map((r) => r.id))];
@@ -117,7 +120,10 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 export function auditActionLabel(action: string): string {
   const known = AUDIT_ACTION_LABELS[action];
   if (known) return known;
-  const words = action.replace(/^[a-z]+\./, "").replace(/[._-]+/g, " ").trim();
+  const words = action
+    .replace(/^[a-z]+\./, "")
+    .replace(/[._-]+/g, " ")
+    .trim();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Change";
 }
 
@@ -131,4 +137,505 @@ export function unheldPermissions(permissions: string[], myPermissions: string[]
 }
 export function canEditRole(rolePermissions: string[], myPermissions: string[]): boolean {
   return unheldPermissions(rolePermissions, myPermissions).length === 0;
+}
+
+// ---------------------------------------------------------------------------
+// Employees (D-154): status, per-branch usage, add-form validation, and the
+// one-time activation link. Pure and unit-tested; components only render.
+// ---------------------------------------------------------------------------
+
+export type EmployeeStatus = "pending" | "active" | "suspended";
+
+export interface EmployeeBranchAssignment {
+  branchId: string;
+  branchName: string;
+  roles: { id: string; name: string }[];
+}
+
+export interface EmployeeLike {
+  userId: string;
+  displayName?: string | null;
+  email?: string | null;
+  mobile?: string | null;
+  status: EmployeeStatus;
+  isOwner: boolean;
+  branches: EmployeeBranchAssignment[];
+  /** Actor-relative peer flags from the backend list (see api.ts).
+   *  Optional: absent (older backend) reads as not-a-peer. */
+  isTenantPeerManager?: boolean;
+  isBranchPeerManager?: boolean;
+}
+
+/** The one place the employee-list response shape is adapted: the contract
+ *  allows a bare array or { employees: [...] } — accept both so a backend
+ *  precedent change never breaks the screen. */
+export function normalizeEmployeesResponse<T>(
+  data: T[] | { employees?: T[] } | null | undefined,
+): T[] {
+  if (!data) return [];
+  if (Array.isArray(data)) return data;
+  return data.employees ?? [];
+}
+
+export function employeeStatusLabel(status: EmployeeStatus): string {
+  if (status === "pending") return "Waiting to activate";
+  if (status === "suspended") return "Deactivated";
+  return "Active";
+}
+
+export function employeeStatusTone(status: EmployeeStatus): "success" | "warning" | "danger" {
+  if (status === "pending") return "warning";
+  if (status === "suspended") return "danger";
+  return "success";
+}
+
+/** Client-side search over the composed list (the branch filter itself is
+ *  server-side via ?branchId=). Matches name, email or mobile. */
+export function filterEmployees<T extends EmployeeLike>(employees: T[], search: string): T[] {
+  const q = search.trim().toLowerCase();
+  if (!q) return employees;
+  return employees.filter(
+    (e) =>
+      memberLabel(e).toLowerCase().includes(q) ||
+      (e.email ?? "").toLowerCase().includes(q) ||
+      (e.mobile ?? "").toLowerCase().includes(q),
+  );
+}
+
+export interface EmployeeUsageLike {
+  branchId: string;
+  used: number;
+  /** Null when unlimited (backend int?); also null/absent limit without
+   *  unlimited is the fail-closed not-configured state, never unlimited. */
+  limit: number | null;
+  isUnlimited: boolean;
+  isConfigured: boolean;
+  remaining?: number | null;
+  isOverLimit: boolean;
+}
+
+export type EmployeeUsageState =
+  "unknown" | "unlimited" | "not-configured" | "available" | "limit-reached" | "over-limit";
+
+/** Usage wording state from the backend-composed numbers only. Absent /
+ *  unconfigured entitlement is fail-closed on the backend (limit 0), so it
+ *  reads as "not set up yet", never as unlimited. */
+export function employeeUsageState(
+  usage: EmployeeUsageLike | null | undefined,
+): EmployeeUsageState {
+  if (!usage) return "unknown";
+  if (usage.isUnlimited) return "unlimited";
+  if (!usage.isConfigured || usage.limit == null || usage.limit <= 0) return "not-configured";
+  if (usage.isOverLimit || usage.used > usage.limit) return "over-limit";
+  if (usage.used >= usage.limit) return "limit-reached";
+  return "available";
+}
+
+/** May a new employee be added at this branch? Unknown usage does not
+ *  pre-gate (the server refusal is surfaced honestly); every known
+ *  blocked state stops the flow before a dead form. */
+export function canAddEmployee(usage: EmployeeUsageLike | null | undefined): boolean {
+  const state = employeeUsageState(usage);
+  return state === "unknown" || state === "unlimited" || state === "available";
+}
+
+export interface EmployeeUsageSummary {
+  active: string;
+  allowed: string;
+  available: string;
+  state: EmployeeUsageState;
+}
+
+/** Active / Allowed / Available card values, in plain words. */
+export function employeeUsageSummary(
+  usage: EmployeeUsageLike | null | undefined,
+): EmployeeUsageSummary {
+  const state = employeeUsageState(usage);
+  if (!usage || state === "unknown") return { active: "—", allowed: "—", available: "—", state };
+  if (state === "unlimited")
+    return { active: String(usage.used), allowed: "Unlimited", available: "Unlimited", state };
+  if (state === "not-configured")
+    return { active: String(usage.used), allowed: "Not set up yet", available: "0", state };
+  const remaining = usage.remaining ?? Math.max(0, (usage.limit ?? 0) - usage.used);
+  return {
+    active: String(usage.used),
+    allowed: String(usage.limit),
+    available: String(Math.max(0, remaining)),
+    state,
+  };
+}
+
+export interface EmployeeDetailsInput {
+  displayName: string;
+  email: string;
+  mobile: string;
+}
+
+export type EmployeeDetailsErrors = Partial<Record<keyof EmployeeDetailsInput, string>>;
+
+/** Add-employee details validation, mirroring the backend exactly by
+ *  reusing the auth schemas (email format + host dot, Pakistani mobile,
+ *  name non-blank ≤200) — a value accepted here is accepted there. */
+export function validateEmployeeDetails(input: EmployeeDetailsInput): EmployeeDetailsErrors {
+  const errors: EmployeeDetailsErrors = {};
+  const name = input.displayName.trim();
+  if (!name) errors.displayName = "Please write their name";
+  else if (name.length > 200) errors.displayName = "Their name can be at most 200 characters";
+  const email = emailFieldSchema.safeParse(input.email);
+  if (!email.success)
+    errors.email =
+      input.email.trim() === ""
+        ? "Please write their email address"
+        : "That email does not look right";
+  if (!input.mobile.trim()) errors.mobile = "Please write their mobile number";
+  else if (!isValidPakistaniMobile(input.mobile))
+    errors.mobile = "Use a Pakistani mobile number, like 0300 1234567";
+  return errors;
+}
+
+/** The activation link is built by the frontend from the one-time token
+ *  the backend returns once (D-154); it is never emailed by the system. */
+export function buildActivationLink(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, "")}/activate-employee?token=${encodeURIComponent(token)}`;
+}
+
+export function activationExpiryWords(expiresAt: string | null | undefined): string {
+  if (!expiresAt) return "The link works for 3 days and can be used only once.";
+  const when = new Date(expiresAt);
+  if (Number.isNaN(when.getTime())) return "The link works for 3 days and can be used only once.";
+  return `The link works until ${when.toLocaleString("en-PK")} and can be used only once.`;
+}
+
+/** Ready-to-send WhatsApp text for the activation link. */
+export function activationShareText(name: string, link: string, expiresAt?: string | null): string {
+  const first = name.trim().split(/\s+/)[0] || "there";
+  return `Assalam-o-Alaikum ${first}, you have been added as an employee. Open this link to set your password and start: ${link} ${activationExpiryWords(expiresAt)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Permission matrix (D-154 review M6): the ONE place employee action
+// visibility is decided, mirroring the backend gates exactly so no button
+// is shown that the server would refuse. Components render from this and
+// never re-derive levels from a single permission.
+//   - Tenant level (create / edit / deactivate): tenants.members.manage
+//     AND access.assignments.manage, whole-business scope. Deactivate
+//     is pair-or-branch-sole — members.manage alone is a 403 there.
+//   - Whole-business remove / reactivate / activation-link reissue:
+//     tenant tenants.members.manage (reissue also branch level, below).
+//   - Peer managers (backend actor-relative flags): a tenant peer
+//     (store-manager level) is denied to every non-owner actor; a
+//     branch peer (job that can give jobs, any branch) is denied to
+//     branch-level actors only — a store manager may still manage a
+//     branch manager, and a members-only delegate may still remove /
+//     reactivate / reissue a branch manager (those gates pass
+//     tenant-level to the backend target guard).
+//   - Branch level (Branch Manager): access.assignments.manage in branch
+//     scope. Lifecycle actions only for an employee who works solely at
+//     branches the caller manages; remove is remove-from-own-branch only,
+//     never whole-business. Assignment-managing jobs (Branch Manager, or
+//     any renamed/cloned job carrying access.assignments.manage) are never
+//     offered to a branch-level actor.
+//   - Change branch job: access.assignments.manage tenant-or-branch.
+// ---------------------------------------------------------------------------
+
+export interface EmployeeActorAccess {
+  isOwner: boolean;
+  /** Whole-business permissions only — never unioned with branch sets. */
+  tenantPermissions: readonly string[];
+  /** Branch-scope permissions by branchId — never unioned with tenant. */
+  branchPermissions: Readonly<Record<string, readonly string[]>>;
+}
+
+/** Build the actor from GET /access/me shapes (tenant set + branch sets). */
+export function employeeActorAccess(
+  access:
+    | {
+        isOwner?: boolean;
+        permissions?: readonly string[];
+        branches?: readonly { branchId: string; permissions: readonly string[] }[];
+      }
+    | null
+    | undefined,
+): EmployeeActorAccess {
+  const branchPermissions: Record<string, readonly string[]> = {};
+  for (const b of access?.branches ?? []) branchPermissions[b.branchId] = b.permissions;
+  return {
+    isOwner: !!access?.isOwner,
+    tenantPermissions: access?.permissions ?? [],
+    branchPermissions,
+  };
+}
+
+function hasTenant(actor: EmployeeActorAccess, permission: string): boolean {
+  return actor.tenantPermissions.includes(permission);
+}
+
+function hasInBranchScope(
+  actor: EmployeeActorAccess,
+  permission: string,
+  branchId: string,
+): boolean {
+  return (actor.branchPermissions[branchId] ?? []).includes(permission);
+}
+
+/** Tenant tenants.members.manage: whole-business remove/reactivate gate. */
+export function canManageMembers(actor: EmployeeActorAccess): boolean {
+  return hasTenant(actor, PERM.tenantsMembersManage);
+}
+
+/** Tenant level for create/edit: members AND assignments, both tenant
+ *  scope. Members alone (custom role, pre-refresh Manager) is not enough —
+ *  showing Edit/Add then is a guaranteed 403. */
+export function isTenantEmployeeManager(actor: EmployeeActorAccess): boolean {
+  return (
+    hasTenant(actor, PERM.tenantsMembersManage) && hasTenant(actor, PERM.accessAssignmentsManage)
+  );
+}
+
+/** Branches where the caller is branch level: assignments.manage held in
+ *  branch scope itself. A tenant grant does not make someone the branch
+ *  manager of every branch for lifecycle purposes. */
+export function branchManagerBranchIds(actor: EmployeeActorAccess): Set<string> {
+  return new Set(
+    Object.keys(actor.branchPermissions).filter((branchId) =>
+      hasInBranchScope(actor, PERM.accessAssignmentsManage, branchId),
+    ),
+  );
+}
+
+/** Add employee at a branch: tenant level, or branch manager of it. */
+export function canAddEmployeeAtBranch(actor: EmployeeActorAccess, branchId: string): boolean {
+  return (
+    isTenantEmployeeManager(actor) ||
+    hasInBranchScope(actor, PERM.accessAssignmentsManage, branchId)
+  );
+}
+
+/** Change/remove a branch job (PUT branch roles): assignments.manage
+ *  tenant-or-branch. */
+export function canChangeBranchJob(actor: EmployeeActorAccess, branchId: string): boolean {
+  return (
+    hasTenant(actor, PERM.accessAssignmentsManage) ||
+    hasInBranchScope(actor, PERM.accessAssignmentsManage, branchId)
+  );
+}
+
+/** A job that can itself give/remove jobs — Branch Manager, and any
+ *  renamed or cloned job carrying the permission. Judged on permission
+ *  content, never on the job's name. */
+export function isAssignmentManagingRole(role: { permissions: readonly string[] }): boolean {
+  return role.permissions.includes(PERM.accessAssignmentsManage);
+}
+
+/** May this actor be offered assignment-managing jobs in the ADD flow?
+ *  Only tenant level; a branch manager creating an employee must never be
+ *  offered Branch Manager (the backend create refuses it). */
+export function canOfferAssignmentManagingRoleOnAdd(actor: EmployeeActorAccess): boolean {
+  return isTenantEmployeeManager(actor);
+}
+
+/** Same for the CHANGE-job flow (PUT branch roles): tenant-scope
+ *  assignments.manage is tenant level there; branch scope alone is not. */
+export function canOfferAssignmentManagingRoleOnChange(actor: EmployeeActorAccess): boolean {
+  return hasTenant(actor, PERM.accessAssignmentsManage);
+}
+
+/** Branch jobs a flow may show: never Owner; assignment-managing jobs
+ *  only when the actor may offer them — except a job the person already
+ *  holds in the change flow, which stays visible locked (never silently
+ *  dropped from, or re-granted by, the save). */
+export function offerableBranchRoles<
+  T extends { id: string; name: string; isProtected?: boolean; permissions: readonly string[] },
+>(
+  roles: readonly T[],
+  opts: { canOfferAssignmentManaging: boolean; currentRoleIds?: readonly string[] },
+): T[] {
+  const current = new Set(opts.currentRoleIds ?? []);
+  return roles.filter(
+    (r) =>
+      !isOwnerRole(r) &&
+      (opts.canOfferAssignmentManaging || !isAssignmentManagingRole(r) || current.has(r.id)),
+  );
+}
+
+export interface EmployeeActionAccess {
+  worksAtMyBranch: boolean;
+  worksElsewhere: boolean;
+  /** Works only at branches the caller manages (branch level). */
+  solelyMine: boolean;
+  canEdit: boolean;
+  canDeactivate: boolean;
+  /** Whole-business removal. Branch-only managers: never. */
+  canRemoveEmployee: boolean;
+  canReactivate: boolean;
+  canReissueActivationLink: boolean;
+  /** Pure branch manager looking at a multi-branch employee. */
+  showMultiBranchNote: boolean;
+  /** Peer manager the caller may not manage — say so in plain words
+   *  instead of silently showing no buttons. */
+  showPeerManagerNote: boolean;
+}
+
+type EmployeePeerLike = Pick<
+  EmployeeLike,
+  "status" | "isOwner" | "branches" | "isTenantPeerManager" | "isBranchPeerManager"
+>;
+
+/** Per-employee action visibility. Owner targets are owner-caller only
+ *  (edit/deactivate/remove/reactivate/reissue); nobody acts on themself.
+ *  Peer blocks mirror the backend target guard per gate (see matrix
+ *  comment above). */
+export function employeeActionAccess(
+  actor: EmployeeActorAccess,
+  employee: EmployeePeerLike,
+  isMe: boolean,
+): EmployeeActionAccess {
+  const mine = branchManagerBranchIds(actor);
+  const branchIds = employee.branches.map((b) => b.branchId);
+  const worksAtMyBranch = branchIds.some((id) => mine.has(id));
+  const worksElsewhere = branchIds.some((id) => !mine.has(id));
+  const solelyMine = branchIds.length > 0 && !worksElsewhere;
+  const members = canManageMembers(actor);
+  const tenantLevel = isTenantEmployeeManager(actor);
+  const ownerTargetBlocked = employee.isOwner && !actor.isOwner;
+  const actionable = !isMe && !ownerTargetBlocked;
+  // Backend flags are already actor-relative (owner actor / self /
+  // owner target arrive false); re-checking isOwner keeps a stale or
+  // hand-built row from hiding the owner's actions.
+  const tenantPeer = !!employee.isTenantPeerManager && !actor.isOwner;
+  const branchPeer = !!employee.isBranchPeerManager && !actor.isOwner;
+  // Edit/deactivate pass tenantLevel = the pair to the backend guard;
+  // remove/reactivate/reissue pass members.manage alone as tenant
+  // level. A branch peer is therefore blocked only where the caller
+  // is acting at branch level for that gate.
+  const peerBlockedPairGate = tenantPeer || (branchPeer && !tenantLevel);
+  const peerBlockedMembersGate = tenantPeer || (branchPeer && !members);
+  return {
+    worksAtMyBranch,
+    worksElsewhere,
+    solelyMine,
+    canEdit: actionable && (tenantLevel || solelyMine) && !peerBlockedPairGate,
+    canDeactivate:
+      actionable &&
+      !employee.isOwner &&
+      employee.status !== "suspended" &&
+      (tenantLevel || solelyMine) &&
+      !peerBlockedPairGate,
+    canRemoveEmployee: actionable && !employee.isOwner && members && !tenantPeer,
+    canReactivate: actionable && employee.status === "suspended" && members && !tenantPeer,
+    canReissueActivationLink:
+      actionable &&
+      employee.status === "pending" &&
+      (members || solelyMine) &&
+      !peerBlockedMembersGate,
+    showMultiBranchNote: !members && worksAtMyBranch && worksElsewhere,
+    showPeerManagerNote:
+      actionable &&
+      (tenantPeer
+        ? members || tenantLevel || solelyMine || hasTenant(actor, PERM.accessAssignmentsManage)
+        : branchPeer && !tenantLevel && !members && worksAtMyBranch),
+  };
+}
+
+/** Remove-from-this-branch visibility (the branch manager's only
+ *  removal). Backend: tenant peer denied to every non-owner; branch
+ *  peer denied unless the caller holds whole-business
+ *  assignments.manage. */
+export function canRemoveFromBranch(
+  actor: EmployeeActorAccess,
+  employee: EmployeePeerLike,
+  branchId: string,
+): boolean {
+  return (
+    !employee.isOwner &&
+    employee.status !== "suspended" &&
+    employee.branches.some((b) => b.branchId === branchId) &&
+    canChangeBranchJob(actor, branchId) &&
+    (actor.isOwner ||
+      (!employee.isTenantPeerManager &&
+        (hasTenant(actor, PERM.accessAssignmentsManage) || !employee.isBranchPeerManager)))
+  );
+}
+
+/** Change-job / add-to-branch visibility for one employee. A tenant
+ *  peer's branch jobs are owner-only; a branch peer's non-managing
+ *  jobs may still be changed by a branch manager (the managing job
+ *  itself stays locked in the dialog — backend net-change rule). */
+export function canChangeEmployeeBranchJob(
+  actor: EmployeeActorAccess,
+  employee: EmployeePeerLike,
+  branchId: string,
+): boolean {
+  return (
+    !employee.isOwner &&
+    employee.status !== "suspended" &&
+    (actor.isOwner || !employee.isTenantPeerManager) &&
+    canChangeBranchJob(actor, branchId)
+  );
+}
+
+/** Owner count for last-owner UI, from an UNFILTERED employee list only.
+ *  Null = not known (list not loaded / caller cannot read it): the UI
+ *  must not claim "last owner" then — the server refusal decides. A
+ *  branch-filtered list must never be passed here. */
+export function knownOwnerCount(
+  unfilteredEmployees: readonly Pick<EmployeeLike, "isOwner">[] | null | undefined,
+): number | null {
+  if (!unfilteredEmployees) return null;
+  return unfilteredEmployees.filter((e) => e.isOwner).length;
+}
+
+// ---------------------------------------------------------------------------
+// Edit employee (D-154 review M6): contacts are withheld from branch-level
+// callers (mobile arrives null). Editing must then be name-only — the
+// mobile field is disabled/omitted and the PATCH omits mobile, so a name
+// fix can never force a global mobile (login identity) change. A mobile
+// that is shown but unchanged is likewise omitted.
+// ---------------------------------------------------------------------------
+
+export interface EmployeeEditInput {
+  displayName: string;
+  mobile: string;
+}
+
+export interface EmployeeEditPayload {
+  displayName: string;
+  mobile?: string;
+}
+
+/** True when the backend withheld the mobile from this caller. */
+export function mobileWithheld(employee: Pick<EmployeeLike, "mobile">): boolean {
+  return !employee.mobile?.trim();
+}
+
+export function validateEmployeeEdit(
+  employee: Pick<EmployeeLike, "mobile">,
+  input: EmployeeEditInput,
+): { displayName?: string; mobile?: string } {
+  const errors: { displayName?: string; mobile?: string } = {};
+  const name = input.displayName.trim();
+  if (!name) errors.displayName = "Please write their name";
+  else if (name.length > 200) errors.displayName = "Their name can be at most 200 characters";
+  if (!mobileWithheld(employee)) {
+    const mobile = input.mobile.trim();
+    if (mobile !== employee.mobile?.trim()) {
+      if (!mobile) errors.mobile = "Please write their mobile number";
+      else if (!isValidPakistaniMobile(mobile))
+        errors.mobile = "Use a Pakistani mobile number, like 0300 1234567";
+    }
+  }
+  return errors;
+}
+
+/** Partial PATCH body: mobile present only when it was shown to the
+ *  caller and actually changed. */
+export function employeeEditPayload(
+  employee: Pick<EmployeeLike, "mobile">,
+  input: EmployeeEditInput,
+): EmployeeEditPayload {
+  const payload: EmployeeEditPayload = { displayName: input.displayName.trim() };
+  const mobile = input.mobile.trim();
+  if (!mobileWithheld(employee) && mobile && mobile !== employee.mobile?.trim())
+    payload.mobile = mobile;
+  return payload;
 }
