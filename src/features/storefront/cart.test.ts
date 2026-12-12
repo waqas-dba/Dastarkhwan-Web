@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import {
   addLine,
   buildCartLine,
@@ -7,7 +7,9 @@ import {
   estimateTotals,
   lineDisplayPrice,
   lineUnitDisplayPrice,
+  loadTableLines,
   pointInPolygon,
+  saveTableLines,
   publicItemBaseLeg,
   publicItemDisplayPrice,
   removeLine,
@@ -196,5 +198,56 @@ describe("pointInPolygon (B9 checkout validate-first)", () => {
   it("missing or degenerate ring is never inside", () => {
     expect(pointInPolygon(33.75, 73.05, null)).toBe(false);
     expect(pointInPolygon(33.75, 73.05, square.slice(0, 2))).toBe(false);
+  });
+});
+
+describe("table cart storage", () => {
+  const line: CartLine = {
+    key: "B1|||",
+    orderCode: "B1",
+    name: "Burger",
+    unitPrice: 500,
+    quantity: 2,
+    modifiers: [],
+  };
+  beforeEach(() => sessionStorage.clear());
+
+  it("round-trips lines for the same table token", () => {
+    saveTableLines("tok-a", [line]);
+    expect(loadTableLines("tok-a")).toEqual([line]);
+  });
+
+  it("never returns another table's lines", () => {
+    saveTableLines("tok-a", [line]);
+    expect(loadTableLines("tok-b")).toEqual([]);
+  });
+
+  it("an empty cart clears storage, and the token is not in any key name", () => {
+    saveTableLines("tok-a", [line]);
+    expect(Object.keys(sessionStorage).join(",")).not.toContain("tok-a");
+    saveTableLines("tok-a", []);
+    expect(sessionStorage.getItem("dk.tableCart")).toBeNull();
+  });
+
+  it("ignores damaged storage", () => {
+    sessionStorage.setItem("dk.tableCart", "{nope");
+    expect(loadTableLines("tok-a")).toEqual([]);
+    sessionStorage.setItem("dk.tableCart", JSON.stringify({ token: "tok-a", lines: [{ x: 1 }, line] }));
+    expect(loadTableLines("tok-a")).toEqual([line]);
+  });
+});
+
+describe("display totals stay on whole paisa", () => {
+  const cheap: CartLine = {
+    key: "T|||",
+    orderCode: "T",
+    name: "Tea",
+    unitPrice: 0.1,
+    quantity: 3,
+    modifiers: [{ orderCode: "M", name: "Sugar", priceDelta: 0.2 }],
+  };
+  it("no float noise in a line or the cart total", () => {
+    expect(lineDisplayPrice(cheap)).toBe(0.9);
+    expect(cartDisplayTotal([cheap, { ...cheap, key: "T2", quantity: 1 }])).toBe(1.2);
   });
 });

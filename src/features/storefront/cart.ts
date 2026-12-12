@@ -88,9 +88,7 @@ export function publicItemDisplayPrice(item: PublicMenuItem): number {
     ) / 100;
   }
   if (item.displayPrice === undefined && item.price != null) return item.price;
-  const leg = item.variants.length > 0
-    ? Math.min(...item.variants.map((v) => v.price))
-    : (publicItemBaseLeg(item) ?? 0);
+  const leg = publicItemBaseLeg(item) ?? 0;
   return Math.round((leg + mandatoryModifierMinimum(item.modifierGroups)) * 100) / 100;
 }
 
@@ -127,11 +125,16 @@ export function buildCartLine(
  *  at placement and is the only authority — this total is an estimate the
  *  customer sees, never a payable amount computed by the client. */
 export function lineUnitDisplayPrice(line: CartLine): number {
-  return line.unitPrice + line.modifiers.reduce((sum, m) => sum + m.priceDelta, 0);
+  return round2(line.unitPrice + line.modifiers.reduce((sum, m) => sum + m.priceDelta, 0));
 }
 
 export function lineDisplayPrice(line: CartLine): number {
-  return lineUnitDisplayPrice(line) * line.quantity;
+  return round2(lineUnitDisplayPrice(line) * line.quantity);
+}
+
+/** Prices carry 2dp; float sums (0.1 + 0.2) must not leak into display. */
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
 /** Backend cap (OrderService.MaxLineQuantity): a line over this is refused
@@ -165,7 +168,7 @@ export function cartCount(lines: CartLine[]): number {
 
 /** DISPLAY total only — the server recalculates at placement. */
 export function cartDisplayTotal(lines: CartLine[]): number {
-  return lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
+  return round2(lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0));
 }
 
 export interface EstimatedTotals {
@@ -221,6 +224,45 @@ function loadLines(slug: string, branchCode?: string | null): CartLine[] {
     );
   } catch {
     return [];
+  }
+}
+
+/* ---- Table (dine-in) cart ------------------------------------------------
+ * The table page keeps its own cart, bound to the table's QR token. It is
+ * saved in sessionStorage (this tab only, never localStorage) so a phone
+ * that reloads the tab, or reclaims it in the background, does not lose a
+ * half-built order. One slot: {token, lines}. A different table's token
+ * never reads another table's lines, and the secret token is a value, not
+ * part of a storage key name. */
+
+const TABLE_CART_KEY = "dk.tableCart";
+
+export function loadTableLines(token: string): CartLine[] {
+  if (!token) return [];
+  try {
+    const raw = sessionStorage.getItem(TABLE_CART_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { token?: unknown; lines?: unknown };
+    if (parsed.token !== token || !Array.isArray(parsed.lines)) return [];
+    return parsed.lines.filter(
+      (l): l is CartLine =>
+        !!l &&
+        typeof l === "object" &&
+        typeof (l as CartLine).orderCode === "string" &&
+        typeof (l as CartLine).quantity === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveTableLines(token: string, lines: CartLine[]): void {
+  if (!token) return;
+  try {
+    if (lines.length === 0) sessionStorage.removeItem(TABLE_CART_KEY);
+    else sessionStorage.setItem(TABLE_CART_KEY, JSON.stringify({ token, lines }));
+  } catch {
+    /* storage full/blocked — the cart still works in memory */
   }
 }
 

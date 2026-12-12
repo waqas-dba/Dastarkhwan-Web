@@ -27,8 +27,10 @@ import {
   cartCount,
   cartDisplayTotal,
   estimateTotals,
+  loadTableLines,
   removeLine,
   repriceLines,
+  saveTableLines,
   setQty,
   type CartLine,
 } from "./cart";
@@ -140,7 +142,10 @@ export default function TablePage() {
     }
   });
   const queryClient = useQueryClient();
-  const [lines, setLines] = useState<CartLine[]>([]);
+  const [lines, setLines] = useState<CartLine[]>(() => loadTableLines(token));
+  useEffect(() => {
+    saveTableLines(token, lines);
+  }, [token, lines]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);

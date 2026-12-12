@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TablePage from "./TablePage";
 
@@ -106,6 +106,15 @@ function renderTable() {
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
+  );
+}
+
+function GoTo({ to }: { to: string }) {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(to)}>
+      go-to-other-table
+    </button>
   );
 }
 
@@ -251,5 +260,33 @@ describe("table QR dine-in", () => {
     renderTable();
     await screen.findByText(/Your bill has been asked for/i);
     expect(screen.queryByRole("button", { name: /Send order/i })).toBeNull();
+  });
+});
+
+describe("table cart survives a reload", () => {
+  it("a rebuilt page for the same table still has the guest's food", async () => {
+    const first = renderTable();
+    await addBurgerAndOpenDrawer();
+    first.unmount(); // tab reloaded or reclaimed by the phone
+    renderTable();
+    await screen.findByRole("button", { name: /View order/i });
+  });
+
+  it("another table's QR never inherits that cart", async () => {
+    const first = renderTable();
+    await addBurgerAndOpenDrawer();
+    first.unmount();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/t/other-table"]}>
+          <Routes>
+            <Route path="/t/:token" element={<TablePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: /Add Burger/i });
+    expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
   });
 });

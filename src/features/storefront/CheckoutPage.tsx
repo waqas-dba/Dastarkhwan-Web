@@ -656,10 +656,10 @@ function CheckoutForm({
           {"How will you get your order?"}
         </legend>
         {closed ? (
-          <p role="alert" className="text-base font-medium text-danger">
-            {closedReason(branch)}. You cannot place an order yet — please come back when we
-            open, or call the shop.
-          </p>
+          // The full "cannot place an order" sentence is the alert right
+          // above the button (disabledReason); saying it here too made
+          // screen readers announce it twice.
+          <p className="text-base font-medium text-danger">{closedReason(branch)}</p>
         ) : fulfilmentOptions.length === 0 ? (
           <p className="text-base text-muted">
             This shop does not take online orders for delivery or pickup. Please call
