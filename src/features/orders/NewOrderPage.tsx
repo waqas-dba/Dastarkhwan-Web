@@ -14,7 +14,10 @@ import { catalogApi, staffMenuItems, type MenuItemDto } from "@/features/catalog
 import { ApiProblem } from "@/lib/api/problem";
 import { ordersApi } from "./api";
 import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
-import { deliveryPinRequired, discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
+import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
+import { deliveryApi } from "@/features/delivery/api";
+import { canReadDeliverySettings, deliveryPinRequired } from "@/features/delivery/model";
+import { qk } from "@/lib/api/queryKeys";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
 const MapPicker = lazy(() =>
@@ -75,6 +78,18 @@ export default function NewOrderPage() {
     enabled: canCreate && !!branch,
     retry: false,
   });
+  // Delivery on/off, fee and pin-required come from the Delivery module
+  // now. Reading them is anyOf(store.manage, orders.view), so order
+  // staff without store.manage still get the hints (M2); staff with
+  // neither simply do not — the server still checks at save and its
+  // refusal is shown plainly. Cached per branch.
+  const deliverySettings = useQuery({
+    queryKey: qk.deliverySettings(branch?.id ?? ""),
+    queryFn: () => deliveryApi.getSettings(branch!.id),
+    enabled: canCreate && !!branch && canReadDeliverySettings(can),
+    retry: false,
+    staleTime: 60_000,
+  });
   const menuNotPublished =
     menu.error instanceof ApiProblem && menu.error.code === "catalog.menu_not_published";
   const allItems: MenuItemDto[] = useMemo(
@@ -91,7 +106,8 @@ export default function NewOrderPage() {
   const subtotalPreview = lines.reduce((sum, l) => sum + (l.unitPrice ?? 0) * l.quantity, 0);
   const totalPreview = discountedPreview(subtotalPreview, discountType, discountValue);
   const isDelivery = orderType === "2";
-  const branchHasDeliveryArea = !!branch && deliveryPinRequired(branch);
+  const deliveryOff = deliverySettings.data != null && !deliverySettings.data.enabled;
+  const branchHasDeliveryArea = deliveryPinRequired(deliverySettings.data);
   const pinMissing = isDelivery && branchHasDeliveryArea && (pin.latitude == null || pin.longitude == null);
   const discProblem = can("orders.discount")
     ? discountProblem(discountType, discountValue, discountReason, subtotalPreview)
@@ -138,10 +154,11 @@ export default function NewOrderPage() {
   const channelOffAtBranch =
     !!branch &&
     ((channel === "2" && !branch.whatsAppOrderingEnabled) ||
-      (orderType === "2" && !branch.deliveryEnabled) ||
+      (orderType === "2" && deliveryOff) ||
       (orderType !== "2" && !branch.takeawayEnabled));
   const canSave =
     !busy &&
+    !(isDelivery && deliverySettings.isLoading) &&
     !!branch &&
     !channelOffAtBranch &&
     lines.length > 0 &&
@@ -243,7 +260,7 @@ export default function NewOrderPage() {
               <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
                 <span>
                   {item.productName}{" "}
-                  <span className="text-sm text-muted">{item.resolvedPrice != null ? pkr(item.resolvedPrice) : "Price by size"}</span>
+                  <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                 </span>
                 <Button size="sm" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
@@ -287,8 +304,8 @@ export default function NewOrderPage() {
               <Select id="noType" value={orderType} onChange={(e) => changeChannelOrType(channel, e.target.value)}>
                 <option value="0" disabled={branch ? !branch.takeawayEnabled : false}>Takeaway (collect)</option>
                 <option value="1" disabled={branch ? !branch.takeawayEnabled : false}>Walk-in</option>
-                <option value="2" disabled={branch ? !branch.deliveryEnabled : false}>
-                  Delivery{branch && !branch.deliveryEnabled ? " (off at this branch)" : ""}
+                <option value="2" disabled={deliveryOff}>
+                  Delivery{deliveryOff ? " (off at this branch)" : ""}
                 </option>
               </Select>
             </Field>
@@ -307,6 +324,12 @@ export default function NewOrderPage() {
               <Field label="Delivery instructions" htmlFor="noInstr" optional helper="For example: ring the bell twice, leave at the gate.">
                 <Input id="noInstr" value={deliveryInstructions} maxLength={1000} onChange={(e) => setDeliveryInstructions(e.target.value)} />
               </Field>
+              {deliverySettings.data ? (
+                <p className="mb-3 text-sm text-muted">
+                  Delivery fee {pkr(deliverySettings.data.deliveryFeeAmount)} will be added when
+                  you save.
+                </p>
+              ) : null}
               <div className="mb-3">
                 <p className="mb-1 font-semibold">
                   Delivery place on the map{branchHasDeliveryArea ? " (needed)" : ""}

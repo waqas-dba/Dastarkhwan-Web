@@ -108,7 +108,7 @@ describe("sanitizeConfig (defensive parse of server values)", () => {
       showHours: false,
       sectionOrder: ["hours", "menu", "menu", "bogus"],
     });
-    expect(out.template).toBe("classic");
+    expect(out.template).toBe("modern");
     expect(out.primaryColor).toBe("green");
     expect(out.accentColor).toBe("teal");
     expect(out.showCover).toBe(true);

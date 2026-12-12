@@ -1,4 +1,5 @@
 import type { BranchDto, BranchHours, StoreDto } from "./api";
+import type { DeliverySettings } from "@/features/delivery/api";
 import { enumName } from "@/lib/utils";
 
 /**
@@ -16,6 +17,15 @@ export interface ChecklistItem {
   id: string;
   label: string;
   done: boolean;
+  /**
+   * The signed-in user cannot read the fact behind this item (e.g. no
+   * store.manage and no orders.view for delivery settings), so it must
+   * not be claimed incomplete — shown as "could not check" instead.
+   * done stays false so completeness gating never promises ready on
+   * unknown facts (the Open button itself needs store.manage, whose
+   * holders can always read).
+   */
+  unknown?: boolean;
   /** Where to fix it; omitted when done or when there is nowhere to go. */
   fixHref?: string;
   fixLabel?: string;
@@ -30,25 +40,40 @@ export function branchChecklist(
   store: StoreDto | undefined,
   b: BranchDto,
   hours: BranchHours | undefined,
+  // Delivery facts come from the Delivery module now (GET
+  // /delivery/branches/{id}/settings), not the branch record.
+  // undefined/null = not read yet / could not read: never claim done.
+  delivery?: DeliverySettings | null,
+  // What the signed-in user may do with delivery settings. Reading is
+  // anyOf(store.manage, orders.view); editing is store.manage only.
+  // Defaults preserve the owner view (read + manage).
+  deliveryAccess: { canRead: boolean; canManage: boolean } = { canRead: true, canManage: true },
 ): ChecklistItem[] {
   const a = b.address ?? {};
+  // No read access + no data = unknown, not incomplete.
+  // M1: loading/error/no-access all mean unknown, never false-missing.
+  const deliveryUnknown = delivery == null;
   const deliveryAreaDone =
-    !b.deliveryEnabled ||
-    (b.deliveryAreaType === "polygon"
-      ? (b.deliveryPolygon?.length ?? 0) >= 3
-      : b.deliveryRadiusKm != null && b.deliveryRadiusKm > 0);
+    delivery != null &&
+    (!delivery.enabled ||
+      (delivery.deliveryAreaType === "polygon"
+        ? (delivery.deliveryPolygon?.length ?? 0) >= 3
+        : delivery.deliveryRadiusKm != null && delivery.deliveryRadiusKm > 0));
+  const otherChannelOn = b.dineInEnabled || b.takeawayEnabled || b.whatsAppOrderingEnabled;
   return [
     {
       id: "address",
       label: "Branch address (province, district, city, street)",
       done: nonEmpty(a.province) && nonEmpty(a.district) && nonEmpty(a.city) && nonEmpty(a.street),
-      fixTab: "Address & place",
+      fixHref: `/app/store/branches/${b.id}/address`,
+      fixLabel: "Fix address",
     },
     {
       id: "pin",
       label: "Branch place on the map (the pin)",
       done: b.latitude != null && b.longitude != null,
-      fixTab: "Address & place",
+      fixHref: `/app/store/branches/${b.id}/address`,
+      fixLabel: "Fix address",
     },
     {
       id: "contact",
@@ -58,44 +83,62 @@ export function branchChecklist(
         nonEmpty(b.whatsAppNumber) ||
         nonEmpty(store?.phone) ||
         nonEmpty(store?.whatsAppNumber),
-      fixTab: "Basics",
+      unknown: !store && !nonEmpty(b.phone) && !nonEmpty(b.whatsAppNumber),
+      fixHref: `/app/store/branches/${b.id}/basics`,
+      fixLabel: "Add number",
     },
     {
       id: "hours",
       label: "Opening hours (at least one day with open times)",
       // Unknown until the hours read lands — never claim done on no data.
       done: !!hours && hours.weekly.some((d) => d.intervals.length > 0),
-      fixTab: "Opening hours",
+      // A-03: hours not read yet is unknown, never false-"missing".
+      unknown: !hours,
+      fixHref: `/app/store/branches/${b.id}/hours`,
+      fixLabel: "Set hours",
     },
     {
       id: "channel",
       label: "At least one way to order (takeaway, delivery, dine-in or WhatsApp)",
-      done: b.dineInEnabled || b.takeawayEnabled || b.whatsAppOrderingEnabled || b.deliveryEnabled,
-      fixTab: "Ways to order",
+      done: otherChannelOn || delivery?.enabled === true,
+      // Delivery might be the one channel on — unreadable means unknown.
+      unknown: deliveryUnknown && !otherChannelOn,
+      fixHref: `/app/store/branches/${b.id}/ways-to-order`,
+      fixLabel: "Choose ways to order",
     },
     {
       id: "delivery-area",
       label:
-        b.deliveryAreaType === "polygon"
+        delivery?.deliveryAreaType === "polygon"
           ? "Your drawn delivery area on the map"
           : "How far you deliver (distance, or draw your delivery area)",
       done: deliveryAreaDone,
-      fixTab: "Delivery & payment",
+      unknown: deliveryUnknown,
+      // The settings editor is store.manage-only; readers without it
+      // get no link into a tab they cannot use.
+      ...(deliveryAccess.canManage
+        ? { fixHref: `/app/delivery?tab=settings&branchId=${b.id}`, fixLabel: "Set up delivery" }
+        : {}),
     },
     {
       id: "payment",
       label: "At least one way for customers to pay",
       done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled || b.manualTransferEnabled,
-      fixTab: "Delivery & payment",
+      fixHref: `/app/store/orders-payments?branchId=${b.id}`,
+      fixLabel: "Set payment ways",
     },
   ];
 }
 
 export interface StoreChecklistExtras {
-  /** Published menu with at least one item; undefined = could not read. */
-  menuReady?: boolean;
-  /** Trialing/Active plan; undefined = could not read (no permission). */
-  planActive?: boolean;
+  /** Published menu with at least one item. "unknown" = still loading or
+   *  could not read: shown as could-not-check and blocks Start (A-03) —
+   *  never false-"missing", never silently ready. Omit only when the
+   *  caller genuinely has no menu fact to show. */
+  menuReady?: boolean | "unknown";
+  planActive?: boolean | "unknown";
+  /** False while the branch list is loading/unreadable (A-03). */
+  branchesKnown?: boolean;
 }
 
 export function storeChecklist(
@@ -108,16 +151,21 @@ export function storeChecklist(
       id: "business-type",
       label: "Kind of business chosen and saved",
       done: s.businessType != null,
+      fixHref: "/app/store/details",
+      fixLabel: "Choose in Shop details",
     },
     {
       id: "contact",
       label: "Phone or WhatsApp number customers can reach",
       done: nonEmpty(s.phone) || nonEmpty(s.whatsAppNumber),
+      fixHref: "/app/store/details",
+      fixLabel: "Add in Shop details",
     },
     {
       id: "branch",
       label: "At least one branch added",
       done: branches.some((b) => enumName(b.status, STORE_STATUS) !== "Closed"),
+      unknown: extras.branchesKnown === false,
       fixHref: "/app/store/branches",
       fixLabel: "Go to branches",
     },
@@ -125,6 +173,7 @@ export function storeChecklist(
       id: "branch-open",
       label: "At least one branch finished and open",
       done: branches.some((b) => enumName(b.status, STORE_STATUS) === "Active"),
+      unknown: extras.branchesKnown === false,
       fixHref: "/app/store/branches",
       fixLabel: "Finish and open a branch",
     },
@@ -133,7 +182,8 @@ export function storeChecklist(
     items.push({
       id: "menu",
       label: "Menu published with at least one food item",
-      done: extras.menuReady,
+      done: extras.menuReady === true,
+      unknown: extras.menuReady === "unknown",
       fixHref: "/app/menu/builder",
       fixLabel: "Go to menu",
     });
@@ -142,7 +192,8 @@ export function storeChecklist(
     items.push({
       id: "plan",
       label: "Plan active (trial or paid)",
-      done: extras.planActive,
+      done: extras.planActive === true,
+      unknown: extras.planActive === "unknown",
       fixHref: "/app/subscription",
       fixLabel: "See plans",
     });
@@ -151,6 +202,8 @@ export function storeChecklist(
     id: "public",
     label: "“Customers can see my shop online” turned on and saved",
     done: !!s.isPublic,
+    fixHref: "/app/store/details",
+    fixLabel: "Turn on in Shop details",
   });
   return items;
 }

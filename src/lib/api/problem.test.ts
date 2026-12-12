@@ -32,3 +32,34 @@ describe("parseProblem — bare 5xx means server unreachable", () => {
     expect(p.detail).toBe("Database exploded.");
   });
 });
+
+describe("parseProblem — problems[] extension (M-2)", () => {
+  it("parses the full structured problem list", async () => {
+    const res = new Response(
+      JSON.stringify({
+        type: "catalog.publish_validation_failed",
+        title: "Cannot publish",
+        status: 422,
+        detail: "First problem… (+1 more)",
+        problems: [
+          { code: "no_price", message: "Burger has no price.", productName: "Burger" },
+          { code: "no_choices", message: "Pizza extras have no choices.", productName: "Pizza" },
+        ],
+      }),
+      { status: 422, headers: { "Content-Type": "application/problem+json" } },
+    );
+    const p = await parseProblem(res);
+    expect(p.code).toBe("catalog.publish_validation_failed");
+    expect(p.problems).toEqual([
+      { code: "no_price", message: "Burger has no price.", productName: "Burger" },
+      { code: "no_choices", message: "Pizza extras have no choices.", productName: "Pizza" },
+    ]);
+  });
+  it("absent problems parse as an empty list", async () => {
+    const res = new Response(
+      JSON.stringify({ type: "x", title: "Nope", status: 409, detail: "Already done." }),
+      { status: 409, headers: { "Content-Type": "application/problem+json" } },
+    );
+    expect((await parseProblem(res)).problems).toEqual([]);
+  });
+});

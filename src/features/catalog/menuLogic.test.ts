@@ -270,3 +270,189 @@ describe("price legs and overrides", () => {
     expect(overrideDiffers(undefined)).toBe(false);
   });
 });
+
+import {
+  isBulkPartialError,
+  isConcurrencyConflict,
+  normalizeResolution,
+  runBulkBatches,
+  shouldAutoPublish,
+} from "./menuLogic";
+
+describe("publication rule (FE-01)", () => {
+  it("only already-live menus auto-publish", () => {
+    expect(shouldAutoPublish({ isPublished: true })).toBe(true);
+    expect(shouldAutoPublish({ isPublished: false })).toBe(false);
+    expect(shouldAutoPublish(null)).toBe(false);
+  });
+  it("republish sweep excludes draft and archived menus", () => {
+    const menus = [
+      { id: "live", name: "Live", isDefault: true, displayOrder: 0, status: 0, isPublished: true, hasUnpublishedChanges: true },
+      { id: "draft", name: "Draft", isDefault: false, displayOrder: 1, status: 0, isPublished: false, hasUnpublishedChanges: true },
+      { id: "arch", name: "Arch", isDefault: false, displayOrder: 2, status: 1, isPublished: true, hasUnpublishedChanges: true },
+      { id: "clean", name: "Clean", isDefault: false, displayOrder: 3, status: 0, isPublished: true, hasUnpublishedChanges: false },
+    ];
+    expect(menusToRepublish(menus).map((m) => m.id)).toEqual(["live"]);
+  });
+});
+
+describe("bulk partial retry (QA-01)", () => {
+  it("tracks applied batches and a retry resumes only the remaining ones", async () => {
+    const applied: string[] = [];
+    let failSecond = true;
+    const apply = async (batch: string) => {
+      if (batch === "b" && failSecond) throw new Error("boom");
+      applied.push(batch);
+      return batch;
+    };
+    let remaining: string[] = [];
+    try {
+      await runBulkBatches(["a", "b", "c"], apply);
+      expect.unreachable();
+    } catch (e) {
+      expect(isBulkPartialError<string>(e)).toBe(true);
+      if (isBulkPartialError<string>(e)) {
+        expect(e.appliedBatches).toBe(1);
+        remaining = e.remainingBatches;
+      }
+    }
+    expect(applied).toEqual(["a"]);
+    expect(remaining).toEqual(["b", "c"]);
+    failSecond = false;
+    await runBulkBatches(remaining, apply);
+    // "a" applied exactly once — the delta is never re-applied.
+    expect(applied).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("import resolution normalisation (FE-10)", () => {
+  it("accepts numeric and string enums, unknown means decide-for-me", () => {
+    expect(normalizeResolution(3)).toBe(3);
+    expect(normalizeResolution("Skip")).toBe(3);
+    expect(normalizeResolution("UpdateMatched")).toBe(2);
+    expect(normalizeResolution("add_new")).toBe(1);
+    expect(normalizeResolution("something-else")).toBe(0);
+    expect(normalizeResolution(null)).toBe(0);
+  });
+});
+
+describe("concurrency conflict (QA-11/M-3)", () => {
+  it("recognises only the exact catalog concurrency code", () => {
+    expect(isConcurrencyConflict({ status: 409, code: "catalog.concurrency_conflict" })).toBe(true);
+    // Other 409s keep their real message — not the reload message.
+    expect(isConcurrencyConflict({ status: 409 })).toBe(false);
+    expect(isConcurrencyConflict({ status: 409, code: "catalog.menu_archived" })).toBe(false);
+    expect(isConcurrencyConflict({ status: 409, code: "orders.concurrency_conflict" })).toBe(false);
+    expect(isConcurrencyConflict({ status: 422, code: "catalog.validation" })).toBe(false);
+    expect(isConcurrencyConflict(new Error("x"))).toBe(false);
+  });
+});
+
+import { buildReorderPayload, builderHasVariants, builderPriceLeg } from "./menuLogic";
+
+describe("buildReorderPayload (C-1 full permutation)", () => {
+  const detail = {
+    menu: { concurrencyStamp: "menu-stamp" },
+    sections: [
+      { id: "s2", displayOrder: 1, isActive: false },
+      { id: "s1", displayOrder: 0, isActive: true },
+      { id: "s3", displayOrder: 2, isActive: true },
+    ],
+    items: [
+      { id: "b", sectionId: "s1", displayOrder: 1, isAvailable: true },
+      { id: "a", sectionId: "s1", displayOrder: 0, isAvailable: true },
+      { id: "c", sectionId: "s2", displayOrder: 0, isAvailable: false },
+      { id: "d", sectionId: null, displayOrder: 0, isAvailable: true },
+      { id: "e", sectionId: null, displayOrder: 1, isAvailable: false },
+    ],
+  };
+  it("item move sends every section, the unsectioned entry, and every item", () => {
+    expect(buildReorderPayload(detail, { kind: "item", itemId: "a", dir: 1 })).toEqual({
+      sectionIds: ["s1", "s2", "s3"],
+      itemsBySection: [
+        { sectionId: "s1", itemIds: ["b", "a"] },
+        { sectionId: "s2", itemIds: ["c"] },
+        { sectionId: "s3", itemIds: [] },
+        { sectionId: null, itemIds: ["d", "e"] },
+      ],
+      concurrencyStamp: "menu-stamp",
+    });
+  });
+  it("group move sends the same full permutation with sections swapped", () => {
+    expect(buildReorderPayload(detail, { kind: "section", sectionId: "s2", dir: -1 })).toEqual({
+      sectionIds: ["s2", "s1", "s3"],
+      itemsBySection: [
+        { sectionId: "s2", itemIds: ["c"] },
+        { sectionId: "s1", itemIds: ["a", "b"] },
+        { sectionId: "s3", itemIds: [] },
+        { sectionId: null, itemIds: ["d", "e"] },
+      ],
+      concurrencyStamp: "menu-stamp",
+    });
+  });
+  it("unsectioned item move and impossible moves", () => {
+    expect(
+      buildReorderPayload(detail, { kind: "item", itemId: "e", dir: -1 })?.itemsBySection.at(-1),
+    ).toEqual({ sectionId: null, itemIds: ["e", "d"] });
+    expect(buildReorderPayload(detail, { kind: "item", itemId: "a", dir: -1 })).toBeNull();
+    expect(buildReorderPayload(detail, { kind: "section", sectionId: "s1", dir: -1 })).toBeNull();
+    expect(buildReorderPayload(detail, { kind: "item", itemId: "nope", dir: 1 })).toBeNull();
+  });
+});
+
+describe("price legs (H-1/H-2)", () => {
+  it("leg is item ?? usual; old display resolvedPrice is never a leg", () => {
+    expect(builderPriceLeg({ price: 500, resolvedPrice: 500, displayPrice: 550 }, 450)).toBe(500);
+    expect(builderPriceLeg({ price: null, resolvedPrice: 450, displayPrice: 500 }, 450)).toBe(450);
+    expect(builderPriceLeg({ price: null, resolvedPrice: 500 }, 450)).toBe(450);
+    expect(builderPriceLeg({ price: null, resolvedPrice: 500 }, null)).toBeNull();
+    expect(builderPriceLeg({ price: null, resolvedPrice: null, displayPrice: 550 }, null)).toBeNull();
+  });
+  it("sized detection uses hasVariants/variantFromPrice, not a null leg", () => {
+    expect(builderHasVariants({ hasVariants: true, variantFromPrice: 300 })).toBe(true);
+    expect(builderHasVariants({ hasVariants: false, variantFromPrice: null })).toBe(false);
+    expect(builderHasVariants({ variantFromPrice: 300 })).toBe(true);
+    expect(builderHasVariants({}, 300)).toBe(true);
+    expect(builderHasVariants({})).toBe(false);
+  });
+  it("bulk menu scope skips and names variant-only items (leg null)", () => {
+    const plan = planBulkPrice(
+      [
+        { id: "i1", productId: "p1", productName: "Sized only", price: null, resolvedPrice: null, displayPrice: 550, hasVariants: true, variantFromPrice: 550 },
+        { id: "i2", productId: "p2", productName: "Burger", price: null, resolvedPrice: 450, displayPrice: 500 },
+      ],
+      new Map([["p1", null], ["p2", 450]]),
+      20,
+      "menu",
+    );
+    // Burger's new menu leg is leg+20, never displayPrice+20.
+    expect(plan.batches).toEqual([{ target: 0, mode: 2, value: 470, menuItemIds: ["i2"] }]);
+    expect(plan.skipped.map((x) => x.name)).toEqual(["Sized only"]);
+  });
+  it("bulk menu scope on an old payload writes from the leg, not the display price", () => {
+    const plan = planBulkPrice(
+      [{ id: "i1", productId: "p1", productName: "Burger", price: null, resolvedPrice: 500 }],
+      new Map([["p1", 450]]),
+      20,
+      "menu",
+    );
+    expect(plan.batches).toEqual([{ target: 0, mode: 2, value: 470, menuItemIds: ["i1"] }]);
+  });
+});
+
+describe("publish problems list (M-2)", () => {
+  it("renders every problem, not the truncated detail", () => {
+    const problems = Array.from({ length: 7 }, (_, i) => ({
+      code: "catalog.publish_validation_failed",
+      message: `Problem ${i + 1} needs fixing.`,
+      productName: `Food ${i + 1}`,
+    }));
+    const msg = publishFailureMessage(
+      { code: "catalog.publish_validation_failed", detail: "truncated… (+2 more)", problems },
+      true,
+    );
+    for (let i = 1; i <= 7; i += 1) expect(msg).toContain(`Problem ${i} needs fixing.`);
+    expect(msg).not.toContain("truncated");
+    expect(msg).toMatch(/still see the previous menu/);
+  });
+});

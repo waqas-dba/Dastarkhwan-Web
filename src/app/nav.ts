@@ -1,16 +1,20 @@
 import {
+  Bike,
   BookOpen,
   ClipboardList,
   CreditCard,
-  Globe,
   Home,
   LayoutGrid,
   Menu as MenuIcon,
+  LayoutDashboard,
   Palette,
   Plus,
+  QrCode,
+  ReceiptText,
   Settings as SettingsIcon,
   Store as StoreIcon,
   TrendingUp,
+  Upload,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -67,6 +71,8 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   requirement?: PermissionRequirement;
+  /** Sidebar group heading (Store redesign P1: one "My shop" group). */
+  group?: string;
 }
 
 export const NAV: NavItem[] = [
@@ -80,16 +86,18 @@ export const NAV: NavItem[] = [
   },
   { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, requirement: { allOf: ["kitchen.view"] } },
   {
+    to: "/app/delivery",
+    label: "Delivery",
+    icon: Bike,
+    // Board needs orders.view; delivery settings need store.manage.
+    // Either one opens the Delivery area (the other tab stays hidden).
+    requirement: { anyOf: ["orders.view", "store.manage"] },
+  },
+  {
     to: "/app/tables",
     label: "Tables",
     icon: LayoutGrid,
     requirement: { allOf: ["tables.view", "orders.view"] },
-  },
-  {
-    to: "/app/menu/products",
-    label: "Menu items",
-    icon: BookOpen,
-    requirement: { anyOf: ["catalog.manage"] },
   },
   {
     to: "/app/menu/builder",
@@ -97,12 +105,30 @@ export const NAV: NavItem[] = [
     icon: MenuIcon,
     requirement: { anyOf: ["catalog.manage"] },
   },
+  {
+    to: "/app/menu/products",
+    label: "All foods",
+    icon: BookOpen,
+    requirement: { anyOf: ["catalog.manage"] },
+  },
+  {
+    to: "/app/menu/import",
+    label: "Import menu",
+    icon: Upload,
+    requirement: { anyOf: ["catalog.manage"] },
+  },
   { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS_AND_REPORTS },
   { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: CUSTOMERS_AND_REPORTS },
-  { to: "/app/store", label: "My shop", icon: StoreIcon, requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/storefront", label: "Shop look", icon: Palette, requirement: { allOf: ["store.manage"] } },
-  { to: "/app/store/domains", label: "Web address", icon: Globe, requirement: { allOf: ["store.manage"] } },
+  // Store redesign IA (Phase 0 §8.1): one "My shop" group — Overview,
+  // Shop details, Branches, Tables & QR, Orders & payments, Your online
+  // shop. Slug/domain/theme live under Your online shop (single home);
+  // /app/store/domains stays routable from there.
+  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "My shop", requirement: { allOf: ["store.manage"] } },
+  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "My shop", requirement: { allOf: ["store.manage"] } },
+  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, group: "My shop", requirement: { allOf: ["store.manage"] } },
+  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "My shop", requirement: { anyOf: ["tables.manage", "store.manage"] } },
+  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "My shop", requirement: { allOf: ["store.manage"] } },
+  { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: ["store.manage"] } },
   {
     to: "/app/team",
     label: "Your team",
@@ -125,7 +151,11 @@ const MOBILE_PREFERENCE = [
   "/app/orders/new",
   "/app/tables",
   "/app/kitchen",
+  "/app/delivery",
+  "/app/menu/builder",
   "/app/menu/products",
+  "/app/menu/import",
+  "/app/store",
   "/app/settings",
 ];
 
@@ -156,10 +186,14 @@ export function mobileMenuNav(can: (permission: string) => boolean): NavItem[] {
  * unknown paths — the router's NotFound handles those).
  */
 const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }[] = [
+  // Tables & QR setup is tables.manage OR store.manage (backend any-of);
+  // longest-prefix wins over the blanket /app/store rule below.
+  { prefix: "/app/store/tables-qr", requirement: { anyOf: ["tables.manage", "store.manage"] } },
   { prefix: "/app/orders/new", requirement: { anyOf: ["orders.create"] } },
   { prefix: "/app/orders", requirement: { allOf: ["orders.view"] } },
   { prefix: "/app/notifications", requirement: { allOf: ["orders.view"] } },
   { prefix: "/app/kitchen", requirement: { allOf: ["kitchen.view"] } },
+  { prefix: "/app/delivery", requirement: { anyOf: ["orders.view", "store.manage"] } },
   { prefix: "/app/tables", requirement: { allOf: ["tables.view", "orders.view"] } },
   { prefix: "/app/menu", requirement: { anyOf: ["catalog.manage"] } },
   { prefix: "/app/customers", requirement: CUSTOMERS_AND_REPORTS },

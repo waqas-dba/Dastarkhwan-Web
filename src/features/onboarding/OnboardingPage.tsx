@@ -18,6 +18,8 @@ import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { money, planPriceForCycle } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
+import { deliveryApi } from "@/features/delivery/api";
+import { qk } from "@/lib/api/queryKeys";
 import { firstIncompleteBranchStep } from "./resume";
 import { useHasTenantScope } from "@/lib/auth/useSession";
 import {
@@ -92,6 +94,14 @@ export default function OnboardingPage() {
     queryFn: () => storeApi.getHours(firstBranchId!),
     enabled: !!firstBranchId,
   });
+  // Delivery on/off + distance live in the Delivery module now; resume
+  // and the step-7 prefill read them from there.
+  const deliverySettings = useQuery({
+    queryKey: qk.deliverySettings(firstBranchId ?? ""),
+    queryFn: () => deliveryApi.getSettings(firstBranchId!),
+    enabled: !!firstBranchId,
+    retry: false,
+  });
   const defaultMenu = useQuery({
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
@@ -147,6 +157,7 @@ export default function OnboardingPage() {
     radiusKm: null,
   });
   const [deliveryRadius, setDeliveryRadius] = useState("");
+  const [deliveryFee, setDeliveryFee] = useState("");
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
   // The product created by step 7 in this session: if a later call in the
@@ -173,7 +184,7 @@ export default function OnboardingPage() {
   // Prefill each step's fields from the saved records, once, so going Back
   // (or returning later) shows what is already saved instead of blank boxes
   // that invite a conflicting re-create.
-  const prefilled = useRef({ business: false, store: false, contacts: false, branch: false, hours: false });
+  const prefilled = useRef({ business: false, store: false, contacts: false, branch: false, hours: false, delivery: false });
   useEffect(() => {
     if (!prefilled.current.business && existingBusiness) {
       prefilled.current.business = true;
@@ -237,17 +248,25 @@ export default function OnboardingPage() {
       setPin({
         latitude: branch.latitude ?? null,
         longitude: branch.longitude ?? null,
-        radiusKm: branch.deliveryRadiusKm ?? null,
+        radiusKm: null,
       });
-      setDeliveryRadius(branch.deliveryRadiusKm == null ? "" : String(branch.deliveryRadiusKm));
-      setChannels({
+      setChannels((c) => ({
+        ...c,
         takeaway: branch.takeawayEnabled,
-        delivery: branch.deliveryEnabled,
         dineIn: branch.dineInEnabled,
         whatsApp: branch.whatsAppOrderingEnabled,
-      });
+      }));
     }
   }, [branch]);
+  useEffect(() => {
+    if (prefilled.current.delivery || !deliverySettings.data) return;
+    prefilled.current.delivery = true;
+    const d = deliverySettings.data;
+    setChannels((c) => ({ ...c, delivery: d.enabled }));
+    setDeliveryRadius(d.deliveryRadiusKm == null ? "" : String(d.deliveryRadiusKm));
+    setDeliveryFee(d.deliveryFeeAmount == null ? "" : String(d.deliveryFeeAmount));
+    setPin((pin) => ({ ...pin, radiusKm: d.deliveryRadiusKm ?? null }));
+  }, [deliverySettings.data]);
   // Hours likewise: show the saved first interval, not the 09:00–23:00
   // defaults, so Back → Save cannot silently overwrite real hours.
   useEffect(() => {
@@ -311,16 +330,19 @@ export default function OnboardingPage() {
     // hours error is treated as "unknown", not "complete", and lands on
     // step 6 where Save re-asks (never silently past it).
     else if (!hours.isFetched && !hours.isError) return;
+    else if (!deliverySettings.isFetched && !deliverySettings.isError) return;
     else if (
       firstIncompleteBranchStep(
         branches.data.items[0]!,
         hours.isError ? [] : (hours.data?.weekly ?? null),
+        deliverySettings.data ?? null,
       ) !== null
     )
       setStep(
         firstIncompleteBranchStep(
           branches.data.items[0]!,
           hours.isError ? [] : (hours.data?.weekly ?? null),
+          deliverySettings.data ?? null,
         )!,
       );
     // Wait until the menu queries have SETTLED (fetched or errored) before
@@ -331,14 +353,17 @@ export default function OnboardingPage() {
     else if (defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError) return;
     else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
     else setStep(8);
-  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data]);
+  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data, deliverySettings.isFetched, deliverySettings.isError, deliverySettings.data]);
 
-  const fail = (e: unknown) => {
-    setErr(problemMessage(e));
+  const fail = (e: unknown, prefix?: string) => {
+    setErr(prefix ? `${prefix} ${problemMessage(e)}` : problemMessage(e));
     setBusy(false);
   };
 
-  const next = async (fn: () => Promise<void>, to: number) => {
+  // partialPrefix: for steps that save in two calls (not one
+  // transaction), the caller reports what already saved so a failure
+  // in the second call never implies nothing was saved.
+  const next = async (fn: () => Promise<void>, to: number, partialPrefix?: () => string | undefined) => {
     setErr(null);
     setBusy(true);
     try {
@@ -346,7 +371,7 @@ export default function OnboardingPage() {
       setBusy(false);
       setStep(to);
     } catch (e) {
-      fail(e);
+      fail(e, partialPrefix?.());
     }
   };
 
@@ -638,8 +663,8 @@ export default function OnboardingPage() {
                         whatsAppNumber: null,
                         email: null,
                         websiteUrl: null,
-                        defaultCurrency: "PKR",
-                        defaultLocale: "en-PK",
+                        defaultCurrency: created.defaultCurrency ?? "PKR",
+                        defaultLocale: created.defaultLocale ?? "en-PK",
                         isPublic: created.isPublic,
                         businessType: enumIndex(BUSINESS_TYPES, businessType),
                       });
@@ -960,7 +985,17 @@ export default function OnboardingPage() {
           <Switch checked={channels.delivery} onChange={(v) => { setChannels((c) => ({ ...c, delivery: v })); clearError("obChannels"); }} label="Delivery — you deliver" />
           <Switch checked={channels.dineIn} onChange={(v) => { setChannels((c) => ({ ...c, dineIn: v })); clearError("obChannels"); }} label="Dine-in — order at the table" />
           <Switch checked={channels.whatsApp} onChange={(v) => { setChannels((c) => ({ ...c, whatsApp: v })); clearError("obChannels"); }} label="WhatsApp — customers can message you" />
-          {channels.delivery && branch?.deliveryAreaType !== "polygon" ? (
+          {channels.delivery ? (
+            <Field
+              label={`Delivery fee (${store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency})`}
+              htmlFor="obDeliveryFee"
+              helper="What customers pay for delivery. Write 0 for free delivery."
+              error={errors.obDeliveryFee}
+            >
+              <Input id="obDeliveryFee" type="number" inputMode="decimal" min={0} step="1" value={deliveryFee} onChange={(e) => { setDeliveryFee(e.target.value); clearError("obDeliveryFee"); }} placeholder="e.g. 150" />
+            </Field>
+          ) : null}
+          {channels.delivery && deliverySettings.data?.deliveryAreaType !== "polygon" ? (
             <Field
               label="How far do you deliver? (km)"
               htmlFor="obRadius"
@@ -982,6 +1017,14 @@ export default function OnboardingPage() {
               />
             </Field>
           ) : null}
+          {deliverySettings.isError ? (
+            <div className="mb-3">
+              <ErrorState
+                message="Your delivery settings could not be loaded, so this step cannot be saved yet."
+                onRetry={() => void deliverySettings.refetch()}
+              />
+            </div>
+          ) : null}
           {errors.obChannels ? (
             <p className="mb-2 text-sm font-medium text-danger" role="alert">{errors.obChannels}</p>
           ) : null}
@@ -990,7 +1033,7 @@ export default function OnboardingPage() {
             <Button
               size="lg"
               className="flex-1"
-              disabled={busy || !branch}
+              disabled={busy || !branch || deliverySettings.isLoading || deliverySettings.isError}
               onClick={() => {
                 // Validate first: at least one way to order, and delivery
                 // needs its distance — both are completeness-gate
@@ -1000,7 +1043,9 @@ export default function OnboardingPage() {
                   errs.obChannels =
                     "Please turn on at least one way for customers to order — your branch cannot open without one.";
                 const radius = Number(deliveryRadius);
-                if (channels.delivery && branch?.deliveryAreaType !== "polygon") {
+                if (channels.delivery && (deliveryFee.trim() === "" || !Number.isFinite(Number(deliveryFee)) || Number(deliveryFee) < 0))
+                  errs.obDeliveryFee = "Please write the delivery fee, like 150 — or 0 for free delivery.";
+                if (channels.delivery && deliverySettings.data?.deliveryAreaType !== "polygon") {
                   if (!deliveryRadius.trim() || !Number.isFinite(radius) || radius <= 0)
                     errs.obRadius = "Please write how far you deliver, like 5 km.";
                   else if (radius > 20000)
@@ -1010,25 +1055,42 @@ export default function OnboardingPage() {
                 }
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
+                // Two saves, not one transaction: channels first, then
+                // delivery settings. If delivery fails, say the ways
+                // to order WERE saved (pressing Save again is safe).
+                let channelsSaved = false;
                 void next(async () => {
                   if (!branch) return;
                   await storeApi.updateChannels(branch.id, {
                     dineInEnabled: channels.dineIn,
                     takeawayEnabled: channels.takeaway,
                     whatsAppOrderingEnabled: channels.whatsApp,
-                    deliveryEnabled: channels.delivery,
                   });
-                  if (channels.delivery && branch.deliveryAreaType !== "polygon") {
-                    // Keep the saved fee; only the distance is set here.
-                    await storeApi.updateDeliverySettings(branch.id, {
-                      deliveryFeeAmount: branch.deliveryFeeAmount ?? 0,
-                      deliveryRadiusKm: radius,
-                      deliveryAreaType: "radius",
-                      deliveryPolygon: null,
-                    });
-                  }
+                  channelsSaved = true;
+                  // Delivery lives in the Delivery module. Keep the
+                  // saved fee and drawn area; only on/off and (in
+                  // distance mode) the distance are set here.
+                  const savedDelivery = deliverySettings.data;
+                  const polygonMode = savedDelivery?.deliveryAreaType === "polygon";
+                  await deliveryApi.updateSettings(branch.id, {
+                    enabled: channels.delivery,
+                    deliveryFeeAmount: channels.delivery ? Number(deliveryFee) : (savedDelivery?.deliveryFeeAmount ?? 0),
+                    deliveryRadiusKm:
+                      channels.delivery && !polygonMode
+                        ? radius
+                        : (savedDelivery?.deliveryRadiusKm ?? null),
+                    deliveryAreaType: polygonMode ? "polygon" : "radius",
+                    deliveryPolygon: polygonMode ? (savedDelivery?.deliveryPolygon ?? null) : null,
+                  });
                   await queryClient.invalidateQueries({ queryKey: ["store", "branches"] });
-                }, 8);
+                  await queryClient.invalidateQueries({
+                    queryKey: qk.deliverySettings(branch.id),
+                  });
+                }, 8, () =>
+                  channelsSaved
+                    ? "Your ways to order were saved, but the delivery settings were not. Press Save and continue again to finish:"
+                    : undefined,
+                );
               }}
             >
               {busy ? "Please wait…" : "Save and continue"}
@@ -1039,6 +1101,7 @@ export default function OnboardingPage() {
 
       {step === 8 ? (
         <FirstItemStep
+          currencyLabel={store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency}
           busy={busy}
           itemName={itemName}
           itemPrice={itemPrice}
@@ -1079,7 +1142,7 @@ export default function OnboardingPage() {
                   descriptionUrdu: null,
                   imageUrl: null,
                   basePrice: Number(itemPrice),
-                  currency: "PKR",
+                  currency: store.data?.defaultCurrency ?? "PKR",
                   prepNotes: null,
                 };
                 if (!productId) {
@@ -1135,6 +1198,7 @@ export default function OnboardingPage() {
 }
 
 function FirstItemStep({
+  currencyLabel,
   busy,
   itemName,
   itemPrice,
@@ -1144,6 +1208,7 @@ function FirstItemStep({
   onBack,
   onDone,
 }: {
+  currencyLabel: string;
   busy: boolean;
   itemName: string;
   itemPrice: string;
@@ -1160,7 +1225,7 @@ function FirstItemStep({
       <Field label="Item name" htmlFor="obItem" error={errors.obItem}>
         <Input id="obItem" value={itemName} onChange={(e) => onItemName(e.target.value)} placeholder="e.g. Chicken Burger" />
       </Field>
-      <Field label="Price (Rs)" htmlFor="obPrice" error={errors.obPrice}>
+      <Field label={`Price (${currencyLabel})`} htmlFor="obPrice" error={errors.obPrice}>
         <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
       </Field>
       <div className="flex flex-wrap gap-2">
@@ -1307,7 +1372,7 @@ function FinishStep({
           </p>
           <div className="mb-4 flex flex-col gap-2">
             {branch ? (
-              <Link to={`/app/store/branches/${branch.id}`}>
+              <Link to={`/app/store/branches/${branch.id}/basics`}>
                 <Button variant="outline" className="w-full">Finish my branch details</Button>
               </Link>
             ) : null}

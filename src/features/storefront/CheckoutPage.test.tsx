@@ -450,7 +450,8 @@ describe("delivery location pin", () => {
     await screen.findByText(/outside the delivery area/i);
     expect((document.querySelector("#co-address") as HTMLTextAreaElement).value)
       .toBe("House 9, Far Town");
-    expect(screen.getByText(/Item × 1/)).toBeTruthy();
+    expect(screen.getByText(/^Item$/)).toBeTruthy();
+    expect(screen.getByLabelText(/Quantity 1/)).toBeTruthy();
     await waitFor(() => expect(fakeWindows[0]!.close).toHaveBeenCalled());
   });
 });

@@ -1,0 +1,299 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { money } from "@/lib/format";
+import { productWriteBody } from "./api";
+import { useBusyGuard } from "./catalogUi";
+import MenuBuilderPage from "./MenuBuilderPage";
+import ImportPage from "./ImportPage";
+import { PutOnMenu } from "./PutOnMenu";
+
+const state = vi.hoisted(() => ({
+  listAllMenus: vi.fn(),
+  getDefaultMenu: vi.fn(),
+  getMenu: vi.fn(),
+  listAllProducts: vi.fn(),
+  updateItem: vi.fn(),
+  publishMenu: vi.fn(),
+  getImportSession: vi.fn(),
+  discardImport: vi.fn(),
+  listMenusContainingProduct: vi.fn(),
+  addItem: vi.fn(),
+  reorderMenu: vi.fn(),
+}));
+
+vi.mock("./api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api")>();
+  return {
+    ...actual,
+    catalogApi: {
+      ...actual.catalogApi,
+      listAllMenus: state.listAllMenus,
+      getDefaultMenu: state.getDefaultMenu,
+      getMenu: state.getMenu,
+      listAllProducts: state.listAllProducts,
+      updateItem: state.updateItem,
+      publishMenu: state.publishMenu,
+      getImportSession: state.getImportSession,
+      discardImport: state.discardImport,
+      listMenusContainingProduct: state.listMenusContainingProduct,
+      addItem: state.addItem,
+      reorderMenu: state.reorderMenu,
+    },
+    publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
+  };
+});
+vi.mock("./PlanMenuNote", () => ({
+  PlanMenuNote: () => null,
+  useMenuPlanBlocked: () => false,
+}));
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({ can: () => true, isLoading: false }),
+}));
+vi.mock("@/features/store-admin/api", () => ({
+  storeApi: {
+    listBranchSummaries: vi.fn(async () => []),
+    getStore: vi.fn(async () => ({ slug: "test-shop" })),
+  },
+}));
+vi.mock("@/features/media/ImageUpload", () => ({
+  ImageUpload: () => null,
+}));
+
+const menu = (isPublished: boolean) => ({
+  id: "m1",
+  name: "Menu",
+  displayOrder: 0,
+  isDefault: true,
+  status: 0,
+  isPublished,
+  publishedVersion: isPublished ? 1 : 0,
+  hasUnpublishedChanges: false,
+  concurrencyStamp: "stamp",
+});
+const detail = (isPublished: boolean) => ({
+  menu: menu(isPublished),
+  sections: [],
+  branchIds: [],
+  items: [
+    {
+      id: "i1",
+      menuId: "m1",
+      sectionId: null,
+      productId: "p1",
+      productName: "Burger",
+      productIsActive: true,
+      displayOrder: 0,
+      price: 450,
+      resolvedPrice: 450,
+      currency: "PKR",
+      isAvailable: true,
+      dineIn: true,
+      takeaway: true,
+      whatsAppOrdering: true,
+      delivery: true,
+      concurrencyStamp: "s1",
+    },
+  ],
+});
+
+function renderPage(ui: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  state.listAllProducts.mockResolvedValue([]);
+  state.updateItem.mockResolvedValue({});
+  state.publishMenu.mockResolvedValue({ ...menu(true), warnings: [] });
+  state.reorderMenu.mockResolvedValue({});
+});
+
+describe("busy guard (FE-02)", () => {
+  it("a double submit runs the action once", async () => {
+    const { result } = renderHook(() => useBusyGuard());
+    let release: () => void = () => undefined;
+    const action = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          release = () => resolve("done");
+        }),
+    );
+    let first: Promise<string | undefined>;
+    let second: Promise<string | undefined>;
+    act(() => {
+      first = result.current.guard(action);
+      second = result.current.guard(action);
+    });
+    expect(action).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+      await first!;
+    });
+    await expect(second!).resolves.toBeUndefined();
+    expect(result.current.busy).toBe(false);
+  });
+});
+
+describe("currency preserved (FE-05)", () => {
+  it("product write body keeps the stored currency and Urdu values", () => {
+    const body = productWriteBody(
+      { currency: "USD", nameUrdu: "برگر", descriptionUrdu: null, concurrencyStamp: "x" },
+      { name: "Burger", description: null, imageUrl: null, basePrice: 10, prepNotes: null },
+    );
+    expect(body.currency).toBe("USD");
+    expect(body.nameUrdu).toBe("برگر");
+  });
+  it("new products fall back to PKR and display uses the DTO currency", () => {
+    const body = productWriteBody(null, {
+      name: "Burger",
+      description: null,
+      imageUrl: null,
+      basePrice: 10,
+      prepNotes: null,
+    });
+    expect(body.currency).toBe("PKR");
+    expect(money(450, "PKR")).toContain("450");
+    expect(money(10, "USD")).not.toContain("Rs");
+    expect(money(10, null)).toContain("10");
+  });
+});
+
+describe("builder load error (FE-03)", () => {
+  it("shows an error with retry instead of a blank page", async () => {
+    state.listAllMenus.mockRejectedValue(new Error("down"));
+    state.getDefaultMenu.mockRejectedValue(new Error("down"));
+    renderPage(<MenuBuilderPage />);
+    expect(await screen.findByText(/Your menu could not be loaded/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("publication rule (FE-01)", () => {
+  it("editing a draft menu never publishes it", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    renderPage(<MenuBuilderPage />);
+    const toggle = await screen.findByRole("switch", { name: /Burger: selling/ });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(state.updateItem).toHaveBeenCalledTimes(1));
+    expect(state.publishMenu).not.toHaveBeenCalled();
+    expect(await screen.findByText(/not live yet, so customers do not see this/)).toBeInTheDocument();
+  });
+
+  it("editing a live menu republishes it straight away", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    renderPage(<MenuBuilderPage />);
+    const toggle = await screen.findByRole("switch", { name: /Burger: selling/ });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
+    expect(await screen.findByText(/Customers see it now/)).toBeInTheDocument();
+  });
+});
+
+describe("import discard failure (QA-09)", () => {
+  it("says the list is still there instead of claiming it was thrown away", async () => {
+    sessionStorage.setItem("catalog-import-session", "sess1");
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getImportSession.mockResolvedValue({
+      session: { id: "sess1", fileName: "menu.csv", status: 0, rowCount: 0, appliedCount: 0 },
+      rows: [],
+    });
+    state.discardImport.mockRejectedValue(new Error("down"));
+    renderPage(<ImportPage />);
+    const button = await screen.findByRole("button", { name: "Throw this list away" });
+    fireEvent.click(button);
+    expect(await screen.findByText(/could not be thrown away, so it is still here/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Throw this list away" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("catalog-import-session")).toBe("sess1");
+  });
+});
+
+describe("put on my menu (FE-09)", () => {
+  it("adds the food to the chosen group; a draft menu stays not live", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.listMenusContainingProduct.mockResolvedValue([]);
+    state.getMenu.mockResolvedValue({
+      menu: menu(false),
+      sections: [{ id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true }],
+      items: [],
+      branchIds: [],
+    });
+    state.addItem.mockResolvedValue({});
+    renderPage(<PutOnMenu productId="p1" productName="Burger" canManage />);
+    const groupSelect = await screen.findByLabelText("Group");
+    await waitFor(() => expect(screen.getByRole("option", { name: "Burgers" })).toBeInTheDocument());
+    fireEvent.change(groupSelect, { target: { value: "s1" } });
+    fireEvent.click(screen.getByRole("button", { name: /Put on my menu/ }));
+    await waitFor(() =>
+      expect(state.addItem).toHaveBeenCalledWith(
+        "m1",
+        expect.objectContaining({ productId: "p1", sectionId: "s1" }),
+      ),
+    );
+    expect(state.publishMenu).not.toHaveBeenCalled();
+    expect(await screen.findByText(/not live yet, so customers do not see it/)).toBeInTheDocument();
+  });
+});
+
+describe("reorder full permutation (C-1)", () => {
+  const item = (id: string, name: string, sectionId: string | null, displayOrder: number, isAvailable = true) => ({
+    id, menuId: "m1", sectionId, productId: `p-${id}`, productName: name,
+    productIsActive: true, displayOrder, price: 100, resolvedPrice: 100,
+    displayPrice: 100, hasVariants: false, variantFromPrice: null,
+    currency: "PKR", isAvailable, dineIn: true, takeaway: true,
+    whatsAppOrdering: true, delivery: true, concurrencyStamp: `s-${id}`,
+  });
+  const multiDetail = {
+    menu: menu(false),
+    sections: [
+      { id: "s1", menuId: "m1", name: "Burgers", displayOrder: 0, isActive: true },
+      { id: "s2", menuId: "m1", name: "Hidden group", displayOrder: 1, isActive: false },
+    ],
+    branchIds: [],
+    items: [
+      item("a", "Burger", "s1", 0),
+      item("b", "Zinger", "s1", 1),
+      item("c", "Secret", "s2", 0, false),
+      item("d", "Loose", null, 0),
+    ],
+  };
+  it("item move and group move both send the exact full payload", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(multiDetail);
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Burger down" }));
+    await waitFor(() => expect(state.reorderMenu).toHaveBeenCalledTimes(1));
+    expect(state.reorderMenu).toHaveBeenCalledWith("m1", {
+      sectionIds: ["s1", "s2"],
+      itemsBySection: [
+        { sectionId: "s1", itemIds: ["b", "a"] },
+        { sectionId: "s2", itemIds: ["c"] },
+        { sectionId: null, itemIds: ["d"] },
+      ],
+      concurrencyStamp: "stamp",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Move group Hidden group up" }));
+    await waitFor(() => expect(state.reorderMenu).toHaveBeenCalledTimes(2));
+    expect(state.reorderMenu).toHaveBeenLastCalledWith("m1", {
+      sectionIds: ["s2", "s1"],
+      itemsBySection: [
+        { sectionId: "s2", itemIds: ["c"] },
+        { sectionId: "s1", itemIds: ["a", "b"] },
+        { sectionId: null, itemIds: ["d"] },
+      ],
+      concurrencyStamp: "stamp",
+    });
+  });
+});

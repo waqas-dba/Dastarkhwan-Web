@@ -38,6 +38,12 @@ vi.mock("@/lib/api/client", () => ({
     if (path.startsWith("/store/branches/") && path.endsWith("/hours"))
       return { timezone: "Asia/Karachi", weekly: state.hoursWeekly, specialDates: [] };
     if (path.startsWith("/store/branches")) return { items: state.branches, totalCount: state.branches.length };
+    if (path.startsWith("/delivery/branches/") && path.endsWith("/settings"))
+      return {
+        branchId: "b1", enabled: false, deliveryFeeAmount: 0, deliveryRadiusKm: null,
+        deliveryAreaType: "radius", deliveryPolygon: null,
+        branchLatitude: 31.5, branchLongitude: 74.3,
+      };
     if (path === "/catalog/menus/default") throw new ApiProblem(404, "catalog.not_found", "No menu yet.");
     if (path === "/subscription/current") {
       if (!state.subscription)
@@ -176,8 +182,8 @@ describe("onboarding wizard resume", () => {
       address: { province: "Punjab", district: "Lahore", city: "Lahore", street: "Main Road" },
       latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
       dineInEnabled: false, takeawayEnabled: false,
-      whatsAppOrderingEnabled: false, deliveryEnabled: false,
-      status: "Draft", deliveryFeeAmount: 0, deliveryRadiusKm: null,
+      whatsAppOrderingEnabled: false,
+      status: "Draft",
       ...extra,
     };
   }

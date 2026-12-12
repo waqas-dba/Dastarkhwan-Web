@@ -52,6 +52,7 @@ export default defineConfig(({ mode }) => ({
           "/store",
           "/catalog",
           "/orders",
+          "/delivery",
           "/media",
           "/qr",
           "/health",

@@ -37,7 +37,6 @@ import {
   visibleInMyTables,
   type TableState,
 } from "./model";
-import { TableSetup } from "./TableSetup";
 
 const STATE_TONE: Record<TableState, "success" | "brand" | "warning" | "neutral"> = {
   free: "success",
@@ -75,11 +74,6 @@ export function TablesPage() {
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
-    enabled: canReadStore,
-  });
-  const store = useQuery({
-    queryKey: ["store"],
-    queryFn: storeApi.getStore,
     enabled: canReadStore,
   });
   const [branchId, setBranchId] = useState("");
@@ -332,13 +326,12 @@ export function TablesPage() {
           ))}
 
           {canManageTables && activeBranch ? (
-            <TableSetup
-              branchId={activeBranch}
-              storeName={store.data?.name ?? activeBranchName ?? "Our shop"}
-              sections={sections.data ?? []}
-              tables={tables.data ?? []}
-              onChanged={refreshFloor}
-            />
+            <p className="mt-4 text-sm text-muted">
+              Need to add tables or print QR codes?{" "}
+              <Link className="font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
+                Set up tables &amp; QR
+              </Link>
+            </p>
           ) : null}
         </>
       )}
@@ -739,7 +732,7 @@ export function SessionDetailPage() {
                     <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
                       <span>
                         {item.productName}{" "}
-                        <span className="text-sm text-muted">{item.resolvedPrice != null ? pkr(item.resolvedPrice) : "Price by size"}</span>
+                        <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                       </span>
                       <Button size="sm" disabled={!guestPhoneOk} onClick={() => setPicking(item)}>
                         Add

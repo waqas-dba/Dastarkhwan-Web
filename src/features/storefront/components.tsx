@@ -16,10 +16,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { pkr } from "@/lib/format";
+import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   buildCartLine,
+  mandatoryModifierMinimum,
+  publicItemDisplayPrice,
   lineDisplayPrice,
   lineUnitDisplayPrice,
   MAX_LINE_QUANTITY,
@@ -33,10 +35,12 @@ export function QtyStepper({
   quantity,
   onChange,
   label,
+  incrementDisabled,
 }: {
   quantity: number;
   onChange: (qty: number) => void;
   label: string;
+  incrementDisabled?: boolean;
 }) {
   return (
     <div
@@ -57,7 +61,7 @@ export function QtyStepper({
       <button
         type="button"
         onClick={() => onChange(quantity + 1)}
-        disabled={quantity >= MAX_LINE_QUANTITY}
+        disabled={quantity >= MAX_LINE_QUANTITY || incrementDisabled}
         aria-label="More"
         className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
       >
@@ -68,11 +72,9 @@ export function QtyStepper({
 }
 
 function fromPrice(item: PublicMenuItem): number {
-  // Backend rule: a food WITH sizes requires one, and the size price
-  // replaces the usual/menu price entirely. The "from" price is therefore
-  // the cheapest size — never the (unpayable) base price.
-  if (item.variants.length === 0) return item.price;
-  return Math.min(...item.variants.map((v) => v.price));
+  // Label only (C-2): the display/from price — cheapest size (or base leg)
+  // plus the cheapest required extras. Composition uses the leg instead.
+  return publicItemDisplayPrice(item);
 }
 
 /** A plain item needs no choices: no sizes and no extras at all. It adds
@@ -185,13 +187,13 @@ export function ItemCard({
         ) : null}
         <div className="mt-auto flex items-end justify-between gap-2 pt-3">
           <p className="leading-none">
-            {item.variants.length > 0 ? (
+            {item.variants.length > 0 || mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">
                 From
               </span>
             ) : null}
             <span className="text-xl font-extrabold tracking-tight text-brand-deep">
-              {pkr(fromPrice(item))}
+              {money(fromPrice(item), item.currency)}
             </span>
           </p>
           {soldOut ? null : plainQty > 0 && !needsChoices ? (
@@ -199,6 +201,7 @@ export function ItemCard({
               quantity={plainQty}
               onChange={(q) => onPlainQty?.(item, q)}
               label={item.name}
+              incrementDisabled={!!disabledReason}
             />
           ) : (
             <button
@@ -339,7 +342,17 @@ export function ItemSheet({
           />
         ) : null}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
-        <p className="text-lg font-bold text-brand-deep">{pkr(draft.unitPrice)}</p>
+        <p className="text-lg font-bold text-brand-deep">
+          {money(
+            Math.round(
+              (draft.unitPrice + mandatoryModifierMinimum(item.modifierGroups)) * 100,
+            ) / 100,
+            item.currency,
+          )}
+          {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
+            <span className="ms-2 text-sm font-semibold text-muted">incl. required choices</span>
+          ) : null}
+        </p>
 
         {item.variants.length > 0 ? (
           <fieldset>
@@ -367,7 +380,7 @@ export function ItemSheet({
                     />
                     <span className="text-base text-ink">{v.name}</span>
                   </span>
-                  <span className="font-semibold text-ink">{pkr(v.price)}</span>
+                  <span className="font-semibold text-ink">{money(v.price, item.currency)}</span>
                 </label>
               ))}
             </div>
@@ -425,8 +438,8 @@ export function ItemSheet({
                         {m.priceDelta === 0
                           ? "Free"
                           : m.priceDelta > 0
-                            ? `+ ${pkr(m.priceDelta)}`
-                            : `\u2212 ${pkr(-m.priceDelta)}`}
+                            ? `+ ${money(m.priceDelta, item.currency)}`
+                            : `\u2212 ${money(-m.priceDelta, item.currency)}`}
                       </span>
                     </label>
                   );
@@ -462,7 +475,7 @@ export function ItemSheet({
               onChange={(q) => setSel({ ...sel, quantity: Math.max(1, q) })}
               label={item.name}
             />
-            <span className="text-lg font-bold text-ink">{pkr(lineDisplayPrice(draft))}</span>
+            <span className="text-lg font-bold text-ink">{money(lineDisplayPrice(draft), draft.currency)}</span>
           </div>
           {disabledReason ? (
             <p role="status" className="text-center text-base font-semibold text-muted">
@@ -470,7 +483,7 @@ export function ItemSheet({
             </p>
           ) : null}
           <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!disabledReason}>
-            <Plus className="h-5 w-5" aria-hidden /> Add · {pkr(lineDisplayPrice(draft))}
+            <Plus className="h-5 w-5" aria-hidden /> Add · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
       </div>
@@ -482,10 +495,12 @@ export function ItemSheet({
 export function CartBar({
   count,
   total,
+  currency,
   onView,
 }: {
   count: number;
   total: number;
+  currency?: string | null;
   onView: () => void;
 }) {
   if (count === 0) return null;
@@ -506,7 +521,7 @@ export function CartBar({
           {count} {count === 1 ? "item" : "items"}
         </span>
         <span className="flex items-center gap-2 rounded-full bg-white/15 py-2.5 pe-4 ps-5 text-base font-extrabold">
-          View order · {pkr(total)}
+          View order · {money(total, currency)}
           <ArrowRight className="h-5 w-5" aria-hidden />
         </span>
       </button>
@@ -547,8 +562,8 @@ export function CartLinesList({
                   </p>
                 ) : null}
                 <p className="mt-1 text-sm font-semibold text-brand-deep">
-                  {pkr(lineUnitDisplayPrice(line))} × {line.quantity} ={" "}
-                  {pkr(lineDisplayPrice(line))}
+                  {money(lineUnitDisplayPrice(line), line.currency)} × {line.quantity} ={" "}
+                  {money(lineDisplayPrice(line), line.currency)}
                 </p>
               </div>
               <button
@@ -599,6 +614,7 @@ export function CartDrawer({
   totalNote?: string;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
+  const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
     <Dialog open={open} onClose={onClose} title="Your order" wide>
       {lines.length === 0 ? (
@@ -616,7 +632,7 @@ export function CartDrawer({
           <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
             <span className="text-base font-bold text-ink">Total</span>
             <span className="text-2xl font-extrabold tracking-tight text-brand-deep">
-              {pkr(total)}
+              {money(total, currency)}
             </span>
           </div>
           <p className="text-sm text-muted">

@@ -198,6 +198,8 @@ export const ordersApi = {
       method: "POST",
       body: { targetStatus, reason, expectedConcurrencyStamp: null },
     }),
+  /** Pickup only now (HandedOver = 1). Delivery steps live in the
+   *  Delivery module (features/delivery). */
   fulfillment: (id: string, targetStatus: number, reason?: string | null) =>
     apiRequest<OrderDetail>(`${base}/${id}/fulfillment`, {
       method: "POST",
@@ -207,8 +209,6 @@ export const ordersApi = {
    *  order written out. Staff press it and send the message themselves in
    *  WhatsApp; nothing is sent automatically. */
   whatsAppLink: (id: string) => apiRequest<{ url: string }>(`${base}/${id}/whatsapp-link`),
-  assignRider: (id: string, riderUserId: string | null) =>
-    apiRequest<OrderDetail>(`${base}/${id}/delivery/assign`, { method: "POST", body: { riderUserId } }),
   recordPayment: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments`, { method: "POST", body }),
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>

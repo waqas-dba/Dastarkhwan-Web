@@ -20,7 +20,7 @@ vi.mock("@/lib/api/client", () => ({
         slug: "shop",
         name: "Shop",
         descriptionShort: null,
-        descriptionFull: null,
+        descriptionFull: "Family recipes since 1998.",
         logoUrl: null,
         coverUrl: null,
         phone: "+923001234567",
@@ -180,7 +180,10 @@ describe("order-type popup", () => {
   it("plain item adds in one tap and becomes a quantity stepper", async () => {
     localStorage.setItem("dk.orderType.shop.main", "pickup");
     renderShop();
-    fireEvent.click(await screen.findByRole("button", { name: "Add Zinger Burger" }));
+    const addBtn = await screen.findByRole("button", { name: "Add Zinger Burger" });
+    // A-15: Add is disabled while the channel menu updates; wait for it.
+    await waitFor(() => expect((addBtn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(addBtn);
     expect((await screen.findAllByRole("button", { name: "More" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/View order/).length).toBeGreaterThan(0);
   });
@@ -208,5 +211,29 @@ describe("order-type popup", () => {
     const root2 = second.container.querySelector(".sf-root") as HTMLElement;
     expect(root2.style.getPropertyValue("--sf-primary")).toBe("#145A46");
     expect(root2.style.getPropertyValue("--sf-accent")).toBe("#D99A2B");
+  });
+
+  it("section order interleaves with the menu truthfully (H4)", async () => {
+    fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["about", "menu", "hours", "contact", "branches"] };
+    const { container } = renderShop();
+    await screen.findByText("How do you want your food?");
+    await screen.findByText("Zinger Burger");
+    const text = container.textContent ?? "";
+    const aboutAt = text.indexOf("About us");
+    const menuAt = text.indexOf("Zinger Burger");
+    const hoursAt = text.indexOf("Opening hours");
+    const contactAt = text.indexOf("Find us");
+    expect(aboutAt).toBeGreaterThan(-1);
+    expect(aboutAt).toBeLessThan(menuAt);
+    expect(menuAt).toBeLessThan(hoursAt);
+    expect(hoursAt).toBeLessThan(contactAt);
+  });
+
+  it("classic template puts the shop name under the cover, not over it", async () => {
+    fixture.theme = { template: "classic", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    renderShop();
+    const heading = await screen.findByRole("heading", { name: "Shop" });
+    expect(heading.className).toContain("text-ink");
+    expect(heading.className).not.toContain("uppercase");
   });
 });

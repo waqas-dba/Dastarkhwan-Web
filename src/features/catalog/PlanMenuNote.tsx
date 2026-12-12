@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
+import { usePermissions } from "@/lib/auth/useSession";
 
 /**
  * Backend truth (D-146F): EVERY catalog write — foods, sizes, extras,
@@ -18,15 +19,24 @@ export function useMenuPlanBlocked(): boolean {
 
 export function PlanMenuNote() {
   const blocked = useMenuPlanBlocked();
+  const { can } = usePermissions();
+  const canSeePlans = can("subscription.view");
   if (!blocked) return null;
   return (
     <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
       Your plan does not include the online menu, so menu changes are paused — adding or changing foods, sizes,
       extras and prices, and putting the menu live, need a plan with the online menu. You can still look at
-      everything here.{" "}
-      <Link className="font-semibold underline" to="/app/subscription">
-        See plans
-      </Link>
+      everything here.
+      {canSeePlans ? (
+        <>
+          {" "}
+          <Link className="font-semibold underline" to="/app/subscription">
+            See plans
+          </Link>
+        </>
+      ) : (
+        " Ask the owner about the plan."
+      )}
     </div>
   );
 }

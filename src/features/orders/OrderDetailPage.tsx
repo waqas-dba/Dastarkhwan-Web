@@ -13,7 +13,6 @@ import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
-import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { ordersApi } from "./api";
 
 /** The legal next steps, mirroring the backend's transition table (display
@@ -51,9 +50,6 @@ export default function OrderDetailPage() {
   const [err, setErr] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{ to: number; label: string; reason?: boolean } | null>(null);
   const [reason, setReason] = useState("");
-  const [riderId, setRiderId] = useState<string | null>(null);
-  const [failOpen, setFailOpen] = useState(false);
-  const [failReason, setFailReason] = useState("");
   const [waBusy, setWaBusy] = useState(false);
   const paymentKey = useRef<string>(newIdempotencyKey());
   const refundKey = useRef<string>(newIdempotencyKey());
@@ -78,8 +74,6 @@ export default function OrderDetailPage() {
   if (order.isError || !order.data)
     return <ErrorState message={problemMessage(order.error)} onRetry={() => void order.refetch()} />;
   const o = order.data;
-  // Rider picker: untouched = keep showing the rider already on the order.
-  const riderValue = riderId ?? o.assignedRiderUserId ?? "";
   const statusName = enumName(o.status, ORDER_STATUS);
   const typeName = enumName(o.orderType, ORDER_TYPE);
   const outstanding = Math.max(0, o.total - o.amountPaid + o.amountRefunded);
@@ -251,7 +245,7 @@ export default function OrderDetailPage() {
                 {statusName === "Ready" && !fulfillmentDone && canUpdate ? (
                   <p className="text-sm text-muted">
                     {typeName === "Delivery"
-                      ? "Mark the order Delivered below first, then it can be completed."
+                      ? "Mark the order delivered in the Delivery area first, then it can be completed."
                       : "Hand the food to the customer below first, then the order can be completed."}
                   </p>
                 ) : null}
@@ -266,54 +260,42 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {canUpdate && (statusName === "Ready" || (typeName === "Delivery" && !terminal && fulfillmentName !== "Delivered")) ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Hand over or deliver">
-              <h2 className="mb-3 text-lg font-semibold">{statusName === "Ready" ? "Hand over / delivery" : "Delivery rider"}</h2>
-              <p className="mb-3 text-sm text-muted">Now: {fulfillmentName}</p>
-              {statusName === "Ready" ? (
-              <div className="space-y-2">
-                {(typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") && fulfillmentName === "AwaitingPickup" ? (
-                  <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
-                    Handed to customer
-                  </Button>
-                ) : null}
-                {typeName === "Delivery" && fulfillmentName === "AwaitingDispatch" ? (
-                  <>
-                    <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 3), "Sent out for delivery.")}>
-                      Sent out for delivery
-                    </Button>
-                    <Button className="w-full" variant="ghost" onClick={() => { setFailReason(""); setFailOpen(true); }}>
-                      Delivery failed
-                    </Button>
-                  </>
-                ) : null}
-                {typeName === "Delivery" && fulfillmentName === "DeliveryFailed" ? (
-                  <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 3), "Sent out again.")}>
-                    Send again
-                  </Button>
-                ) : null}
-                {typeName === "Delivery" && fulfillmentName === "Dispatched" ? (
-                  <>
-                    <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 4), "Delivered.")}>
-                      Delivered
-                    </Button>
-                    <Button className="w-full" variant="ghost" onClick={() => { setFailReason(""); setFailOpen(true); }}>
-                      Delivery failed
-                    </Button>
-                  </>
-                ) : null}
-              </div>
-              ) : null}
-              {typeName === "Delivery" && !terminal && fulfillmentName !== "Delivered" ? (
-                <div className="mt-4">
-                  <Field label="Who will deliver?" htmlFor="rider" helper="Pick one of your team members, or choose “No rider” to remove the rider.">
-                    <TeamMemberPicker id="rider" value={riderValue} onChange={setRiderId} nobodyLabel="No rider" />
-                  </Field>
-                  <Button variant="outline" onClick={() => void run(() => ordersApi.assignRider(o.id, riderValue || null), "Rider updated.")}>
-                    Save rider
-                  </Button>
-                </div>
-              ) : null}
+          {canUpdate &&
+          statusName === "Ready" &&
+          (typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") &&
+          fulfillmentName === "AwaitingPickup" ? (
+            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Hand over">
+              <h2 className="mb-3 text-lg font-semibold">Hand over</h2>
+              <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
+                Handed to customer
+              </Button>
+            </section>
+          ) : null}
+
+          {typeName === "Delivery" ? (
+            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Delivery">
+              <h2 className="mb-2 text-lg font-semibold">Delivery</h2>
+              <p className="mb-1 text-base text-ink">
+                {
+                  {
+                    AwaitingDispatch: "Ready to send",
+                    Dispatched: "On its way",
+                    Delivered: "Delivered",
+                    DeliveryFailed: "Delivery failed",
+                  }[fulfillmentName] ?? fulfillmentName
+                }
+              </p>
+              <p className="mb-3 text-sm text-muted">
+                {o.assignedRiderUserId ? "A rider is assigned." : "No rider yet."}
+                {o.dispatchedAtUtc ? ` Sent out ${formatDateTime(o.dispatchedAtUtc)}.` : ""}
+                {o.deliveredAtUtc ? ` Delivered ${formatDateTime(o.deliveredAtUtc)}.` : ""}{" "}
+                Rider and delivery steps are managed in the Delivery area.
+              </p>
+              <Link to="/app/delivery">
+                <Button variant="outline" className="w-full">
+                  Open Delivery
+                </Button>
+              </Link>
             </section>
           ) : null}
 
@@ -420,25 +402,6 @@ export default function OrderDetailPage() {
         </div>
       </Dialog>
 
-      <Dialog open={failOpen} onClose={() => setFailOpen(false)} title="Delivery failed">
-        <p className="mb-3 text-base">Write what happened — it is kept in the order&apos;s history. You can send the order out again afterwards.</p>
-        <Field label="What happened?" htmlFor="failReason" optional>
-          <Input id="failReason" value={failReason} maxLength={500} onChange={(e) => setFailReason(e.target.value)} placeholder="For example: customer was not home" />
-        </Field>
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => setFailOpen(false)}>Go back</Button>
-          <Button
-            variant="destructive"
-            className="flex-1"
-            onClick={() => {
-              setFailOpen(false);
-              void run(() => ordersApi.fulfillment(o.id, 5, failReason.trim() || null), "Marked as delivery failed.");
-            }}
-          >
-            Delivery failed
-          </Button>
-        </div>
-      </Dialog>
     </div>
   );
 }

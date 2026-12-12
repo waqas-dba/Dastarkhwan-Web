@@ -17,24 +17,24 @@
   color-scheme: light;
   --color-bg: 247 246 242; /* #F7F6F2 warm */
   --color-surface: 255 255 255; /* #FFFFFF */
-  --color-ink: 31 41 51; /* #1F2933 */
-  --color-muted: 91 107 132; /* #5B6B84 */
+  --color-ink: 23 33 28; /* #17211C Direction A */
+  --color-muted: 95 111 102; /* #5F6F66 Direction A, 5.31:1 on white */
   --color-line: 228 231 236; /* #E4E7EC decorative divider */
-  --color-strong: 107 114 128; /* #6B7280 input border, 4.83:1 on surface */
+  --color-strong: 122 138 128; /* #7A8A80 input border, 3.64:1 on surface */
   --color-brand: 20 90 70; /* #145A46 */
   --color-brand-deep: 15 68 53; /* #0F4435 */
-  --color-brand-soft: 232 239 237; /* #E8EFED */
+  --color-brand-soft: 231 240 235; /* #E7F0EB Direction A */
   --color-brand-fixed: 15 68 53; /* always-dark bar/screen */
   --color-on-brand: 255 255 255;
   --color-on-brand-deep: 255 255 255;
   --color-accent: 217 154 43; /* #D99A2B saffron */
-  --color-accent-foreground: 31 41 51; /* dark text on saffron, 6.05:1 */
-  --color-success: 14 110 76; /* #0E6E4C, 6.26:1 on surface */
-  --color-warning: 161 92 0; /* #A15C00, 5.19:1 */
+  --color-accent-foreground: 23 33 28; /* dark text on saffron */
+  --color-success: 23 114 69; /* #177245 Direction A, 5.95:1 */
+  --color-warning: 138 90 0; /* #8A5A00 Direction A accent-text, 5.93:1 */
   --color-danger: 180 35 24; /* #B42318, 6.57:1 */
   --color-on-danger: 255 255 255;
   --color-info: 23 92 211; /* #175CD3, 5.99:1 */
-  --focus-ring: #175cd3;
+  --focus-ring: #145a46; /* Direction A focus = primary, 8.14:1 */
 }
 
 .dark {
@@ -76,24 +76,24 @@
   color-scheme: light;
   --color-bg: 247 246 242;
   --color-surface: 255 255 255;
-  --color-ink: 31 41 51;
-  --color-muted: 91 107 132;
+  --color-ink: 23 33 28;
+  --color-muted: 95 111 102;
   --color-line: 228 231 236;
-  --color-strong: 107 114 128;
+  --color-strong: 122 138 128;
   --color-brand: 20 90 70;
   --color-brand-deep: 15 68 53;
-  --color-brand-soft: 232 239 237;
+  --color-brand-soft: 231 240 235;
   --color-brand-fixed: 15 68 53;
   --color-on-brand: 255 255 255;
   --color-on-brand-deep: 255 255 255;
   --color-accent: 217 154 43;
-  --color-accent-foreground: 31 41 51;
-  --color-success: 14 110 76;
-  --color-warning: 161 92 0;
+  --color-accent-foreground: 23 33 28;
+  --color-success: 23 114 69;
+  --color-warning: 138 90 0;
   --color-danger: 180 35 24;
   --color-on-danger: 255 255 255;
   --color-info: 23 92 211;
-  --focus-ring: #175cd3;
+  --focus-ring: #145a46;
 }
 
 html {
@@ -170,6 +170,22 @@ body {
 .sf-root .hover\:bg-brand-soft:hover {
   background-color: var(--sf-soft);
 }
+/* A-14: checkout radios/checkboxes, focus ring and accent text must follow
+ * the shop theme too — they previously stayed Dastarkhwan green under e.g.
+ * a maroon theme. */
+.sf-root input[type="radio"],
+.sf-root input[type="checkbox"] {
+  accent-color: var(--sf-primary);
+}
+.sf-root :focus-visible {
+  outline-color: var(--sf-primary);
+}
+.sf-root .hover\:text-brand:hover {
+  color: var(--sf-primary);
+}
+.sf-root .bg-accent.text-accent-foreground {
+  color: var(--sf-accent-fg);
+}
 
 /* Safety net for any remaining hard-coded `text-white` on a filled brand /
  * danger colour (older screens, concurrent lanes): the on-* token is the
@@ -194,8 +210,8 @@ body {
  * white for scanners) is a light surface in both modes, so text tokens
  * inside it stay at their light values instead of flipping near-white. */
 .bg-white {
-  --color-ink: 31 41 51;
-  --color-muted: 91 107 132;
+  --color-ink: 23 33 28;
+  --color-muted: 95 111 102;
 }
 
 /* ---- Public storefront redesign (Lane J, 2026-12-10) -------------------

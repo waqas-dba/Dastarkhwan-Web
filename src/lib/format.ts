@@ -1,14 +1,35 @@
 /** Money and dates are DISPLAY only. The server is the only pricing authority:
  *  the client never recomputes a payable total from floats for submission —
  *  checkout sends the server its own summary back as ExpectedTotal. */
-export function pkr(amount: number | string | null | undefined, locale = "en-PK"): string {
+/** Display money in the currency the DTO actually carries (FE-05).
+ *  Falls back to PKR only when the currency is missing/unknown. */
+export function money(
+  amount: number | string | null | undefined,
+  currency?: string | null,
+  locale = "en-PK",
+): string {
   const n = typeof amount === "string" ? Number(amount) : (amount ?? 0);
-  if (!Number.isFinite(n)) return "Rs 0";
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "PKR",
-    maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
-  }).format(n);
+  const code = (currency ?? "").trim().toUpperCase() || "PKR";
+  if (!Number.isFinite(n)) return code === "PKR" ? "Rs 0" : `${code} 0`;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    }).format(n);
+  } catch {
+    return `${code} ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  }
+}
+
+/** Short label for a price field: "Rs" for PKR, the code otherwise. */
+export function currencyLabel(currency?: string | null): string {
+  const code = (currency ?? "").trim().toUpperCase();
+  return !code || code === "PKR" ? "Rs" : code;
+}
+
+export function pkr(amount: number | string | null | undefined, locale = "en-PK"): string {
+  return money(amount, "PKR", locale);
 }
 
 export function plainMoney(amount: number | null | undefined): string {

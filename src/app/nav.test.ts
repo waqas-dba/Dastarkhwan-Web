@@ -29,27 +29,27 @@ const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label
 
 describe("permission-true nav", () => {
   it("owner sees everything", () => {
-    expect(visibleNav(() => true)).toHaveLength(16);
+    expect(visibleNav(() => true)).toHaveLength(20);
   });
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Home", "Orders", "New order", "Tables", "Menu items", "Menu builder",
-      "Customers", "Reports", "Your team", "Settings",
+      "Home", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Import menu",
+      "Customers", "Reports", "Tables & QR", "Your team", "Settings",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Tables", "Settings"]);
+    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "Settings"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Settings"]);
+    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Settings"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Customers", "Reports", "Settings",
+      "Home", "Orders", "New order", "Delivery", "Customers", "Reports", "Settings",
     ]);
   });
 
@@ -59,10 +59,10 @@ describe("permission-true nav", () => {
 
   it("mobile quick menu stays within what the role may open", () => {
     expect(mobileNav(canFor(WAITER)).map((i) => i.label)).toEqual([
-      "Home", "Orders", "New order", "Tables", "Settings",
+      "Home", "Orders", "New order", "Tables", "Delivery",
     ]);
     expect(mobileNav(canFor(KITCHEN)).map((i) => i.label)).toEqual([
-      "Home", "Orders", "Kitchen", "Settings",
+      "Home", "Orders", "Kitchen", "Delivery", "Settings",
     ]);
   });
 });
@@ -79,7 +79,7 @@ describe("route guards", () => {
       expect(req, path).not.toBeNull();
       expect(meetsRequirement(can, req ?? undefined), path).toBe(false);
     }
-    for (const path of ["/app", "/app/orders", "/app/orders/new", "/app/tables", "/app/tables/sessions/x", "/app/settings"]) {
+    for (const path of ["/app", "/app/orders", "/app/orders/new", "/app/tables", "/app/tables/sessions/x", "/app/delivery", "/app/settings"]) {
       expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
     }
   });
@@ -91,6 +91,24 @@ describe("route guards", () => {
     expect(meetsRequirement(can, routeRequirement("/app/kitchen") ?? undefined)).toBe(true);
     // Order detail under /app/orders stays open (orders.view), new does not.
     expect(meetsRequirement(can, routeRequirement("/app/orders/some-id") ?? undefined)).toBe(true);
+  });
+
+  it("delivery opens with orders.view OR store.manage, and for nobody else", () => {
+    const req = routeRequirement("/app/delivery");
+    expect(meetsRequirement(canFor(["orders.view"]), req ?? undefined)).toBe(true);
+    expect(meetsRequirement(canFor(["store.manage"]), req ?? undefined)).toBe(true);
+    expect(meetsRequirement(canFor(["kitchen.view"]), req ?? undefined)).toBe(false);
+    expect(meetsRequirement(canFor([]), req ?? undefined)).toBe(false);
+    expect(labels(["store.manage"])).toContain("Delivery");
+    expect(labels([])).not.toContain("Delivery");
+  });
+
+  it("manager reaches Tables & QR setup (tables.manage) but not other shop settings", () => {
+    const can = canFor(MANAGER);
+    expect(labels(MANAGER)).toContain("Tables & QR");
+    expect(meetsRequirement(can, routeRequirement("/app/store/tables-qr") ?? undefined)).toBe(true);
+    expect(meetsRequirement(can, routeRequirement("/app/store/details") ?? undefined)).toBe(false);
+    expect(meetsRequirement(can, routeRequirement("/app/store/orders-payments") ?? undefined)).toBe(false);
   });
 
   it("manager opens team and menu by URL, not shop settings or plan", () => {
@@ -109,7 +127,8 @@ describe("mobile header menu (G1 — Plan & bills reachable on a phone)", () => 
     expect(quick).toHaveLength(5);
     const menu = mobileMenuNav(() => true).map((i) => i.label);
     expect(menu).toContain("Plan & bills");
-    expect(menu).toContain("My shop");
+    expect(menu).toContain("Overview");
+    expect(menu).toContain("Your online shop");
     expect(menu).toContain("Your team");
     // No destination is in both, and together they cover the whole nav.
     expect(menu.filter((l) => quick.includes(l))).toEqual([]);

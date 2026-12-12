@@ -8,6 +8,8 @@ import {
   lineDisplayPrice,
   lineUnitDisplayPrice,
   pointInPolygon,
+  publicItemBaseLeg,
+  publicItemDisplayPrice,
   removeLine,
   setQty,
   type CartLine,
@@ -99,6 +101,60 @@ describe("cart display math (server recalculates — these are display only)", (
     const lines = removeLine([a, b], a.key);
     expect(lines).toHaveLength(1);
     expect(lines[0]?.key).toBe(b.key);
+  });
+});
+
+describe("mandatory extras composition (C-2, no double count)", () => {
+  const mandatoryGroup = {
+    name: "Sauce",
+    isRequired: true,
+    minSelections: 1,
+    maxSelections: 1,
+    modifiers: [
+      { name: "Garlic", orderCode: "GARLIC", priceDelta: 50 },
+      { name: "Cheese", orderCode: "CHEESE", priceDelta: 80 },
+    ],
+  };
+  it("new contract: leg + cheapest required choice = displayPrice", () => {
+    const unsized: PublicMenuItem = {
+      name: "Burger", price: 450, displayPrice: 500, orderCode: "B1",
+      variants: [], modifierGroups: [mandatoryGroup],
+    };
+    expect(publicItemBaseLeg(unsized)).toBe(450);
+    expect(publicItemDisplayPrice(unsized)).toBe(500);
+    const line = buildCartLine(unsized, {
+      quantity: 1,
+      modifiers: [{ orderCode: "GARLIC", name: "Garlic", priceDelta: 50 }],
+    });
+    expect(line.unitPrice).toBe(450);
+    expect(lineDisplayPrice(line)).toBe(500);
+  });
+  it("old payload: price is the display price, leg is recovered", () => {
+    const unsized: PublicMenuItem = {
+      name: "Burger", price: 500, orderCode: "B1",
+      variants: [], modifierGroups: [mandatoryGroup],
+    };
+    expect(publicItemBaseLeg(unsized)).toBe(450);
+    expect(publicItemDisplayPrice(unsized)).toBe(500);
+    const line = buildCartLine(unsized, {
+      quantity: 2,
+      modifiers: [{ orderCode: "GARLIC", name: "Garlic", priceDelta: 50 }],
+    });
+    expect(lineDisplayPrice(line)).toBe(1000);
+  });
+  it("variant-only: price leg null, display is the from-price", () => {
+    const sized: PublicMenuItem = {
+      name: "Pizza", price: null, displayPrice: 550, orderCode: "P1",
+      variants: [{ name: "Small", price: 500, orderCode: "P1-S" }],
+      modifierGroups: [mandatoryGroup],
+    };
+    expect(publicItemBaseLeg(sized)).toBeNull();
+    expect(publicItemDisplayPrice(sized)).toBe(550);
+    const line = buildCartLine(sized, {
+      variant: sized.variants[0], quantity: 1,
+      modifiers: [{ orderCode: "GARLIC", name: "Garlic", priceDelta: 50 }],
+    });
+    expect(lineDisplayPrice(line)).toBe(550);
   });
 });
 

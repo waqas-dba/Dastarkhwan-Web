@@ -114,7 +114,12 @@ export interface PublicMenuItem {
   description?: string | null;
   descriptionUrdu?: string | null;
   imageUrl?: string | null;
-  price: number;
+  /** Base leg (branch ?? item ?? product), nullable for variant-only
+   *  pricing. Composition uses this leg; labels use displayPrice.
+   *  Old payloads omit displayPrice and price IS the display price. */
+  price?: number | null;
+  /** From-price incl. cheapest required extras (label only). */
+  displayPrice?: number | null;
   currency?: string | null;
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];

@@ -214,3 +214,40 @@ export function PageHeader({
     </div>
   );
 }
+
+/** Store redesign P1: one card/section language (Direction A) instead of
+ *  ~30 hand-rolled `rounded-xl border p-5` sections. */
+export function SectionCard({
+  title,
+  icon,
+  children,
+  ariaLabel,
+}: {
+  title?: string;
+  icon?: ReactNode;
+  children: ReactNode;
+  ariaLabel?: string;
+}) {
+  return (
+    <section className="mb-6 rounded-xl border border-line bg-surface p-5 shadow-card" aria-label={ariaLabel ?? title}>
+      {title ? (
+        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-ink">
+          {icon}
+          {title}
+        </h2>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** Scope banner: every Store screen says whether it changes the whole
+ *  shop or only one branch (Phase 0 §2.2/§8.1 — never duplicate a setting
+ *  at the other level). */
+export function ScopeBanner({ scope }: { scope: "shop" | string }) {
+  return (
+    <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+      {scope === "shop" ? "This changes your whole shop." : `Only for ${scope}. Other branches keep their own settings.`}
+    </p>
+  );
+}

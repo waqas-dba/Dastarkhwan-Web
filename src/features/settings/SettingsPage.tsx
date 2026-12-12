@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,6 @@ import {
   PASSWORD_TOO_SHORT,
 } from "@/features/auth/schemas";
 import { storeApi } from "@/features/store-admin/api";
-import { ApiProblem } from "@/lib/api/problem";
 import { AppearanceSection } from "./AppearanceSection";
 
 export default function SettingsPage() {
@@ -226,41 +225,17 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      {canReadStore ? (
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your public links">
-        <h2 className="mb-2 text-lg font-semibold">Your public links</h2>
-        {store.data ? (
-          // The public address only works when the shop is open (Active)
-          // and public — a Draft or private shop's link 404s for customers,
-          // so never present it as live before then.
-          store.data.isPublic && (store.data.status === 1 || store.data.status === "Active") ? (
-            <p className="text-base">
-              Your online menu:{" "}
-              <a className="break-all font-semibold text-brand" href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer">
-                /s/{store.data.slug}
-              </a>
-              <span className="block text-sm text-muted">Share it on WhatsApp and print it as a QR code from the Branches page.</span>
-            </p>
-          ) : (
-            <p className="text-base">
-              Your online menu address will be{" "}
-              <span className="break-all font-semibold">/s/{store.data.slug}</span>
-              <span className="block text-sm text-muted">
-                It does not work for customers yet — your shop is not open and public. Open it from My shop, then
-                share this address.
-              </span>
-            </p>
-          )
-        ) : store.isError && !(store.error instanceof ApiProblem && store.error.isNotFound) ? (
-          <p className="text-sm text-muted">
-            Your shop link could not be loaded just now. {problemMessage(store.error)}
+      {can("store.manage") && store.data ? (
+        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your online shop">
+          <h2 className="mb-2 text-lg font-semibold">Your online shop</h2>
+          <p className="text-base text-muted">
+            Your shop address, look and sharing live in one place:{" "}
+            <Link className="font-semibold text-brand" to="/app/store/online">
+              Your online shop
+            </Link>
+            .
           </p>
-        ) : store.isLoading ? (
-          <p className="text-sm text-muted">Loading your shop link…</p>
-        ) : (
-          <p className="text-sm text-muted">Your shop is not set up yet.</p>
-        )}
-      </section>
+        </section>
       ) : null}
 
       <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Delete account">

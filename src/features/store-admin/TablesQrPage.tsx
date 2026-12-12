@@ -1,0 +1,201 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { SkeletonPage } from "@/components/ui/misc";
+import {
+  ErrorState,
+  Field,
+  PageHeader,
+  ScopeBanner,
+  SectionCard,
+  SuccessNote,
+  problemMessage,
+} from "@/components/shared";
+import { qk } from "@/lib/api/queryKeys";
+import { usePermissions } from "@/lib/auth/useSession";
+import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { storeApi } from "./api";
+import { BranchTablesTab, QrTab } from "./BranchDetailPage";
+
+/**
+ * Tables & QR (redesign P4): the single setup home for sections, tables,
+ * table QR codes, shop/branch QR and table-session lifetime. Floor
+ * operations (open tables, bills) stay on /app/tables. Permission-true:
+ * table setup is tables.manage OR store.manage (backend any-of), so a
+ * Manager can set up tables here; shop/branch QR stays store.manage.
+ */
+export default function TablesQrPage() {
+  const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canManageStore = can("store.manage");
+  const canManageTables = can("tables.manage") || canManageStore;
+  const { busy, guard } = useBusyGuard();
+  const [params, setParams] = useSearchParams();
+  const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
+  const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches, retry: false });
+  const summaries = useQuery({
+    queryKey: ["store", "branch-summaries"],
+    queryFn: storeApi.listBranchSummaries,
+    enabled: branches.isError,
+    retry: false,
+  });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [lifetime, setLifetime] = useState("");
+
+  const branchItems = branches.data?.items ?? [];
+  const summaryItems = summaries.data ?? [];
+  const options =
+    branchItems.length > 0
+      ? branchItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }))
+      : summaryItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }));
+  const wantedBranchId = params.get("branchId");
+  const branchId =
+    (wantedBranchId && options.some((b) => b.id === wantedBranchId) ? wantedBranchId : null) ??
+    options.find((b) => b.isMain)?.id ?? options[0]?.id ?? "";
+  const branch = branchItems.find((b) => b.id === branchId);
+  const lifetimeDirty =
+    !!branch && lifetime !== "" && lifetime !== String(branch.tableSessionLifetimeHours ?? 12);
+  const unsavedLifetimeDialog = useUnsavedGuard(lifetimeDirty && !busy);
+
+  const lifetimeBranchRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!branch) return;
+    if (lifetimeBranchRef.current !== branch.id) {
+      // Branch switch always loads that branch's own value — never carry
+      // the previous branch's unsaved lifetime across.
+      lifetimeBranchRef.current = branch.id;
+      setLifetime(String(branch.tableSessionLifetimeHours ?? 12));
+    } else if (!lifetimeDirty) {
+      setLifetime(String(branch.tableSessionLifetimeHours ?? 12));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branch?.id, branch?.tableSessionLifetimeHours]);
+
+  if (branches.isLoading) return <SkeletonPage />;
+  if (options.length === 0 && (branches.isError || summaries.isError) && !can("store.view") && !can("catalog.view"))
+    return (
+      <div>
+        <PageHeader title="Tables & QR" subtitle="Set up table areas, tables and QR codes." />
+        <p className="text-sm text-muted">
+          Your sign-in can manage tables, but it cannot read the branch list, so table setup cannot
+          open here. Ask the shop owner to add shop viewing to your role. Open tables and bills are
+          on the{" "}
+          <Link className="font-semibold text-brand" to="/app/tables">Tables screen</Link>.
+        </p>
+      </div>
+    );
+  if (options.length === 0 && (branches.isError || summaries.isError))
+    return (
+      <ErrorState
+        message={problemMessage(branches.error ?? summaries.error)}
+        onRetry={() => {
+          void branches.refetch();
+          void summaries.refetch();
+        }}
+      />
+    );
+
+  const run = (fn: () => Promise<unknown>, ok: string) =>
+    guard(async () => {
+      setErr(null);
+      setMsg(null);
+      try {
+        await fn();
+        setMsg(ok);
+        await queryClient.invalidateQueries({ queryKey: qk.branches });
+        if (branchId) await queryClient.invalidateQueries({ queryKey: qk.branch(branchId) });
+      } catch (e) {
+        setErr(problemMessage(e));
+      }
+    });
+
+  return (
+    <div>
+      <PageHeader
+        title="Tables & QR"
+        subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
+      />
+      {msg ? (
+        <div className="mb-4">
+          <SuccessNote>{msg}</SuccessNote>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+
+      {options.length === 0 ? (
+        <p className="text-sm text-muted">Add a branch first — tables belong to a branch.</p>
+      ) : (
+        <>
+          {options.length > 1 ? (
+            <Field label="Branch" htmlFor="tablesBranch">
+              <Select id="tablesBranch" value={branchId} onChange={(e) => setParams({ branchId: e.target.value })}>
+                {options.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                    {b.isMain ? " (main branch)" : ""}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+          <ScopeBanner scope={options.find((b) => b.id === branchId)?.name ?? "this branch"} />
+          <BranchTablesTab
+            branchId={branchId}
+            storeName={store.data?.name ?? "Our shop"}
+            readOnly={!canManageTables}
+          />
+          {branch && canManageStore ? (
+            <SectionCard title="Table setting">
+              <Field
+                label="How long a table stays open (hours)"
+                htmlFor="lifetime"
+                helper="After this time, an open table closes by itself."
+              >
+                <Input
+                  id="lifetime"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={720}
+                  value={lifetime}
+                  onChange={(e) => setLifetime(e.target.value)}
+                  className="max-w-[200px]"
+                />
+              </Field>
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  const hours = Number(lifetime);
+                  if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+                    setErr("How long a table stays open must be a whole number of hours from 1 to 720.");
+                    return;
+                  }
+                  void run(() => storeApi.updateSessionSettings(branch.id, hours), "Table setting saved.");
+                }}
+              >
+                {busy ? "Saving…" : "Save table setting"}
+              </Button>
+            </SectionCard>
+          ) : null}
+          {branch && canManageStore ? <QrTab b={branch} canManage={canManageStore} run={run} /> : null}
+          {unsavedLifetimeDialog}
+          <p className="mt-4 text-sm text-muted">
+            Working the floor?{" "}
+            <Link className="font-semibold text-brand" to="/app/tables">
+              Go to Tables
+            </Link>{" "}
+            for open tables and bills.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

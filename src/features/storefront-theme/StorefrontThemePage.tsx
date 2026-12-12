@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, PageHeader, ScopeBanner, SuccessNote, problemMessage } from "@/components/shared";
+import { useUnsavedGuard } from "@/features/catalog/catalogUi";
 import { ApiProblem } from "@/lib/api/problem";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
@@ -77,6 +78,10 @@ export default function StorefrontThemePage() {
     }
   }, [configQuery.data, draft]);
 
+  const publishedEarly = configQuery.data?.published ?? null;
+  const unsavedEarly = draft !== null && !sameConfig(draft, configQuery.data?.draft ?? publishedEarly);
+  const unsavedDialog = useUnsavedGuard(unsavedEarly && !busy);
+
   if (configQuery.isLoading || draft === null) {
     if (configQuery.isError) {
       if (isNotEntitled(configQuery.error) || blocked) return <NotInPlan />;
@@ -93,7 +98,7 @@ export default function StorefrontThemePage() {
   if (blocked || notInPlan) return <NotInPlan />;
 
   const published = configQuery.data?.published ?? null;
-  const unsaved = !sameConfig(draft, configQuery.data?.draft ?? published);
+  const unsaved = unsavedEarly;
   const unpublished = !sameConfig(draft, published);
 
   const patch = (p: Partial<StorefrontConfig>) => {
@@ -184,6 +189,7 @@ export default function StorefrontThemePage() {
           )
         }
       />
+      <ScopeBanner scope="shop" />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {!canManage ? (
@@ -247,29 +253,33 @@ export default function StorefrontThemePage() {
             <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
               <SlidersHorizontal className="h-5 w-5 text-brand" aria-hidden /> What customers see
             </h2>
-            <div className={canManage ? "" : "pointer-events-none opacity-60"}>
+            <div>
               <SwitchRow
                 icon={<ImageIcon className="h-5 w-5 text-brand" aria-hidden />}
                 label="Cover photo at the top"
                 checked={draft.showCover}
+                disabled={!canManage}
                 onChange={(v) => patch({ showCover: v })}
               />
               <SwitchRow
                 icon={<FileText className="h-5 w-5 text-brand" aria-hidden />}
                 label="About — the story of your shop"
                 checked={draft.showAbout}
+                disabled={!canManage}
                 onChange={(v) => patch({ showAbout: v })}
               />
               <SwitchRow
                 icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
                 label="Opening hours"
                 checked={draft.showHours}
+                disabled={!canManage}
                 onChange={(v) => patch({ showHours: v })}
               />
               <SwitchRow
                 icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />}
-                label="Branch list — customers pick their branch"
+                label="Branch list section — customers can always pick their branch above the menu"
                 checked={draft.showBranches}
+                disabled={!canManage}
                 onChange={(v) => patch({ showBranches: v })}
               />
             </div>
@@ -332,6 +342,19 @@ export default function StorefrontThemePage() {
               <Button disabled={!canManage || busy} onClick={publish}>
                 <Send className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Publish — make it live"}
               </Button>
+              {published && unpublished ? (
+                <Button
+                  variant="ghost"
+                  disabled={!canManage || busy}
+                  onClick={() => {
+                    setDraft({ ...published, sectionOrder: [...published.sectionOrder] });
+                    setMsg("Back to the look customers see now. Save draft or publish to keep any new changes.");
+                    setErr(null);
+                  }}
+                >
+                  Undo my changes — back to live look
+                </Button>
+              ) : null}
             </div>
           </section>
         </div>
@@ -341,6 +364,7 @@ export default function StorefrontThemePage() {
           <ThemePreview config={draft} storeName={storeQuery.data?.name ?? "Your shop"} />
         </div>
       </div>
+      {unsavedDialog}
     </div>
   );
 }
@@ -471,18 +495,20 @@ function SwitchRow({
   icon,
   label,
   checked,
+  disabled,
   onChange,
 }: {
   icon: React.ReactNode;
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
     <div className="flex items-center gap-2">
       <span className="shrink-0">{icon}</span>
       <div className="flex-1">
-        <Switch checked={checked} onChange={onChange} label={label} />
+        <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} />
       </div>
     </div>
   );

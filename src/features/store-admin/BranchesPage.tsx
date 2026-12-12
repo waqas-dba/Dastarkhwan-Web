@@ -1,31 +1,51 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "./api";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { ScopeBanner } from "@/components/shared";
 import { branchCodeError, slugifyBranchCode } from "./validate";
+import { deliveryApi } from "@/features/delivery/api";
+import { canReadDeliverySettings } from "@/features/delivery/model";
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
 export default function BranchesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { busy, guard } = useBusyGuard();
   const { can } = usePermissions();
   const canManage = can("store.manage");
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
+  const canReadDelivery = canReadDeliverySettings(can);
+  const deliverySettings = useQueries({
+    queries: (branches.data?.items ?? []).map((b) => ({
+      queryKey: qk.deliverySettings(b.id),
+      queryFn: () => deliveryApi.getSettings(b.id),
+      enabled: canReadDelivery,
+      retry: false,
+    })),
+  });
+  const deliveryOn = new Map(
+    (branches.data?.items ?? []).map((b, i) => [
+      b.id,
+      deliverySettings[i]?.isSuccess ? deliverySettings[i].data.enabled : null,
+    ]),
+  );
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
 
   if (branches.isLoading) return <SkeletonPage />;
   if (branches.isError || !branches.data)
@@ -72,7 +92,7 @@ export default function BranchesPage() {
           </Link>
         </div>
       ) : null}
-      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      <ScopeBanner scope="shop" />
       {data.items.length === 0 ? (
         <EmptyState
           title="No branches yet"
@@ -87,25 +107,37 @@ export default function BranchesPage() {
         />
       ) : (
         <ul className="space-y-3">
-          {data.items.map((b) => {
+          {[...data.items].sort((a, b2) => Number(enumName(a.status, BRANCH_STATUS) === "Closed") - Number(enumName(b2.status, BRANCH_STATUS) === "Closed")).map((b) => {
             const status = enumName(b.status, BRANCH_STATUS);
             return (
               <li key={b.id} className="rounded-xl border border-line bg-surface p-4">
-                <Link to={`/app/store/branches/${b.id}`} className="block">
+                <Link to={`/app/store/branches/${b.id}/basics`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-lg font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
-                    <Badge tone={status === "Active" ? "success" : status === "Closed" ? "danger" : "warning"}>{status}</Badge>
+                    <Badge tone={status === "Active" ? "success" : status === "Closed" ? "danger" : "warning"}>{{ Draft: "Not open yet", Active: "Open", Suspended: "Paused", Closed: "Closed" }[status] ?? status}</Badge>
                   </div>
                   <p className="mt-1 flex items-center gap-1 text-sm text-muted">
                     <MapPin className="h-4 w-4" aria-hidden />
                     {[b.address?.city, b.address?.district].filter(Boolean).join(", ") || "No address yet"} · Code: <bdi>{b.code}</bdi>
                   </p>
+                  <p className="mt-1 text-sm text-muted">{b.resolvedPhone ?? b.phone ?? "No phone yet"}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {b.resolvedPhone ?? b.phone ?? "No phone yet"}
-                    {b.deliveryEnabled ? ` · Delivery fee Rs ${b.deliveryFeeAmount}` : ""}
+                    {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
+                    {status === "Draft" ? " · Not finished yet" : ""}
                   </p>
                 </Link>
+                {/* Settings editing is store.manage-only; orders.view
+                    staff may read settings but must not be sent to an
+                    editor they cannot use. */}
+                {canManage ? (
+                  <Link
+                    to={`/app/delivery?tab=settings&branchId=${b.id}`}
+                    className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand"
+                  >
+                    Delivery settings for this branch
+                  </Link>
+                ) : null}
               </li>
             );
           })}
@@ -145,27 +177,28 @@ export default function BranchesPage() {
             least 3 letters or numbers.
           </p>
         ) : null}
+        <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address and map pin, then opening hours and ways to order.</p>
         <Button
           className="w-full"
-          disabled={!name.trim() || name.trim().length > 160 || !!codeProblem}
+          disabled={busy || !name.trim() || name.trim().length > 160 || !!codeProblem}
           onClick={() =>
-            void (async () => {
+            void guard(async () => {
               setErr(null);
               try {
-                await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: null, longitude: null, timezone: "Asia/Karachi" });
+                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: null, longitude: null, timezone: "Asia/Karachi" });
                 setOpen(false);
                 setName("");
                 setCode("");
                 setCodeTouched(false);
-                setMsg("Branch added. Open it to add the address, hours and more.");
                 await queryClient.invalidateQueries({ queryKey: qk.branches });
+                navigate(`/app/store/branches/${created.id}/address`);
               } catch (e) {
                 setErr(problemMessage(e));
               }
-            })()
+            })
           }
         >
-          Add branch
+          {busy ? "Adding…" : "Add branch and continue setup"}
         </Button>
       </Dialog>
     </div>

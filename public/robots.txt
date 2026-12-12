@@ -5,3 +5,9 @@ Disallow: /app
 Disallow: /platform
 Disallow: /login
 Disallow: /register
+Disallow: /onboarding
+# Customer order flows are private and must never be indexed (Store P5).
+Disallow: /s/*/checkout
+Disallow: /s/*/order/
+Disallow: /t/
+Disallow: /t$

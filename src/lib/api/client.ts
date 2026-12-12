@@ -107,8 +107,29 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 }
 
-export function apiDownload(path: string, auth: AuthKind = "tenant"): Promise<Blob> {
-  return apiRequest<Blob>(path, { auth }).catch((e: unknown) => {
-    throw e;
-  }) as Promise<Blob>;
+/** Download a file (e.g. menu CSV export) through the same auth path as
+ *  apiRequest: bearer token, one 401 -> refresh -> retry, and the server's
+ *  problem detail on failure instead of a bare status. */
+export async function apiDownload(path: string, auth: AuthKind = "tenant"): Promise<Blob> {
+  const attempt = async (): Promise<Response> => {
+    const headers = new Headers({ "X-Requested-With": "XMLHttpRequest" });
+    if (auth === "tenant") {
+      const s = getTenantSession();
+      if (s?.accessToken) headers.set("Authorization", `Bearer ${s.accessToken}`);
+    } else if (auth === "platform") {
+      const t = getPlatformToken();
+      if (t) headers.set("Authorization", `Bearer ${t}`);
+    }
+    try {
+      return await fetch(`${env.apiBaseUrl}${path}`, { headers, credentials: "include" });
+    } catch {
+      throw networkFailureProblem();
+    }
+  };
+  let res = await attempt();
+  if (res.status === 401 && auth === "tenant" && (await refreshTenantSession())) {
+    res = await attempt();
+  }
+  if (!res.ok) throw await parseProblem(res);
+  return res.blob();
 }

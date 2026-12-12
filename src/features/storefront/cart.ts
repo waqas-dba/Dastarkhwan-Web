@@ -30,6 +30,7 @@ export interface CartLine {
   variantName?: string | null;
   modifiers: CartModifierSelection[];
   notes?: string;
+  currency?: string | null;
 }
 
 export function cartLineKey(
@@ -43,6 +44,55 @@ export function cartLineKey(
     .sort()
     .join(",");
   return [orderCode, variantOrderCode ?? "", mods, notes?.trim() ?? ""].join("|");
+}
+
+/** Cheapest required-extra addition (backend display-price rule: per
+ *  group, the minSelections cheapest deltas). */
+export function mandatoryModifierMinimum(
+  groups: readonly { minSelections: number; modifiers: readonly { priceDelta: number }[] }[],
+): number {
+  let total = 0;
+  for (const g of groups) {
+    if (g.minSelections <= 0) continue;
+    total += g.modifiers.map((m) => m.priceDelta).sort((a, b) => a - b).slice(0, g.minSelections)
+      .reduce((sum, d) => sum + d, 0);
+  }
+  return Math.round(total * 100) / 100;
+}
+
+/**
+ * Base leg composition starts from (C-2) — never the display/from price,
+ * or required extras would be charged twice (once inside displayPrice,
+ * once as the chosen modifiers). New contract: price is the leg. Old
+ * payload (no displayPrice): price is the display price, so strip the
+ * required-extra minimum back off. Null = variant-only (a size leg
+ * replaces it) or no leg at all.
+ */
+export function publicItemBaseLeg(item: PublicMenuItem): number | null {
+  if (item.displayPrice !== undefined) return item.price ?? null;
+  if (item.price == null) return null;
+  // Sized items compose from the chosen size leg; this fallback only
+  // covers a no-size line, which the server refuses for sized foods.
+  if (item.variants.length > 0) return item.price;
+  return Math.round((item.price - mandatoryModifierMinimum(item.modifierGroups)) * 100) / 100;
+}
+
+/** Customer-facing from-price (label only): displayPrice when present,
+ *  else the old payload's price, else leg/size-from + required minimum. */
+export function publicItemDisplayPrice(item: PublicMenuItem): number {
+  if (item.displayPrice != null) return item.displayPrice;
+  // Sized: the from-price is the cheapest size + required minimum, never
+  // the base leg (which a sized order cannot pay).
+  if (item.variants.length > 0) {
+    return Math.round(
+      (Math.min(...item.variants.map((v) => v.price)) + mandatoryModifierMinimum(item.modifierGroups)) * 100,
+    ) / 100;
+  }
+  if (item.displayPrice === undefined && item.price != null) return item.price;
+  const leg = item.variants.length > 0
+    ? Math.min(...item.variants.map((v) => v.price))
+    : (publicItemBaseLeg(item) ?? 0);
+  return Math.round((leg + mandatoryModifierMinimum(item.modifierGroups)) * 100) / 100;
 }
 
 /** Build a cart line from a menu item and the customer's choices. */
@@ -63,13 +113,15 @@ export function buildCartLine(
     name: item.name,
     nameUrdu: item.nameUrdu,
     imageUrl: item.imageUrl,
-    // Variant price replaces the base price; modifiers are priced separately.
-    unitPrice: variant ? variant.price : item.price,
+    // Variant price replaces the base leg; modifiers add separately.
+    // The leg (never displayPrice) is the composition base (C-2).
+    unitPrice: variant ? variant.price : (publicItemBaseLeg(item) ?? 0),
     quantity: Math.max(1, Math.floor(opts.quantity) || 1),
     variantOrderCode: variant?.orderCode ?? null,
     variantName: variant?.name ?? null,
     modifiers,
     notes: opts.notes?.trim() ? opts.notes.trim() : undefined,
+    currency: item.currency ?? null,
   };
 }
 

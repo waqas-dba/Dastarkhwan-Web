@@ -1,4 +1,5 @@
 import type { BranchDto, DayHours } from "@/features/store-admin/api";
+import type { DeliverySettings } from "@/features/delivery/api";
 
 /**
  * Which branch-setup step (5 branch, 6 hours, 7 ordering ways) is the
@@ -19,6 +20,9 @@ import type { BranchDto, DayHours } from "@/features/store-admin/api";
 export function firstIncompleteBranchStep(
   branch: BranchDto,
   weekly: DayHours[] | null,
+  // Delivery facts from the Delivery module; null = could not read
+  // (treated as unknown, landing on step 7 where Save re-asks).
+  delivery: DeliverySettings | null = null,
 ): 5 | 6 | 7 | null {
   const a = branch.address ?? {};
   const addressComplete = [a.province, a.district, a.city, a.street].every(
@@ -28,14 +32,15 @@ export function firstIncompleteBranchStep(
   if (weekly !== null && !weekly.some((d) => d.intervals.length > 0)) return 6;
   const anyChannel =
     branch.takeawayEnabled ||
-    branch.deliveryEnabled ||
+    delivery?.enabled === true ||
     branch.dineInEnabled ||
     branch.whatsAppOrderingEnabled;
   if (!anyChannel) return 7;
+  if (delivery === null) return 7;
   if (
-    branch.deliveryEnabled &&
-    branch.deliveryAreaType !== "polygon" &&
-    !(branch.deliveryRadiusKm != null && branch.deliveryRadiusKm > 0)
+    delivery.enabled &&
+    delivery.deliveryAreaType !== "polygon" &&
+    !(delivery.deliveryRadiusKm != null && delivery.deliveryRadiusKm > 0)
   )
     return 7;
   return null;

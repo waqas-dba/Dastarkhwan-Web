@@ -49,16 +49,23 @@ vi.mock("@/lib/api/client", () => ({
         dineInEnabled: fx.dineIn,
         takeawayEnabled: fx.takeaway,
         whatsAppOrderingEnabled: true,
-        deliveryEnabled: fx.delivery,
         status: 1,
-        deliveryFeeAmount: 150,
-        deliveryRadiusKm: 5,
-        deliveryAreaType: "radius",
-        deliveryPolygon: null,
         cashAtCounterEnabled: true,
         cashOnDeliveryEnabled: true,
         manualTransferEnabled: false,
         tableSessionLifetimeHours: 12,
+      };
+    }
+    if (path === "/delivery/branches/b1/settings") {
+      return {
+        branchId: "b1",
+        enabled: fx.delivery,
+        deliveryFeeAmount: 150,
+        deliveryRadiusKm: 5,
+        deliveryAreaType: "radius",
+        deliveryPolygon: null,
+        branchLatitude: 33.7,
+        branchLongitude: 73.0,
       };
     }
     if (path === "/store/branches/b1/hours") {
@@ -86,9 +93,9 @@ function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/app/store/branches/b1"]}>
+      <MemoryRouter initialEntries={["/app/store/branches/b1/basics"]}>
         <Routes>
-          <Route path="/app/store/branches/:branchId" element={<BranchDetailPage />} />
+          <Route path="/app/store/branches/:branchId/:section?" element={<BranchDetailPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -107,7 +114,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
   it("warns on Basics and Ways to order when delivery/takeaway on but no resolved number; save stays enabled", async () => {
     renderPage();
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
-    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
     expect(screen.getByRole("button", { name: /^Save$/i })).not.toBeDisabled();
   });
@@ -125,7 +132,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     fx.dineIn = true;
     renderPage();
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
-    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
   });
 
@@ -135,15 +142,21 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     renderPage();
     await screen.findByText(/Customers currently reach this branch/i);
     expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
     expect(screen.queryByText(/will not get a WhatsApp message/i)).toBeNull();
   });
 
-  it("delivery tab hints that a set delivery area makes the customer pin required", async () => {
+  it("no delivery editor here any more: Payment links out and Ways to order points to the Delivery area", async () => {
     renderPage();
     await screen.findByText(/Customers currently reach this branch/i);
-    fireEvent.click(screen.getByRole("tab", { name: /Delivery & payment/i }));
-    await screen.findByText(/must add a location pin at checkout/i);
+    expect(screen.queryByRole("link", { name: /Delivery & payment/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /^Payment$/i }).getAttribute("href")).toBe(
+      "/app/store/orders-payments?branchId=b1",
+    );
+    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
+    await screen.findByText(/Choose how customers can order/i);
+    expect(screen.queryByRole("switch", { name: /Delivery — you deliver/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /Delivery area/i })).toBeInTheDocument();
   });
 });

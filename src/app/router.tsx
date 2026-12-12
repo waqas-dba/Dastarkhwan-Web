@@ -40,6 +40,7 @@ const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
 const OrderDetailPage = lazy(() => import("@/features/orders/OrderDetailPage"));
 const NewOrderPage = lazy(() => import("@/features/orders/NewOrderPage"));
 const KitchenPage = lazy(() => import("@/features/orders/KitchenPage"));
+const DeliveryPage = lazy(() => import("@/features/delivery/DeliveryPage"));
 const NotificationsPage = lazy(() => import("@/features/orders/NotificationsPage"));
 const ReceiptPage = lazy(() => import("@/features/orders/ReceiptPage"));
 const TablesPage = lazy(() => import("@/features/tables/TablesPage"));
@@ -52,6 +53,10 @@ const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
 const CustomerDetailPage = lazyNamed(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
 const StorePage = lazy(() => import("@/features/store-admin/StorePage"));
+const StoreOverviewPage = lazy(() => import("@/features/store-admin/StoreOverviewPage"));
+const OrdersPaymentsPage = lazy(() => import("@/features/store-admin/OrdersPaymentsPage"));
+const TablesQrPage = lazy(() => import("@/features/store-admin/TablesQrPage"));
+const OnlineShopPage = lazy(() => import("@/features/store-admin/OnlineShopPage"));
 const StorefrontThemePage = lazy(() => import("@/features/storefront-theme/StorefrontThemePage"));
 const DomainsPage = lazy(() => import("@/features/domains/DomainsPage"));
 const BranchesPage = lazy(() => import("@/features/store-admin/BranchesPage"));
@@ -149,6 +154,7 @@ export const router = createBrowserRouter([
       { path: "orders/:id", element: wrap(<OrderDetailPage />) },
       { path: "orders/:id/receipt", element: wrap(<ReceiptPage />) },
       { path: "kitchen", element: wrap(<KitchenPage />) },
+      { path: "delivery", element: wrap(<DeliveryPage />) },
       { path: "notifications", element: wrap(<NotificationsPage />) },
       { path: "tables", element: wrap(<TablesPage />) },
       { path: "tables/sessions/:sessionId", element: wrap(<SessionDetailPage />) },
@@ -161,11 +167,15 @@ export const router = createBrowserRouter([
       { path: "customers", element: wrap(<CustomersPage />) },
       { path: "customers/:id", element: wrap(<CustomerDetailPage />) },
       { path: "reports", element: wrap(<ReportsPage />) },
-      { path: "store", element: wrap(<StorePage />) },
+      { path: "store", element: wrap(<StoreOverviewPage />) },
+      { path: "store/details", element: wrap(<StorePage />) },
+      { path: "store/tables-qr", element: wrap(<TablesQrPage />) },
+      { path: "store/orders-payments", element: wrap(<OrdersPaymentsPage />) },
+      { path: "store/online", element: wrap(<OnlineShopPage />) },
       { path: "store/storefront", element: wrap(<StorefrontThemePage />) },
       { path: "store/domains", element: wrap(<DomainsPage />) },
       { path: "store/branches", element: wrap(<BranchesPage />) },
-      { path: "store/branches/:branchId", element: wrap(<BranchDetailPage />) },
+      { path: "store/branches/:branchId/:section?", element: wrap(<BranchDetailPage />) },
       { path: "team", element: wrap(<TeamPage />) },
       { path: "subscription", element: wrap(<SubscriptionPage />) },
       { path: "settings", element: wrap(<SettingsPage />) },

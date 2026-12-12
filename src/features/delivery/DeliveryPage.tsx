@@ -1,0 +1,452 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MapPin, Phone } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
+import {
+  EmptyState,
+  ErrorState,
+  Field,
+  PageHeader,
+  SuccessNote,
+  problemMessage,
+} from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
+import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
+import { qk } from "@/lib/api/queryKeys";
+import { formatDateTime, pkr } from "@/lib/format";
+import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { storeApi } from "@/features/store-admin/api";
+import { teamApi } from "@/features/team/api";
+import { memberLabel } from "@/features/team/model";
+import { deliveryApi, type DeliveryBoardItem } from "./api";
+import {
+  DELIVERY_TABS,
+  FAILURE_REASONS,
+  deliveryActions,
+  deliveryStatusLabel,
+  failureReasonText,
+  isOrderReady,
+  mapsLink,
+} from "./model";
+import { DeliverySettings } from "./DeliverySettings";
+
+/**
+ * The one Delivery area: orders to deliver (board) + delivery settings.
+ * The board needs orders.view; settings need store.manage — each tab is
+ * shown only to people who may actually use it (permission-true).
+ * Delivery steps and rider assignment happen HERE, not on the order page.
+ */
+export default function DeliveryPage() {
+  const { can } = usePermissions();
+  const [params] = useSearchParams();
+  const canBoard = can("orders.view");
+  const canSettings = can("store.manage");
+  const [tab, setTab] = useState<"board" | "settings">(
+    params.get("tab") === "settings" && canSettings ? "settings" : canBoard ? "board" : "settings",
+  );
+  const active = tab === "settings" && canSettings ? "settings" : "board";
+
+  return (
+    <div>
+      <PageHeader
+        title="Delivery"
+        subtitle="Orders to deliver, who is taking them, and your delivery area and fee."
+      />
+      {canBoard && canSettings ? (
+        <div className="mb-4 flex gap-1" role="tablist" aria-label="Delivery">
+          {(
+            [
+              { key: "board", label: "Orders to deliver" },
+              { key: "settings", label: "Delivery settings" },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={active === t.key}
+              onClick={() => setTab(t.key)}
+              className={`min-h-touch min-w-0 flex-1 rounded-lg px-2 font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-white" : "border border-line bg-surface text-ink"}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {active === "settings" ? (
+        <DeliverySettings initialBranchId={params.get("branchId") ?? undefined} />
+      ) : (
+        <DeliveryBoard />
+      )}
+    </div>
+  );
+}
+
+function DeliveryBoard() {
+  const { can } = usePermissions();
+  const queryClient = useQueryClient();
+  const canUpdate = can("orders.update");
+  const canReadBranches = can("store.view");
+  const [status, setStatus] = useState<number>(2);
+  const [branchId, setBranchId] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [failFor, setFailFor] = useState<DeliveryBoardItem | null>(null);
+
+  const branches = useQuery({
+    queryKey: qk.branches,
+    queryFn: storeApi.listBranches,
+    enabled: canReadBranches,
+    retry: false,
+  });
+  const board = useQuery({
+    queryKey: qk.deliveryBoard(branchId || "all"),
+    queryFn: () => deliveryApi.board(branchId || undefined),
+    refetchInterval: 20_000,
+  });
+  // Rider names when the team list may be read; without it the card
+  // still says a rider is assigned, never a raw account number.
+  const tenant = useCurrentTenant();
+  const { user } = useTenantSession();
+  const members = useQuery({
+    queryKey: ["tenants", tenant?.tenantId ?? "", "members"],
+    queryFn: () => teamApi.members(tenant!.tenantId),
+    enabled: !!tenant?.tenantId,
+    retry: false,
+  });
+  const riderName = (userId: string | null): string => {
+    if (!userId) return "No rider yet";
+    if (userId === user?.id) return "Me";
+    const member = members.data?.items.find((m) => m.userId === userId);
+    return member ? memberLabel(member) : "Rider assigned";
+  };
+  const branchName = (id: string): string | null =>
+    branches.data?.items.find((b) => b.id === id)?.name ?? null;
+
+  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+    setBusyKey(key);
+    setErr(null);
+    setMsg(null);
+    try {
+      await fn();
+      setMsg(ok);
+      await queryClient.invalidateQueries({ queryKey: ["delivery", "board"] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  if (board.isLoading) return <SkeletonPage />;
+  if (board.isError && !board.data)
+    return <ErrorState message={problemMessage(board.error)} onRetry={() => void board.refetch()} />;
+
+  const items = board.data ?? [];
+  const shown = items.filter((i) => Number(i.deliveryStatus) === status);
+  const activeTab = DELIVERY_TABS.find((t) => t.status === status) ?? DELIVERY_TABS[0];
+
+  return (
+    <div>
+      {msg ? (
+        <div className="mb-3">
+          <SuccessNote>{msg}</SuccessNote>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="mb-3">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+      {board.isError ? (
+        <div className="mb-3">
+          <ErrorState
+            message={`The list could not be refreshed. ${problemMessage(board.error)}`}
+            onRetry={() => void board.refetch()}
+          />
+        </div>
+      ) : null}
+
+      {canReadBranches && (branches.data?.items.length ?? 0) > 1 ? (
+        <Field label="Branch" htmlFor="boardBranch">
+          <Select id="boardBranch" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            <option value="">All branches</option>
+            {branches.data!.items.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
+      <div className="mb-4 flex gap-1 overflow-x-auto" role="tablist" aria-label="Delivery step">
+        {DELIVERY_TABS.map((t) => {
+          const count = items.filter((i) => Number(i.deliveryStatus) === t.status).length;
+          return (
+            <button
+              key={t.status}
+              role="tab"
+              aria-selected={status === t.status}
+              onClick={() => setStatus(t.status)}
+              className={`min-h-touch whitespace-nowrap rounded-lg px-3 font-medium ${status === t.status ? "bg-brand text-white" : "border border-line bg-surface text-ink"}`}
+            >
+              {t.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState title={activeTab.empty} />
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((item) => (
+            <DeliveryCard
+              key={item.orderId}
+              item={item}
+              branchName={branchName(item.branchId)}
+              riderName={riderName(item.assignedRiderUserId)}
+              canUpdate={canUpdate}
+              busyKey={busyKey}
+              onAssign={(riderUserId) =>
+                void run(`assign-${item.orderId}`, () => deliveryApi.assignRider(item.orderId, riderUserId), "Rider updated.")
+              }
+              onTransition={(target, ok) =>
+                void run(`step-${item.orderId}`, () => deliveryApi.transition(item.orderId, target), ok)
+              }
+              onFail={() => setFailFor(item)}
+            />
+          ))}
+        </ul>
+      )}
+
+      <FailureDialog
+        item={failFor}
+        busy={busyKey === `fail-${failFor?.orderId}`}
+        onClose={() => setFailFor(null)}
+        onConfirm={(reason) => {
+          const item = failFor;
+          setFailFor(null);
+          if (item)
+            void run(
+              `fail-${item.orderId}`,
+              () => deliveryApi.transition(item.orderId, 5, reason),
+              "Marked as delivery failed. You can send it out again from the Failed tab.",
+            );
+        }}
+      />
+    </div>
+  );
+}
+
+function DeliveryCard({
+  item,
+  branchName,
+  riderName,
+  canUpdate,
+  busyKey,
+  onAssign,
+  onTransition,
+  onFail,
+}: {
+  item: DeliveryBoardItem;
+  branchName: string | null;
+  riderName: string;
+  canUpdate: boolean;
+  busyKey: string | null;
+  onAssign: (riderUserId: string | null) => void;
+  onTransition: (targetStatus: number, ok: string) => void;
+  onFail: () => void;
+}) {
+  const [riderId, setRiderId] = useState<string | null>(null);
+  const riderValue = riderId ?? item.assignedRiderUserId ?? "";
+  const status = Number(item.deliveryStatus);
+  const actions = deliveryActions(status);
+  const ready = isOrderReady(item.orderStatus);
+  const busy = busyKey !== null && busyKey.endsWith(item.orderId);
+  const map = mapsLink(item.deliveryLatitude, item.deliveryLongitude);
+
+  return (
+    <li className="rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-lg font-semibold text-ink">Order {item.orderNumber}</span>
+        <Badge tone={status === 4 ? "success" : status === 5 ? "danger" : status === 3 ? "info" : "warning"}>
+          {deliveryStatusLabel(status)}
+        </Badge>
+        {branchName ? <span className="text-sm text-muted">{branchName}</span> : null}
+        <span className="ms-auto text-sm text-muted">{formatDateTime(item.createdAtUtc)}</span>
+      </div>
+
+      <p className="mt-2 text-base text-ink">
+        <span className="font-semibold">{item.customerName}</span>{" "}
+        {item.customerPhone ? (
+          <a
+            href={`tel:${item.customerPhone}`}
+            className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
+          >
+            <Phone className="h-4 w-4" aria-hidden /> {item.customerPhone}
+          </a>
+        ) : null}
+      </p>
+      {item.deliveryAddress ? (
+        <p className="text-base text-ink">
+          <span className="font-semibold">Deliver to:</span> {item.deliveryAddress}
+          {item.deliveryInstructions ? <span className="text-muted"> — {item.deliveryInstructions}</span> : null}
+        </p>
+      ) : null}
+      <p className="mt-1 text-base text-ink">
+        Total <bdi className="font-bold">{pkr(item.total)}</bdi>
+        {item.deliveryCharge > 0 ? (
+          <span className="text-muted"> (includes delivery fee {pkr(item.deliveryCharge)})</span>
+        ) : null}
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        Rider: <span className="font-medium text-ink">{riderName}</span>
+        {item.dispatchedAtUtc ? ` · Sent out ${formatDateTime(item.dispatchedAtUtc)}` : ""}
+        {item.deliveredAtUtc ? ` · Delivered ${formatDateTime(item.deliveredAtUtc)}` : ""}
+      </p>
+
+      <div className="mt-2 flex flex-wrap gap-2">
+        {map ? (
+          <a
+            href={map}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-touch items-center gap-1 rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+          >
+            <MapPin className="h-4 w-4" aria-hidden /> Open location in maps
+          </a>
+        ) : null}
+        <Link
+          to={`/app/orders/${item.orderId}`}
+          className="inline-flex min-h-touch items-center rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+        >
+          View order
+        </Link>
+      </div>
+
+      {canUpdate && status !== 4 ? (
+        <div className="mt-3 border-t border-line pt-3">
+          <Field label="Who will deliver?" htmlFor={`rider-${item.orderId}`}>
+            <TeamMemberPicker
+              id={`rider-${item.orderId}`}
+              value={riderValue}
+              onChange={setRiderId}
+              nobodyLabel="No rider"
+              disabled={busy}
+            />
+          </Field>
+          <Button
+            variant="outline"
+            className="w-full sm:w-auto"
+            disabled={busy || riderValue === (item.assignedRiderUserId ?? "")}
+            onClick={() => onAssign(riderValue || null)}
+          >
+            {busyKey === `assign-${item.orderId}` ? "Please wait…" : "Save rider"}
+          </Button>
+
+          {!ready ? (
+            <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+              Waiting for kitchen — this order can be sent out once the kitchen marks it ready.
+            </p>
+          ) : (
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              {actions.sendOut ? (
+                <Button
+                  size="lg"
+                  className="flex-1"
+                  disabled={busy}
+                  onClick={() =>
+                    onTransition(3, status === 5 ? "Sent out again." : "Sent out for delivery.")
+                  }
+                >
+                  {status === 5 ? "Send again" : "Send out"}
+                </Button>
+              ) : null}
+              {actions.delivered ? (
+                <Button size="lg" className="flex-1" disabled={busy} onClick={() => onTransition(4, "Delivered.")}>
+                  Delivered
+                </Button>
+              ) : null}
+              {actions.failed ? (
+                <Button size="lg" variant="outline" className="flex-1" disabled={busy} onClick={onFail}>
+                  Delivery failed
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+function FailureDialog({
+  item,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  item: DeliveryBoardItem | null;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [picked, setPicked] = useState<string>(FAILURE_REASONS[0]);
+  const [note, setNote] = useState("");
+  return (
+    <Dialog
+      open={item !== null}
+      onClose={onClose}
+      title={item ? `Delivery failed — order ${item.orderNumber}` : "Delivery failed"}
+    >
+      <p className="mb-3 text-base text-ink">
+        What happened? It is kept in the order&apos;s history. You can send the order out again
+        afterwards.
+      </p>
+      <div className="space-y-1" role="radiogroup" aria-label="What happened?">
+        {FAILURE_REASONS.map((reason) => (
+          <button
+            key={reason}
+            type="button"
+            role="radio"
+            aria-checked={picked === reason}
+            onClick={() => setPicked(reason)}
+            className={`min-h-touch w-full rounded-lg border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
+          >
+            {reason}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3">
+        <Field label="Anything else?" htmlFor="failNote" optional>
+          <Input
+            id="failNote"
+            value={note}
+            maxLength={400}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Write a short note"
+          />
+        </Field>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onClose}>
+          Go back
+        </Button>
+        <Button
+          variant="destructive"
+          className="flex-1"
+          disabled={busy}
+          onClick={() => onConfirm(failureReasonText(picked, note))}
+        >
+          {busy ? "Please wait…" : "Delivery failed"}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}

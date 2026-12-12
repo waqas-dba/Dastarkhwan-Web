@@ -1,19 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, Plus, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
-import { env } from "@/lib/env";
-import { networkFailureProblem } from "@/lib/api/problem";
-import { getTenantSession } from "@/lib/auth/session";
-import { pkr } from "@/lib/format";
+import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { catalogApi, publishAffectedMenus, publishOutcomeNote } from "./api";
+import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote } from "./api";
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
@@ -26,56 +24,99 @@ export default function ProductsPage() {
   const canManage = can("catalog.manage") && !planBlocked;
   const canExport = can("catalog.manage");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
   const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [republishProductId, setRepublishProductId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const products = useQuery({
-    queryKey: ["catalog", "products", search, page],
-    queryFn: () => catalogApi.listProducts(search, page),
+    queryKey: ["catalog", "products", debouncedSearch, page],
+    queryFn: () => catalogApi.listProducts(debouncedSearch, page),
+    placeholderData: keepPreviousData,
   });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const [exportMenuId, setExportMenuId] = useState<string>("");
 
-  const run = async (fn: () => Promise<unknown>, ok: string, opts?: { noLiveClaim?: boolean }) => {
+  const run = async (
+    fn: () => Promise<unknown>,
+    ok: string,
+    opts?: { noLiveClaim?: boolean; productId?: string; availability?: boolean },
+  ) => {
+    if (busyRef.current) return; // FE-02 double-tap guard (copy/delete/stop)
+    busyRef.current = true;
+    setBusy(true);
     setErr(null);
     setMsg(null);
+    setRepublishProductId(null);
     try {
       await fn();
-      const outcome = await publishAffectedMenus();
-      const note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome)}`;
+      const outcome = opts?.productId
+        ? await publishAffectedMenusForProduct(opts.productId)
+        : await publishAffectedMenus();
+      let note = opts?.noLiveClaim && outcome.failed.length === 0 ? ok : `${ok} ${publishOutcomeNote(outcome)}`;
+      if (outcome.failed.length > 0 && opts?.availability) {
+        note += " Until putting it live succeeds, customers can still order it.";
+        if (opts.productId) setRepublishProductId(opts.productId);
+      }
       if (outcome.failed.length > 0) setErr(note);
       else setMsg(note);
-      await queryClient.invalidateQueries({ queryKey: ["catalog"] });
+      await invalidateCatalogAndStorefront(queryClient);
     } catch (e) {
       setErr(problemMessage(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const republish = async (productId: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const outcome = await publishAffectedMenusForProduct(productId);
+      const note = publishOutcomeNote(outcome);
+      if (outcome.failed.length > 0) {
+        setErr(`${note} Until putting it live succeeds, customers can still order it.`);
+      } else {
+        setErr(null);
+        setMsg(note);
+        setRepublishProductId(null);
+      }
+      await invalidateCatalogAndStorefront(queryClient);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
   const exportCsv = async () => {
-    const token = getTenantSession()?.accessToken;
-    let res: Response;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setErr(null);
     try {
-      const menuParam = exportMenuId ? `?menuId=${encodeURIComponent(exportMenuId)}` : "";
-      res = await fetch(`${env.apiBaseUrl}/catalog/export.csv${menuParam}`, {
-        headers: { "X-Requested-With": "DastarkhwanWeb", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        credentials: "include",
-      });
-    } catch {
-      setErr(problemMessage(networkFailureProblem()));
-      return;
+      const blob = await catalogApi.exportCsv(exportMenuId || null);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "menu.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg("Menu copy saved.");
+    } catch (e) {
+      setErr(`Could not download the file. ${problemMessage(e)}`);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
-    if (!res.ok) {
-      setErr("Could not download the file.");
-      return;
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "menu.csv";
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -100,7 +141,7 @@ export default function ProductsPage() {
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </Select>
-                <Button variant="outline" onClick={() => void exportCsv()}>
+                <Button variant="outline" disabled={busy} onClick={() => void exportCsv()}>
                   <Download className="h-5 w-5" aria-hidden /> Save a copy of this menu
                 </Button>
               </>
@@ -116,11 +157,29 @@ export default function ProductsPage() {
         }
       />
       <PlanMenuNote />
+      <div className="mb-4"><SeeAsCustomerLink /></div>
       {canExport ? (
-        <p className="mb-4 text-sm text-muted">
-          A saved copy carries groups, foods, prices, sizes and extras. It does not carry photos, branch prices,
-          or which foods are on or off — bringing it back in will not restore those.
-        </p>
+        <div className="mb-4 text-sm text-muted">
+          <p>
+            A saved copy carries groups, foods, prices, sizes and extras. It is <strong>not</strong> a full backup.
+            Bringing it back in will <strong>not</strong> restore:
+          </p>
+          <ul className="mt-1 list-disc ps-5">
+            <li>photos</li>
+            <li>branch prices, or which foods are sold at which branch</li>
+            <li>which branches show the menu</li>
+            <li>whether a food or group is on, off, hidden, or not selling</li>
+            <li>
+              the order foods and groups already on the menu appear in — brought-in foods and groups are added
+              after the existing ones, in the order they appear in the file
+            </li>
+            <li>where customers can order each food (table, takeaway, delivery, WhatsApp)</li>
+            <li>kitchen notes and menu-only wording for a food</li>
+            <li>sizes or extras that are turned off, and price changes to sizes/extras that already exist</li>
+            <li>whether a price was the usual price or a price on this menu only</li>
+            <li>the currency (prices come back in the shop's usual currency)</li>
+          </ul>
+        </div>
       ) : null}
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
@@ -136,10 +195,37 @@ export default function ProductsPage() {
         />
       </div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
-      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+          {republishProductId ? (
+            <Button size="sm" className="mt-2" disabled={busy} onClick={() => void republish(republishProductId)}>
+              Put live now
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {products.isLoading ? <SkeletonPage /> : null}
       {products.isError ? <ErrorState message={problemMessage(products.error)} onRetry={() => void products.refetch()} /> : null}
-      {products.data && products.data.items.length === 0 ? (
+      {products.data && products.data.items.length === 0 && debouncedSearch ? (
+        <EmptyState
+          title={`No food matches “${debouncedSearch}”`}
+          body="Check the spelling, or clear the search to see all your foods."
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSearch("");
+                setDebouncedSearch("");
+                setPage(1);
+              }}
+            >
+              Clear search
+            </Button>
+          }
+        />
+      ) : null}
+      {products.data && products.data.items.length === 0 && !debouncedSearch ? (
         <EmptyState
           title="No foods yet"
           body="Add your first food — its name and price are enough to start."
@@ -171,7 +257,7 @@ export default function ProductsPage() {
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
               </div>
-              <p className="text-sm text-muted">{p.basePrice != null ? `Usual price ${pkr(p.basePrice)}` : "No usual price — priced on its menu or by sizes"}</p>
+              <p className="text-sm text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>
                   <Button size="sm" variant="outline">Change</Button>
@@ -181,14 +267,21 @@ export default function ProductsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => void run(() => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)), p.isActive ? "Food stopped selling." : "Food is selling again.", { noLiveClaim: p.isActive })}
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () => (p.isActive ? catalogApi.deactivateProduct(p.id) : catalogApi.activateProduct(p.id)),
+                          p.isActive ? "Food stopped selling." : "Food is selling again.",
+                          { noLiveClaim: p.isActive, productId: p.id, availability: p.isActive },
+                        )
+                      }
                     >
                       {p.isActive ? "Stop selling" : "Start selling"}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(p.id)}>
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDeleteId(p.id)}>
                       Delete
                     </Button>
                   </>
@@ -221,7 +314,7 @@ export default function ProductsPage() {
         onConfirm={() => {
           const id = deleteId;
           setDeleteId(null);
-          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.", { noLiveClaim: true });
+          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.", { noLiveClaim: true, productId: id, availability: true });
         }}
       />
     </div>

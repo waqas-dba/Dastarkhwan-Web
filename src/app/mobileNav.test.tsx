@@ -57,6 +57,13 @@ describe("TenantShell mobile menu (G1)", () => {
     expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("Delivery is reachable on mobile with orders.view", async () => {
+    state.permissions = ["orders.view", "orders.update"];
+    renderShell();
+    const links = await screen.findAllByRole("link", { name: /Delivery/ });
+    expect(links.some((l) => l.getAttribute("href") === "/app/delivery")).toBe(true);
+  });
+
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {
     state.permissions = ["orders.view", "orders.create", "tables.view"];
     renderShell();

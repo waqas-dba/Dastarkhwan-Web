@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { pkr } from "@/lib/format";
+import { money } from "@/lib/format";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile, whatsAppLink } from "./api";
@@ -174,12 +174,60 @@ function ShopBar({ profile, phone, cart, onCart }: { profile: StoreProfile; phon
 }
 
 /** Hero: cover photo (or brand pattern) with shop name, badges, call/WhatsApp. */
-function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: PublicBranch; showCover: boolean }) {
+function Hero({ profile, branch, showCover, modern }: { profile: StoreProfile; branch?: PublicBranch; showCover: boolean; modern: boolean }) {
   const availability = branch?.availability;
   const isOpen = availability?.isOpen ?? null;
   const phone = branch?.phone ?? profile.phone ?? null;
   const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
 
+  if (!modern) {
+    // Classic (editor promise): big photo on top, shop name under it.
+    return (
+      <header className="bg-warm">
+        {showCover ? (
+          profile.coverUrl ? (
+            <img src={profile.coverUrl} alt="" width={1600} height={520} className="h-[200px] w-full object-cover sm:h-[260px]" />
+          ) : (
+            <div aria-hidden className="dk-hero-pattern h-[200px] w-full bg-brand sm:h-[260px]" style={{ backgroundImage: `radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), linear-gradient(135deg, var(--sf-primary) 0%, var(--sf-deep) 100%)` }} />
+          )
+        ) : null}
+        <div className="mx-auto w-full max-w-6xl px-4 pb-14 pt-5">
+          <div className="flex items-end gap-3">
+            {profile.logoUrl ? (
+              <img src={profile.logoUrl} alt="" width={72} height={72} className="h-[72px] w-[72px] shrink-0 rounded-[20px] object-cover shadow-pop ring-4 ring-white/85" />
+            ) : null}
+            <div className="min-w-0">
+              <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-ink sm:text-[40px]">{profile.name}</h1>
+              {profile.descriptionShort ? (
+                <p className="mt-0.5 line-clamp-2 max-w-xl text-[15px] font-medium text-muted">{profile.descriptionShort}</p>
+              ) : null}
+            </div>
+          </div>
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            {isOpen !== null ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-sm font-extrabold text-ink shadow-card ring-1 ring-border">
+                <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${isOpen ? "bg-success" : "bg-danger"}`} />
+                <Clock className="h-4 w-4" aria-hidden />
+                {isOpen ? "Open now" : "Closed"}
+              </span>
+            ) : null}
+            {branch ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1.5 text-sm font-bold text-brand">
+                <MapPin className="h-4 w-4" aria-hidden /> {branch.name}{area ? ` · ${area}` : ""}
+              </span>
+            ) : null}
+            {phone ? (
+              <a href={`tel:${phone}`} className="flex min-h-touch items-center justify-center gap-2 rounded-full border border-border-strong bg-surface px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
+                <Phone className="h-5 w-5" aria-hidden />
+                <span className="hidden sm:inline">Call {phone}</span>
+                <span className="sm:hidden">Call</span>
+              </a>
+            ) : null}
+          </div>
+        </div>
+      </header>
+    );
+  }
   return (
     <header className="relative overflow-hidden bg-brand text-white">
       {profile.coverUrl && showCover ? (
@@ -194,13 +242,13 @@ function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: 
       {!profile.coverUrl || !showCover ? (
         <UtensilsCrossed aria-hidden className="absolute -end-6 top-6 h-44 w-44 rotate-12 text-white/10 sm:h-56 sm:w-56" />
       ) : null}
-      <div className="relative mx-auto flex h-[264px] w-full max-w-6xl flex-col justify-end px-4 pb-14 sm:h-[320px]">
+      <div className={`relative mx-auto flex w-full max-w-6xl flex-col justify-end px-4 pb-14 ${modern ? "h-[200px] sm:h-[240px]" : "h-[264px] sm:h-[320px]"}`}>
         <div className="flex items-end gap-3">
           {profile.logoUrl ? (
             <img src={profile.logoUrl} alt="" width={72} height={72} className="h-[72px] w-[72px] shrink-0 rounded-[20px] object-cover shadow-pop ring-4 ring-white/85" />
           ) : null}
           <div className="min-w-0">
-            <h1 className="text-3xl font-extrabold leading-tight tracking-tight drop-shadow sm:text-[40px]">{profile.name}</h1>
+            <h1 className={`font-extrabold leading-tight tracking-tight drop-shadow ${modern ? "text-4xl uppercase sm:text-5xl" : "text-3xl sm:text-[40px]"}`}>{profile.name}</h1>
             {profile.descriptionShort ? (
               <p className="mt-0.5 line-clamp-2 max-w-xl text-[15px] font-medium text-white/90">{profile.descriptionShort}</p>
             ) : null}
@@ -214,9 +262,9 @@ function Hero({ profile, branch, showCover }: { profile: StoreProfile; branch?: 
               {isOpen ? "Open now" : "Closed"}
             </span>
           ) : null}
-          {area ? (
+          {branch ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-ink/35 px-3 py-1.5 text-sm font-bold text-white backdrop-blur">
-              <MapPin className="h-4 w-4" aria-hidden /> {area}
+              <MapPin className="h-4 w-4" aria-hidden /> {branch.name}{area ? ` · ${area}` : ""}
             </span>
           ) : null}
         </div>
@@ -327,7 +375,12 @@ function StorefrontInner({
     placeholderData: (prev) => prev,
   });
   const menu = menuQuery.data;
+  const shopCurrency =
+    cart.lines.find((l) => l.currency)?.currency ??
+    menu?.sections.flatMap((sec) => sec.items).find((i) => i.currency)?.currency ??
+    null;
   const menuLoading = menuEnabled && menuQuery.isLoading;
+  const menuUpdating = menuQuery.isPlaceholderData && menuQuery.isFetching;
   const menuError = menuQuery.isError;
   const menuMissing = menuError && menuQuery.error instanceof ApiProblem && menuQuery.error.isNotFound;
 
@@ -395,9 +448,11 @@ function StorefrontInner({
         : null;
   const addDisabledReason = closed
     ? "Closed now"
-    : noOnlineOrdering
-      ? "Call the shop to order"
-      : null;
+    : menuUpdating
+      ? "Updating menu…"
+      : noOnlineOrdering
+        ? "Call the shop to order"
+        : null;
 
   const plainQtyByCode = new Map<string, number>();
   for (const line of cart.lines) {
@@ -422,10 +477,10 @@ function StorefrontInner({
   const deliveryFact = branch?.channels?.delivery && branch.deliveryFeeAmount != null
     ? branch.deliveryFeeAmount === 0
       ? "Free delivery"
-      : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
+      : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
     : null;
 
-  const branchesBlock = theme.showBranches && profile.branches.length > 1 ? (
+  const branchesBlock = profile.branches.length > 1 ? (
     <nav aria-label="Branches" className="mt-3 border-t border-border pt-3">
       <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
         <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
@@ -437,7 +492,9 @@ function StorefrontInner({
             b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-border bg-warm text-ink hover:border-border-strong",
           )}>
             {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
+            <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${b.availability?.isOpen ? "bg-success" : "bg-danger"}`} />
             {branchLabel(b)}
+            <span className="sr-only">{b.availability?.isOpen ? "(open now)" : "(closed now)"}</span>
           </Link>
         ))}
       </div>
@@ -445,6 +502,22 @@ function StorefrontInner({
   ) : null;
 
   const infoCards: Record<string, React.ReactNode> = {
+    branches: theme.showBranches && profile.branches.length > 1 ? (
+      <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border">
+        <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Our branches</h2>
+        <ul className="space-y-2">
+          {profile.branches.map((b) => (
+            <li key={b.code}>
+              <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touch items-center gap-2 font-semibold text-brand">
+                <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${b.availability?.isOpen ? "bg-success" : "bg-danger"}`} />
+                {branchLabel(b)}
+                <span className="text-sm font-medium text-muted">{b.availability?.isOpen ? "Open now" : "Closed now"}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null,
     hours: theme.showHours && branch ? (
         <div className="rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-border">
           <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Opening hours</h2>
@@ -464,7 +537,7 @@ function StorefrontInner({
           <p className="flex items-start gap-2 text-base text-ink"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden /><span>{fullAddress(branch)}{branch?.address?.landmark ? <span className="block text-sm text-muted">Near {branch.address.landmark}</span> : null}</span></p>
         ) : null}
         {branch?.channels?.delivery ? (
-          <p className="mt-2 text-base text-muted">{branch.deliveryFeeAmount != null ? (branch.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${pkr(branch.deliveryFeeAmount)}.`) : null}{branch.deliveryRadiusKm != null ? ` We deliver within ${branch.deliveryRadiusKm} km.` : null}</p>
+          <p className="mt-2 text-base text-muted">{branch.deliveryFeeAmount != null ? (branch.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}.`) : null}{branch.deliveryRadiusKm != null ? ` We deliver within ${branch.deliveryRadiusKm} km.` : null}</p>
         ) : null}
         <div className="mt-5 flex flex-wrap gap-2">
           {phone ? (
@@ -489,21 +562,26 @@ function StorefrontInner({
         </div>
     ) : null,
   };
-  const infoBlock = (
-    <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
-      {sectionOrder.filter((k) => k in infoCards && infoCards[k]).map((k) => (
-        <div key={k} className="contents">{infoCards[k]}</div>
-      ))}
-    </section>
-  );
-  const infoBeforeMenu = sectionOrder.some((k) => k !== "menu" && k !== "branches" && sectionOrder.indexOf(k) < sectionOrder.indexOf("menu"));
+  // H4: true section order — cards before "menu" in the chosen order render
+  // before the menu, cards after it render after, each group in order.
+  const menuIndex = sectionOrder.indexOf("menu");
+  const infoKeysBefore = sectionOrder.filter((k, i) => k !== "menu" && (menuIndex === -1 || i < menuIndex) && infoCards[k]);
+  const infoKeysAfter = sectionOrder.filter((k, i) => k !== "menu" && menuIndex !== -1 && i > menuIndex && infoCards[k]);
+  const renderInfo = (keys: string[]) =>
+    keys.length === 0 ? null : (
+      <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
+        {keys.map((k) => (
+          <div key={k} className="contents">{infoCards[k]}</div>
+        ))}
+      </section>
+    );
 
   const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length, imageUrl: s.items.find((i) => i.imageUrl)?.imageUrl ?? null }));
 
   return (
     <main className="dk-background sf-root w-full pb-28 lg:pb-0" style={themeCssVars(theme) as CSSProperties}>
       <ShopBar profile={profile} phone={phone} cart={cart} onCart={() => setDrawerOpen(true)} />
-      <Hero profile={profile} branch={branch} showCover={theme.showCover} />
+      <Hero profile={profile} branch={branch} showCover={theme.showCover} modern={theme.template === "modern"} />
 
       <div className="mx-auto w-full max-w-6xl px-4">
         {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
@@ -541,7 +619,7 @@ function StorefrontInner({
         {groupNav.length > 1 ? <CategoryTiles groupNav={groupNav} activeSection={activeSection} scrollToSection={scrollToSection} /> : null}
       </div>
 
-      {infoBeforeMenu ? <div className="mx-auto w-full max-w-6xl px-4">{infoBlock}</div> : null}
+      {infoKeysBefore.length > 0 ? <div className="mx-auto w-full max-w-6xl px-4">{renderInfo(infoKeysBefore)}</div> : null}
       <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[200px_minmax(0,1fr)_340px] lg:items-start lg:gap-6">
         <nav aria-label="Food groups" className="sticky top-[96px] hidden rounded-[24px] bg-surface p-2 shadow-card ring-1 ring-border lg:block">
           <p className="px-3 pb-1.5 pt-2 text-xs font-extrabold uppercase tracking-wide text-muted">Menu</p>
@@ -584,7 +662,7 @@ function StorefrontInner({
             </div>
           ) : null}
 
-          {menuLoading && choice ? <p role="status" className="mt-2 text-sm font-semibold text-muted">Updating menu for {choiceLabel(choice)}…</p> : null}
+          {(menuLoading || menuUpdating) && choice ? <p role="status" className="mt-2 text-sm font-semibold text-muted">Updating menu for {choiceLabel(choice)}…</p> : null}
 
           <div className="pt-3">
             {!profile.digitalMenuEnabled ? (
@@ -620,7 +698,6 @@ function StorefrontInner({
               </>
             ) : null}
           </div>
-          {infoBeforeMenu ? null : infoBlock}
         </div>
 
         <aside aria-label="Your order" className="sticky top-[96px] hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-border lg:block">
@@ -634,7 +711,7 @@ function StorefrontInner({
             ) : (
               <>
                 <CartLinesList lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} />
-                <div className="flex items-center justify-between border-t-2 border-dashed border-border pt-3"><span className="text-base font-bold text-ink">Total</span><span className="text-2xl font-extrabold tracking-tight text-brand">{pkr(cart.displayTotal)}</span></div>
+                <div className="flex items-center justify-between border-t-2 border-dashed border-border pt-3"><span className="text-base font-bold text-ink">Food total</span><span className="text-2xl font-extrabold tracking-tight text-brand">{money(cart.displayTotal, shopCurrency)}</span></div>
                 <p className="mt-1 text-sm text-muted">The shop checks the prices and confirms your final total.</p>
                 {checkoutBlockedReason && cart.lines.length > 0 ? <p role="alert" className="mt-2 text-sm font-bold text-danger">{checkoutBlockedReason}</p> : null}
                 <Button size="lg" className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-card" disabled={cart.lines.length === 0 || !!checkoutBlockedReason} onClick={goCheckout}>Place order <ArrowRight className="h-5 w-5" aria-hidden /></Button>
@@ -643,6 +720,9 @@ function StorefrontInner({
           </div>
         </aside>
       </div>
+      {infoKeysAfter.length > 0 ? (
+        <div className="mx-auto w-full max-w-6xl px-4">{renderInfo(infoKeysAfter)}</div>
+      ) : null}
 
       <footer className="mt-12 bg-brand text-white">
         <div className="mx-auto w-full max-w-6xl px-4 py-10">
@@ -659,7 +739,7 @@ function StorefrontInner({
 
       <OrderTypeSheet open={showSheet} shopName={profile.name} options={options} current={choice} deliveryFee={branch?.deliveryFeeAmount ?? undefined} dineInHint={!!branch?.channels?.dineIn} onChoose={choose} onJustBrowse={() => setSheetOpen(false)} onClose={() => setSheetOpen(false)} />
       <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => setSelectedItem(null)} disabledReason={addDisabledReason} onAdd={(line) => cart.add(line)} />
-      <div className="lg:hidden"><CartBar count={cart.count} total={cart.displayTotal} onView={() => setDrawerOpen(true)} /></div>
+      <div className="lg:hidden"><CartBar count={cart.count} total={cart.displayTotal} currency={shopCurrency} onView={() => setDrawerOpen(true)} /></div>
       <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} onSetQty={cart.setQty} onRemove={cart.remove} checkoutBlockedReason={checkoutBlockedReason} onCheckout={goCheckout} checkoutLabel="Place order" />
     </main>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, LogOut, Menu, Store as StoreIcon, X } from "lucide-react";
@@ -205,11 +205,14 @@ export function TenantShell() {
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">Loading…</p>
           ) : (
-            visible.map((item) => (
+            visible.map((item, idx) => (
+              <Fragment key={item.to}>
+              {item.group && visible[idx - 1]?.group !== item.group ? (
+                <p className="px-3 pb-1 pt-4 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
+              ) : null}
               <NavLink
-                key={item.to}
                 to={item.to}
-                end={item.to === "/app"}
+                end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
                   cn(
                     "flex min-h-touch items-center gap-2.5 rounded-lg px-3 text-base",
@@ -223,6 +226,7 @@ export function TenantShell() {
                   <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unread.data}</span>
                 ) : null}
               </NavLink>
+              </Fragment>
             ))
           )}
         </nav>
@@ -273,11 +277,14 @@ export function TenantShell() {
                 <p className="px-3 py-2 text-sm text-muted">Loading…</p>
               ) : (
                 <>
-                  {mobileMenuItems.map((item) => (
+                  {mobileMenuItems.map((item, idx) => (
+                    <Fragment key={item.to}>
+                    {item.group && mobileMenuItems[idx - 1]?.group !== item.group ? (
+                      <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
+                    ) : null}
                     <NavLink
-                      key={item.to}
                       to={item.to}
-                      end={item.to === "/app"}
+                      end={item.to === "/app" || item.to === "/app/store"}
                       onClick={() => setMenuOpen(false)}
                       className={({ isActive }) =>
                         cn(
@@ -289,6 +296,7 @@ export function TenantShell() {
                       <item.icon className="h-5 w-5 shrink-0" aria-hidden />
                       {item.label}
                     </NavLink>
+                    </Fragment>
                   ))}
                   <button
                     type="button"
@@ -327,7 +335,7 @@ export function TenantShell() {
               <NavLink
                 key={item.to}
                 to={item.to}
-                end={item.to === "/app"}
+                end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
                   cn("flex min-h-touchlg flex-col items-center justify-center gap-0.5 py-1 text-xs", isActive ? "font-semibold text-brand" : "text-muted")
                 }

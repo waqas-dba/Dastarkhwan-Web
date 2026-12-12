@@ -33,17 +33,23 @@ const branch = {
   dineInEnabled: false,
   takeawayEnabled: true,
   whatsAppOrderingEnabled: false,
-  deliveryEnabled: true,
   status: 0,
-  deliveryFeeAmount: 150,
-  deliveryRadiusKm: 5,
-  deliveryAreaType: "radius",
-  deliveryPolygon: null,
   cashAtCounterEnabled: true,
   cashOnDeliveryEnabled: false,
   manualTransferEnabled: false,
   tableSessionLifetimeHours: 12,
 } as BranchDto;
+
+const delivery = {
+  branchId: "b1",
+  enabled: true,
+  deliveryFeeAmount: 150,
+  deliveryRadiusKm: 5,
+  deliveryAreaType: "radius" as const,
+  deliveryPolygon: null,
+  branchLatitude: 31.5,
+  branchLongitude: 74.3,
+};
 
 const hours = {
   timezone: "Asia/Karachi",
@@ -53,7 +59,7 @@ const hours = {
 
 describe("branchChecklist mirrors the backend gate", () => {
   it("complete branch passes every item", () => {
-    expect(checklistComplete(branchChecklist(store, branch, hours))).toBe(true);
+    expect(checklistComplete(branchChecklist(store, branch, hours, delivery))).toBe(true);
   });
   it("bare draft branch names pin, hours, channel and delivery area", () => {
     const bare = {
@@ -62,26 +68,62 @@ describe("branchChecklist mirrors the backend gate", () => {
       latitude: null,
       longitude: null,
       takeawayEnabled: false,
-      deliveryRadiusKm: null,
     } as BranchDto;
-    const missing = branchChecklist(store, bare, undefined)
+    const missing = branchChecklist(store, bare, undefined, { ...delivery, deliveryRadiusKm: null })
       .filter((i) => !i.done)
       .map((i) => i.id);
     // Delivery stays enabled, so "channel" is done but its area is missing.
     expect(missing).toEqual(["address", "pin", "hours", "delivery-area"]);
   });
   it("polygon mode needs the drawn ring, not a radius", () => {
-    const poly = { ...branch, deliveryAreaType: "polygon", deliveryPolygon: null } as BranchDto;
-    expect(branchChecklist(store, poly, hours).find((i) => i.id === "delivery-area")?.done).toBe(false);
+    const poly = { ...delivery, deliveryAreaType: "polygon" as const, deliveryPolygon: null };
+    expect(branchChecklist(store, branch, hours, poly).find((i) => i.id === "delivery-area")?.done).toBe(false);
     const drawn = {
       ...poly,
       deliveryPolygon: [
         [31.5, 74.3],
         [31.6, 74.3],
         [31.6, 74.4],
-      ],
-    } as BranchDto;
-    expect(branchChecklist(store, drawn, hours).find((i) => i.id === "delivery-area")?.done).toBe(true);
+      ] as [number, number][],
+    };
+    expect(branchChecklist(store, branch, hours, drawn).find((i) => i.id === "delivery-area")?.done).toBe(true);
+  });
+  it("unknown delivery settings are never claimed done, and fix links to the Delivery area", () => {
+    const item = branchChecklist(store, branch, hours, null).find((i) => i.id === "delivery-area");
+    expect(item?.done).toBe(false);
+    expect(item?.fixHref).toBe("/app/delivery?tab=settings&branchId=b1");
+    const off = branchChecklist(store, branch, hours, { ...delivery, enabled: false, deliveryRadiusKm: null });
+    expect(off.find((i) => i.id === "delivery-area")?.done).toBe(true);
+  });
+  it("users who cannot read delivery settings get unknown, never incomplete", () => {
+    const items = branchChecklist(store, branch, hours, null, { canRead: false, canManage: false });
+    const area = items.find((i) => i.id === "delivery-area");
+    expect(area?.unknown).toBe(true);
+    expect(area?.done).toBe(false); // gating still never promises ready
+    expect(area?.fixHref).toBeUndefined();
+    // Takeaway is on, so the channel item is honestly done.
+    expect(items.find((i) => i.id === "channel")?.done).toBe(true);
+    const noChannels = branchChecklist(
+      store,
+      { ...branch, takeawayEnabled: false } as BranchDto,
+      hours,
+      null,
+      { canRead: false, canManage: false },
+    );
+    expect(noChannels.find((i) => i.id === "channel")?.unknown).toBe(true);
+  });
+  it("orders.view readers see the real verdict but no editor link", () => {
+    const items = branchChecklist(
+      store,
+      branch,
+      hours,
+      { ...delivery, deliveryRadiusKm: null },
+      { canRead: true, canManage: false },
+    );
+    const area = items.find((i) => i.id === "delivery-area");
+    expect(area?.done).toBe(false);
+    expect(area?.unknown).toBeFalsy();
+    expect(area?.fixHref).toBeUndefined();
   });
 });
 
@@ -90,6 +132,24 @@ describe("storeChecklist", () => {
     const items = storeChecklist(store, [branch], { menuReady: true, planActive: true });
     expect(items.find((i) => i.id === "branch-open")?.done).toBe(false);
     expect(checklistComplete(items)).toBe(false);
+  });
+  it("loading branches/menu/plan are unknown, never false-missing, and block ready (A-03)", () => {
+    const items = storeChecklist(store, [], {
+      branchesKnown: false,
+      menuReady: "unknown",
+      planActive: "unknown",
+    });
+    for (const id of ["branch", "branch-open", "menu", "plan"]) {
+      const item = items.find((i) => i.id === id);
+      expect(item?.unknown, id).toBe(true);
+      expect(item?.done, id).toBe(false);
+    }
+    expect(checklistComplete(items)).toBe(false);
+  });
+  it("hours not read yet is unknown, not missing", () => {
+    const item = branchChecklist(store, branch, undefined, delivery).find((i) => i.id === "hours");
+    expect(item?.unknown).toBe(true);
+    expect(item?.fixHref).toBe("/app/store/branches/b1/hours");
   });
   it("unknown menu/plan are omitted, never claimed done", () => {
     const items = storeChecklist(store, [{ ...branch, status: 1 } as BranchDto]);

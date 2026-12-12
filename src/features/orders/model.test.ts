@@ -3,7 +3,6 @@ import {
   dateRangeWindow,
   discountProblem,
   discountedPreview,
-  deliveryPinRequired,
   isPakistaniMobile,
   itemEligible,
   zonedDayWindow,
@@ -19,16 +18,6 @@ describe("isPakistaniMobile", () => {
   });
   it("rejects landlines and short numbers", () => {
     for (const bad of ["04235781234", "0300123", "", "abcdefghijk"]) expect(isPakistaniMobile(bad)).toBe(false);
-  });
-});
-
-describe("deliveryPinRequired", () => {
-  it("mirrors the backend geo-validation opt-in", () => {
-    // Type defaults to "radius" with no radius = no restriction, no pin.
-    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: null })).toBe(false);
-    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: 5 })).toBe(true);
-    expect(deliveryPinRequired({ deliveryAreaType: "polygon", deliveryRadiusKm: null })).toBe(true);
-    expect(deliveryPinRequired({})).toBe(false);
   });
 });
 

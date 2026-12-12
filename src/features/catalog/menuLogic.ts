@@ -56,6 +56,91 @@ export function planMove(siblings: readonly Ordered[], itemId: string, dir: -1 |
   return { orderedIds: reordered.map((i) => i.id), updates };
 }
 
+export interface ReorderPayload {
+  sectionIds: string[];
+  itemsBySection: { sectionId: string | null; itemIds: string[] }[];
+  concurrencyStamp?: string | null;
+}
+
+export interface ReorderDetail {
+  sections: readonly { id: string; displayOrder: number }[];
+  items: readonly { id: string; sectionId?: string | null; displayOrder: number }[];
+  menu?: { concurrencyStamp?: string | null } | null;
+}
+
+export type ReorderMove =
+  | { kind: "item"; itemId: string; dir: -1 | 1 }
+  | { kind: "section"; sectionId: string; dir: -1 | 1 };
+
+/**
+ * C-1: build the FULL permutation the reorder endpoint validates — every
+ * section (inactive/hidden included) in order, one items entry per section
+ * plus always a sectionId:null entry, and every item (unavailable included)
+ * exactly once — with the one move applied. Sending only the touched group
+ * (the old item-move) or no item entries at all (the old group-move) is not
+ * a permutation of the menu, so the backend rightly refuses / drops rows.
+ * Returns null when the move itself is impossible (ends / unknown id).
+ */
+export function buildReorderPayload(detail: ReorderDetail, move: ReorderMove): ReorderPayload | null {
+  const sections = sortByDisplayOrder(detail.sections);
+  let sectionIds = sections.map((sec) => sec.id);
+  const itemsBySection = new Map<string | null, string[]>();
+  for (const sec of sections) itemsBySection.set(sec.id, []);
+  itemsBySection.set(null, []);
+  // Bucket every item, preserving each group's visual order. An item whose
+  // section is missing from the detail still gets its own entry — dropping
+  // it would break the permutation.
+  for (const item of sortByDisplayOrder(detail.items)) {
+    const key = item.sectionId ?? null;
+    const bucket = itemsBySection.get(key);
+    if (bucket) bucket.push(item.id);
+    else itemsBySection.set(key, [item.id]);
+  }
+  // Items were bucketed in global displayOrder order; re-sort each bucket by
+  // its own displayOrder so ties/groups never interleave wrongly.
+  const orderOf = new Map(detail.items.map((i, idx) => [i.id, { displayOrder: i.displayOrder, idx }]));
+  for (const bucket of itemsBySection.values()) {
+    bucket.sort((a, b) => {
+      const oa = orderOf.get(a) as { displayOrder: number; idx: number };
+      const ob = orderOf.get(b) as { displayOrder: number; idx: number };
+      return oa.displayOrder - ob.displayOrder || oa.idx - ob.idx;
+    });
+  }
+
+  if (move.kind === "section") {
+    const plan = planMove(sections, move.sectionId, move.dir);
+    if (!plan) return null;
+    sectionIds = plan.orderedIds;
+  } else {
+    const item = detail.items.find((i) => i.id === move.itemId);
+    if (!item) return null;
+    const bucket = itemsBySection.get(item.sectionId ?? null) ?? [];
+    const idx = bucket.indexOf(move.itemId);
+    const target = idx + move.dir;
+    if (idx < 0 || target < 0 || target >= bucket.length) return null;
+    const next = [...bucket];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved as string);
+    itemsBySection.set(item.sectionId ?? null, next);
+  }
+
+  const entries: ReorderPayload["itemsBySection"] = sectionIds.map((sectionId) => ({
+    sectionId,
+    itemIds: itemsBySection.get(sectionId) ?? [],
+  }));
+  // Any orphan-section buckets (not in sectionIds), then always the
+  // unsectioned entry last.
+  for (const [sectionId, itemIds] of itemsBySection) {
+    if (sectionId !== null && !sectionIds.includes(sectionId)) entries.push({ sectionId, itemIds });
+  }
+  entries.push({ sectionId: null, itemIds: itemsBySection.get(null) ?? [] });
+  return {
+    sectionIds,
+    itemsBySection: entries,
+    concurrencyStamp: detail.menu?.concurrencyStamp ?? null,
+  };
+}
+
 /** Common Pakistani menu groups offered as one-tap starting points. */
 export const SUGGESTED_GROUPS = [
   "Burgers",
@@ -166,15 +251,46 @@ export function menusToRepublish<T extends MenuServingInfo>(menus: readonly T[])
   return menus.filter((m) => m.isPublished && m.hasUnpublishedChanges && !isArchivedMenu(m.status));
 }
 
-function problemParts(err: unknown): { code: string; detail: string } {
+export interface PublishProblem {
+  code?: string;
+  message: string;
+  productName?: string | null;
+}
+
+function problemParts(err: unknown): { code: string; detail: string; problems: PublishProblem[] } {
   if (err && typeof err === "object") {
-    const e = err as { code?: unknown; detail?: unknown; message?: unknown };
+    const e = err as { code?: unknown; detail?: unknown; message?: unknown; problems?: unknown };
+    const problems: PublishProblem[] = Array.isArray(e.problems)
+      ? e.problems.flatMap((entry): PublishProblem[] => {
+          if (typeof entry === "string") return entry ? [{ message: entry }] : [];
+          if (entry && typeof entry === "object") {
+            const p = entry as { code?: unknown; message?: unknown; productName?: unknown };
+            if (typeof p.message === "string" && p.message) {
+              return [{
+                message: p.message,
+                ...(typeof p.code === "string" ? { code: p.code } : {}),
+                ...(typeof p.productName === "string" ? { productName: p.productName } : {}),
+              }];
+            }
+          }
+          return [];
+        })
+      : [];
     return {
       code: typeof e.code === "string" ? e.code : "",
       detail: typeof e.detail === "string" ? e.detail : typeof e.message === "string" ? e.message : "",
+      problems,
     };
   }
-  return { code: "", detail: "" };
+  return { code: "", detail: "", problems: [] };
+}
+
+/** Full problem list in plain words (M-2): every problem, never "and N more". */
+export function publishProblemsText(err: unknown): string {
+  const { problems } = problemParts(err);
+  return problems
+    .map((p) => (p.productName && !p.message.includes(p.productName) ? `${p.productName}: ${p.message}` : p.message))
+    .join("; ");
 }
 
 /**
@@ -184,10 +300,15 @@ function problemParts(err: unknown): { code: string; detail: string } {
  * (e.g. a menu needs at least one selling, priced food).
  */
 export function publishFailureMessage(err: unknown, wasPublished: boolean): string {
-  const { code, detail } = problemParts(err);
+  const { code, detail, problems } = problemParts(err);
   const stillSee = wasPublished
     ? "Customers still see the previous menu exactly as it was."
     : "Customers do not see this menu yet.";
+  if (problems.length > 0) {
+    // M-2: the structured problems[] list is the full truth; the detail
+    // string only carries the first few, so never render both.
+    return `Saved, but it could not go live. Please fix: ${publishProblemsText(err)}. ${stillSee} Then tap “Put live now”.`;
+  }
   if (code.includes("publish_validation") || /no sellable|has no price|no active choices|requires at least/i.test(detail)) {
     const reason = detail ? ` ${detail}` : "";
     return `Saved, but it could not go live.${reason} A menu needs at least one selling food with a price to go live. ${stillSee} Fix the problem above, then tap “Put live now”.`;
@@ -252,8 +373,60 @@ export interface BulkPriceItem {
   id: string;
   productId: string;
   productName: string;
+  /** Menu-item price leg (null = use the usual price). */
   price?: number | null;
+  /** New contract: the base leg (item ?? product). Old payloads: the
+   *  DISPLAY/from price (lowest size + cheapest required extras) — never a
+   *  leg to write back. `displayPrice` presence tells the two apart. */
   resolvedPrice?: number | null;
+  displayPrice?: number | null;
+  hasVariants?: boolean;
+  variantFromPrice?: number | null;
+}
+
+/**
+ * The base price leg a builder write may read/write (H-1): item price,
+ * else the product's usual price. On the new contract resolvedPrice IS
+ * that leg; on old payloads resolvedPrice is the display/from price, so
+ * it must never be written back as a leg (that bakes size/required-extra
+ * money into the base price). Null = no leg (variant-only pricing).
+ */
+export function builderPriceLeg(
+  item: { price?: number | null; resolvedPrice?: number | null; displayPrice?: number | null },
+  basePrice?: number | null,
+): number | null {
+  if (item.displayPrice !== undefined) return item.resolvedPrice ?? item.price ?? basePrice ?? null;
+  return item.price ?? basePrice ?? null;
+}
+
+/** Customer-facing from-price for a builder row (label only, never a leg). */
+export function builderDisplayPrice(
+  item: {
+    price?: number | null;
+    resolvedPrice?: number | null;
+    displayPrice?: number | null;
+    variantFromPrice?: number | null;
+  },
+  basePrice?: number | null,
+): number | null {
+  if (item.displayPrice !== undefined) return item.displayPrice ?? item.variantFromPrice ?? null;
+  // Old payload: resolvedPrice already is the display/from price.
+  return item.resolvedPrice ?? builderPriceLeg(item, basePrice);
+}
+
+/**
+ * Sized detection (H-2) from the explicit contract fields, not from a null
+ * resolvedPrice (an unsized food with no leg yet is not "sized", and a
+ * sized food may still carry a base leg). Old payloads have no flags:
+ * fall back to a known variant-from price.
+ */
+export function builderHasVariants(
+  item: { hasVariants?: boolean; variantFromPrice?: number | null },
+  knownVariantFrom?: number | null,
+): boolean {
+  if (item.hasVariants !== undefined) return item.hasVariants;
+  if (item.variantFromPrice !== undefined) return item.variantFromPrice != null;
+  return knownVariantFrom != null;
 }
 export interface BulkPriceBatch {
   target: 0 | 1;
@@ -323,8 +496,11 @@ export function planBulkPrice(
         continue;
       }
       deltaIds.push(item.id);
-    } else if (item.resolvedPrice != null) {
-      const next = Math.round((item.resolvedPrice + delta) * 100) / 100;
+    } else if (builderPriceLeg(item, basePriceByProduct.get(item.productId)) != null) {
+      // H-1: SetFixed writes a menu-price LEG, so it is computed from the
+      // leg (item ?? usual) only — never from the display/from price.
+      const leg = builderPriceLeg(item, basePriceByProduct.get(item.productId)) as number;
+      const next = Math.round((leg + delta) * 100) / 100;
       if (next < 0) {
         skipped.push({ name: item.productName, reason: "that would take its price below zero" });
         continue;
@@ -333,7 +509,7 @@ export function planBulkPrice(
       group.push(item.id);
       setGroups.set(next, group);
     } else {
-      skipped.push({ name: item.productName, reason: "it has no price on this menu yet (sizes have their own prices)" });
+      skipped.push({ name: item.productName, reason: "it has no price leg to change on this menu (its sizes have their own prices)" });
     }
   }
   const batches: BulkPriceBatch[] = [
@@ -367,4 +543,82 @@ export function modifierGroupProblem(group: {
 /** An override row that actually changes something at that branch. */
 export function overrideDiffers(override: { price?: number | null; isAvailable: boolean } | undefined): boolean {
   return !!override && !isRedundantOverride({ price: override.price ?? null, isAvailable: override.isAvailable });
+}
+
+/**
+ * Publication rule (FE-01, owner-approved): a menu that is already live
+ * stays live — edits republish it straight away. A menu that is NOT live
+ * (draft, or taken offline) is never put live as a side effect of an edit;
+ * only the explicit "Put live now" action publishes it.
+ */
+export function shouldAutoPublish(menu: { isPublished: boolean } | null | undefined): boolean {
+  return menu?.isPublished === true;
+}
+
+/** Import row resolution may arrive as a number or a string enum (FE-10).
+ *  Normalise both to the numeric value the write endpoint expects:
+ *  0 decide-for-me, 1 add-new, 2 update-matched, 3 skip. Unknown = 0,
+ *  never silently "skip" or "overwrite". */
+export function normalizeResolution(resolution: string | number | null | undefined): 0 | 1 | 2 | 3 {
+  if (typeof resolution === "number") {
+    return resolution === 1 || resolution === 2 || resolution === 3 ? resolution : 0;
+  }
+  const text = (resolution ?? "").trim().toLowerCase().replace(/[\s_-]/g, "");
+  if (text === "1" || text === "addnew" || text === "add") return 1;
+  if (text === "2" || text === "updatematched" || text === "update" || text === "updateexisting") return 2;
+  if (text === "3" || text === "skip" || text === "skipped") return 3;
+  return 0;
+}
+
+/**
+ * True only for the catalog concurrency refusal (QA-11/M-3). The backend
+ * code is exactly "catalog.concurrency_conflict" (verified in
+ * CatalogService.ConcurrencyConflictCode). Any other 409 is a different
+ * refusal whose real message must be shown, not the reload message.
+ */
+export function isConcurrencyConflict(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown };
+  return e.code === "catalog.concurrency_conflict";
+}
+
+export const CONFLICT_MESSAGE =
+  "Someone else changed this just now, so your change was not saved over theirs. Tap Reload to see the newest version, then make your change again.";
+
+/**
+ * Run chunked bulk batches tracking exactly which batches applied (QA-01).
+ * On failure the thrown BulkPartialError carries only the REMAINING
+ * batches, so a retry resumes those and never re-applies a price delta
+ * to foods that already changed.
+ */
+export class BulkPartialError<TBatch> extends Error {
+  readonly appliedBatches: number;
+  readonly remainingBatches: TBatch[];
+  readonly cause: unknown;
+  constructor(appliedBatches: number, remainingBatches: TBatch[], cause: unknown) {
+    super("bulk-partial");
+    this.name = "BulkPartialError";
+    this.appliedBatches = appliedBatches;
+    this.remainingBatches = remainingBatches;
+    this.cause = cause;
+  }
+}
+
+export async function runBulkBatches<TBatch, TResult>(
+  batches: readonly TBatch[],
+  applyBatch: (batch: TBatch) => Promise<TResult>,
+): Promise<TResult[]> {
+  const results: TResult[] = [];
+  for (let i = 0; i < batches.length; i += 1) {
+    try {
+      results.push(await applyBatch(batches[i] as TBatch));
+    } catch (cause) {
+      throw new BulkPartialError(i, batches.slice(i), cause);
+    }
+  }
+  return results;
+}
+
+export function isBulkPartialError<TBatch>(err: unknown): err is BulkPartialError<TBatch> {
+  return err instanceof BulkPartialError;
 }

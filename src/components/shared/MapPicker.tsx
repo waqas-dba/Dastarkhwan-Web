@@ -36,6 +36,7 @@ export function MapPicker({
   overlayRadiusKm,
   overlayPolygon,
   hint,
+  readOnly,
 }: {
   value: MapValue;
   onChange: (v: MapValue) => void;
@@ -53,6 +54,9 @@ export function MapPicker({
   overlayRadiusKm?: number | null;
   overlayPolygon?: LatLngPair[] | null;
   hint?: string;
+  /** Read-only display (A-05): no drag, no tap-to-place, no draw tools.
+   *  Defaults false so Delivery/checkout callers are unchanged. */
+  readOnly?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<{
@@ -68,8 +72,8 @@ export function MapPicker({
   const onPolygonChangeRef = useRef(onPolygonChange);
   onPolygonChangeRef.current = onPolygonChange;
 
-  const radiusMode = !pinOnly && (areaMode === "radius" || (areaMode === undefined && !!showRadius));
-  const polygonMode = !pinOnly && areaMode === "polygon";
+  const radiusMode = !readOnly && !pinOnly && (areaMode === "radius" || (areaMode === undefined && !!showRadius));
+  const polygonMode = !readOnly && !pinOnly && areaMode === "polygon";
   const centerRef = useRef(center);
   centerRef.current = center;
   const overlayRef = useRef({ overlayRadiusKm, overlayPolygon });
@@ -79,7 +83,7 @@ export function MapPicker({
     let cancelled = false;
     void (async () => {
       const L = (await import("leaflet")).default;
-      if (!pinOnly) {
+      if (!pinOnly && !readOnly) {
         await import("@geoman-io/leaflet-geoman-free");
         await import("@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css");
       }
@@ -100,10 +104,10 @@ export function MapPicker({
       // Admin modes always show the branch pin; customer pinOnly shows a
       // marker only once the customer has actually placed one.
       let marker: ReturnType<typeof L.marker> | null =
-        !pinOnly || hasPin ? L.marker(start, { draggable: true }).addTo(map) : null;
+        !pinOnly || hasPin ? L.marker(start, { draggable: !readOnly }).addTo(map) : null;
       const ensureMarker = (lat: number, lng: number) => {
         if (!marker) {
-          marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+          marker = L.marker([lat, lng], { draggable: !readOnly }).addTo(map);
           marker.on("dragend", () => {
             const ll = (marker as { getLatLng: () => { lat: number; lng: number } }).getLatLng();
             onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
@@ -193,13 +197,13 @@ export function MapPicker({
         onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
       });
       map.on("click", (e: { latlng: { lat: number; lng: number } }) => {
-        if (drawing) return;
+        if (drawing || readOnly) return;
         const m = ensureMarker(e.latlng.lat, e.latlng.lng);
         (m as { setLatLng: (v: [number, number]) => void }).setLatLng([e.latlng.lat, e.latlng.lng]);
         onChangeRef.current({ ...valueRef.current, latitude: e.latlng.lat, longitude: e.latlng.lng });
       });
 
-      const pm = pinOnly
+      const pm = pinOnly || readOnly
         ? null
         : (
             map as unknown as {
@@ -256,7 +260,9 @@ export function MapPicker({
               v.latitude,
               v.longitude,
             ]);
-          } else if (pinOnly && marker) {
+          } else if (marker) {
+            // Cleared value removes the marker in every mode — the map
+            // must never show a pin the page says does not exist.
             marker.remove();
             marker = null;
           }
@@ -269,7 +275,7 @@ export function MapPicker({
       stateRef.current?.map.remove();
       stateRef.current = null;
     };
-  }, [radiusMode, polygonMode, pinOnly]);
+  }, [radiusMode, polygonMode, pinOnly, readOnly]);
 
   // External value changes (clear pin, geolocation, radius edit) sync
   // into the already-open map instead of waiting for a remount.
@@ -279,9 +285,9 @@ export function MapPicker({
 
   return (
     <div>
-      <div ref={containerRef} className="dk-map" role="application" aria-label="Map. Tap to place the pin." />
+      <div ref={containerRef} className="dk-map" role="application" aria-label={readOnly ? "Map showing the branch place. It cannot be changed here." : "Map. Tap to place the pin."} />
       <p className="mt-1 text-sm text-muted">
-        {hint ?? "Tap the map or drag the pin to set the place."}
+        {readOnly ? "This map only shows the place — it cannot be changed here." : (hint ?? "Tap the map or drag the pin to set the place.")}
         {radiusMode ? " Use the circle tool to draw how far you deliver." : ""}
         {polygonMode
           ? " Use the shape tool to draw around the area you deliver to — tap points around the area, then tap the first point again to finish."

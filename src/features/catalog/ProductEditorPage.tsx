@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import { pkr } from "@/lib/format";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   catalogApi,
-  publishAffectedMenus,
+  productWriteBody,
+  publishAffectedMenusForProduct,
   publishOutcomeNote,
   type ModifierDto,
   type ModifierGroupDto,
@@ -27,13 +28,17 @@ import {
   planMove,
   sortByDisplayOrder,
 } from "./menuLogic";
+import { invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
+import { PutOnMenu } from "./PutOnMenu";
 
 /**
  * One food: name/photo/usual price, sizes, extras.
  *
- * Every change here — including sizes and extras — republishes every live
- * menu showing this food, because customers only see the published
- * snapshot. The result note says plainly which menus went live and which
+ * Every change here — including sizes and extras — republishes every
+ * already-live menu showing this food, because customers only see the
+ * published snapshot. Draft menus are never put live as a side effect
+ * (FE-01). The result note says plainly which menus went live and which
  * could not, instead of a bare "saved".
  */
 export default function ProductEditorPage() {
@@ -55,6 +60,14 @@ export default function ProductEditorPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [leaveConfirm, setLeaveConfirm] = useState(false);
+  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
+  const loadedForm = useRef<string | null>(null);
+  const dirty = loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current;
+  const unsavedDialog = useUnsavedGuard(dirty && !busy);
   // Fill the form once per food. A refetch after a size/extra change must
   // never wipe unsaved edits typed above.
   const formLoadedFor = useRef<string | null>(null);
@@ -63,7 +76,7 @@ export default function ProductEditorPage() {
     if (detail.data && formLoadedFor.current !== id) {
       formLoadedFor.current = id ?? null;
       const p = detail.data.product;
-      setForm({
+      const loaded = {
         name: p.name ?? "",
         nameUrdu: p.nameUrdu ?? "",
         description: p.description ?? "",
@@ -71,18 +84,25 @@ export default function ProductEditorPage() {
         imageUrl: p.imageUrl ?? "",
         basePrice: p.basePrice == null ? "" : String(p.basePrice),
         prepNotes: p.prepNotes ?? "",
-      });
+      };
+      loadedForm.current = JSON.stringify(loaded);
+      setForm(loaded);
     }
   }, [detail.data, id]);
+
+  useEffect(() => {
+    if (isNew && loadedForm.current === null) loadedForm.current = JSON.stringify(form);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot once for a new food
+  }, [isNew]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   /** After any food-level change: refresh, republish live menus, report. */
   const afterChange = async (okText: string) => {
-    await queryClient.invalidateQueries({ queryKey: ["catalog"] });
-    await detail.refetch();
-    const outcome = await publishAffectedMenus();
+    // FE-06: publish first, invalidate after — invalidating before the
+    // publish left a stale "Changes not live yet" on screen.
+    const outcome = id && !isNew ? await publishAffectedMenusForProduct(id) : { published: [], failed: [], notLive: [], warnings: [] };
     const note = `${okText} ${publishOutcomeNote(outcome)}`;
     if (outcome.failed.length > 0) {
       setErr(note);
@@ -91,11 +111,19 @@ export default function ProductEditorPage() {
       setMsg(note);
       setErr(null);
     }
+    loadedForm.current = JSON.stringify(form);
+    await invalidateCatalogAndStorefront(queryClient);
+    await detail.refetch();
   };
 
   const save = async () => {
+    if (busyRef.current) return;
     setErr(null);
     setMsg(null);
+    if (photoUploading) {
+      setErr("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
+      return;
+    }
     const parsedPrice = parseMoney(form.basePrice, { allowEmpty: true, label: "usual price" });
     if ("error" in parsedPrice) {
       setErr(parsedPrice.error);
@@ -111,35 +139,43 @@ export default function ProductEditorPage() {
       setErr(problems[0] as string);
       return;
     }
-    if (
-      parsedPrice.value === 0 &&
-      !window.confirm(`${form.name.trim() || "This food"} will be free for customers wherever it has no menu price or sizes. Is that right?`)
-    ) {
+    if (parsedPrice.value === 0) {
+      confirmZero(
+        `${form.name.trim() || "This food"} will be free for customers wherever it has no menu price or sizes. Is that right?`,
+        () => void doSave(parsedPrice.value),
+      );
       return;
     }
+    await doSave(parsedPrice.value);
+  };
+
+  const doSave = async (priceValue: number | null) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     const existing = detail.data?.product;
-    const body = {
+    const body = productWriteBody(isNew ? null : existing, {
       name: form.name.trim(),
-      nameUrdu: existing?.nameUrdu ?? null,
       description: form.description || null,
-      descriptionUrdu: existing?.descriptionUrdu ?? null,
       imageUrl: form.imageUrl || null,
-      basePrice: parsedPrice.value,
-      currency: "PKR",
+      basePrice: priceValue,
       prepNotes: form.prepNotes || null,
-      ...(isNew ? {} : { concurrencyStamp: existing?.concurrencyStamp ?? null }),
-    };
+    });
     try {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
-        setMsg("Food saved. It is not on your menu yet — add sizes or extras below, then put it on your menu.");
+        loadedForm.current = JSON.stringify(form);
+        setMsg("Food saved. It is not on your menu yet — put it on your menu below, and add sizes or extras if you need them.");
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
         await catalogApi.updateProduct(id as string, body);
         await afterChange("Food saved.");
       }
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -148,19 +184,54 @@ export default function ProductEditorPage() {
 
   return (
     <div>
-      <Link to="/app/menu/products" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+      <button
+        type="button"
+        className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
+        onClick={() => (dirty ? setLeaveConfirm(true) : navigate("/app/menu/products"))}
+      >
         <ArrowLeft className="h-5 w-5" aria-hidden /> All foods
-      </Link>
+      </button>
+      {unsavedDialog}
+      {zeroDialog}
+      <ConfirmDialog
+        open={leaveConfirm}
+        title="Leave without saving?"
+        body="You have changes that are not saved yet. If you leave now, they will be lost."
+        confirmLabel="Yes, leave"
+        destructive
+        onClose={() => setLeaveConfirm(false)}
+        onConfirm={() => navigate("/app/menu/products")}
+      />
       <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Photo, name and price are enough. Everything else is under More options." />
       <PlanMenuNote />
+      <div className="mb-4"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
-      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+          {err === CONFLICT_MESSAGE ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => {
+                formLoadedFor.current = null;
+                loadedForm.current = null;
+                setErr(null);
+                void detail.refetch();
+              }}
+            >
+              Reload
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <section className="mb-6 rounded-xl border border-line bg-surface p-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Food name" htmlFor="pname">
             <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" />
           </Field>
-          <Field label="Usual price (Rs)" htmlFor="pprice" helper="Used on every menu unless that menu has its own price for this food. Sizes have their own prices.">
+          <Field label={`Usual price (${currencyLabel(detail.data?.product.currency)})`} htmlFor="pprice" helper="Used on every menu unless that menu has its own price for this food. Sizes have their own prices.">
             <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} />
           </Field>
           <div className="mb-4">
@@ -170,6 +241,7 @@ export default function ProductEditorPage() {
               purpose="menu-item"
               value={form.imageUrl || null}
               onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
+              onUploadingChange={setPhotoUploading}
               disabled={!canManage}
             />
           </div>
@@ -193,16 +265,20 @@ export default function ProductEditorPage() {
           </>
         ) : null}
         {canManage ? (
-          <Button size="lg" onClick={() => void save()} disabled={!form.name.trim()}>
-            Save food
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="lg" onClick={() => void save()} disabled={!form.name.trim() || busy || photoUploading}>
+              {busy ? "Saving…" : photoUploading ? "Photo sending…" : "Save food"}
+            </Button>
+            {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
+          </div>
         ) : null}
       </section>
 
       {!isNew && detail.data ? (
         <>
-          <VariantsEditor productId={id as string} variants={detail.data.variants} canManage={canManage} onChanged={afterChange} />
-          <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} canManage={canManage} onChanged={afterChange} />
+          <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
+          <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+          <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
         </>
       ) : null}
     </div>
@@ -211,7 +287,7 @@ export default function ProductEditorPage() {
 
 type OnChanged = (okText: string) => Promise<void>;
 
-function VariantsEditor({ productId, variants, canManage, onChanged }: { productId: string; variants: VariantDto[]; canManage: boolean; onChanged: OnChanged }) {
+function VariantsEditor({ productId, variants, currency, canManage, onChanged }: { productId: string; variants: VariantDto[]; currency?: string; canManage: boolean; onChanged: OnChanged }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -219,14 +295,27 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const sorted = sortByDisplayOrder(variants);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
 
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
+  /** FE-02/FE-06: guarded, and reports success so forms only clear/close
+   *  when the change actually saved — typed input survives a failure. */
+  const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
     setErr(null);
     try {
       await fn();
       await onChanged(ok);
+      return true;
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -252,13 +341,13 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5">
       <h2 className="mb-1 text-lg font-semibold">Sizes</h2>
-      <p className="mb-4 text-sm text-muted">Sizes have their own full price — for example Small {pkr(300)} and Large {pkr(500)}. Changes go live on your menus straight away.</p>
+      <p className="mb-4 text-sm text-muted">Sizes have their own full price — for example Small {money(300, currency)} and Large {money(500, currency)}. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (
           <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
             <span>
-              {v.name} — <bdi className="font-semibold">{pkr(v.price)}</bdi> {v.isActive ? "" : <span className="text-muted">(off)</span>}
+              {v.name} — <bdi className="font-semibold">{money(v.price, currency)}</bdi> {v.isActive ? "" : <span className="text-muted">(off)</span>}
             </span>
             {canManage ? (
               editingId === v.id ? (
@@ -267,7 +356,7 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
                   <Input aria-label={`New price for ${v.name}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[140px]" />
                   <Button
                     size="sm"
-                    disabled={!editName.trim()}
+                    disabled={!editName.trim() || busy}
                     onClick={() => {
                       const parsed = parseMoney(editPrice, { label: "size price" });
                       if ("error" in parsed || parsed.value == null) {
@@ -278,11 +367,18 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
                         setErr(`This food already has a size called “${editName.trim()}”. Use a different name.`);
                         return;
                       }
-                      if (parsed.value === 0 && !window.confirm(`${editName.trim()} will be free for customers. Is that right?`)) return;
-                      void act(
-                        () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value, displayOrder: v.displayOrder, concurrencyStamp: v.concurrencyStamp ?? null }),
-                        `Size “${editName.trim()}” saved.`,
-                      ).then(() => setEditingId(null));
+                      const saveSize = () =>
+                        void act(
+                          () => catalogApi.updateVariant(productId, v.id, { name: editName.trim(), nameUrdu: v.nameUrdu ?? null, price: parsed.value as number, displayOrder: v.displayOrder, concurrencyStamp: v.concurrencyStamp ?? null }),
+                          `Size “${editName.trim()}” saved.`,
+                        ).then((ok) => {
+                          if (ok) setEditingId(null);
+                        });
+                      if (parsed.value === 0) {
+                        confirmZero(`${editName.trim()} will be free for customers. Is that right?`, saveSize);
+                        return;
+                      }
+                      saveSize();
                     }}
                   >
                     Save size
@@ -324,9 +420,9 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
       {canManage ? (
         <div className="flex flex-wrap gap-2">
           <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="max-w-[220px]" />
-          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder="Price (Rs)" value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[160px]" />
+          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder={`Price (${currencyLabel(currency)})`} value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[160px]" />
           <Button
-            disabled={!name.trim() || price.trim() === ""}
+            disabled={!name.trim() || price.trim() === "" || busy}
             onClick={() => {
               const parsed = parseMoney(price, { label: "size price" });
               if ("error" in parsed || parsed.value == null) {
@@ -337,25 +433,33 @@ function VariantsEditor({ productId, variants, canManage, onChanged }: { product
                 setErr(`This food already has a size called “${name.trim()}”. Use a different name.`);
                 return;
               }
-              if (parsed.value === 0 && !window.confirm(`${name.trim()} will be free for customers. Is that right?`)) return;
-              void act(
-                () => catalogApi.createVariant(productId, { name: name.trim(), nameUrdu: null, price: parsed.value, displayOrder: nextDisplayOrder(variants) }),
-                `Size “${name.trim()}” added.`,
-              ).then(() => {
-                setName("");
-                setPrice("");
-              });
+              const addSize = () =>
+                void act(
+                  () => catalogApi.createVariant(productId, { name: name.trim(), nameUrdu: null, price: parsed.value as number, displayOrder: nextDisplayOrder(variants) }),
+                  `Size “${name.trim()}” added.`,
+                ).then((ok) => {
+                  if (ok) {
+                    setName("");
+                    setPrice("");
+                  }
+                });
+              if (parsed.value === 0) {
+                confirmZero(`${name.trim()} will be free for customers. Is that right?`, addSize);
+                return;
+              }
+              addSize();
             }}
           >
             <Plus className="h-5 w-5" aria-hidden /> Add size
           </Button>
         </div>
       ) : null}
+      {zeroDialog}
     </section>
   );
 }
 
-function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { productId: string; groups: ModifierGroupDto[]; canManage: boolean; onChanged: OnChanged }) {
+function ModifierGroupsEditor({ productId, groups, currency, canManage, onChanged }: { productId: string; groups: ModifierGroupDto[]; currency?: string; canManage: boolean; onChanged: OnChanged }) {
   const [err, setErr] = useState<string | null>(null);
   const [gName, setGName] = useState("");
   const [gRequired, setGRequired] = useState(false);
@@ -369,14 +473,25 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modDraft, setModDraft] = useState({ name: "", price: "" });
   const sortedGroups = sortByDisplayOrder(groups);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
 
-  const act = async (fn: () => Promise<unknown>, ok: string) => {
+  const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
     setErr(null);
     try {
       await fn();
       await onChanged(ok);
+      return true;
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -432,7 +547,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5">
       <h2 className="mb-1 text-lg font-semibold">Extras and choices</h2>
-      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. Changes go live on your menus straight away.</p>
+      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {sortedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
@@ -478,14 +593,20 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
             {editingGroupId === g.id && canManage ? (
               <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-brand-soft/50 p-3">
                 <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" />
-                <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[110px]" />
-                <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[110px]" />
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">Fewest choices</span>
+                  <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[110px]" />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-sm font-medium">Most choices</span>
+                  <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[110px]" />
+                </label>
                 <div className="min-w-[200px]">
                   <Switch checked={groupDraft.required} onChange={(v) => setGroupDraft((d) => ({ ...d, required: v, min: v ? (d.min === "0" ? "1" : d.min) : "0" }))} label="Customer must choose" />
                 </div>
                 <Button
                   size="sm"
-                  disabled={!groupDraft.name.trim()}
+                  disabled={!groupDraft.name.trim() || busy}
                   onClick={() => {
                     const min = parseCount(groupDraft.min, "Fewest choices");
                     const max = parseCount(groupDraft.max, "Most choices");
@@ -510,7 +631,9 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                           concurrencyStamp: g.concurrencyStamp ?? null,
                         }),
                       `Group “${groupDraft.name.trim()}” saved.`,
-                    ).then(() => setEditingGroupId(null));
+                    ).then((ok) => {
+                      if (ok) setEditingGroupId(null);
+                    });
                   }}
                 >
                   Save group
@@ -521,7 +644,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
               {sortByDisplayOrder(g.modifiers).map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span>
-                    {m.name} — {m.priceDelta > 0 ? `+${pkr(m.priceDelta)}` : "free"} {m.isActive ? "" : "(off)"}
+                    {m.name} — {m.priceDelta > 0 ? `+${money(m.priceDelta, currency)}` : "free"} {m.isActive ? "" : "(off)"}
                   </span>
                   {canManage ? (
                     editingModId === m.id ? (
@@ -530,30 +653,37 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                         <Input aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[120px]" />
                         <Button
                           size="sm"
-                          disabled={!modDraft.name.trim()}
+                          disabled={!modDraft.name.trim() || busy}
                           onClick={() => {
                             const parsed = parseMoney(modDraft.price, { allowEmpty: true, label: "extra price" });
                             if ("error" in parsed) {
                               setErr(parsed.error);
                               return;
                             }
-                            // Empty price used to save as silently free.
-                            if ((parsed.value ?? 0) === 0 && !window.confirm(`${modDraft.name.trim()} will be free for customers. Is that right?`)) return;
                             if (g.modifiers.some((x) => x.id !== m.id && x.name.trim().toLowerCase() === modDraft.name.trim().toLowerCase())) {
                               setErr(`“${g.name}” already has a choice called “${modDraft.name.trim()}”. Use a different name.`);
                               return;
                             }
-                            void act(
-                              () =>
-                                catalogApi.updateModifier(productId, g.id, m.id, {
-                                  name: modDraft.name.trim(),
-                                  nameUrdu: m.nameUrdu ?? null,
-                                  priceDelta: parsed.value ?? 0,
-                                  displayOrder: m.displayOrder,
-                                  concurrencyStamp: m.concurrencyStamp ?? null,
-                                }),
-                              `Choice “${modDraft.name.trim()}” saved.`,
-                            ).then(() => setEditingModId(null));
+                            const saveChoice = () =>
+                              void act(
+                                () =>
+                                  catalogApi.updateModifier(productId, g.id, m.id, {
+                                    name: modDraft.name.trim(),
+                                    nameUrdu: m.nameUrdu ?? null,
+                                    priceDelta: parsed.value ?? 0,
+                                    displayOrder: m.displayOrder,
+                                    concurrencyStamp: m.concurrencyStamp ?? null,
+                                  }),
+                                `Choice “${modDraft.name.trim()}” saved.`,
+                              ).then((ok) => {
+                                if (ok) setEditingModId(null);
+                              });
+                            // Empty price used to save as silently free.
+                            if ((parsed.value ?? 0) === 0) {
+                              confirmZero(`${modDraft.name.trim()} will be free for customers. Is that right?`, saveChoice);
+                              return;
+                            }
+                            saveChoice();
                           }}
                         >
                           Save choice
@@ -605,14 +735,14 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                   inputMode="decimal"
                   min={0}
                   step="0.01"
-                  placeholder="Extra Rs (0 = free)"
+                  placeholder={`Extra ${currencyLabel(currency)} (0 = free)`}
                   value={modInputs[g.id]?.price ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
                   className="max-w-[140px]"
                 />
                 <Button
                   size="sm"
-                  disabled={!(modInputs[g.id]?.name ?? "").trim()}
+                  disabled={!(modInputs[g.id]?.name ?? "").trim() || busy}
                   onClick={() => {
                     const parsed = parseMoney(modInputs[g.id]?.price ?? "", { allowEmpty: true, label: "extra price" });
                     if ("error" in parsed) {
@@ -620,22 +750,29 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                       return;
                     }
                     const choiceName = (modInputs[g.id]?.name ?? "").trim();
-                    // Empty price used to save as silently free.
-                    if ((parsed.value ?? 0) === 0 && !window.confirm(`${choiceName} will be free for customers. Is that right?`)) return;
                     if (g.modifiers.some((m) => m.name.trim().toLowerCase() === choiceName.toLowerCase())) {
                       setErr(`“${g.name}” already has a choice called “${choiceName}”. Use a different name.`);
                       return;
                     }
-                    void act(
-                      () =>
-                        catalogApi.createModifier(productId, g.id, {
-                          name: choiceName,
-                          nameUrdu: null,
-                          priceDelta: parsed.value ?? 0,
-                          displayOrder: nextDisplayOrder(g.modifiers),
-                        }),
-                      `Choice “${choiceName}” added.`,
-                    ).then(() => setModInputs((s) => ({ ...s, [g.id]: { name: "", price: "" } })));
+                    const addChoice = () =>
+                      void act(
+                        () =>
+                          catalogApi.createModifier(productId, g.id, {
+                            name: choiceName,
+                            nameUrdu: null,
+                            priceDelta: parsed.value ?? 0,
+                            displayOrder: nextDisplayOrder(g.modifiers),
+                          }),
+                        `Choice “${choiceName}” added.`,
+                      ).then((ok) => {
+                        if (ok) setModInputs((s) => ({ ...s, [g.id]: { name: "", price: "" } }));
+                      });
+                    // Empty price used to save as silently free.
+                    if ((parsed.value ?? 0) === 0) {
+                      confirmZero(`${choiceName} will be free for customers. Is that right?`, addChoice);
+                      return;
+                    }
+                    addChoice();
                   }}
                 >
                   <Plus className="h-4 w-4" aria-hidden /> Add choice
@@ -650,8 +787,14 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
           <p className="mb-2 font-semibold">Add a new group of choices</p>
           <div className="flex flex-wrap items-end gap-2">
             <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[220px]" />
-            <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[110px]" />
-            <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[110px]" />
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium">Fewest choices</span>
+              <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[110px]" />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium">Most choices</span>
+              <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[110px]" />
+            </label>
             <div className="min-w-[220px]">
               <Switch
                 checked={gRequired}
@@ -667,7 +810,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
               />
             </div>
             <Button
-              disabled={!gName.trim()}
+              disabled={!gName.trim() || busy}
               onClick={() => {
                 if (groups.some((g) => g.name.trim().toLowerCase() === gName.trim().toLowerCase())) {
                   setErr(`This food already has a group called “${gName.trim()}”. Use a different name.`);
@@ -691,7 +834,8 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
                       displayOrder: nextDisplayOrder(groups),
                     }),
                   `Group “${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
-                ).then(() => {
+                ).then((ok) => {
+                  if (!ok) return;
                   setGName("");
                   setGRequired(false);
                   setGMin("0");
@@ -707,6 +851,7 @@ function ModifierGroupsEditor({ productId, groups, canManage, onChanged }: { pro
           </p>
         </div>
       ) : null}
+      {zeroDialog}
     </section>
   );
 }

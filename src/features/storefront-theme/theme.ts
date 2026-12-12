@@ -62,7 +62,8 @@ export const SECTION_LABELS: Record<StorefrontSectionKey, string> = {
 /** The default config reproduces today's storefront exactly: brand green
  *  (#145A46 family) + saffron accent (#D99A2B), everything shown. */
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
-  template: "classic",
+  // Modern is what unthemed shops have always rendered; Classic is opt-in.
+  template: "modern",
   primaryColor: "green",
   accentColor: "saffron-dark",
   showCover: true,
@@ -164,7 +165,7 @@ export function sanitizeConfig(raw: unknown): StorefrontConfig {
     if (!order.includes(k)) order.push(k);
   }
   return {
-    template: norm(r.template) === "modern" ? "modern" : "classic",
+    template: norm(r.template) === "classic" ? "classic" : "modern",
     primaryColor: parseColor(r.primaryColor, DEFAULT_STOREFRONT_CONFIG.primaryColor),
     accentColor: parseColor(r.accentColor, DEFAULT_STOREFRONT_CONFIG.accentColor),
     showCover: typeof r.showCover === "boolean" ? r.showCover : true,

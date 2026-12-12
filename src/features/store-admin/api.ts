@@ -55,14 +55,10 @@ export interface BranchDto {
   dineInEnabled: boolean;
   takeawayEnabled: boolean;
   whatsAppOrderingEnabled: boolean;
-  deliveryEnabled: boolean;
   status: string | number;
-  deliveryFeeAmount: number;
-  deliveryRadiusKm?: number | null;
-  /** Phase 8: "radius" | "polygon" (may arrive as a name string). */
-  deliveryAreaType?: string | null;
-  /** Ring of [lat, lng] pairs, no closing duplicate, when areaType=polygon. */
-  deliveryPolygon?: [number, number][] | null;
+  // Delivery on/off, fee and area are NOT on the branch any more — the
+  // Delivery module owns them (features/delivery, GET
+  // /delivery/branches/{id}/settings).
   cashAtCounterEnabled: boolean;
   cashOnDeliveryEnabled: boolean;
   manualTransferEnabled: boolean;
@@ -173,15 +169,6 @@ export const storeApi = {
     apiRequest(`${base}/branches/${id}/special-hours`, { method: "PUT", body }),
   updateChannels: (id: string, body: Record<string, boolean>) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/channels`, { method: "PUT", body }),
-  updateDeliverySettings: (
-    id: string,
-    body: {
-      deliveryFeeAmount: number;
-      deliveryRadiusKm: number | null;
-      deliveryAreaType?: "radius" | "polygon";
-      deliveryPolygon?: [number, number][] | null;
-    },
-  ) => apiRequest<BranchDto>(`${base}/branches/${id}/delivery-settings`, { method: "PUT", body }),
   updatePaymentMethods: (id: string, body: Record<string, boolean>) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/payment-methods`, { method: "PUT", body }),
   updateSessionSettings: (id: string, tableSessionLifetimeHours: number) =>

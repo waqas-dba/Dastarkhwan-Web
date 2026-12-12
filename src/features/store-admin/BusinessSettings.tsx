@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, History, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
 
@@ -35,6 +36,7 @@ export function BusinessSettings() {
 
 function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate: boolean }) {
   const queryClient = useQueryClient();
+  const { busy, guard } = useBusyGuard();
   const profile = useQuery({
     queryKey: ["tenants", tenantId, "profile"],
     queryFn: () => tenantApi.getTenant(tenantId),
@@ -69,9 +71,9 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
           {canUpdate ? (
             <Button
               variant="outline"
-              disabled={!name.trim() || name.trim().length > 200 || name.trim() === (profile.data?.name ?? "")}
+              disabled={busy || !name.trim() || name.trim().length > 200 || name.trim() === (profile.data?.name ?? "")}
               onClick={() =>
-                void (async () => {
+                void guard(async () => {
                   setErr(null);
                   setMsg(null);
                   try {
@@ -81,10 +83,10 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
                   } catch (e) {
                     setErr(problemMessage(e));
                   }
-                })()
+                })
               }
             >
-              Save business name
+              {busy ? "Saving…" : "Save business name"}
             </Button>
           ) : null}
         </>
@@ -105,6 +107,8 @@ const settingProblem = (key: string, value: string): string | null => {
 
 function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpdate: boolean }) {
   const queryClient = useQueryClient();
+  const { busy, guard } = useBusyGuard();
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const settings = useQuery({
     queryKey: ["tenants", tenantId, "settings"],
     queryFn: () => tenantApi.listSettings(tenantId),
@@ -115,21 +119,23 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    setErr(null);
-    setMsg(null);
-    try {
-      await fn();
-      setMsg(ok);
-      await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "settings"] });
-    } catch (e) {
-      setErr(problemMessage(e));
-    }
-  };
+  const run = (fn: () => Promise<unknown>, ok: string) =>
+    guard(async () => {
+      setErr(null);
+      setMsg(null);
+      try {
+        await fn();
+        setMsg(ok);
+        await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "settings"] });
+      } catch (e) {
+        setErr(problemMessage(e));
+      }
+    });
 
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Business settings">
-      <h2 className="mb-2 text-lg font-semibold">Business settings</h2>
+    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Advanced business settings">
+      <details>
+      <summary className="min-h-touch cursor-pointer text-lg font-semibold">Advanced business settings</summary>
       <p className="mb-4 text-sm text-muted">
         Named settings saved on your business account. Only change these if Dastarkhwan support asks you to — most
         shops never need them.
@@ -158,7 +164,7 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
                 <>
                   <Button
                     variant="outline"
-                    disabled={(drafts[s.key] ?? s.value) === s.value}
+                    disabled={busy || (drafts[s.key] ?? s.value) === s.value}
                     onClick={() => {
                       const problem = settingProblem(s.key, drafts[s.key] ?? s.value);
                       if (problem) {
@@ -173,7 +179,8 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
                   <Button
                     variant="ghost"
                     aria-label={`Remove setting ${s.key}`}
-                    onClick={() => void run(() => tenantApi.deleteSetting(tenantId, s.key), "Setting removed.")}
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(s.key)}
                   >
                     <Trash2 className="h-4 w-4" aria-hidden /> Remove
                   </Button>
@@ -197,7 +204,7 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
           </div>
           <Button
             variant="outline"
-            disabled={!newKey.trim()}
+            disabled={busy || !newKey.trim()}
             onClick={() => {
               const problem = settingProblem(newKey, newValue);
               if (problem) {
@@ -215,12 +222,28 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
           </Button>
         </div>
       ) : null}
+      </details>
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        title="Remove this setting?"
+        body={`The setting “${confirmDelete ?? ""}” will be removed from your business account.`}
+        confirmLabel="Remove setting"
+        destructive
+        busy={busy}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          const key = confirmDelete;
+          setConfirmDelete(null);
+          if (key) void run(() => tenantApi.deleteSetting(tenantId, key), "Setting removed.");
+        }}
+      />
     </section>
   );
 }
 
 function Downloads() {
   const [err, setErr] = useState<string | null>(null);
+  const { busy, guard } = useBusyGuard();
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Downloads">
       <h2 className="mb-2 text-lg font-semibold">Downloads</h2>
@@ -231,10 +254,15 @@ function Downloads() {
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <Button
         variant="outline"
+        disabled={busy}
         onClick={() =>
-          void downloadCsv("/catalog/export.csv", "dastarkhwan-menu.csv").catch((e: unknown) =>
-            setErr(problemMessage(e)),
-          )
+          void guard(async () => {
+            try {
+              await downloadCsv("/catalog/export.csv", "dastarkhwan-menu.csv");
+            } catch (e) {
+              setErr(problemMessage(e));
+            }
+          })
         }
       >
         <Download className="h-5 w-5" aria-hidden /> Download my menu (CSV)
@@ -271,9 +299,9 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
         <ul className="divide-y divide-line">
           {rows.slice(0, 30).map(({ entry, source }) => (
             <li key={`${source}-${entry.id}`} className="py-2 text-sm">
-              <span className="font-medium">{entry.operation}</span>{" "}
+              <span className="font-medium">{plainOperation(entry.operation)}</span>{" "}
               <span className="text-muted">
-                · {source} · {entry.entityType}
+                · {source} · {plainEntity(entry.entityType)}
                 {entry.occurredAtUtc ? ` · ${new Date(entry.occurredAtUtc).toLocaleString("en-PK")}` : ""}
                 {entry.reason ? ` · ${entry.reason}` : ""}
               </span>
@@ -283,4 +311,13 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       )}
     </section>
   );
+}
+
+/** Plain words for audit codes — owners never see raw operation names. */
+function plainOperation(op: string): string {
+  const words = op.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[._-]/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+function plainEntity(entity: string): string {
+  return plainOperation(entity.replace(/^Store/, "").replace(/^Catalog/, "") || entity).toLowerCase();
 }

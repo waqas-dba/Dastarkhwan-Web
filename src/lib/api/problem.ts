@@ -2,17 +2,29 @@
  *  { type, title, status, detail } — the error CODE rides in `type` (or an
  *  `errorCode`/`code` extension). There is NO errors dictionary. The UI maps
  *  code → plain-language message; raw exception text is never shown. */
+/** One structured publish problem (backend CatalogPublishProblemDto),
+ *  carried in the problem body's `problems` extension (M-2). */
+export interface ApiProblemEntry {
+  code?: string;
+  message: string;
+  productName?: string | null;
+}
+
 export class ApiProblem extends Error {
   readonly status: number;
   readonly code: string;
   readonly detail: string;
+  /** Full structured problem list when the backend sends one (publish
+   *  validation); empty otherwise. The detail string truncates it. */
+  readonly problems: ApiProblemEntry[];
 
-  constructor(status: number, code: string, detail: string) {
+  constructor(status: number, code: string, detail: string, problems: ApiProblemEntry[] = []) {
     super(detail);
     this.name = "ApiProblem";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.problems = problems;
   }
 
   get isUnauthorized(): boolean {
@@ -36,6 +48,7 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   let code = `http.${res.status}`;
   let detail = defaultMessage(res.status);
   let hasProblemBody = false;
+  let problems: ApiProblemEntry[] = [];
   try {
     const body = (await res.clone().json()) as Record<string, unknown>;
     const type = typeof body.type === "string" ? body.type : "";
@@ -48,6 +61,23 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
       detail = body.title;
       hasProblemBody = true;
     }
+    if (Array.isArray(body.problems)) {
+      problems = body.problems.flatMap((entry): ApiProblemEntry[] => {
+        if (typeof entry === "string") return entry ? [{ message: entry }] : [];
+        if (entry && typeof entry === "object") {
+          const e = entry as { code?: unknown; message?: unknown; productName?: unknown };
+          if (typeof e.message === "string" && e.message) {
+            return [{
+              message: e.message,
+              ...(typeof e.code === "string" ? { code: e.code } : {}),
+              ...(typeof e.productName === "string" ? { productName: e.productName } : {}),
+            }];
+          }
+        }
+        return [];
+      });
+      if (problems.length > 0) hasProblemBody = true;
+    }
   } catch {
     /* non-JSON error body */
   }
@@ -57,7 +87,7 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   // "server unreachable", not a generic failure and not the user's
   // internet. A real API 500 carries a problem body and keeps its detail.
   if (res.status >= 500 && !hasProblemBody) return networkFailureProblem();
-  return new ApiProblem(res.status, code, detail);
+  return new ApiProblem(res.status, code, detail, problems);
 }
 
 export function defaultMessage(status: number): string {

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { pkr } from "@/lib/format";
+import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile, placeOrder } from "./api";
@@ -243,13 +243,17 @@ function CheckoutForm({
     if (result.changed) {
       cartReplace(result.lines);
       setPriceNote(
-        `Prices changed: your food total is now ${pkr(result.newTotal)} (was ${pkr(result.oldTotal)}). Please check the total below.`,
+        `Prices changed: your food total is now ${money(result.newTotal, shopCurrency)} (was ${money(result.oldTotal, shopCurrency)}). Please check the total below.`,
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuData]);
 
   const subtotal = cart.displayTotal;
+  const shopCurrency =
+    cart.lines.find((l) => l.currency)?.currency ??
+    channelMenuQuery.data?.sections.flatMap((sec) => sec.items).find((i) => i.currency)?.currency ??
+    null;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
   const taxRate = profile.taxRatePercent ?? 0;
   // Service charge applies to every order type server-side; omitting it
@@ -292,7 +296,7 @@ function CheckoutForm({
         branch?.deliveryFeeAmount != null
           ? branch.deliveryFeeAmount === 0
             ? "Free delivery"
-            : `Delivery fee ${pkr(branch.deliveryFeeAmount)}`
+            : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
           : undefined,
     });
   if (canTakeaway)
@@ -926,30 +930,44 @@ function CheckoutForm({
         {unavailable.length > 0 ? (
           <p role="alert" className="mb-2 text-sm font-medium text-danger">
             Not available for {isDelivery ? "delivery" : "pickup"}:{" "}
-            {unavailable.map((l) => l.name).join(", ")}. Please go back to the menu and remove
-            {unavailable.length === 1 ? " it" : " them"}, or choose the other order type.
+            {unavailable.map((l) => l.name).join(", ")}. Please remove
+            {unavailable.length === 1 ? " it" : " them"} below, or choose the other order type.
           </p>
         ) : null}
-        <ul className="space-y-1 text-sm text-muted">
+        <ul className="space-y-2 text-sm text-muted">
           {cart.lines.map((line) => (
-            <li key={line.key} className="flex justify-between gap-3">
-              <span>
-                {line.name}
-                {line.variantName ? ` (${line.variantName})` : ""} × {line.quantity}
+            <li key={line.key} className="flex items-start justify-between gap-3">
+              <span className="min-w-0">
+                <span className="font-medium text-ink">
+                  {line.name}
+                  {line.variantName ? ` (${line.variantName})` : ""}
+                </span>
+                {line.modifiers.length > 0 ? (
+                  <span className="block">
+                    {line.modifiers.map((m) => `${m.name}${m.priceDelta ? ` (+ ${money(m.priceDelta, line.currency ?? shopCurrency)})` : ""}`).join(", ")}
+                  </span>
+                ) : null}
+                {line.notes ? <span className="block">Note: {line.notes}</span> : null}
+                <span className="mt-1 flex items-center gap-2">
+                  <button type="button" aria-label={`One less ${line.name}`} className="flex min-h-touch min-w-touch items-center justify-center rounded-full border border-strong font-bold text-ink" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.setQty(line.key, line.quantity - 1)}>−</button>
+                  <span aria-label={`Quantity ${line.quantity}`} className="font-semibold text-ink">{line.quantity}</span>
+                  <button type="button" aria-label={`One more ${line.name}`} className="flex min-h-touch min-w-touch items-center justify-center rounded-full border border-strong font-bold text-ink" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.setQty(line.key, line.quantity + 1)}>+</button>
+                  <button type="button" aria-label={`Remove ${line.name}`} className="min-h-touch font-semibold text-danger" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.remove(line.key)}>Remove</button>
+                </span>
               </span>
-              <span>{pkr(lineDisplayPrice(line))}</span>
+              <span className="shrink-0">{money(lineDisplayPrice(line), line.currency ?? shopCurrency)}</span>
             </li>
           ))}
         </ul>
         <dl className="mt-3 space-y-1 border-t border-line pt-3 text-base">
           <div className="flex justify-between">
             <dt className="text-muted">Food total</dt>
-            <dd>{pkr(subtotal)}</dd>
+            <dd>{money(subtotal, shopCurrency)}</dd>
           </div>
           {isDelivery ? (
             <div className="flex justify-between">
               <dt className="text-muted">Delivery fee</dt>
-              <dd>{deliveryFee === 0 ? "Free" : pkr(deliveryFee)}</dd>
+              <dd>{deliveryFee === 0 ? "Free" : money(deliveryFee, shopCurrency)}</dd>
             </div>
           ) : null}
           {serviceRate > 0 ? (
@@ -957,7 +975,7 @@ function CheckoutForm({
               <dt className="text-muted">
                 {"Service charge"} ({serviceRate}%)
               </dt>
-              <dd>{pkr(serviceEstimate)}</dd>
+              <dd>{money(serviceEstimate, shopCurrency)}</dd>
             </div>
           ) : null}
           {taxRate > 0 ? (
@@ -965,12 +983,12 @@ function CheckoutForm({
               <dt className="text-muted">
                 {"Tax"} ({taxRate}%)
               </dt>
-              <dd>{pkr(taxEstimate)}</dd>
+              <dd>{money(taxEstimate, shopCurrency)}</dd>
             </div>
           ) : null}
           <div className="flex justify-between text-lg font-bold text-ink">
             <dt>Total</dt>
-            <dd>{pkr(estimatedTotal)}</dd>
+            <dd>{money(estimatedTotal, shopCurrency)}</dd>
           </div>
         </dl>
         <p className="mt-2 text-sm text-muted">
@@ -1002,8 +1020,8 @@ function CheckoutForm({
             : waState === "preparing"
               ? "Preparing WhatsApp message…"
               : usableWhatsApp
-                ? `Place order & continue to WhatsApp · ${pkr(estimatedTotal)}`
-                : `Place order · ${pkr(estimatedTotal)}`}
+                ? `Place order & continue to WhatsApp · ${money(estimatedTotal, shopCurrency)}`
+                : `Place order · ${money(estimatedTotal, shopCurrency)}`}
         </Button>
         {usableWhatsApp && !disabledReason ? (
           <p className="mt-2 text-center text-sm text-muted">
@@ -1059,6 +1077,15 @@ function CheckoutInner({
         <p role="alert" className="text-base text-danger">
           {"We could not find this shop."}
         </p>
+      ) : profile && !profile.digitalMenuEnabled ? (
+        <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
+          <p className="text-base text-ink">This shop takes orders by phone. Please call {profile.name} to order.</p>
+          {profile.phone ? (
+            <a href={`tel:${profile.phone}`} className="mt-4 inline-block">
+              <Button>Call {profile.phone}</Button>
+            </a>
+          ) : null}
+        </div>
       ) : unknownBranch ? (
         <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
           <p className="text-base text-ink">We could not find this branch of {profile.name}. The link may be old.</p>
@@ -1089,6 +1116,7 @@ function CheckoutInner({
 }
 
 export default function CheckoutPage() {
+  useEffect(() => { document.title = "Place your order — Dastarkhwan"; }, []);
   const { slug = "" } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
   const branchCode = searchParams.get("branch");

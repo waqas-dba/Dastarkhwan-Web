@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiDownload, apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuLogic";
 
@@ -68,6 +68,9 @@ export interface MenuDto {
   /** Publish warnings (D-146B, e.g. a food priced at 0) — only on the
    *  publish response; null/absent on ordinary reads. */
   warnings?: string[] | null;
+  /** Additive backend warning when a published menu will not be the one
+   *  customers mainly see (BE-01). Absent on older backends. */
+  servingWarning?: string | null;
 }
 export interface MenuSectionDto {
   id: string;
@@ -87,8 +90,16 @@ export interface MenuItemDto {
   productNameUrdu?: string | null;
   productIsActive: boolean;
   displayOrder: number;
+  /** Menu-item price leg (null = use the usual price). */
   price?: number | null;
+  /** Base leg (item ?? product) on the new contract; the display/from
+   *  price on old payloads — see builderPriceLeg in menuLogic. */
   resolvedPrice?: number | null;
+  /** From-price incl. cheapest required extras (label only). Absent on
+   *  old payloads, where resolvedPrice already is that display price. */
+  displayPrice?: number | null;
+  hasVariants?: boolean;
+  variantFromPrice?: number | null;
   currency?: string;
   description?: string | null;
   descriptionUrdu?: string | null;
@@ -103,9 +114,11 @@ export interface MenuItemDto {
   staffVariants?: StaffMenuVariant[];
   staffModifierGroups?: StaffMenuModifierGroup[];
 }
-/** B7 staff published-menu DTOs (GET /catalog/published-menu). Price is the
- *  branch display price checkout composes from; variants/modifier groups
- *  are the frozen published legs with their Guids. */
+/** B7 staff published-menu DTOs (GET /catalog/published-menu). Price is
+ *  the base leg (branch ?? item ?? product, nullable for variant-only);
+ *  displayPrice is the from-price incl. cheapest required extras (label
+ *  only). Old payloads omit displayPrice and price IS the display price.
+ *  Variants/modifier groups are the frozen published legs with Guids. */
 export interface StaffMenuVariant { variantId: string; name: string; nameUrdu?: string | null; price: number }
 export interface StaffMenuModifier { modifierId: string; name: string; nameUrdu?: string | null; priceDelta: number }
 export interface StaffMenuModifierGroup {
@@ -116,7 +129,7 @@ export interface StaffMenuModifierGroup {
 export interface StaffMenuItem {
   menuItemId: string; productId: string; name: string; nameUrdu?: string | null;
   description?: string | null; descriptionUrdu?: string | null; imageUrl?: string | null;
-  price?: number | null; currency: string; isAvailable: boolean;
+  price?: number | null; displayPrice?: number | null; currency: string; isAvailable: boolean;
   dineIn: boolean; takeaway: boolean; whatsAppOrdering: boolean; delivery: boolean;
   variants: StaffMenuVariant[]; modifierGroups: StaffMenuModifierGroup[];
 }
@@ -129,9 +142,36 @@ export interface StaffPublishedMenu {
 /** Flatten the staff published menu into the MenuItemDto shape staff
  *  order entry already consumes, carrying the frozen variants/groups so
  *  the line dialog never re-reads draft product detail. */
+/** Cheapest required-extra addition (mirror of the backend display-price
+ *  rule: per group, the minSelections cheapest deltas). Used only to
+ *  recover the base leg from an old payload whose price is the display
+ *  price, so composition never double-counts required extras. */
+export function mandatoryModifierMinimum(
+  groups: readonly { minSelections: number; modifiers: readonly { priceDelta: number }[] }[],
+): number {
+  let total = 0;
+  for (const g of groups) {
+    if (g.minSelections <= 0) continue;
+    total += g.modifiers.map((m) => m.priceDelta).sort((a, b) => a - b).slice(0, g.minSelections)
+      .reduce((sum, d) => sum + d, 0);
+  }
+  return Math.round(total * 100) / 100;
+}
+
 export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
   return menu.sections.flatMap((section) =>
-    section.items.map((item, index) => ({
+    section.items.map((item, index) => {
+      const isNewContract = item.displayPrice !== undefined;
+      const displayPrice = isNewContract ? (item.displayPrice ?? null) : (item.price ?? null);
+      // Base leg for composition; labels use displayPrice. Old payload:
+      // price is the display price, so strip the required-extra minimum
+      // (sized items compose from the chosen variant leg instead).
+      const leg = isNewContract
+        ? (item.price ?? null)
+        : item.price == null || item.variants.length > 0
+          ? null
+          : Math.round((item.price - mandatoryModifierMinimum(item.modifierGroups)) * 100) / 100;
+      return {
       id: item.menuItemId,
       menuId: menu.menuId,
       productId: item.productId,
@@ -139,8 +179,11 @@ export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
       productNameUrdu: item.nameUrdu ?? null,
       productIsActive: true,
       displayOrder: index,
-      price: item.price ?? null,
-      resolvedPrice: item.price ?? null,
+      price: leg,
+      resolvedPrice: leg,
+      displayPrice,
+      hasVariants: item.variants.length > 0,
+      variantFromPrice: item.variants.length > 0 ? Math.min(...item.variants.map((v) => v.price)) : null,
       currency: item.currency,
       description: item.description ?? null,
       descriptionUrdu: item.descriptionUrdu ?? null,
@@ -151,7 +194,8 @@ export function staffMenuItems(menu: StaffPublishedMenu): MenuItemDto[] {
       delivery: item.delivery,
       staffVariants: item.variants,
       staffModifierGroups: item.modifierGroups,
-    })),
+      };
+    }),
   );
 }
 
@@ -162,6 +206,8 @@ export interface BranchOverrideDto {
   /** Null = no branch price; the usual menu price applies. */
   price?: number | null;
   isAvailable: boolean;
+  /** Additive: send back on PUT/DELETE when present (QA-11). */
+  concurrencyStamp?: string | null;
 }
 export interface MenuDetail {
   menu: MenuDto;
@@ -196,6 +242,8 @@ export interface ImportRow {
   imageUrl?: string | null;
   modifierGroups?: ImportModifierGroupSpec[] | null;
   prepNotes?: string | null;
+  /** Non-blocking row warnings from staging (H-3); absent on old backends. */
+  warnings?: string[] | null;
 }
 export interface BulkOperationResult {
   requested: number;
@@ -207,14 +255,101 @@ export interface ImportSessionDetail {
   session: { id: string; fileName: string; status: string | number; rowCount: number; appliedCount: number };
   rows: ImportRow[];
 }
+/** Confirm outcome (H-3): details[] carries the per-row skip/apply notes
+ *  as plain strings; older backends omit it. */
+export interface ImportConfirmResult {
+  applied?: number;
+  skipped?: number;
+  details?: string[] | null;
+  warnings?: string[] | null;
+}
+
+/* Typed write DTOs (FE-15): catalog writes are no longer Record<string, unknown>. */
+export interface ProductWrite {
+  name: string;
+  nameUrdu: string | null;
+  description: string | null;
+  descriptionUrdu: string | null;
+  imageUrl: string | null;
+  basePrice: number | null;
+  currency: string;
+  prepNotes: string | null;
+  concurrencyStamp?: string | null;
+}
+/** Build a product write body preserving the stored currency and Urdu
+ *  values (FE-05/F-03): an edit must never overwrite them with defaults. */
+export function productWriteBody(
+  existing: Pick<ProductDto, "currency" | "nameUrdu" | "descriptionUrdu" | "concurrencyStamp"> | null | undefined,
+  fields: Omit<ProductWrite, "currency" | "nameUrdu" | "descriptionUrdu" | "concurrencyStamp">,
+): ProductWrite {
+  return {
+    ...fields,
+    nameUrdu: existing?.nameUrdu ?? null,
+    descriptionUrdu: existing?.descriptionUrdu ?? null,
+    currency: existing?.currency?.trim() ? existing.currency : "PKR",
+    ...(existing ? { concurrencyStamp: existing.concurrencyStamp ?? null } : {}),
+  };
+}
+export interface VariantWrite { name: string; nameUrdu: string | null; price: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface ModifierGroupWrite { name: string; nameUrdu: string | null; isRequired: boolean; minSelections: number; maxSelections: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface ModifierWrite { name: string; nameUrdu: string | null; priceDelta: number; displayOrder: number; concurrencyStamp?: string | null }
+export interface MenuWrite { name: string; nameUrdu: string | null; description: string | null; displayOrder: number; concurrencyStamp?: string | null }
+export interface SectionWrite { name: string; nameUrdu: string | null; displayOrder: number; concurrencyStamp?: string | null }
+export interface MenuItemWrite {
+  productId?: string;
+  sectionId: string | null;
+  price: number | null;
+  description: string | null;
+  descriptionUrdu: string | null;
+  displayOrder: number;
+  isAvailable: boolean;
+  dineIn: boolean;
+  takeaway: boolean;
+  whatsAppOrdering: boolean;
+  delivery: boolean;
+  concurrencyStamp?: string | null;
+}
+export interface BranchOverrideWrite { price: number | null; isAvailable: boolean; concurrencyStamp?: string | null }
+export interface BulkAvailabilityWrite { menuId: string; menuItemIds: string[]; target: number; isAvailable: boolean; branchId: string | null }
+export interface BulkPricesWrite { menuId: string; branchId: string | null; target: number; mode: number; value: number; menuItemIds: string[] }
+export interface ImportRowWrite {
+  sectionName: string | null;
+  productName: string;
+  nameUrdu: string | null;
+  description: string | null;
+  price: number | null;
+  resolution: number;
+  acceptVariants: boolean;
+  imageUrl: string | null;
+  modifierGroups: ImportModifierGroupSpec[] | null;
+  prepNotes: string | null;
+}
+export interface ImportStageRow {
+  sheetName: string;
+  sectionName: string | null;
+  productName: string | null;
+  nameUrdu: string | null;
+  description: string | null;
+  price: number | null;
+  priceIsFormula: boolean;
+  variantCandidates: { columnName: string; price: number | null }[];
+  imageUrl: string | null;
+  modifierGroups: ImportModifierGroupSpec[] | null;
+  prepNotes: string | null;
+}
+export interface ReorderWrite {
+  sectionIds: string[];
+  itemsBySection: { sectionId: string | null; itemIds: string[] }[];
+  concurrencyStamp?: string | null;
+}
 
 const base = "/catalog";
 
 export const catalogApi = {
   listProducts: (search: string, page: number): Promise<Page<ProductDto>> =>
     apiRequest(`${base}/products?page=${page}&pageSize=50&search=${encodeURIComponent(search)}`).then(toPage<ProductDto>),
-  createProduct: (body: Record<string, unknown>) => apiRequest<ProductDto>(`${base}/products`, { method: "POST", body }),
-  updateProduct: (id: string, body: Record<string, unknown>) =>
+  createProduct: (body: ProductWrite) => apiRequest<ProductDto>(`${base}/products`, { method: "POST", body }),
+  updateProduct: (id: string, body: ProductWrite) =>
     apiRequest<ProductDto>(`${base}/products/${id}`, { method: "PUT", body }),
   getProductDetail: (id: string) => apiRequest<ProductDetail>(`${base}/products/${id}/detail`),
   activateProduct: (id: string) => apiRequest(`${base}/products/${id}/activate`, { method: "POST", body: {} }),
@@ -222,21 +357,21 @@ export const catalogApi = {
   copyProduct: (id: string) => apiRequest<ProductDetail>(`${base}/products/${id}/copy`, { method: "POST", body: {} }),
   deleteProduct: (id: string) => apiRequest(`${base}/products/${id}`, { method: "DELETE" }),
 
-  createVariant: (productId: string, body: Record<string, unknown>) =>
+  createVariant: (productId: string, body: VariantWrite) =>
     apiRequest<VariantDto>(`${base}/products/${productId}/variants`, { method: "POST", body }),
-  updateVariant: (productId: string, variantId: string, body: Record<string, unknown>) =>
+  updateVariant: (productId: string, variantId: string, body: VariantWrite) =>
     apiRequest<VariantDto>(`${base}/products/${productId}/variants/${variantId}`, { method: "PUT", body }),
   toggleVariant: (productId: string, variantId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/variants/${variantId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
-  createModifierGroup: (productId: string, body: Record<string, unknown>) =>
+  createModifierGroup: (productId: string, body: ModifierGroupWrite) =>
     apiRequest<ModifierGroupDto>(`${base}/products/${productId}/modifier-groups`, { method: "POST", body }),
-  updateModifierGroup: (productId: string, groupId: string, body: Record<string, unknown>) =>
+  updateModifierGroup: (productId: string, groupId: string, body: ModifierGroupWrite) =>
     apiRequest<ModifierGroupDto>(`${base}/products/${productId}/modifier-groups/${groupId}`, { method: "PUT", body }),
   toggleModifierGroup: (productId: string, groupId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
-  createModifier: (productId: string, groupId: string, body: Record<string, unknown>) =>
+  createModifier: (productId: string, groupId: string, body: ModifierWrite) =>
     apiRequest<ModifierDto>(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers`, { method: "POST", body }),
-  updateModifier: (productId: string, groupId: string, modifierId: string, body: Record<string, unknown>) =>
+  updateModifier: (productId: string, groupId: string, modifierId: string, body: ModifierWrite) =>
     apiRequest<ModifierDto>(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}`, { method: "PUT", body }),
   toggleModifier: (productId: string, groupId: string, modifierId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
@@ -269,43 +404,73 @@ export const catalogApi = {
    *  / orders.update). 404 catalog.menu_not_published when unpublished. */
   getPublishedMenu: (branchId?: string | null) =>
     apiRequest<StaffPublishedMenu>(`${base}/published-menu${branchId ? `?branchId=${branchId}` : ""}`),
-  createMenu: (body: Record<string, unknown>) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
-  updateMenu: (id: string, body: { name: string; nameUrdu: string | null; description: string | null; displayOrder: number; concurrencyStamp?: string | null }) =>
+  createMenu: (body: MenuWrite) => apiRequest<MenuDto>(`${base}/menus`, { method: "POST", body }),
+  updateMenu: (id: string, body: MenuWrite) =>
     apiRequest<MenuDto>(`${base}/menus/${id}`, { method: "PUT", body }),
   copyMenu: (id: string) => apiRequest<MenuDetail>(`${base}/menus/${id}/copy`, { method: "POST", body: {} }),
-  archiveMenu: (id: string) => apiRequest(`${base}/menus/${id}/archive`, { method: "POST", body: {} }),
-  publishMenu: (id: string) => apiRequest<MenuDto>(`${base}/menus/${id}/publish`, { method: "POST", body: {} }),
+  archiveMenu: (id: string, concurrencyStamp?: string | null) =>
+    apiRequest(`${base}/menus/${id}/archive`, {
+      method: "POST",
+      body: concurrencyStamp ? { concurrencyStamp } : {},
+    }),
+  /** Explicit publish may carry the loaded menu stamp (M-1); the
+   *  publish-after-edit path sends none — the edit just bumped the stamp. */
+  publishMenu: (id: string, concurrencyStamp?: string | null) =>
+    apiRequest<MenuDto>(`${base}/menus/${id}/publish`, {
+      method: "POST",
+      body: concurrencyStamp ? { concurrencyStamp } : {},
+    }),
   /** Take a published menu offline without closing it (D-146B). */
-  unpublishMenu: (id: string) => apiRequest<MenuDto>(`${base}/menus/${id}/unpublish`, { method: "POST", body: {} }),
+  unpublishMenu: (id: string, concurrencyStamp?: string | null) =>
+    apiRequest<MenuDto>(`${base}/menus/${id}/unpublish`, {
+      method: "POST",
+      body: concurrencyStamp ? { concurrencyStamp } : {},
+    }),
   /** Menus placing one product (D-146B). */
   listMenusContainingProduct: (productId: string) =>
     apiRequest<MenuDto[]>(`${base}/products/${productId}/menus`),
-  setMenuBranches: (id: string, branchIds: string[]) =>
-    apiRequest(`${base}/menus/${id}/branches`, { method: "PUT", body: { branchIds } }),
-  createSection: (menuId: string, body: Record<string, unknown>) =>
+  setMenuBranches: (id: string, branchIds: string[], concurrencyStamp?: string | null) =>
+    apiRequest(`${base}/menus/${id}/branches`, {
+      method: "PUT",
+      body: { branchIds, ...(concurrencyStamp ? { concurrencyStamp } : {}) },
+    }),
+  createSection: (menuId: string, body: SectionWrite) =>
     apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections`, { method: "POST", body }),
-  updateSection: (menuId: string, sectionId: string, body: Record<string, unknown>) =>
+  updateSection: (menuId: string, sectionId: string, body: SectionWrite) =>
     apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections/${sectionId}`, { method: "PUT", body }),
   toggleSection: (menuId: string, sectionId: string, active: boolean) =>
     apiRequest(`${base}/menus/${menuId}/sections/${sectionId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
-  addItem: (menuId: string, body: Record<string, unknown>) =>
+  addItem: (menuId: string, body: MenuItemWrite & { productId: string }) =>
     apiRequest<MenuItemDto>(`${base}/menus/${menuId}/items`, { method: "POST", body }),
-  updateItem: (menuId: string, itemId: string, body: Record<string, unknown>) =>
+  updateItem: (menuId: string, itemId: string, body: MenuItemWrite) =>
     apiRequest<MenuItemDto>(`${base}/menus/${menuId}/items/${itemId}`, { method: "PUT", body }),
   removeItem: (menuId: string, itemId: string) =>
     apiRequest(`${base}/menus/${menuId}/items/${itemId}`, { method: "DELETE" }),
   listBranchOverrides: (menuId: string, itemId: string) =>
     apiRequest<BranchOverrideDto[]>(`${base}/menus/${menuId}/items/${itemId}/branch-overrides`),
-  setBranchOverride: (menuId: string, itemId: string, branchId: string, body: { price: number | null; isAvailable: boolean }) =>
+  setBranchOverride: (menuId: string, itemId: string, branchId: string, body: BranchOverrideWrite) =>
     apiRequest(`${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}`, { method: "PUT", body }),
-  clearBranchOverride: (menuId: string, itemId: string, branchId: string) =>
-    apiRequest(`${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}`, { method: "DELETE" }),
-  bulkAvailability: (body: Record<string, unknown>) =>
+  /** M-1: the stamp rides the query string — a DELETE body is not read. */
+  clearBranchOverride: (menuId: string, itemId: string, branchId: string, concurrencyStamp?: string | null) =>
+    apiRequest(
+      `${base}/menus/${menuId}/items/${itemId}/branch-overrides/${branchId}${
+        concurrencyStamp ? `?concurrencyStamp=${encodeURIComponent(concurrencyStamp)}` : ""
+      }`,
+      { method: "DELETE" },
+    ),
+  /** One atomic reorder for groups and/or items in a group (QA-04).
+   *  On failure nothing moves — callers keep the prior order on screen. */
+  reorderMenu: (menuId: string, body: ReorderWrite) =>
+    apiRequest<MenuDetail>(`${base}/menus/${menuId}/reorder`, { method: "PUT", body }),
+  /** Menu CSV export through the api client: 401 refresh + error detail. */
+  exportCsv: (menuId?: string | null): Promise<Blob> =>
+    apiDownload(`${base}/export.csv${menuId ? `?menuId=${encodeURIComponent(menuId)}` : ""}`),
+  bulkAvailability: (body: BulkAvailabilityWrite) =>
     apiRequest<BulkOperationResult>(`${base}/bulk/availability`, { method: "POST", body }),
-  bulkPrices: (body: Record<string, unknown>) =>
+  bulkPrices: (body: BulkPricesWrite) =>
     apiRequest<BulkOperationResult>(`${base}/bulk/prices`, { method: "POST", body }),
 
-  stageRows: (body: { sourceLabel: string | null; rows: Record<string, unknown>[] }) =>
+  stageRows: (body: { sourceLabel: string | null; rows: ImportStageRow[] }) =>
     apiRequest<ImportSessionDetail>(`${base}/import/rows`, { method: "POST", body }),
   stageCsvFile: async (file: File): Promise<ImportSessionDetail> => {
     const form = new FormData();
@@ -313,10 +478,10 @@ export const catalogApi = {
     return apiRequest<ImportSessionDetail>(`${base}/import`, { method: "POST", body: form });
   },
   getImportSession: (id: string) => apiRequest<ImportSessionDetail>(`${base}/import/${id}`),
-  updateImportRow: (sessionId: string, rowId: string, body: Record<string, unknown>) =>
+  updateImportRow: (sessionId: string, rowId: string, body: ImportRowWrite) =>
     apiRequest<ImportRow>(`${base}/import/${sessionId}/rows/${rowId}`, { method: "PUT", body }),
   confirmImport: (sessionId: string, targetMenuId: string | null) =>
-    apiRequest(`${base}/import/${sessionId}/confirm`, { method: "POST", body: { targetMenuId } }),
+    apiRequest<ImportConfirmResult>(`${base}/import/${sessionId}/confirm`, { method: "POST", body: { targetMenuId } }),
   discardImport: (sessionId: string) => apiRequest(`${base}/import/${sessionId}`, { method: "DELETE" }),
 };
 
@@ -361,6 +526,8 @@ export async function publishAffectedMenus(opts?: { excludeMenuId?: string }): P
       outcome.published.push(menu.name);
       for (const warning of publishedMenu.warnings ?? [])
         if (!outcome.warnings.includes(warning)) outcome.warnings.push(warning);
+      if (publishedMenu.servingWarning && !outcome.warnings.includes(publishedMenu.servingWarning))
+        outcome.warnings.push(publishedMenu.servingWarning);
     } catch (error) {
       outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
     }
@@ -396,6 +563,48 @@ export function publishOutcomeNote(outcome: PublishOutcome): string {
   }
   for (const warning of outcome.warnings ?? []) parts.push(`Please check: ${warning}`);
   return parts.join(" ");
+}
+
+/**
+ * Republish only the already-live menus that place one product (BE-02:
+ * sold-out / stop-selling honesty). Uses GET /products/{id}/menus so the
+ * note names exactly the menus customers order from; draft menus placing
+ * the product are reported as not live, never published as a side effect.
+ * Falls back to the all-menus sweep if that read fails.
+ */
+export async function publishAffectedMenusForProduct(productId: string): Promise<PublishOutcome> {
+  let menus: MenuDto[];
+  try {
+    menus = await catalogApi.listMenusContainingProduct(productId);
+  } catch {
+    return publishAffectedMenus();
+  }
+  const outcome: PublishOutcome = {
+    published: [],
+    failed: [],
+    notLive: menus.filter((m) => !m.isPublished && !isArchivedMenu(m.status)).map((m) => m.name),
+    warnings: [],
+  };
+  for (const menu of menusToRepublish(menus)) {
+    try {
+      const publishedMenu = await catalogApi.publishMenu(menu.id);
+      outcome.published.push(menu.name);
+      for (const warning of publishedMenu.warnings ?? [])
+        if (!outcome.warnings.includes(warning)) outcome.warnings.push(warning);
+      if (publishedMenu.servingWarning && !outcome.warnings.includes(publishedMenu.servingWarning))
+        outcome.warnings.push(publishedMenu.servingWarning);
+    } catch (error) {
+      outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
+    }
+  }
+  // A live menu with no unpublished changes is already serving the change
+  // only if the edit bumped it; if nothing was stale, say customers see it
+  // when at least one placing menu is live.
+  if (outcome.published.length === 0 && outcome.failed.length === 0) {
+    const live = menus.filter((m) => m.isPublished && !isArchivedMenu(m.status));
+    if (live.length > 0) outcome.published = live.map((m) => m.name);
+  }
+  return outcome;
 }
 
 /** @deprecated Use publishAffectedMenus — kept only so nothing breaks. */

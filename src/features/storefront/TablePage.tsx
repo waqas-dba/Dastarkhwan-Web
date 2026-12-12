@@ -9,7 +9,7 @@ import { ErrorState, Field, SuccessNote, problemMessage } from "@/components/sha
 import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
-import { pkr } from "@/lib/format";
+import { money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
@@ -89,7 +89,7 @@ function BillView({ bill }: { bill: TableBill }) {
                     ) : null}
                   </span>
                   <span className={`font-semibold ${excluded ? "text-muted line-through" : ""}`}>
-                    {pkr(o.total)}
+                    {money(o.total, bill.currency)}
                   </span>
                 </li>
               );
@@ -102,7 +102,7 @@ function BillView({ bill }: { bill: TableBill }) {
                 className={`flex justify-between ${row.strong ? "text-lg font-bold text-ink" : ""}`}
               >
                 <dt>{row.label}</dt>
-                <dd>{row.value < 0 ? `−${pkr(-row.value)}` : pkr(row.value)}</dd>
+                <dd>{row.value < 0 ? `−${money(-row.value, bill.currency)}` : money(row.value, bill.currency)}</dd>
               </div>
             ))}
           </dl>
@@ -125,6 +125,7 @@ function BillView({ bill }: { bill: TableBill }) {
  * send, because the order contract requires them.
  */
 export default function TablePage() {
+  useEffect(() => { document.title = "Order at your table — Dastarkhwan"; }, []);
   const { token: tokenParam = "" } = useParams<{ token: string }>();
   // The QR token is a bearer secret in the URL. Once the table validates,
   // it is kept in sessionStorage (this tab only, so reload still works)
@@ -160,6 +161,7 @@ export default function TablePage() {
   const [guestPhone, setGuestPhone] = useState("");
   const [guestError, setGuestError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
+  const [search, setSearch] = useState("");
   // S-6: key per attempt content, not per page mount.
   const idem = useRef<{ key: string; fingerprint: string } | null>(null);
   function idemKey(): string {
@@ -342,7 +344,7 @@ export default function TablePage() {
               result.missing.length > 0
                 ? `Prices changed, and ${result.missing.map((l) => l.name).join(", ")} is no longer on the menu. Please check your order and send again.`
                 : result.newTotal !== result.oldTotal
-                  ? `Prices changed: your food total is now ${pkr(result.newTotal)} (was ${pkr(result.oldTotal)}). Please check and send again.`
+                  ? `Prices changed: your food total is now ${money(result.newTotal, lines.find((l) => l.currency)?.currency)} (was ${money(result.oldTotal, lines.find((l) => l.currency)?.currency)}). Please check and send again.`
                   : // Refused again at the same total: nothing changed, so
                     // do not claim new prices — that only loops the guest.
                     "The shop could not accept this order, and your total has not changed. Please tell our staff — they can take your order.",
@@ -377,7 +379,14 @@ export default function TablePage() {
 
   const count = cartCount(lines);
   const total = cartDisplayTotal(lines);
-  const sections = useMemo(() => menuQuery.data?.sections ?? [], [menuQuery.data]);
+  const sections = useMemo(() => {
+    const all = menuQuery.data?.sections ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return all;
+    return all
+      .map((section) => ({ ...section, items: section.items.filter((i) => i.name.toLowerCase().includes(q) || (i.description ?? "").toLowerCase().includes(q)) }))
+      .filter((section) => section.items.length > 0);
+  }, [menuQuery.data, search]);
 
   const preOpenForSend = () => {
     sendingRef.current = true;
@@ -568,6 +577,11 @@ export default function TablePage() {
         </div>
       ) : null}
 
+      <div className="mb-3">
+        <Field label="Search food" htmlFor="table-search" optional>
+          <Input id="table-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search food…" />
+        </Field>
+      </div>
       {menuQuery.isLoading ? (
         <p role="status" className="text-base text-muted">Loading…</p>
       ) : menuQuery.isError ? (
@@ -577,7 +591,7 @@ export default function TablePage() {
         />
       ) : sections.length === 0 ? (
         <p className="text-base text-muted">
-          The menu is empty right now. Please ask our staff what is available today.
+          {search.trim() ? "No food found. Try another word." : "The menu is empty right now. Please ask our staff what is available today."}
         </p>
       ) : (
         sections.map((section, idx) => (

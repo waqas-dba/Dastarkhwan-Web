@@ -27,17 +27,6 @@ export function isPakistaniMobile(raw: string): boolean {
   return national !== null && national.length === 10 && national[0] === "3";
 }
 
-/** Backend delivery-location rule: coordinates are required only when the
- *  branch opted into geo-validation — a polygon area, or a radius. The
- *  area TYPE defaults to "radius" even with no radius set (null = no
- *  restriction), so the type alone must never force a map pin. */
-export function deliveryPinRequired(branch: {
-  deliveryAreaType?: string | null;
-  deliveryRadiusKm?: number | null;
-}): boolean {
-  return branch.deliveryAreaType === "polygon" || branch.deliveryRadiusKm != null;
-}
-
 /** Discount triplet validation mirroring the backend: value > 0, at most
  *  2 decimal places, percent ≤ 100, fixed ≤ subtotal, reason required ≤500.
  *  Returns a plain-language problem or null when acceptable. */

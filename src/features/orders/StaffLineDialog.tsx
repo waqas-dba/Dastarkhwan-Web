@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { pkr } from "@/lib/format";
-import { catalogApi, type MenuItemDto } from "@/features/catalog/api";
+import { catalogApi, mandatoryModifierMinimum, type MenuItemDto } from "@/features/catalog/api";
 import type { ChannelFlags } from "./model";
 
 /** One staff-entered order line, with the size/extras/note the backend line
@@ -93,7 +93,22 @@ export function StaffLineDialog({
 
   const chosenVariant = variants.find((v) => v.id === variantId) ?? variants[0] ?? null;
   const chosenModifiers = groups.flatMap((g) => g.modifiers).filter((m) => modifierIds.includes(m.id));
-  const basePrice = chosenVariant?.price ?? item.resolvedPrice ?? item.price ?? null;
+  // C-2: compose from the base leg (resolvedPrice on the new contract /
+  // staff-normalised leg), never displayPrice — required extras are added
+  // once, as the chosen modifiers. Old payloads without displayPrice
+  // carry the display price in resolvedPrice/price, so strip the
+  // required-extra minimum back off (unsized only; a size leg replaces).
+  const baseLeg =
+    item.displayPrice !== undefined
+      ? (item.resolvedPrice ?? item.price ?? null)
+      : item.resolvedPrice == null && item.price == null
+        ? null
+        : variants.length > 0
+          ? null
+          : Math.round(
+              (((item.resolvedPrice ?? item.price) as number) - mandatoryModifierMinimum(groups)) * 100,
+            ) / 100;
+  const basePrice = chosenVariant?.price ?? baseLeg;
   const unitPrice =
     basePrice == null ? null : basePrice + chosenModifiers.reduce((s, m) => s + m.priceDelta, 0);
 

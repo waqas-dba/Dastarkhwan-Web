@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
-import { formatDateTime, pkr } from "@/lib/format";
+import { formatDateTime, money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { cancelOrder, getOrderStatus, getProfile, getReceipt } from "./api";
 import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
@@ -126,13 +126,13 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
                 {item.productName}
                 {item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
               </span>
-              <span className="font-semibold">{pkr(item.lineTotal)}</span>
+              <span className="font-semibold">{money(item.lineTotal, receipt.currency)}</span>
             </div>
             {item.notes ? <p className="text-sm text-muted">\u201c{item.notes}\u201d</p> : null}
             {item.modifiers && item.modifiers.length > 0 ? (
               <p className="text-sm text-muted">
                 {item.modifiers
-                  .map((m) => `${m.modifierName}${m.priceDelta ? ` (+ ${pkr(m.priceDelta)})` : ""}`)
+                  .map((m) => `${m.modifierName}${m.priceDelta ? ` (+ ${money(m.priceDelta, receipt.currency)})` : ""}`)
                   .join(", ")}
               </p>
             ) : null}
@@ -142,17 +142,17 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
       <dl className="mt-3 space-y-1 border-t border-line pt-3 text-base">
         <div className="flex justify-between">
           <dt className="text-muted">Food total</dt>
-          <dd>{pkr(receipt.subtotal)}</dd>
+          <dd>{money(receipt.subtotal, receipt.currency)}</dd>
         </div>
         {rows.map((row) => (
           <div key={row.label} className="flex justify-between">
             <dt className="text-muted">{row.label}</dt>
-            <dd>{row.value < 0 ? `−${pkr(-row.value)}` : pkr(row.value)}</dd>
+            <dd>{row.value < 0 ? `−${money(-row.value, receipt.currency)}` : money(row.value, receipt.currency)}</dd>
           </div>
         ))}
         <div className="flex justify-between text-lg font-bold text-ink">
           <dt>Total</dt>
-          <dd>{pkr(receipt.total)}</dd>
+          <dd>{money(receipt.total, receipt.currency)}</dd>
         </div>
         {receipt.status != null ? (
           <div className="flex justify-between">
@@ -175,19 +175,19 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
         {receipt.amountPaid != null && receipt.amountPaid > 0 ? (
           <div className="flex justify-between">
             <dt className="text-muted">Paid</dt>
-            <dd>{pkr(receipt.amountPaid)}</dd>
+            <dd>{money(receipt.amountPaid, receipt.currency)}</dd>
           </div>
         ) : null}
         {receipt.outstandingAmount != null && receipt.outstandingAmount > 0 ? (
           <div className="flex justify-between font-semibold">
             <dt>Still to pay</dt>
-            <dd>{pkr(receipt.outstandingAmount)}</dd>
+            <dd>{money(receipt.outstandingAmount, receipt.currency)}</dd>
           </div>
         ) : null}
         {receipt.amountRefunded != null && receipt.amountRefunded > 0 ? (
           <div className="flex justify-between">
             <dt className="text-muted">Refunded</dt>
-            <dd>{pkr(receipt.amountRefunded)}</dd>
+            <dd>{money(receipt.amountRefunded, receipt.currency)}</dd>
           </div>
         ) : null}
       </dl>
@@ -199,6 +199,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
 }
 
 export default function OrderStatusPage() {
+  useEffect(() => { document.title = "Check my order — Dastarkhwan"; }, []);
   const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
   const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), enabled: !!slug });
   // S-10: checkout already asked for the phone — carry it over (same tab,
@@ -367,11 +368,27 @@ export default function OrderStatusPage() {
 
       {status ? (
         <section className="mt-5 rounded-xl border border-line bg-surface p-4" aria-label="Check my order">
-          <p className="text-xl font-bold text-brand-deep">{orderStatusText(statusName, fulfillmentName)}</p>
+          <p className="text-xl font-bold text-brand-deep" role="status">{orderStatusText(statusName, fulfillmentName)}</p>
+          {statusName !== "Cancelled" && statusName !== "Rejected" ? (
+            <ol className="mt-3 flex flex-wrap gap-1" aria-label="Order progress">
+              {["Waiting", "Accepted", "Being made", "Ready", "Done"].map((label, i) => {
+                const stage = ["PendingConfirmation", "Confirmed", "Preparing", "Ready", "Completed"].indexOf(statusName);
+                return (
+                  <li
+                    key={label}
+                    aria-current={i === stage ? "step" : undefined}
+                    className={`rounded-full px-2.5 py-1 text-xs font-bold ${i <= stage ? "bg-brand text-on-brand" : "bg-line/60 text-muted"}`}
+                  >
+                    {label}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : null}
           <dl className="mt-3 space-y-1 text-base">
             <div className="flex justify-between">
               <dt className="text-muted">Total</dt>
-              <dd className="font-semibold">{pkr(status.total)}</dd>
+              <dd className="font-semibold">{money(status.total, status.currency)}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-muted">Payment</dt>
