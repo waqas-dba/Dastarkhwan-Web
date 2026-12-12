@@ -5,7 +5,9 @@ import {
   branchStorageKey,
   clearPersistedBranches,
   getSelectedBranchId,
+  isClosedBranchStatus,
   persistBranch,
+  pickInitialBranch,
   readPersistedBranch,
   setSelectedBranchId,
 } from "./branchState";
@@ -51,6 +53,33 @@ describe("branch persistence", () => {
     expect(readPersistedBranch("t1", "u1")).toBeNull();
     expect(localStorage.getItem("dk-kitchen-branch")).toBeNull();
     expect(getSelectedBranchId()).toBeNull();
+  });
+});
+
+describe("closed branches are never the working branch (R-04)", () => {
+  const open = { branchId: "b1", status: "Active" };
+  const paused = { branchId: "b2", status: "Suspended" };
+  const closed = { branchId: "b3", status: "Closed" };
+  it("recognises Closed by name and numeric string", () => {
+    expect(isClosedBranchStatus("Closed")).toBe(true);
+    expect(isClosedBranchStatus("3")).toBe(true);
+    expect(isClosedBranchStatus("Suspended")).toBe(false);
+    expect(isClosedBranchStatus("")).toBe(false);
+  });
+  it("only branch Closed → no selection (shell shows the closed state)", () => {
+    expect(pickInitialBranch([closed], null, true)).toBeNull();
+    expect(pickInitialBranch([closed], "b3", true)).toBeNull();
+  });
+  it("persisted Closed pick is dropped for an open branch", () => {
+    expect(pickInitialBranch([closed, open], "b3", true)).toBe("b1");
+  });
+  it("branch-only lands on first open branch; paused still selectable", () => {
+    expect(pickInitialBranch([closed, paused, open], null, true)).toBe("b2");
+    expect(pickInitialBranch([paused], null, true)).toBe("b2");
+  });
+  it("whole-business with several open branches starts on all branches", () => {
+    expect(pickInitialBranch([open, paused], null, false)).toBeNull();
+    expect(pickInitialBranch([open, closed], null, false)).toBe("b1");
   });
 });
 

@@ -12,7 +12,9 @@ import {
 } from "@/lib/auth/useSession";
 import {
   getSelectedBranchId,
+  isClosedBranchStatus,
   persistBranch,
+  pickInitialBranch,
   readPersistedBranch,
   setSelectedBranchId,
   subscribeBranch,
@@ -127,6 +129,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   // (stale selections are dropped), else the only branch, else — for a
   // branch-only person — their first branch. Whole-business users with
   // several branches start on "all branches" unless they picked one before.
+  // A Closed branch is never picked (R-04): it carries no permissions.
   const initializedFor = useRef<string>("");
   const loaded = myBranches.isSuccess || myBranches.isError;
   useEffect(() => {
@@ -135,29 +138,24 @@ export function BranchProvider({ children }: { children: ReactNode }) {
     if (initializedFor.current === key) return;
     initializedFor.current = key;
     const persisted = readPersistedBranch(tenantId, userId);
-    const valid = (id: string | null) => !!id && branches.some((b) => b.branchId === id);
-    if (valid(persisted)) setSelectedBranchId(persisted);
-    else if (branches.length === 1) {
-      setSelectedBranchId(branches[0]?.branchId ?? null);
-      persistBranch(tenantId, userId, branches[0]?.branchId ?? null);
-    } else if (isBranchOnly && branches.length > 0) {
-      setSelectedBranchId(branches[0]?.branchId ?? null);
-      persistBranch(tenantId, userId, branches[0]?.branchId ?? null);
-    } else {
-      setSelectedBranchId(null);
-      if (persisted) persistBranch(tenantId, userId, null);
-    }
+    const next = pickInitialBranch(branches, persisted, isBranchOnly);
+    setSelectedBranchId(next);
+    persistBranch(tenantId, userId, next);
     // branches/isBranchOnly are read once at load for this tenant+user.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, tenantId, userId]);
 
-  // Revoked/stale selection: once branches are known, a selected branch that
-  // is no longer authorized is dropped (branch-only users land on their
-  // first remaining branch instead of a dead screen).
+  // Revoked/stale/closed selection: once branches are known, a selected
+  // branch that is no longer authorized — or has closed — is dropped
+  // (branch-only users land on their first remaining open branch instead
+  // of a dead screen; with none left the shell shows the closed state).
   useEffect(() => {
     if (!loaded || !selectedBranchId) return;
-    if (branches.some((b) => b.branchId === selectedBranchId)) return;
-    const next = isBranchOnly ? (branches[0]?.branchId ?? null) : null;
+    const selected = branches.find((b) => b.branchId === selectedBranchId);
+    if (selected && !isClosedBranchStatus(selected.status)) return;
+    const next = isBranchOnly
+      ? (branches.find((b) => !isClosedBranchStatus(b.status))?.branchId ?? null)
+      : null;
     setSelectedBranchId(next);
     if (tenantId && userId) persistBranch(tenantId, userId, next);
   }, [loaded, branches, selectedBranchId, isBranchOnly, tenantId, userId]);
@@ -200,12 +198,19 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
     useBranch();
   if (isLoading) return <p className="px-3 py-2 text-sm text-muted">Loading branches…</p>;
   if (branches.length === 0) return null;
-  if (branches.length === 1 && selectedBranch) {
-    const status = branchStatusLabel(selectedBranch.status);
+  // One branch: plain indicator. Closed branches are not selected (R-04);
+  // when every branch is closed the indicator says so instead of offering
+  // a picker with nothing pickable.
+  const allClosed = branches.every((b) => isClosedBranchStatus(b.status));
+  if ((branches.length === 1 && selectedBranch) || allClosed) {
+    const shown = selectedBranch ?? branches[0];
+    const status = shown ? branchStatusLabel(shown.status) : "";
     return (
       <p className="flex min-h-touch items-center gap-2 px-3 text-sm font-medium text-ink" role="status">
         <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
-        <span className="min-w-0 truncate">{selectedBranch.name}</span>
+        <span className="min-w-0 truncate">
+          {allClosed && branches.length > 1 ? "Your branches" : shown?.name}
+        </span>
         {status && status !== "Open" ? <Badge tone="warning">{status}</Badge> : null}
       </p>
     );
@@ -226,7 +231,7 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
         {branches.map((b) => {
           const status = branchStatusLabel(b.status);
           return (
-            <option key={b.branchId} value={b.branchId}>
+            <option key={b.branchId} value={b.branchId} disabled={isClosedBranchStatus(b.status)}>
               {b.name}
               {b.isMain ? " (main)" : ""}
               {status && status !== "Open" ? ` — ${status}` : ""}

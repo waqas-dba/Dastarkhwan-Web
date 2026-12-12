@@ -38,6 +38,30 @@ export function subscribeBranchForbidden(listener: () => void): () => void {
   return () => forbiddenListeners.delete(listener);
 }
 
+/** A Closed branch is never an operational context (R-04): the backend
+ *  reports no permissions for it, so it must not be auto-selected (or kept
+ *  selected) — the shell shows a plain closed state instead. Status may
+ *  arrive as the enum name or its numeric string. */
+export function isClosedBranchStatus(status: string): boolean {
+  return status === "Closed" || status === "3";
+}
+
+/** Initial working branch: the persisted pick if still authorized and not
+ *  Closed, else the only open branch, else — for a branch-only person —
+ *  their first open branch. Whole-business users with several branches
+ *  start on "all branches" (null). */
+export function pickInitialBranch(
+  branches: { branchId: string; status: string }[],
+  persisted: string | null,
+  isBranchOnly: boolean,
+): string | null {
+  const open = branches.filter((b) => !isClosedBranchStatus(b.status));
+  if (persisted && open.some((b) => b.branchId === persisted)) return persisted;
+  if (open.length === 1) return open[0]?.branchId ?? null;
+  if (isBranchOnly && open.length > 0) return open[0]?.branchId ?? null;
+  return null;
+}
+
 const KEY_PREFIX = "dk-branch:";
 
 export function branchStorageKey(tenantId: string, userId: string): string {

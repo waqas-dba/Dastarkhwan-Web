@@ -42,6 +42,10 @@ import { PERM } from "@/lib/permissions";
  *   (cashier, owner) or tenants.members.read (manager, owner — the manager
  *   template has no billing.view, a backend gap). Direct URLs are guarded by
  *   the same rule, so the screens are unreachable, not just unlisted.
+ *   Customers is tenantOnly (R-03): the customer directory is whole-business
+ *   only on the backend, so a branch job's tenants.members.read must not
+ *   show it. Reports stay on the effective set — branch-restricted reports
+ *   work for a branch manager.
  */
 export interface PermissionRequirement {
   /** At least one of these must be held. */
@@ -77,7 +81,12 @@ export function meetsRequirement(
   return true;
 }
 
-const CUSTOMERS_AND_REPORTS: PermissionRequirement = {
+const CUSTOMERS: PermissionRequirement = {
+  allOf: [PERM.ordersView],
+  anyOf: [PERM.billingView, PERM.tenantsMembersRead],
+  tenantOnly: true,
+};
+const REPORTS: PermissionRequirement = {
   allOf: [PERM.ordersView],
   anyOf: [PERM.billingView, PERM.tenantsMembersRead],
 };
@@ -135,8 +144,8 @@ export const NAV: NavItem[] = [
     icon: Upload,
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
-  { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS_AND_REPORTS },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: CUSTOMERS_AND_REPORTS },
+  { to: "/app/customers", label: "Customers", icon: Users, requirement: CUSTOMERS },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, requirement: REPORTS },
   // Store redesign IA (Phase 0 §8.1): one "My shop" group — Overview,
   // Shop details, Branches, Tables & QR, Orders & payments, Your online
   // shop. Slug/domain/theme live under Your online shop (single home);
@@ -233,8 +242,8 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/menu/import", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/products", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },
   { prefix: "/app/menu", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
-  { prefix: "/app/customers", requirement: CUSTOMERS_AND_REPORTS },
-  { prefix: "/app/reports", requirement: CUSTOMERS_AND_REPORTS },
+  { prefix: "/app/customers", requirement: CUSTOMERS },
+  { prefix: "/app/reports", requirement: REPORTS },
   { prefix: "/app/store", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     prefix: "/app/team",

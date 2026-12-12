@@ -16,15 +16,22 @@ import {
 import { PERM } from "@/lib/permissions";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
 import { usePermissions } from "@/lib/auth/useSession";
-import { teamApi, type BranchStaffDto, type MemberLookupDto, type RoleDto } from "./api";
+import {
+  teamApi,
+  type AssignableMemberDto,
+  type BranchStaffDto,
+  type MemberLookupDto,
+  type RoleDto,
+} from "./api";
 import { canAssignRole, memberLabel, personLabel, toggleRoleId } from "./model";
 
 /**
  * The one standard branch-staff pattern (2026-12-12), reused on the Team
  * page (branch-only view) and the branch detail "People" tab: who works at
- * this branch, add a person by email/mobile lookup, change or remove their
- * branch job. Gated on assignments.read/manage in THIS branch (whole-
- * business holders pass through the union).
+ * this branch, add a person (lookup for whole-business member managers,
+ * existing-member picker for branch managers — R-02), change or remove
+ * their branch job. Gated on assignments.read/manage in THIS branch
+ * (whole-business holders pass through the union).
  */
 export function BranchStaffSection({
   branchId,
@@ -139,6 +146,7 @@ export function BranchStaffSection({
           branchId={branchId}
           branchName={branchName}
           tenantId={tenantId}
+          staff={staff.data ?? []}
           onClose={() => setAddOpen(false)}
           onSaved={(ok) => {
             setAddOpen(false);
@@ -260,22 +268,244 @@ export function ChangeBranchRolesDialog({
   );
 }
 
-/** Add a person to one branch: email/mobile lookup first (same standard
- *  pattern as the Team add flow), then a job at this branch. */
+/** Add a person to one branch. Two honest paths (R-02): a person who may
+ *  add new people to the business (whole-business tenants.members.manage)
+ *  uses email/mobile lookup; a branch manager without that permission
+ *  picks from people already in the business — lookup is whole-business
+ *  gated on the backend, so it must never be their first step. */
 function AddToBranchDialog({
   branchId,
   branchName,
   tenantId,
+  staff,
   onClose,
   onSaved,
 }: {
   branchId: string;
   branchName: string;
   tenantId: string;
+  staff: BranchStaffDto[];
   onClose: () => void;
   onSaved: (ok: string) => void;
 }) {
   const { canTenant } = usePermissions();
+  const canAddToBusiness = canTenant(PERM.tenantsMembersManage);
+  return canAddToBusiness ? (
+    <LookupAddDialog
+      branchId={branchId}
+      branchName={branchName}
+      tenantId={tenantId}
+      staff={staff}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  ) : (
+    <PickExistingMemberDialog
+      branchId={branchId}
+      branchName={branchName}
+      staff={staff}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+/** R-13: the branch-role PUT replaces the person's whole job set at this
+ *  branch — warn in one line when they already work here. */
+function ReplaceJobWarning({ staff, userId, branchName }: { staff: BranchStaffDto[]; userId: string; branchName: string }) {
+  const current = staff.find((p) => p.userId === userId);
+  if (!current || current.roles.length === 0) return null;
+  return (
+    <p className="mb-3 text-sm font-medium text-warning" role="note">
+      They already work at {branchName} as {current.roles.map((r) => roleLabel(r.name)).join(", ")}.
+      Saving replaces that job with the one you choose.
+    </p>
+  );
+}
+
+function BranchJobField({
+  branchName,
+  roles,
+  roleId,
+  onChange,
+  onRetryRoles,
+}: {
+  branchName: string;
+  roles: { data?: RoleDto[]; isError: boolean; error?: unknown };
+  roleId: string;
+  onChange: (roleId: string) => void;
+  onRetryRoles: () => void;
+}) {
+  return (
+    <>
+      <Field label={`Job at ${branchName}`} htmlFor="branch-add-role">
+        <Select id="branch-add-role" value={roleId} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Choose a job…</option>
+          {(roles.data ?? []).map((r: RoleDto) => (
+            <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
+          ))}
+        </Select>
+      </Field>
+      {roles.isError ? (
+        <div className="mb-3"><ErrorState message={problemMessage(roles.error)} onRetry={onRetryRoles} /></div>
+      ) : null}
+    </>
+  );
+}
+
+/** Branch-manager path: pick a person already in the business, choose
+ *  their job at this branch, check the summary, save. */
+function PickExistingMemberDialog({
+  branchId,
+  branchName,
+  staff,
+  onClose,
+  onSaved,
+}: {
+  branchId: string;
+  branchName: string;
+  staff: BranchStaffDto[];
+  onClose: () => void;
+  onSaved: (ok: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<AssignableMemberDto | null>(null);
+  const [roleId, setRoleId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const members = useQuery({
+    queryKey: ["access", "branch-assignable-members", branchId],
+    queryFn: () => teamApi.assignableMembers(branchId),
+    retry: false,
+  });
+  const roles = useQuery({
+    queryKey: ["access", "branch-roles", branchId],
+    queryFn: () => teamApi.branchRoles(branchId),
+    retry: false,
+  });
+  const staffById = new Map(staff.map((p) => [p.userId, p]));
+  const needle = search.trim().toLowerCase();
+  const shown = (members.data ?? []).filter(
+    (m) => !needle || (m.displayName?.trim() || "").toLowerCase().includes(needle),
+  );
+  const pickedName = picked?.displayName?.trim() || "This person";
+  const pickedRole = (roles.data ?? []).find((r) => r.id === roleId);
+
+  const confirm = async () => {
+    if (!picked || !roleId) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await teamApi.setBranchUserRoles(branchId, picked.userId, [roleId]);
+      onSaved(`Added to ${branchName}.`);
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} title={`Add a person to ${branchName}`}>
+      <p className="mb-3 text-sm text-muted">
+        Choose someone who is already in this business and give them a job at {branchName}.
+        New to the business? Ask the owner to add them first.
+      </p>
+      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
+      <Field label="Search by name" htmlFor="branch-add-search">
+        <Input
+          id="branch-add-search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Type a name…"
+          autoComplete="off"
+        />
+      </Field>
+      {members.isLoading ? <p className="mb-3 text-sm text-muted">Loading people…</p> : null}
+      {members.isError ? (
+        <div className="mb-3">
+          <ErrorState message={problemMessage(members.error)} onRetry={() => void members.refetch()} />
+        </div>
+      ) : null}
+      {members.isSuccess && shown.length === 0 ? (
+        <p className="mb-3 text-sm text-muted">
+          {needle
+            ? "Nobody in this business matches that name. New to the business? Ask the owner to add them first."
+            : "There is nobody else in this business yet. New to the business? Ask the owner to add them first."}
+        </p>
+      ) : null}
+      <ul className="mb-3 divide-y divide-line">
+        {shown.map((m) => {
+          const current = staffById.get(m.userId);
+          const name = m.displayName?.trim() || personLabel(m.userId);
+          return (
+            <li key={m.userId}>
+              <label className="flex min-h-touch items-center gap-2 py-2">
+                <input
+                  type="radio"
+                  name="branch-add-person"
+                  className="h-5 w-5"
+                  disabled={m.isTenantOwner}
+                  checked={picked?.userId === m.userId}
+                  onChange={() => setPicked(m)}
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">{name}</span>{" "}
+                  {m.isTenantOwner ? <Badge tone="brand">Owner</Badge> : null}
+                  <span className="block text-sm text-muted">
+                    {current && current.roles.length > 0
+                      ? `Already at ${branchName}: ${current.roles.map((r) => roleLabel(r.name)).join(", ")}`
+                      : `Not at ${branchName} yet`}
+                  </span>
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {picked ? (
+        <>
+          <BranchJobField
+            branchName={branchName}
+            roles={roles}
+            roleId={roleId}
+            onChange={setRoleId}
+            onRetryRoles={() => void roles.refetch()}
+          />
+          <ReplaceJobWarning staff={staff} userId={picked.userId} branchName={branchName} />
+          {pickedRole ? (
+            <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm" role="status">
+              <span className="font-semibold">Check before you confirm:</span> {pickedName} will
+              work at {branchName} as {roleLabel(pickedRole.name)}.
+            </p>
+          ) : (
+            <p className="mb-3 text-sm text-muted">Choose a job for {pickedName}.</p>
+          )}
+          <Button className="w-full" disabled={busy || !roleId} onClick={() => void confirm()}>
+            {busy ? "Please wait…" : `Add to ${branchName}`}
+          </Button>
+        </>
+      ) : null}
+    </Dialog>
+  );
+}
+
+/** Whole-business path: email/mobile lookup, then a job at this branch. */
+function LookupAddDialog({
+  branchId,
+  branchName,
+  tenantId,
+  staff,
+  onClose,
+  onSaved,
+}: {
+  branchId: string;
+  branchName: string;
+  tenantId: string;
+  staff: BranchStaffDto[];
+  onClose: () => void;
+  onSaved: (ok: string) => void;
+}) {
   const [identifier, setIdentifier] = useState("");
   const [lookup, setLookup] = useState<MemberLookupDto | null>(null);
   const [roleId, setRoleId] = useState("");
@@ -286,7 +516,6 @@ function AddToBranchDialog({
     queryFn: () => teamApi.branchRoles(branchId),
     retry: false,
   });
-  const canAddToBusiness = canTenant(PERM.tenantsMembersManage);
 
   const doLookup = async () => {
     setBusy(true);
@@ -339,29 +568,22 @@ function AddToBranchDialog({
         {busy && !lookup ? "Checking…" : "Check this person"}
       </Button>
       {lookup ? <LookupPreview lookup={lookup} identifier={identifier.trim()} /> : null}
-      {lookup?.found && lookup.emailConfirmed && (lookup.isAlreadyMember || canAddToBusiness) ? (
+      {lookup?.found && lookup.emailConfirmed ? (
         <>
-          <Field label={`Job at ${branchName}`} htmlFor="branch-add-role">
-            <Select id="branch-add-role" value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-              <option value="">Choose a job…</option>
-              {(roles.data ?? []).map((r: RoleDto) => (
-                <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
-              ))}
-            </Select>
-          </Field>
-          {roles.isError ? (
-            <div className="mb-3"><ErrorState message={problemMessage(roles.error)} onRetry={() => void roles.refetch()} /></div>
+          <BranchJobField
+            branchName={branchName}
+            roles={roles}
+            roleId={roleId}
+            onChange={setRoleId}
+            onRetryRoles={() => void roles.refetch()}
+          />
+          {lookup.userId ? (
+            <ReplaceJobWarning staff={staff} userId={lookup.userId} branchName={branchName} />
           ) : null}
           <Button className="w-full" disabled={busy || !roleId} onClick={() => void confirm()}>
             {busy ? "Please wait…" : `Add to ${branchName}`}
           </Button>
         </>
-      ) : null}
-      {lookup?.found && lookup.emailConfirmed && !lookup.isAlreadyMember && !canAddToBusiness ? (
-        <p className="text-sm text-muted">
-          This person is not in the business yet. Only the owner can add new people to the
-          business — ask the owner to add them on the Your team page first.
-        </p>
       ) : null}
     </Dialog>
   );

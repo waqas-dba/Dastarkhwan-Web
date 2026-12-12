@@ -14,6 +14,7 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { mobileMenuNav, mobileNav, requirementMet, routeRequirement, visibleNav } from "./nav";
 import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { isClosedBranchStatus } from "@/lib/branch/branchState";
 import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
 import { Select } from "@/components/ui/input";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
@@ -272,6 +273,18 @@ function TenantShellInner() {
     branchCtx.branches.length === 0 &&
     !branchCtx.hasTenantWideAccess &&
     !location.pathname.startsWith("/app/settings");
+  // R-04: every branch this person works at is Closed — no operational
+  // context exists (backend reports no permissions), so say so plainly
+  // instead of rendering screens that can only refuse. Settings stays
+  // reachable; whole-business users keep working across the business.
+  const closedOnlyAccess =
+    !!access &&
+    !branchCtx.isLoading &&
+    !branchCtx.branchesUnavailable &&
+    branchCtx.branches.length > 0 &&
+    branchCtx.branches.every((b) => isClosedBranchStatus(b.status)) &&
+    !branchCtx.hasTenantWideAccess &&
+    !location.pathname.startsWith("/app/settings");
   const selectedStatus = branchCtx.selectedBranch
     ? branchStatusLabel(branchCtx.selectedBranch.status)
     : "";
@@ -442,6 +455,11 @@ function TenantShellInner() {
             <AccessDeniedState
               title="No branch yet"
               body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Your team page."
+            />
+          ) : closedOnlyAccess ? (
+            <AccessDeniedState
+              title={branchCtx.branches.length === 1 ? "This branch is closed" : "Your branches are closed"}
+              body="There is no work to show here while the branch is closed. Ask the owner if you should be working at another branch."
             />
           ) : (
             <>

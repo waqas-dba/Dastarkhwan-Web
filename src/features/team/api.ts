@@ -61,6 +61,15 @@ export interface BranchStaffDto {
   roles: { id: string; name: string }[];
 }
 
+/** One existing business member a branch manager may give a branch job
+ *  (GET /access/branches/{id}/assignable-members). Name only — no contact
+ *  details are returned to branch staff. */
+export interface AssignableMemberDto {
+  userId: string;
+  displayName?: string | null;
+  isTenantOwner: boolean;
+}
+
 export const teamApi = {
   members: (tenantId: string): Promise<Page<MemberDto>> =>
     apiRequest(`/tenants/${tenantId}/members?page=1&pageSize=100`).then(toPage<MemberDto>),
@@ -104,6 +113,8 @@ export const teamApi = {
   branchRoles: (branchId: string) => apiRequest<RoleDto[]>(`/access/branches/${branchId}/roles`),
   branchStaff: (branchId: string) =>
     apiRequest<BranchStaffDto[]>(`/access/branches/${branchId}/staff`),
+  assignableMembers: (branchId: string) =>
+    apiRequest<AssignableMemberDto[]>(`/access/branches/${branchId}/assignable-members`),
   branchUserRoles: (branchId: string, userId: string) =>
     apiRequest<RoleDto[]>(`/access/branches/${branchId}/users/${userId}/roles`),
   setBranchUserRoles: (branchId: string, userId: string, roleIds: string[]) =>
