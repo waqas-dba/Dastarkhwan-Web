@@ -46,7 +46,7 @@ import {
   unavailableLines,
   type OrderChoice,
 } from "./orderType";
-import { ShopBar } from "./ShopHeader";
+import { ShopNavbar, ShopHero } from "./ShopHeader";
 import {
   CallLink,
   OpenDot,
@@ -242,12 +242,14 @@ function StorefrontInner({
   const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
   const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
+  const [deliveryLocation, setDeliveryLocation] = useState<string | null>(null);
 
   useEffect(() => {
     if (!branch) return;
     setStoredChoice(loadChoice(slug, branch.code));
     setChoiceLoadedFor(branch.code);
     setSheetOpen(null);
+    setDeliveryLocation(branch.name ?? null);
   }, [slug, branch?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choice = choiceStillValid(storedChoice, branch) ? storedChoice : null;
@@ -494,42 +496,15 @@ function StorefrontInner({
 
   return (
     <main className="sf-root w-full pb-24" style={themeCssVars(theme) as CSSProperties}>
-      <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} />
-
-      {/* Simple header: Dastarkhwan logo + shop name + status + call button */}
-      <header className="mx-auto w-full max-w-3xl px-4 py-2">
-        <div className="flex items-center gap-2">
-          {profile.logoUrl ? (
-            <img src={profile.logoUrl} alt="" width={32} height={32} className="h-8 w-8 shrink-0 rounded-lg object-cover ring-2 ring-white" />
-          ) : (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-[14px] font-extrabold">
-              {profile.name.trim().charAt(0).toUpperCase() || "?"}
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h1>
-            <DastarkhwanBadge className="mt-0.5" />
-            {branch ? (
-              <p className="flex items-center gap-1 text-sm text-muted">
-                <OpenDot open={!!branch.availability?.isOpen} />
-                {branch.name}
-                {areaOf(branch) ? ` · ${areaOf(branch)}` : ""}
-              </p>
-            ) : null}
-          </div>
-          {phone ? (
-            <CallLink phone={phone} ariaLabel={`Call ${profile.name}`} className="min-h-touch px-2 py-1" />
-          ) : null}
-        </div>
-        {statusLine ? (
-          <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-ink">
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden /> {statusLine}
-          </p>
-        ) : null}
-        {profile.descriptionShort ? (
-          <p className="mt-1 text-sm text-muted">{profile.descriptionShort}</p>
-        ) : null}
-      </header>
+      <ShopNavbar
+        profile={profile}
+        phone={phone}
+        cartCount={cart.count}
+        onCart={() => setDrawerOpen(true)}
+        deliveryLocation={deliveryLocation}
+        onChangeDeliveryLocation={setDeliveryLocation}
+      />
+      <ShopHero profile={profile} />
 
       {branchesBlock ? (
         <div className="mx-auto w-full max-w-3xl px-4 pt-2">{branchesBlock}</div>

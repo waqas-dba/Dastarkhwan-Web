@@ -786,71 +786,268 @@ export function OrderTypeSheet({
   onJustBrowse: () => void;
   onClose: () => void;
 }) {
-  /* Choosing a picture completes the action. A second confirmation step
-   * would slow down repeat customers, especially during quick mobile orders. */
+  /* Popup matching the reference design: overlay, white rounded-2xl panel,
+   * delivery/pickup tiles, city/area dropdowns, confirm button. */
 
-  const unavailableReason =
-    options.length > 0 && options.every((o) => !o.available) ? (options[0]?.reason ?? null) : null;
+  const deliveryOpt = options.find((o) => o.choice === "delivery");
+  const pickupOpt = options.find((o) => o.choice === "pickup");
+  const deliverySelected = current === "delivery";
+  const pickupSelected = current === "pickup";
+
+  const [city, setCity] = useState<string>("");
+  const [area, setArea] = useState<string>("");
+  const [confirmDisabled, setConfirmDisabled] = useState(true);
+
+  useEffect(() => {
+    setConfirmDisabled(!current || !city);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, city]);
+
+  const handleChoose = (choice: OrderChoice) => {
+    setCity("");
+    setArea("");
+    setConfirmDisabled(true);
+    onChoose(choice);
+  };
 
   return (
     <Dialog open={open} onClose={onClose} title={shopName} initialFocusClose>
-      <div className="space-y-3 pb-1">
-        <p className="text-2xl font-extrabold tracking-tight text-ink">How do you want your food?</p>
-
-        {options.length === 0 ? (
-          <>
-            {/* Nothing to pick — go straight to the ways that DO work. */}
-            <p className="text-base text-muted">
-              This shop does not take online orders for delivery or pickup. Please
-              call the shop to order.
-            </p>
-            <Button variant="outline" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={onJustBrowse}>
-              Just see the menu
-            </Button>
-          </>
-        ) : (
-          <>
-            {unavailableReason ? (
-              <p role="status" className="rounded-xl bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
-                {unavailableReason} — you can look at the menu now and order when we open.
-              </p>
-            ) : null}
-            <div className="grid grid-cols-2 gap-3" role="group" aria-label="Order type">
-              {(["delivery", "pickup"] as const).map((c) => {
-                const opt = options.find((o) => o.choice === c);
-                if (!opt) return null;
-                return (
-                  <ChoiceTile
-                    key={c}
-                    choice={c}
-                    selected={current === c}
-                    disabled={!opt.available}
-                    disabledReason={opt.reason}
-                    onClick={() => onChoose(c)}
-                  />
-                );
-              })}
+      <div className="fixed inset-0 flex items-center justify-center overflow-y-auto bg-stone-950/50 p-4 py-8 backdrop-blur-sm z-[100]">
+        <div className="relative my-auto w-full max-w-md overflow-visible rounded-2xl bg-white p-6 shadow-2xl ring-1 ring-black/5">
+          <div className="mb-5 text-center">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-stone-50 ring-1 ring-stone-200">
+              {shopName ? (
+                <span
+                  className="flex h-full w-full items-center justify-center rounded-full bg-brand text-[14px] font-extrabold"
+                >
+                  {shopName.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              ) : null}
             </div>
-            {/* Plain-language caption for the highlighted tile — icons stay
-                the primary cue for non-readers. */}
-            <p className="min-h-6 text-center text-base font-semibold text-ink">
-              {current ? CHOICE_META[current].line : "Tap the picture that matches your order"}
-            </p>
-            {dineInHint ? (
-              <p className="flex items-center gap-2 rounded-lg bg-warm px-3 py-2 text-sm text-ink">
-                <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
-                Eating here? Scan the QR code on your table to order.
-              </p>
-            ) : null}
+            <h2 className="mx-auto max-w-[20rem] px-2 text-center text-base font-bold leading-snug tracking-tight text-stone-900 sm:text-lg">
+              Choose delivery or pickup, then select your location.
+            </h2>
+          </div>
+          <div
+            className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-stone-200 bg-stone-50 p-1"
+            role="group"
+            aria-label="Order type"
+          >
             <button
               type="button"
-              onClick={onJustBrowse}
-              className="min-h-touchlg w-full text-center text-base font-semibold text-brand-deep underline"
+              disabled={!deliveryOpt?.available}
+              onClick={() => handleChoose("delivery")}
+              aria-pressed={deliverySelected}
+              className={cn(
+                "flex min-h-touch items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors active:scale-[0.99]",
+                deliverySelected
+                  ? "bg-[#d93832] text-white shadow-sm"
+                  : deliveryOpt?.available
+                    ? "bg-white text-stone-600 hover:bg-white/70"
+                    : "bg-stone-100 text-stone-400 cursor-not-allowed",
+              )}
             >
-              Just see the menu
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="lucide lucide-bike h-3.5 w-3.5"
+                aria-hidden
+              >
+                <circle cx={18.5} cy={17.5} r={3.5} />
+                <circle cx={5.5} cy={17.5} r={3.5} />
+                <circle cx={15} cy={5} r={1} />
+                <path d="M12 17.5V14l-3-3 4-3 2 3h2" />
+              </svg>
+              Delivery
             </button>
-          </>
-        )}
+            <button
+              type="button"
+              disabled={!pickupOpt?.available}
+              onClick={() => handleChoose("pickup")}
+              aria-pressed={pickupSelected}
+              className={cn(
+                "flex min-h-touch items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors active:scale-[0.99]",
+                pickupSelected
+                  ? "bg-[#d93832] text-white shadow-sm"
+                  : pickupOpt?.available
+                    ? "bg-white text-stone-600 hover:bg-white/70"
+                    : "bg-stone-100 text-stone-400 cursor-not-allowed",
+              )}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="lucide lucide-shopping-bag h-3.5 w-3.5"
+                aria-hidden
+              >
+                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                <path d="M3 6h18" />
+                <path d="M16 10a4 4 0 0 1-8 0" />
+              </svg>
+              Pickup
+            </button>
+          </div>
+          {current ? (
+            <div className="space-y-4">
+              <div className="relative">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  City / Region
+                </label>
+                <div className="flex w-full items-center gap-2 rounded-xl border bg-white px-3 py-3 text-left text-sm transition border-stone-200 hover:border-stone-300">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="lucide lucide-search h-4 w-4 shrink-0 text-stone-400"
+                    aria-hidden
+                  >
+                    <circle cx={11} cy={11} r={8} />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    role="combobox"
+                    aria-expanded={false}
+                    aria-haspopup="listbox"
+                    placeholder="Bharakhau"
+                    className="min-w-0 flex-1 bg-transparent text-stone-900 outline-none placeholder:text-stone-400 disabled:cursor-not-allowed"
+                    aria-autocomplete="list"
+                    type="text"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="shrink-0 text-stone-400"
+                    aria-label="Toggle options"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="lucide lucide-chevron-down h-4 w-4 transition"
+                      aria-hidden
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div className="relative">
+                <label className="mb-1.5 block text-xs font-semibold text-stone-700">
+                  Area / Sub-region
+                </label>
+                <div className="flex w-full items-center gap-2 rounded-xl border bg-white px-3 py-3 text-left text-sm transition border-stone-200 hover:border-stone-300">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="24"
+                    height="24"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="lucide lucide-search h-4 w-4 shrink-0 text-stone-400"
+                    aria-hidden
+                  >
+                    <circle cx={11} cy={11} r={8} />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    role="combobox"
+                    aria-expanded={false}
+                    aria-haspopup="listbox"
+                    placeholder="Search your area…"
+                    className="min-w-0 flex-1 bg-transparent text-stone-900 outline-none placeholder:text-stone-400 disabled:cursor-not-allowed"
+                    aria-autocomplete="list"
+                    type="text"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="shrink-0 text-stone-400"
+                    aria-label="Toggle options"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="lucide lucide-chevron-down h-4 w-4 transition"
+                      aria-hidden
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={confirmDisabled}
+                onClick={() => {
+                  onClose();
+                }}
+                className={cn(
+                  "mt-5 w-full rounded-xl py-3.5 text-sm font-bold text-white transition hover:brightness-[1.03] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                  confirmDisabled
+                    ? "bg-stone-300"
+                    : "bg-[#d93832]",
+                )}
+              >
+                Confirm location
+              </button>
+            </div>
+          ) : null}
+          {options.length === 0 && !current ? (
+            <>
+              <p className="text-base text-muted">
+                This shop does not take online orders for delivery or pickup. Please
+                call the shop to order.
+              </p>
+              <button
+                type="button"
+                onClick={onJustBrowse}
+                className="mt-4 w-full rounded-xl py-3 text-sm font-semibold text-brand-deep underline"
+              >
+                Just see the menu
+              </button>
+            </>
+          ) : null}
+        </div>
       </div>
     </Dialog>
   );
