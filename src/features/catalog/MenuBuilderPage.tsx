@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, Copy, Pencil, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, Pencil, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
@@ -46,12 +46,13 @@ import {
   planBulkPrice,
   priceLegLabel,
   primaryPublishedMenuId,
+  publishBarState,
   publishFailureMessage,
   remainingSuggestions,
   sortByDisplayOrder,
   type BulkPriceBatch,
 } from "./menuLogic";
-import { invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -90,6 +91,16 @@ export default function MenuBuilderPage() {
   const [publishRetry, setPublishRetry] = useState(false);
   const [showReload, setShowReload] = useState(false);
   const [builderDirty, setBuilderDirty] = useState(false);
+  // Unpublished edits made in this session, for the publish bar count.
+  // The backend only reports hasUnpublishedChanges (a boolean), so a
+  // count from before this session is never invented.
+  const [sessionChanges, setSessionChanges] = useState(0);
+  // The count belongs to the menu being edited: switching, creating,
+  // copying or closing a menu starts a fresh count for the new menu —
+  // edits made on the previous menu must not inflate this one's bar.
+  useEffect(() => {
+    setSessionChanges(0);
+  }, [menuId]);
   const [pendingMenuId, setPendingMenuId] = useState<string | null>(null);
   const unsavedDialog = useUnsavedGuard(builderDirty);
 
@@ -136,6 +147,8 @@ export default function MenuBuilderPage() {
       const shouldPublish =
         opts?.publish !== false && !!menuId && (opts?.explicitPublish === true || shouldAutoPublish(detail.data?.menu));
       if (!shouldPublish) {
+        if (opts?.publish !== false && !opts?.explicitPublish)
+          setSessionChanges((n) => n + (opts?.changeCount ?? 1));
         let note = okText;
         if (opts?.publish !== false && menuId && !wasPublished && !opts?.noLiveClaim) {
           note +=
@@ -160,6 +173,7 @@ export default function MenuBuilderPage() {
         publishWarnings = [...(publishedMenu.warnings ?? [])];
         if (publishedMenu.servingWarning) publishWarnings.push(publishedMenu.servingWarning);
       } catch (e) {
+        if (!opts?.explicitPublish) setSessionChanges((n) => n + (opts?.changeCount ?? 1));
         let note = `${okText} ${publishFailureMessage(e, wasPublished)}`;
         if (opts?.availability) {
           note += " Until putting it live succeeds, customers can still order it.";
@@ -169,6 +183,7 @@ export default function MenuBuilderPage() {
         await refresh();
         return { ok: true, published: false };
       }
+      setSessionChanges(0);
       let note = opts?.noLiveClaim ? okText : `${okText} Customers see it now.`;
       if (opts?.publishAffectedProductIds?.length) {
         const outcome = await publishAffectedMenusForProducts(opts.publishAffectedProductIds, menuId as string);
@@ -209,8 +224,12 @@ export default function MenuBuilderPage() {
   const selectedMenu = menuList.find((m) => m.id === menuId);
   const archived = isArchivedMenu(detail.data?.menu.status ?? selectedMenu?.status);
   const isPrimaryMenu = !!menuId && primaryPublishedMenuId(menuList) === menuId;
+  const bar = detail.data && menuId ? publishBarState(detail.data.menu, sessionChanges, archived) : null;
   return (
-    <div>
+    // Bottom padding while the sticky publish bar is up, so the last
+    // rows can scroll clear of the bar + mobile bottom nav instead of
+    // ending underneath it.
+    <div className={bar?.show ? "pb-52 md:pb-36" : undefined}>
       <PageHeader
         title="Your menu"
         subtitle={
@@ -331,6 +350,22 @@ export default function MenuBuilderPage() {
           onArchiveMenu={() => setArchiveConfirm(true)}
         />
       ) : null}
+      {detail.data && menuId && bar
+        ? (() => {
+            return bar.show ? (
+              <PublishBar
+                headline={bar.headline}
+                detail={bar.detail}
+                actionLabel={bar.actionLabel}
+                busy={busy}
+                canManage={canManage && !archived}
+                onPublish={() =>
+                  void run(async () => undefined, "Your menu is live.", { explicitPublish: true })
+                }
+              />
+            ) : null;
+          })()
+        : null}
       {unsavedDialog}
       <ConfirmDialog
         open={pendingMenuId !== null}
@@ -340,6 +375,7 @@ export default function MenuBuilderPage() {
         destructive
         onClose={() => setPendingMenuId(null)}
         onConfirm={() => {
+          setSessionChanges(0);
           if (pendingMenuId) setSelectedId(pendingMenuId);
           setPendingMenuId(null);
           setBuilderDirty(false);
@@ -410,6 +446,9 @@ type RunFn = (
     /** The change is saved/published but must not claim customers see it
      *  (e.g. a copied or hidden food that is not selling yet). */
     noLiveClaim?: boolean;
+    /** Foods changed by one action (bulk edits), for the publish-bar
+     *  session count. Defaults to 1. */
+    changeCount?: number;
   },
 ) => Promise<RunResult>;
 
@@ -462,6 +501,8 @@ function Builder({
   const [branchEditOpen, setBranchEditOpen] = useState(false);
   const [branchViewId, setBranchViewId] = useState<string | null>(null); // null = shared menu
   const [search, setSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const toggleCollapsed = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [bulkPrice, setBulkPrice] = useState("");
@@ -635,6 +676,10 @@ function Builder({
               .map((i) => i.productId)
           : undefined,
       availability: job.kind === "availability" && !job.isAvailable,
+      changeCount:
+        job.kind === "availability"
+          ? job.batches.reduce((n, b) => n + b.length, 0)
+          : job.batches.reduce((n, b) => n + b.menuItemIds.length, 0),
     }).then((r) => {
       if (r.ok) {
         setSelectedItems([]);
@@ -795,10 +840,10 @@ function Builder({
       ) : null}
       {branchViewId === null && canManage ? (
         <div className="mb-5 flex flex-wrap gap-3">
-          <Button size="lg" onClick={() => setAddFoodGroup(sectionsSorted.find((sec) => sec.isActive)?.id ?? null)}>
+          <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => setAddFoodGroup(sectionsSorted.find((sec) => sec.isActive)?.id ?? null)}>
             <Plus className="h-5 w-5" aria-hidden /> Add food
           </Button>
-          <Button size="lg" variant="outline" onClick={() => setAddGroupOpen((v) => !v)}>
+          <Button size="lg" variant="outline" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
             <Plus className="h-5 w-5" aria-hidden /> Add group
           </Button>
         </div>
@@ -837,7 +882,7 @@ function Builder({
             placeholder="Find a food…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="ps-10"
+            className="min-h-touchlg ps-10 text-base"
           />
         </div>
       ) : null}
@@ -868,9 +913,24 @@ function Builder({
       {branchViewId === null ? sectionsSorted.map((section) => {
         const items = visibleItemsOf(section.id);
         if (searching && items.length === 0) return null;
+        const isCollapsed = !searching && !!collapsed[section.id];
+        const soldOutCount = itemsOf(section.id).filter((i) => !i.isAvailable).length;
         return (
-          <section key={section.id} className="mb-6" aria-label={section.name}>
-            <GroupHeader section={section} detail={detail} menuId={menuId} canManage={canManage} run={run} />
+          <section key={section.id} className="mb-4 rounded-2xl border border-line bg-surface p-3 sm:p-4" aria-label={section.name}>
+            <GroupHeader
+              section={section}
+              detail={detail}
+              menuId={menuId}
+              canManage={canManage}
+              run={run}
+              collapsed={isCollapsed}
+              onToggleCollapsed={() => toggleCollapsed(section.id)}
+              foodCount={itemsOf(section.id).length}
+              soldOutCount={soldOutCount}
+              onAddFood={() => setAddFoodGroup(section.id)}
+            />
+            {isCollapsed ? null : (
+            <>
             <ul className="space-y-2">
               {items.map((item) => (
                 <ItemRow
@@ -911,7 +971,7 @@ function Builder({
               ))}
             </ul>
             {items.length === 0 ? (
-              <p className="text-sm text-muted">
+              <p className="text-base text-muted">
                 Nothing in this group yet.
                 {canManage ? (
                   <>
@@ -927,13 +987,31 @@ function Builder({
                 ) : null}
               </p>
             ) : null}
+            </>
+            )}
           </section>
         );
       }) : null}
 
       {branchViewId === null && visibleItemsOf(null).length > 0 ? (
-        <section className="mb-6" aria-label="Other foods">
-          <h2 className="mb-2 text-lg font-semibold">Other foods</h2>
+        <section className="mb-4 rounded-2xl border border-line bg-surface p-3 sm:p-4" aria-label="Other foods">
+          <button
+            type="button"
+            aria-expanded={searching || !collapsed["__other"]}
+            onClick={() => toggleCollapsed("__other")}
+            className="mb-2 flex min-h-touchlg w-full items-center gap-2 text-start"
+          >
+            {searching || !collapsed["__other"] ? (
+              <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
+            ) : (
+              <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
+            )}
+            <span className="text-lg font-bold">Other foods</span>
+            <span className="text-sm text-muted">
+              {visibleItemsOf(null).length} food{visibleItemsOf(null).length === 1 ? "" : "s"}
+            </span>
+          </button>
+          {searching || !collapsed["__other"] ? (
           <ul className="space-y-2">
             {visibleItemsOf(null).map((item) => (
               <ItemRow
@@ -972,6 +1050,7 @@ function Builder({
               />
             ))}
           </ul>
+          ) : null}
         </section>
       ) : null}
       {branchViewId === null && searching && detail.items.every((i) => !i.productName.toLowerCase().includes(search.trim().toLowerCase())) ? (
@@ -983,7 +1062,7 @@ function Builder({
           className="mb-6 rounded-xl border border-line bg-surface p-4"
           onToggle={(e) => setBulkOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="min-h-touch cursor-pointer font-semibold">Change many foods at once</summary>
+          <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Change many foods at once</summary>
           <p className="mb-3 mt-2 text-sm text-muted">
             Tick foods above, then choose. Ticked: {selectedItems.length}
           </p>
@@ -1132,12 +1211,22 @@ function GroupHeader({
   menuId,
   canManage,
   run,
+  collapsed = false,
+  onToggleCollapsed,
+  foodCount = 0,
+  soldOutCount = 0,
+  onAddFood,
 }: {
   section: MenuSectionDto;
   detail: MenuDetail;
   menuId: string;
   canManage: boolean;
   run: RunFn;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+  foodCount?: number;
+  soldOutCount?: number;
+  onAddFood?: () => void;
 }) {
   const moveGroup = (dir: -1 | 1) => {
     const payload = buildReorderPayload(detail, { kind: "section", sectionId: section.id, dir });
@@ -1146,75 +1235,91 @@ function GroupHeader({
   };
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(section.name);
+  if (renaming) {
+    return (
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="min-h-touchlg max-w-[260px] text-base" autoFocus />
+        <Button
+          className="min-h-touchlg"
+          disabled={!name.trim()}
+          onClick={() => {
+            void run(
+              () =>
+                catalogApi.updateSection(menuId, section.id, {
+                  name: name.trim(),
+                  displayOrder: section.displayOrder,
+                  concurrencyStamp: section.concurrencyStamp ?? null,
+                }),
+              "Group name saved.",
+            ).then((r) => {
+              if (r.ok) setRenaming(false);
+            });
+          }}
+        >
+          Save name
+        </Button>
+        <Button variant="ghost" className="min-h-touchlg" onClick={() => setRenaming(false)}>
+          Go back
+        </Button>
+      </div>
+    );
+  }
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
-      {renaming ? (
-        <>
-          <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-[240px]" autoFocus />
+    <div className="mb-2">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? "Show" : "Hide"} foods in ${section.name}`}
+          onClick={onToggleCollapsed}
+          className="flex min-h-touchlg min-w-0 flex-1 items-center gap-2 rounded-xl text-start"
+        >
+          {collapsed ? (
+            <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
+          ) : (
+            <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
+          )}
+          <span className="min-w-0">
+            <span className="block truncate text-lg font-bold">{section.name}</span>
+            <span className="block text-sm text-muted">
+              {foodCount} food{foodCount === 1 ? "" : "s"}
+              {soldOutCount > 0 ? ` · ${soldOutCount} sold out` : ""}
+              {!section.isActive ? " · hidden from customers" : ""}
+            </span>
+          </span>
+        </button>
+        {!section.isActive ? <Badge tone="neutral">Hidden</Badge> : null}
+        {canManage && onAddFood ? (
+          <Button variant="outline" className="min-h-touchlg shrink-0" aria-label={`Add a food to ${section.name}`} onClick={onAddFood}>
+            <Plus className="h-5 w-5" aria-hidden /> <span className="hidden sm:inline">Add food</span>
+          </Button>
+        ) : null}
+      </div>
+      {canManage ? (
+        <div className="mt-1 flex flex-wrap gap-1">
+          <Button variant="ghost" className="min-h-touchlg" aria-label={`Rename group ${section.name}`} onClick={() => { setName(section.name); setRenaming(true); }}>
+            <Pencil className="h-4 w-4" aria-hidden /> Rename
+          </Button>
           <Button
-            size="sm"
-            disabled={!name.trim()}
-            onClick={() => {
+            variant="ghost"
+            className="min-h-touchlg"
+            onClick={() =>
               void run(
-                () =>
-                  catalogApi.updateSection(menuId, section.id, {
-                    name: name.trim(),
-                    displayOrder: section.displayOrder,
-                    concurrencyStamp: section.concurrencyStamp ?? null,
-                  }),
-                "Group name saved.",
-              ).then((r) => {
-                if (r.ok) setRenaming(false);
-              });
-            }}
+                () => catalogApi.toggleSection(menuId, section.id, !section.isActive),
+                section.isActive ? `Group “${section.name}” is hidden from customers.` : `Group “${section.name}” is showing again.`,
+              )
+            }
           >
-            Save name
+            {section.isActive ? "Hide group" : "Show group"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setRenaming(false)}>
-            Go back
+          <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move group ${section.name} up`} onClick={() => moveGroup(-1)}>
+            <ArrowUp className="h-5 w-5" aria-hidden />
           </Button>
-        </>
-      ) : (
-        <>
-          <h2 className="text-lg font-semibold">{section.name}</h2>
-          {!section.isActive ? <Badge tone="neutral">Hidden from customers</Badge> : null}
-          {canManage ? (
-            <>
-              <Button size="sm" variant="ghost" aria-label={`Rename group ${section.name}`} onClick={() => { setName(section.name); setRenaming(true); }}>
-                <Pencil className="h-4 w-4" aria-hidden /> Rename
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  void run(
-                    () => catalogApi.toggleSection(menuId, section.id, !section.isActive),
-                    section.isActive ? `Group “${section.name}” is hidden from customers.` : `Group “${section.name}” is showing again.`,
-                  )
-                }
-              >
-                {section.isActive ? "Hide group" : "Show group"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Move group ${section.name} up`}
-                onClick={() => moveGroup(-1)}
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden />
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Move group ${section.name} down`}
-                onClick={() => moveGroup(1)}
-              >
-                <ArrowDown className="h-4 w-4" aria-hidden />
-              </Button>
-            </>
-          ) : null}
-        </>
-      )}
+          <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move group ${section.name} down`} onClick={() => moveGroup(1)}>
+            <ArrowDown className="h-5 w-5" aria-hidden />
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1307,27 +1412,29 @@ function ItemRow({
     });
   };
   return (
-    <li className={`rounded-lg border border-line bg-surface px-3 py-2 ${finished ? "opacity-60" : ""}`}>
-      <div className="flex flex-wrap items-center gap-2">
+    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${finished ? "opacity-75" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {bulkOpen && canManage ? (
-          <input
-            type="checkbox"
-            aria-label={`Tick ${item.productName} for changing many at once`}
-            checked={bulkChecked}
-            onChange={(e) => onBulkToggle(e.target.checked)}
-            className="h-5 w-5"
-          />
+          <label className="flex min-h-touchlg min-w-touchlg cursor-pointer items-center justify-center">
+            <input
+              type="checkbox"
+              aria-label={`Tick ${item.productName} for changing many at once`}
+              checked={bulkChecked}
+              onChange={(e) => onBulkToggle(e.target.checked)}
+              className="h-6 w-6"
+            />
+          </label>
         ) : null}
         {product?.imageUrl ? (
-          <img src={product.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" width={48} height={48} />
+          <img src={product.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" width={56} height={56} />
         ) : (
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg font-bold text-brand-deep">
+          <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
-        <span className="min-w-0 flex-1 basis-32 break-words">
-          <span className="font-medium">{item.productName}</span>{" "}
-          {finished ? <Badge tone="warning">Not selling</Badge> : null}
+        <span className="min-w-0 flex-1 basis-36 break-words">
+          <span className="text-base font-semibold">{item.productName}</span>{" "}
+          {finished ? <Badge tone="warning">Sold out</Badge> : null}
           {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}
           {item.description ? (
             <span className="block text-sm font-normal text-muted">Menu wording: {item.description}</span>
@@ -1365,7 +1472,7 @@ function ItemRow({
             type="button"
             aria-label={`Change price of ${item.productName} on this menu`}
             title="Tap to change the price on this menu"
-            className="min-h-touch rounded-lg px-2 text-start font-semibold text-brand-deep underline decoration-dotted"
+            className="min-h-touchlg rounded-xl px-2 text-start text-base font-bold text-brand-deep underline decoration-dotted"
             onClick={() => {
               setPriceError(null);
               setPriceText(item.price == null ? "" : String(item.price));
@@ -1397,31 +1504,26 @@ function ItemRow({
           </span>
         )}
         {canManage ? (
-          <>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={item.isAvailable}
-              aria-label={`${item.productName}: ${item.isAvailable ? "selling" : "not selling"}. Tap to change.`}
-              onClick={onToggleSelling}
-              className="flex min-h-touch items-center gap-2 rounded-lg px-1"
-            >
-              <span className="text-sm font-medium">{item.isAvailable ? "Selling" : "Not selling"}</span>
-              <span aria-hidden className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${item.isAvailable ? "bg-brand" : "bg-strong/50"}`}>
-                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${item.isAvailable ? "end-0.5" : "start-0.5"}`} />
-              </span>
-            </button>
-            <Button size="sm" variant="ghost" aria-label={`Move ${item.productName} up`} onClick={() => onMove(-1)}>
-              <ArrowUp className="h-4 w-4" aria-hidden />
+          <span className="flex w-full flex-wrap items-center gap-1 sm:w-auto">
+            <AvailabilitySwitch
+              checked={item.isAvailable}
+              subject={item.productName}
+              onToggle={onToggleSelling}
+            />
+            <span className="flex-1 sm:hidden" />
+            <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move ${item.productName} up`} onClick={() => onMove(-1)}>
+              <ArrowUp className="h-5 w-5" aria-hidden />
             </Button>
-            <Button size="sm" variant="ghost" aria-label={`Move ${item.productName} down`} onClick={() => onMove(1)}>
-              <ArrowDown className="h-4 w-4" aria-hidden />
+            <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move ${item.productName} down`} onClick={() => onMove(1)}>
+              <ArrowDown className="h-5 w-5" aria-hidden />
             </Button>
-            <Button size="sm" variant="outline" aria-expanded={editing} onClick={onEditToggle}>
+            <Button variant="outline" className="min-h-touchlg" aria-expanded={editing} onClick={onEditToggle}>
               <Pencil className="h-4 w-4" aria-hidden /> Edit
             </Button>
-          </>
-        ) : null}
+          </span>
+        ) : (
+          <Badge tone={item.isAvailable ? "success" : "warning"}>{item.isAvailable ? "Available" : "Sold out"}</Badge>
+        )}
       </div>
       {variantError && sized && displayPrice == null ? (
         <p className="mt-1 text-sm text-warning">
@@ -1749,7 +1851,7 @@ function AddFoodPanel({
 
       {existingProducts.length > 0 ? (
         <details className="mt-5 border-t border-line pt-3">
-          <summary className="min-h-touch cursor-pointer font-semibold">Already added a food before? Put it on this menu</summary>
+          <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Already added a food before? Put it on this menu</summary>
           <Input
             aria-label="Find a food you already added"
             placeholder="Find a food…"
@@ -2275,9 +2377,30 @@ function BranchOverrides({
                     label={draft.isAvailable ? `Selling at ${branch.name}` : `Not selling at ${branch.name}`}
                   />
                 </div>
-                <Button size="sm" disabled={!overridesReady} onClick={() => saveBranch(branch)}>
+                <Button className="min-h-touchlg" disabled={!overridesReady} onClick={() => saveBranch(branch)}>
                   Save for {branch.name}
                 </Button>
+                {existing && overrideDiffers(existing) ? (
+                  <Button
+                    variant="ghost"
+                    className="min-h-touchlg"
+                    disabled={!overridesReady}
+                    aria-label={`Remove the branch difference for ${item.productName} at ${branch.name}`}
+                    onClick={() =>
+                      void run(
+                        () => catalogApi.clearBranchOverride(menuId, item.id, branch.id, existing.concurrencyStamp),
+                        item.isAvailable
+                          ? `${item.productName} at ${branch.name} is back to the shared price and selling like everywhere else.`
+                          : `${item.productName} at ${branch.name} is back to the shared price. It is sold out on the shared menu, so it is not selling at any branch until it is turned back on there.`,
+                      ).then((r) => {
+                        if (r.ok)
+                          setDrafts((d) => ({ ...d, [branch.id]: { price: "", isAvailable: true } }));
+                      })
+                    }
+                  >
+                    Remove branch difference
+                  </Button>
+                ) : null}
               </div>
               </fieldset>
             </li>
@@ -2308,7 +2431,7 @@ function MenuTools({
   const [newMenuName, setNewMenuName] = useState("");
   return (
     <details className="rounded-xl border border-line bg-surface p-4">
-      <summary className="min-h-touch cursor-pointer font-semibold">More menu tools</summary>
+      <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">More menu tools</summary>
       <div className="mt-3 space-y-5">
         <div>
           <p className="mb-2 font-medium">Menu name and description</p>
@@ -2566,7 +2689,14 @@ function BranchView({
         }
       },
       sold ? `Everything in ${section.name} is sold at ${branch.name}.` : `${section.name} is not sold at ${branch.name}.`,
-      { availability: !sold },
+      {
+        availability: !sold,
+        changeCount: resumeBatches
+          ? resumeBatches.reduce((n, b) => n + b.length, 0)
+          : groupItems.filter((i) =>
+              sold ? overrideOf(i.id)?.isAvailable === false : overrideOf(i.id)?.isAvailable !== false,
+            ).length,
+      },
     );
   };
 
@@ -2721,7 +2851,7 @@ function BranchItemRow({
   const sized = builderHasVariants(item, variantFrom);
   const sizedFrom = variantFrom ?? item.variantFromPrice ?? null;
   return (
-    <li className={`rounded-lg border border-line bg-surface px-3 py-2 ${soldHere && !sharedOff ? "" : "opacity-60"}`}>
+    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
           <img src={product.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" width={48} height={48} />
@@ -2809,20 +2939,14 @@ function BranchItemRow({
           <span className="font-semibold">{effectivePrice != null ? money(effectivePrice, itemCurrency) : "No price"}</span>
         )}
         {canManage ? (
-          <button
-            type="button"
-            role="switch"
+          <AvailabilitySwitch
+            checked={soldHere && !sharedOff}
+            subject={`${item.productName} at ${branch.name}`}
+            onLabel="Sold here"
+            offLabel={sharedOff ?? "Not sold here"}
             disabled={sharedOff !== null || !ready}
-            aria-checked={soldHere && !sharedOff}
-            aria-label={`${item.productName} at ${branch.name}: ${sharedOff ?? (soldHere ? "sold here" : "not sold here")}. Tap to change.`}
-            onClick={onToggleSold}
-            className="flex min-h-touch items-center gap-2 rounded-lg px-1"
-          >
-            <span className="text-sm font-medium">{sharedOff ?? (soldHere ? "Sold here" : "Not sold here")}</span>
-            <span aria-hidden className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${soldHere && !sharedOff ? "bg-brand" : "bg-strong/50"}`}>
-              <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${soldHere && !sharedOff ? "end-0.5" : "start-0.5"}`} />
-            </span>
-          </button>
+            onToggle={onToggleSold}
+          />
         ) : (
           <Badge tone={soldHere && !sharedOff ? "success" : "warning"}>{sharedOff ?? (soldHere ? "Sold here" : "Not sold here")}</Badge>
         )}

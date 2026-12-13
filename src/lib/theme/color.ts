@@ -25,24 +25,24 @@ export interface Rgb {
 /** Page surfaces the brand colour must stay readable on, per mode.
  *  Keep in sync with the token values in src/index.css. */
 export const SURFACES: Record<ResolvedMode, { bg: string; surface: string }> = {
-  light: { bg: "#F7F3ED", surface: "#FFFFFF" },
-  dark: { bg: "#151116", surface: "#211A23" },
+  light: { bg: "#F7F6F2", surface: "#FFFFFF" },
+  dark: { bg: "#101613", surface: "#1A211D" },
 };
 
-export const DEFAULT_APP_COLOR = "#C33922"; // Dastarkhwan fired tomato
+export const DEFAULT_APP_COLOR = "#145A46"; // Dastarkhwan green (locked brand)
 
 /** Curated presets. Each is used as-is in light mode (all ≥4.5:1 on the
  *  light surfaces) and lightened by the derivation in dark mode. */
 export const APP_COLOR_PRESETS: { name: string; hex: string }[] = [
-  { name: "Fired tomato", hex: "#C33922" },
-  { name: "Paprika", hex: "#A93425" },
-  { name: "Plum", hex: "#71364F" },
-  { name: "Cranberry", hex: "#922D3A" },
-  { name: "Burnished copper", hex: "#A14927" },
-  { name: "Cobalt", hex: "#245A8D" },
-  { name: "Olive leaf", hex: "#526238" },
-  { name: "Mulberry", hex: "#66406D" },
-  { name: "Charcoal", hex: "#3A3034" },
+  { name: "Dastarkhwan green", hex: "#145A46" },
+  { name: "Teal", hex: "#0F766E" },
+  { name: "Blue", hex: "#175CD3" },
+  { name: "Purple", hex: "#6941C6" },
+  { name: "Maroon", hex: "#7F1D2D" },
+  { name: "Orange", hex: "#B54708" },
+  { name: "Pink", hex: "#B4236B" },
+  { name: "Brown gold", hex: "#8A5A00" },
+  { name: "Charcoal", hex: "#374151" },
 ];
 
 export function parseHex(hex: string): Rgb | null {
@@ -95,9 +95,9 @@ export function contrastRatio(a: string, b: string): number {
 /** Readable text colour to put ON a filled colour: white or near-black,
  *  whichever contrasts more. Always ≥ ~4.58:1 for any background. */
 export function bestForeground(background: string): string {
-  return contrastRatio("#FFFFFF", background) >= contrastRatio("#151116", background)
+  return contrastRatio("#FFFFFF", background) >= contrastRatio("#101613", background)
     ? "#FFFFFF"
-    : "#151116";
+    : "#101613";
 }
 
 interface Hsl {
@@ -199,11 +199,12 @@ export function deriveBrandTokens(picked: string, mode: ResolvedMode): BrandToke
 
   const { hex: brand, adjusted } = adjustForContrast(base, [surfaces.surface, surfaces.bg], mode);
 
-  // The default brand's light soft is exactly the tomato wash in index.css.
+  // Locked brand token: the default brand's light soft is exactly
+  // #E7F0EB (index.css), not the generic 90% mix — first paint
   // and provider paint must agree. Custom colours derive normally.
   const soft =
     mode === "light" && base === DEFAULT_APP_COLOR
-      ? "#FBE7E0"
+      ? "#E7F0EB"
       : mode === "light" ? mix(brand, "#FFFFFF", 0.9) : mix(brand, surfaces.surface, 0.82);
 
   // "Deep" is the stronger step: darker in light mode, lighter in dark mode.

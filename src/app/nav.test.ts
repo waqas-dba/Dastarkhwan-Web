@@ -29,32 +29,32 @@ const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label
 
 describe("permission-true nav", () => {
   it("owner sees everything", () => {
-    expect(visibleNav(() => true)).toHaveLength(20);
+    expect(visibleNav(() => true)).toHaveLength(21);
   });
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
       "Home", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Import menu",
-      "Customers", "Reports", "Branches", "Tables & QR", "Manage employees", "Settings",
+      "Customers", "Reports", "Branches", "Tables & QR", "Manage employees", "Settings", "Guide",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings"]);
+    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings", "Guide"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Branches", "Settings"]);
+    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Branches", "Settings", "Guide"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "All foods", "Customers", "Reports", "Branches", "Settings",
+      "Home", "Orders", "New order", "Delivery", "All foods", "Customers", "Reports", "Branches", "Settings", "Guide",
     ]);
   });
 
-  it("a person with no job yet sees only Home and Settings", () => {
-    expect(labels([])).toEqual(["Home", "Settings"]);
+  it("a person with no job yet sees only Home, Settings and Guide", () => {
+    expect(labels([])).toEqual(["Home", "Settings", "Guide"]);
   });
 
   it("mobile quick menu stays within what the role may open", () => {

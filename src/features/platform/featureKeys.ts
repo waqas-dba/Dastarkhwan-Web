@@ -13,9 +13,11 @@ import {
  * fallback for when that endpoint cannot be loaded, plus plain-English
  * display names / unit suggestions for keys it knows (the endpoint sends
  * no display name). It never overrides the endpoint's key, kind, purpose
- * or group. Creating a feature with any other key is inert — nothing in
- * the system reads it — so the backend requires an explicit
- * acknowledgement (acknowledgeUnknownKey) and the dialog asks for one.
+ * or group. Creating a feature with any other (custom/invented) key is
+ * not offered at all (owner directive 2026-12-13): nothing in the system
+ * reads such a key, so it would enforce nothing. Existing custom-key
+ * features stay visible, labelled display-only. The create payload
+ * therefore always sends acknowledgeUnknownKey=false.
  * Creating a known key with the wrong kind bricks it (key and kind are
  * immutable), which is why the picker locks the kind to the catalogue.
  */
@@ -98,7 +100,29 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     type: "Boolean",
     group: "Storefront",
   },
+  {
+    key: "store.custom_domain",
+    name: "Your own web address (custom domain)",
+    purpose: "Lets the shop serve its public shop page on its own verified web address.",
+    type: "Boolean",
+    group: "Store",
+  },
+  {
+    key: "store.max_employees_per_branch",
+    name: "Employees per branch",
+    purpose:
+      "How many employees may be assigned to each branch. If a plan has no value for this, shops on it cannot add branch employees at all — so every plan should set it.",
+    type: "Numeric",
+    group: "Store",
+    unit: "employees",
+    unlimitedAllowed: true,
+  },
 ];
+
+/** Plain-words kind shown wherever a key/feature is selectable. */
+export function featureKindLabel(type: FeatureType): string {
+  return type === "Boolean" ? "On / off" : "Number limit";
+}
 
 /** "ordering.dine_in" → "Dine in" — display name for a key the bundled
  *  suggestions do not know yet (endpoint is ahead of this build). */

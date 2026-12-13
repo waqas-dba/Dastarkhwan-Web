@@ -127,6 +127,106 @@ export function SeeAsCustomerLink({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Big Available / Sold-out switch (master redesign): 52×32 track, words
+ * beside it (never colour alone), whole row is a ≥48px tap target.
+ * `checked` = available/selling. Labels are overridable for branch rows
+ * ("Sold here" / "Not sold here") and shared-off states.
+ */
+export function AvailabilitySwitch({
+  checked,
+  onToggle,
+  subject,
+  onLabel = "Available",
+  offLabel = "Sold out",
+  disabled = false,
+  busy = false,
+}: {
+  checked: boolean;
+  onToggle: () => void;
+  /** Food (and branch) name for the accessible label. */
+  subject: string;
+  onLabel?: string;
+  offLabel?: string;
+  disabled?: boolean;
+  busy?: boolean;
+}) {
+  const word = checked ? onLabel : offLabel;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-busy={busy || undefined}
+      aria-label={
+        busy
+          ? `${subject}: saving.`
+          : disabled
+            ? `${subject}: ${word.toLowerCase()}. This cannot be changed here.`
+            : `${subject}: ${word.toLowerCase()}. Tap to change.`
+      }
+      disabled={disabled || busy}
+      onClick={onToggle}
+      className="flex min-h-touchlg items-center gap-2.5 rounded-xl px-2 text-start disabled:opacity-50"
+    >
+      <span
+        aria-hidden
+        className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-strong/50"}`}
+      >
+        <span
+          className={`absolute top-[3px] h-[26px] w-[26px] rounded-full bg-white shadow transition-all ${checked ? "end-[3px]" : "start-[3px]"}`}
+        />
+      </span>
+      <span className={`text-base font-semibold ${checked ? "text-brand-deep" : "text-warning"}`}>
+        {busy ? "Saving…" : word}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Sticky bottom publish bar. Rendered only for real unpublished state
+ * (see publishBarState in menuLogic) — a live, clean menu gets no bar,
+ * because its edits already republished. Sits above the mobile bottom
+ * nav via bottom offset on small screens.
+ */
+export function PublishBar({
+  headline,
+  detail,
+  actionLabel,
+  busy,
+  canManage,
+  onPublish,
+}: {
+  headline: string;
+  detail: string;
+  actionLabel: string;
+  busy: boolean;
+  canManage: boolean;
+  onPublish: () => void;
+}) {
+  return (
+    <div
+      role="region"
+      aria-label="Publish your menu"
+      className="sticky bottom-20 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-warning/60 bg-surface p-3 shadow-lg md:bottom-4"
+    >
+      <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-warning" />
+      <span className="min-w-0 flex-1 basis-48">
+        <span className="block text-base font-bold">{headline}</span>
+        <span className="block text-sm text-muted">{detail}</span>
+      </span>
+      {canManage ? (
+        <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" disabled={busy} onClick={onPublish}>
+          {busy ? "Putting live…" : actionLabel}
+        </Button>
+      ) : (
+        <span className="text-sm text-muted">Ask the owner to put it live.</span>
+      )}
+    </div>
+  );
+}
+
 /** After an owner publish/edit, the public storefront menu cache must not
  *  keep serving the old menu to the owner's own preview (QA-13). */
 export async function invalidateCatalogAndStorefront(queryClient: QueryClient): Promise<void> {

@@ -1,21 +1,36 @@
-import type { ReactNode } from "react";
+import { useRef, useState } from "react";
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { BellRing, CheckCircle2, ClipboardList, CreditCard, Plus, Store as StoreIcon } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  BellRing,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  OctagonX,
+  Plus,
+  Store as StoreIcon,
+  UtensilsCrossed,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, problemMessage } from "@/components/shared";
-import { pkr } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { elapsedLabel, pkr } from "@/lib/format";
+import { cn, enumName } from "@/lib/utils";
+import { ORDER_TYPE } from "@/lib/enums";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
+import { branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
 import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
-import { ordersApi } from "./api";
+import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
+import { ordersApi, type OrderSummary } from "./api";
 import { zonedDayWindow } from "./model";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
@@ -26,45 +41,54 @@ function shownCount(loading: boolean, failed: boolean, value: number | undefined
   return String(value);
 }
 
-function StatCard({
-  to,
-  icon: Icon,
-  iconClassName,
-  value,
-  label,
-  note,
-}: {
-  to: string;
-  icon: LucideIcon;
-  iconClassName: string;
-  value: string;
-  label: string;
-  note?: ReactNode;
-}) {
-  return (
-    <Link to={to} className="rounded-xl border border-line bg-surface p-5 hover:border-brand">
-      <Icon className={cn("mb-2 h-7 w-7", iconClassName)} aria-hidden />
-      <p className="text-3xl font-bold">{value}</p>
-      <p className="text-muted">{label}</p>
-      {note ? <p className="mt-1 text-sm text-muted">{note}</p> : null}
-    </Link>
-  );
-}
+/** Plain words for the order kind (backend enum names are not plain). */
+const TYPE_LABEL: Record<string, string> = {
+  Delivery: "Delivery",
+  Takeaway: "Takeaway",
+  WalkIn: "Walk-in",
+  DineIn: "Dine-in",
+};
 
-/** The dashboard answers "what needs attention?" first — a single banner for
- *  new orders waiting for an answer — then the orders being worked on,
- *  whether the shop is open, whether the menu is live, and billing alerts. */
+/** Refuse reasons a person can tap instead of typing. The backend takes a
+ *  free-text reason (required, ≤500 chars — OrderStatusTransitions.
+ *  RequiresReason: reject always needs one); the tapped words are sent
+ *  exactly as written here, or the person's own words under "Other". */
+const REFUSE_REASONS = [
+  "Kitchen is too busy right now",
+  "We are closing now",
+  "An item in this order is sold out",
+  "Delivery is not possible to this address",
+] as const;
+const OTHER_REASON = "Other — write the reason";
+
+/**
+ * Today: the shift home. New orders come first and can be answered right
+ * here (Accept one tap; Refuse asks for the reason the backend requires),
+ * then what is being cooked, a sold-out shortcut, and one honest line each
+ * for sales, shop/menu state and alerts. Everything is permission-true:
+ * queries only fire for people whose job includes them.
+ */
 export default function DashboardPage() {
+  const queryClient = useQueryClient();
   const { can, access, canTenant } = usePermissions();
   const hasScope = useHasTenantScope();
   const myTenants = useMyTenants();
+  const branchCtx = useBranch();
+  const planBlocked = useMenuPlanBlocked();
+  // Branch scope (review cycle 1): the header names the selected branch,
+  // so every count/list/sales query below is filtered to that branch
+  // (list + summary both accept branchId). With no branch selected the
+  // queries stay unfiltered and the header says "All branches" (or the
+  // shop name for a single-branch shop) — header and numbers always
+  // describe the same scope.
+  const scopeBranchId = branchCtx.selectedBranchId ?? undefined;
   // Brand-new user: signed in, no business yet, token unscoped. Tenant
   // queries must not fire (they only answer access.scope_required); the
   // setup card below is driven by the membership answer instead.
   const noTenantYet = myTenants.isSuccess && myTenants.data.length === 0;
 
-  // Permission-true cards (owner directive 2026-12-10): shop/menu state is
-  // for people who run the shop or menu; sales totals are for billing /
+  // Permission-true sections (owner directive 2026-12-10): shop/menu state
+  // is for people who run the shop or menu; sales totals are for billing /
   // manager eyes, not every orders.view holder (waiter, kitchen). Queries
   // are gated the same way so unassigned roles never fire calls that 403.
   // Pre-setup (no access answer yet) the store probe still runs once a
@@ -72,6 +96,7 @@ export default function DashboardPage() {
   // card. Before any scope exists it must not run at all.
   const canSeeShopCard = canTenant(PERM.storeManage) || canTenant(PERM.catalogManage);
   const canSeeSales = can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
+  const canAnswer = can(PERM.ordersUpdate);
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
@@ -82,11 +107,14 @@ export default function DashboardPage() {
     queryFn: storeApi.listBranches,
     enabled: canSeeShopCard && can(PERM.storeView),
   });
-  // "Today" is the shop's day, not the UTC day (M14): branch timezone when
-  // known, Asia/Karachi otherwise, converted to a UTC window for the API.
+  // "Today" is the shop's day, not the UTC day (M14): the selected branch's
+  // timezone when known, Asia/Karachi otherwise, as a UTC window.
+  const selectedBranchRow = (branches.data?.items ?? []).find(
+    (b) => b.id === branchCtx.selectedBranchId,
+  );
   const { fromUtc: from, toUtc: to } = zonedDayWindow(
     new Date(),
-    branches.data?.items[0]?.timezone || "Asia/Karachi",
+    selectedBranchRow?.timezone || branches.data?.items[0]?.timezone || "Asia/Karachi",
   );
   const menu = useQuery({
     queryKey: ["catalog", "menus", "default"],
@@ -100,26 +128,39 @@ export default function DashboardPage() {
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const newOrders = useQuery({
-    queryKey: ["orders", "list", "dashboard-new"],
-    queryFn: () => ordersApi.list({ status: "0", page: 1 }),
+    queryKey: ["orders", "list", "dashboard-new", scopeBranchId ?? "all"],
+    queryFn: () => ordersApi.list({ status: "0", page: 1, branchId: scopeBranchId }),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
-  // Being worked on = Confirmed (1) + Preparing (2) + Ready (3), each taken
-  // from its own filtered list's totalCount — never counted from one page
-  // (M13). New orders (Pending, 0) are the banner above, so they are not
-  // counted twice here.
+  // The list DTO carries no item count and no concurrency stamp, so the
+  // (at most three) answerable orders read their detail: the count shown
+  // and the stamp sent back are both real, never guessed.
+  // The list API answers newest-first; the orders that have waited longest
+  // are the ones to answer first, so the fetched page is re-sorted here.
+  const answerable = [...(newOrders.data?.items ?? [])]
+    .sort((a, b) => a.createdAtUtc.localeCompare(b.createdAtUtc))
+    .slice(0, 3);
+  const answerableDetails = useQueries({
+    queries: answerable.map((o) => ({
+      queryKey: ["orders", o.id],
+      queryFn: () => ordersApi.get(o.id),
+      enabled: can(PERM.ordersView),
+    })),
+  });
+  // Being worked on = Accepted (1) + Preparing (2) + Ready (3), each from
+  // its own filtered list's totalCount — never counted from one page (M13).
   const activeCounts = useQueries({
     queries: [1, 2, 3].map((status) => ({
-      queryKey: ["orders", "list", "dashboard-active", status],
-      queryFn: () => ordersApi.list({ status: String(status), page: 1 }),
+      queryKey: ["orders", "list", "dashboard-active", status, scopeBranchId ?? "all"],
+      queryFn: () => ordersApi.list({ status: String(status), page: 1, branchId: scopeBranchId }),
       enabled: can(PERM.ordersView),
       refetchInterval: visibleRefetchInterval(30_000),
     })),
   });
   const summary = useQuery({
-    queryKey: ["orders", "reports", "summary", "today", from, to],
-    queryFn: () => ordersApi.summary(from, to),
+    queryKey: ["orders", "reports", "summary", "today", from, to, scopeBranchId ?? "all"],
+    queryFn: () => ordersApi.summary(from, to, scopeBranchId),
     enabled: canSeeSales,
   });
   const subAlerts = useQuery({
@@ -127,185 +168,577 @@ export default function DashboardPage() {
     queryFn: subscriptionApi.alertsUnread,
     enabled: canTenant(PERM.subscriptionView),
   });
+
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const [refusing, setRefusing] = useState<OrderSummary | null>(null);
+  const [refuseChoice, setRefuseChoice] = useState<string>("");
+  const [refuseText, setRefuseText] = useState("");
+  const refuseReason =
+    refuseChoice === OTHER_REASON ? refuseText.trim() : refuseChoice;
+  const refuseReady = refuseReason.length > 0 && refuseReason.length <= 500;
+  const refusingDetailReady =
+    !refusing ||
+    !!answerableDetails[answerable.findIndex((o) => o.id === refusing.id)]?.data;
+
+  const refreshAfterAnswer = async (orderId: string) => {
+    await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+    await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+    await queryClient.invalidateQueries({ queryKey: ["orders", orderId] });
+    await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] });
+  };
+
+  /** One answer at a time: a second tap while a request is in flight is
+   *  ignored, so an order can never be accepted/refused twice. */
+  const answer = async (
+    order: OrderSummary,
+    targetStatus: number,
+    reason: string | null,
+    done: string,
+  ): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusyId(order.id);
+    setErr(null);
+    setMsg(null);
+    const stamp =
+      answerableDetails[answerable.findIndex((o) => o.id === order.id)]?.data
+        ?.concurrencyStamp;
+    // Never send a null stamp: without the detail read we cannot prove
+    // the order has not changed under us. The buttons stay disabled
+    // until the detail lands; this guard is the backstop.
+    if (!stamp) {
+      busyRef.current = false;
+      setBusyId(null);
+      setErr("Order details are still loading. Wait a moment, then try again.");
+      return false;
+    }
+    try {
+      await ordersApi.transition(order.id, targetStatus, reason, stamp);
+      setMsg(done);
+      await refreshAfterAnswer(order.id);
+      return true;
+    } catch (e) {
+      setErr(problemMessage(e));
+      // The order may have changed under us (another person answered it);
+      // refresh so the screen tells the truth either way.
+      await refreshAfterAnswer(order.id);
+      return false;
+    } finally {
+      busyRef.current = false;
+      setBusyId(null);
+    }
+  };
+
   const onboardingIncomplete = noTenantYet || store.isError || (store.data && !store.data.slug);
   // A brand-new user has no tenant yet, and a tenant who finished step 1 has
   // no store yet: GET /store answers access.scope_required / store.not_found
   // for those NORMAL pre-setup states. They must render as "not set up yet"
-  // (the setup card above already offers Continue setup), never as a raw
-  // server error on the dashboard.
+  // (the setup card already offers Continue setup), never as a raw error.
   const storeNotSetUp =
     noTenantYet ||
     (store.isError &&
-    store.error instanceof ApiProblem &&
-    (store.error.code === "access.scope_required" || store.error.code === "store.not_found"));
+      store.error instanceof ApiProblem &&
+      (store.error.code === "access.scope_required" || store.error.code === "store.not_found"));
 
   if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
-  const activeLoading = activeCounts.some((q) => q.isLoading);
-  const activeFailed = activeCounts.some((q) => q.isError);
-  const countAt = (index: number): number => activeCounts[index]?.data?.totalCount ?? 0;
-  const accepted = countAt(0);
-  const preparing = countAt(1);
-  const ready = countAt(2);
-  const activeCount = accepted + preparing + ready;
+  const countTile = (index: number) => ({
+    loading: activeCounts[index]?.isLoading ?? false,
+    failed: activeCounts[index]?.isError ?? false,
+    value: activeCounts[index]?.data?.totalCount,
+  });
   const newCount = newOrders.data?.totalCount;
   const s = (summary.data ?? {}) as Record<string, unknown>;
+  const kitchenTo = can(PERM.kitchenView) ? "/app/kitchen" : null;
+  // Sold-out shortcut follows the route rules exactly: the builder needs
+  // whole-business catalog.manage; catalog.view alone can look at products.
+  const soldOutTo = canTenant(PERM.catalogManage)
+    ? "/app/menu/builder"
+    : can(PERM.catalogView) || can(PERM.catalogManage)
+      ? "/app/menu/products"
+      : null;
+  const branchParam = scopeBranchId ? `&branchId=${scopeBranchId}` : "";
+  const selectedBranch = branchCtx.selectedBranch;
+  const branchState = selectedBranch ? branchStatusLabel(selectedBranch.status) : "";
 
   return (
-    <div className="shift-dashboard">
-      <header className="shift-dashboard-intro">
-        <div><p className="section-kicker">Restaurant shift desk</p><h1 className="mb-1">Your shift</h1><p className="text-muted">See what is waiting, moving, and ready for handoff.</p></div>
-        {can(PERM.ordersCreate) ? <Link to="/app/orders/new" className="shift-primary-action"><Plus aria-hidden /> New order</Link> : null}
+    <div className="mx-auto w-full max-w-5xl">
+      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-ink text-title">Today</h1>
+          {selectedBranch ? (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
+              <span className="font-medium text-ink">{selectedBranch.name}</span>
+              {branchState ? (
+                <Badge tone={branchState === "Open" ? "success" : "warning"}>{branchState}</Badge>
+              ) : null}
+            </p>
+          ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
+            <p className="mt-1 text-base text-muted">All branches</p>
+          ) : store.data?.name ? (
+            <p className="mt-1 text-base text-muted">{store.data.name}</p>
+          ) : null}
+        </div>
+        {can(PERM.ordersCreate) ? (
+          <Link to="/app/orders/new">
+            <Button size="lg" className="min-h-touchxl rounded-control">
+              <Plus className="h-6 w-6" aria-hidden /> New order
+            </Button>
+          </Link>
+        ) : null}
       </header>
 
       {onboardingIncomplete ? (
-        <div className="mb-5 rounded-xl border border-warning/50 bg-warning/10 p-5">
-          <h2 className="mb-1 font-semibold">Finish setting up your restaurant</h2>
-          <p className="mb-3 text-sm">A few steps are left before customers can order.</p>
+        <div className="mb-4 border border-warning/50 bg-warning/10 p-5 rounded-card">
+          <h2 className="mb-1 text-lg font-bold">Finish setting up your restaurant</h2>
+          <p className="mb-3 text-base">A few steps are left before customers can order.</p>
           <Link to="/onboarding">
-            <Button>Continue setup</Button>
+            <Button size="lg" className="min-h-touchxl">Continue setup</Button>
           </Link>
         </div>
       ) : null}
 
-      {can(PERM.ordersView) ? (
-        newOrders.isError ? (
-          <div className="mb-5">
-            <ErrorState message={problemMessage(newOrders.error)} onRetry={() => void newOrders.refetch()} />
-          </div>
-        ) : newCount === undefined ? (
-          <Skeleton className="mb-5 h-24 w-full" />
-        ) : newCount > 0 ? (
-          <section
-            aria-label="New orders"
-            className="shift-priority mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 p-5"
-          >
-            <div className="flex items-center gap-3">
-              <BellRing className="h-8 w-8 shrink-0 text-warning" aria-hidden />
-              <div>
-                <p className="text-2xl font-bold">
-                  {newCount} new order{newCount === 1 ? "" : "s"} waiting
-                </p>
-                <p className="text-sm">Open {newCount === 1 ? "it" : "them"} and tap Accept or Refuse.</p>
+      {msg ? (
+        <div className="mb-4" aria-live="polite">
+          <SuccessNote>{msg}</SuccessNote>
+        </div>
+      ) : null}
+      {err ? (
+        <div className="mb-4">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          {can(PERM.ordersView) ? (
+            <section aria-label="New orders">
+              <h2 className="mb-2 text-section">New orders</h2>
+              {newOrders.isError ? (
+                <ErrorState
+                  message={problemMessage(newOrders.error)}
+                  onRetry={() => void newOrders.refetch()}
+                />
+              ) : newCount === undefined ? (
+                <div role="status" aria-label="Loading new orders">
+                  <Skeleton className="h-36 w-full" />
+                </div>
+              ) : newCount === 0 ? (
+                <div className="flex items-center gap-3 border border-line bg-surface p-5 rounded-card">
+                  <CheckCircle2 className="h-9 w-9 shrink-0 text-success" aria-hidden />
+                  <div>
+                    <p className="text-lg font-bold">No new orders right now</p>
+                    <p className="text-base text-muted">
+                      This page checks for new orders every 30 seconds.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {!canAnswer ? (
+                    <p className="mb-3 bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep rounded-control" role="note">
+                      You can see new orders, but your job does not include accepting or
+                      refusing them.
+                    </p>
+                  ) : null}
+                  <ul className="space-y-3">
+                    {answerable.map((o, i) => {
+                      const detail = answerableDetails[i];
+                      const itemCount = detail?.data
+                        ? detail.data.items.reduce((n, item) => n + item.quantity, 0)
+                        : undefined;
+                      const busy = busyId === o.id;
+                      const detailReady = !!detail?.data;
+                      const detailFailed = !!detail?.isError;
+                      return (
+                        <li
+                          key={o.id}
+                          className="border-2 border-warning/60 bg-surface p-4 rounded-card"
+                        >
+                          <Link
+                            to={`/app/orders/${o.id}`}
+                            className="block min-h-touchlg"
+                            aria-label={`Open order ${o.orderNumber}`}
+                          >
+                            <span className="flex flex-wrap items-baseline justify-between gap-2">
+                              <span className="text-lg font-bold">
+                                Order <bdi>{o.orderNumber}</bdi>
+                              </span>
+                              <span className="font-extrabold text-price">
+                                {pkr(o.total)}
+                              </span>
+                            </span>
+                            <span className="mt-1 block text-base text-muted">
+                              {o.customerName} ·{" "}
+                              {TYPE_LABEL[enumName(o.orderType, ORDER_TYPE)] ??
+                                enumName(o.orderType, ORDER_TYPE)}
+                              {itemCount !== undefined
+                                ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`
+                                : detail?.isError
+                                  ? ""
+                                  : " · … items"}
+                            </span>
+                            <span className="mt-1 flex items-center gap-1 text-base font-medium text-warning">
+                              <Clock className="h-5 w-5" aria-hidden />
+                              Waiting {elapsedLabel(o.createdAtUtc)}
+                            </span>
+                          </Link>
+                          {canAnswer ? (
+                            <>
+                              <div className="mt-3 flex gap-2">
+                                <Button
+                                  size="lg"
+                                  className="flex-1 text-lg min-h-touchxl"
+                                  disabled={busyId !== null || !detailReady}
+                                  aria-label={`Accept order ${o.orderNumber}`}
+                                  onClick={() =>
+                                    void answer(o, 1, null, `Order ${o.orderNumber} accepted.`)
+                                  }
+                                >
+                                  <Check className="h-6 w-6" aria-hidden />
+                                  {busy || !detailReady ? "Please wait…" : "Accept"}
+                                </Button>
+                                <Button
+                                  size="lg"
+                                  variant="outline"
+                                  className="flex-1 border-danger text-lg text-danger min-h-touchxl"
+                                  disabled={busyId !== null || !detailReady}
+                                  aria-label={`Refuse order ${o.orderNumber}`}
+                                  onClick={() => {
+                                    setErr(null);
+                                    setRefuseChoice("");
+                                    setRefuseText("");
+                                    setRefusing(o);
+                                  }}
+                                >
+                                  <OctagonX className="h-6 w-6" aria-hidden />
+                                  {busy || !detailReady ? "Please wait…" : "Refuse"}
+                                </Button>
+                              </div>
+                              {!detailReady ? (
+                                detailFailed ? (
+                                  <p className="mt-2 text-base text-muted" role="note">
+                                    Order details could not be loaded, so this order cannot be
+                                    answered yet.{" "}
+                                    <button
+                                      type="button"
+                                      className="font-semibold text-brand underline min-h-touchlg"
+                                      onClick={() => void detail?.refetch()}
+                                    >
+                                      Try again
+                                    </button>
+                                  </p>
+                                ) : (
+                                  <p className="mt-2 text-base text-muted" role="status">
+                                    Loading order details…
+                                  </p>
+                                )
+                              ) : null}
+                            </>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <Link
+                    to={`/app/orders?status=0${branchParam}`}
+                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touchlg rounded-control"
+                  >
+                    {newCount > answerable.length
+                      ? `See all ${newCount} new orders`
+                      : "See all new orders"}
+                    <ChevronRight className="h-5 w-5" aria-hidden />
+                  </Link>
+                </>
+              )}
+            </section>
+          ) : null}
+        </div>
+
+        <div className="min-w-0 space-y-4">
+          {can(PERM.ordersView) ? (
+            <section aria-label="Orders being worked on">
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { label: "Accepted", index: 0, to: `/app/orders?status=1${branchParam}` },
+                    { label: "Preparing", index: 1, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
+                    { label: "Ready", index: 2, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
+                  ] as const
+                ).map((tile) => {
+                  const c = countTile(tile.index);
+                  return (
+                    <Link
+                      key={tile.label}
+                      to={tile.to}
+                      className="flex min-h-[88px] flex-col items-center justify-center border border-line bg-surface px-2 py-3 text-center hover:border-brand rounded-card"
+                      aria-label={`${tile.label}: ${shownCount(c.loading, c.failed, c.value)} orders`}
+                    >
+                      <span className="text-[28px] font-extrabold leading-none">
+                        {shownCount(c.loading, c.failed, c.value)}
+                      </span>
+                      <span className="mt-1 text-base font-medium text-muted">{tile.label}</span>
+                    </Link>
+                  );
+                })}
               </div>
-            </div>
-            <Link to="/app/orders?status=0">
-              <Button size="lg">See new orders</Button>
-            </Link>
-          </section>
-        ) : (
-          <section
-            aria-label="New orders"
-            className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-surface p-5"
-          >
-            <CheckCircle2 className="h-8 w-8 shrink-0 text-success" aria-hidden />
-            <div>
-              <p className="text-lg font-bold">No new orders right now</p>
-              <p className="text-sm text-muted">This page checks for new orders every 30 seconds.</p>
-            </div>
-          </section>
-        )
-      ) : null}
-
-      <div className="shift-dashboard-grid grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {can(PERM.ordersView) ? (
-          <StatCard
-            to="/app/orders"
-            icon={ClipboardList}
-            iconClassName="text-info"
-            value={shownCount(activeLoading, activeFailed, activeCount)}
-            label="orders being worked on"
-            note={
-              activeLoading || activeFailed
-                ? undefined
-                : `Accepted ${accepted} · Being prepared ${preparing} · Ready ${ready}`
-            }
-          />
-        ) : null}
-        {can(PERM.ordersView) ? (
-          <StatCard
-            to="/app/notifications"
-            icon={BellRing}
-            iconClassName="text-brand"
-            value={shownCount(unread.isLoading, unread.isError, unread.data)}
-            label="order alerts not seen yet"
-          />
-        ) : null}
-        {canSeeShopCard || !access ? (
-        <div className="rounded-xl border border-line bg-surface p-5">
-          <StoreIcon className="mb-2 h-7 w-7 text-brand" aria-hidden />
-          {storeNotSetUp ? (
-            <>
-              <p className="text-lg font-bold">No shop yet</p>
-              <p className="text-muted">Finish setup to open your shop.</p>
-            </>
-          ) : store.isError ? (
-            <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />
-          ) : (
-            <>
-              <p className="text-lg font-bold">{store.data?.name ?? "…"}</p>
-              <p className="text-muted">
-                {(branches.data?.items ?? []).length} branch{(branches.data?.items ?? []).length === 1 ? "" : "es"} ·{" "}
-                {menu.data ? (
-                  menu.data.isPublished ? (
-                    <Badge tone="success">Menu is live</Badge>
-                  ) : (
-                    <Badge tone="warning">Menu not live yet</Badge>
-                  )
-                ) : (
-                  "Menu…"
-                )}
-              </p>
-              {store.data ? (
-                <a href={`/s/${store.data.slug}`} target="_blank" rel="noreferrer" className="mt-1 inline-block font-semibold text-brand">
-                  See my shop as customers see it
-                </a>
+              {activeCounts.some((q) => q.isError) ? (
+                <p className="mt-2 text-base text-muted" role="note">
+                  Some counts could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="font-semibold text-brand underline min-h-touchlg"
+                    onClick={() => activeCounts.forEach((q) => void q.refetch())}
+                  >
+                    Try again
+                  </button>
+                </p>
               ) : null}
-            </>
-          )}
+            </section>
+          ) : null}
+
+          {soldOutTo ? (
+            <Link
+              to={soldOutTo}
+              className="flex min-h-[72px] items-center gap-3 border border-line bg-surface p-4 hover:border-brand rounded-card"
+            >
+              <UtensilsCrossed className="h-8 w-8 shrink-0 text-brand" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-lg font-bold">Something sold out?</span>
+                <span className="block text-base text-muted">
+                  {planBlocked && soldOutTo === "/app/menu/builder"
+                    ? "Menu changes are paused by your plan, so sold-out cannot be marked right now. You can still look at the menu."
+                    : soldOutTo === "/app/menu/builder"
+                      ? "Mark it sold out so customers stop ordering it."
+                      : "Check what is on the menu."}
+                </span>
+              </span>
+              <ChevronRight className="h-6 w-6 shrink-0 text-muted" aria-hidden />
+            </Link>
+          ) : null}
+
+          {canSeeSales ? (
+            <section
+              aria-label="Today's sales"
+              className="border border-line bg-surface p-4 rounded-card"
+            >
+              {summary.isError ? (
+                <p className="text-base" role="alert">
+                  Today&apos;s sales could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="font-semibold text-brand underline min-h-touchlg"
+                    onClick={() => void summary.refetch()}
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : summary.data ? (
+                <p className="text-base">
+                  Today so far:{" "}
+                  <span className="font-extrabold text-price">
+                    {pkr(Number(s.salesTotal ?? 0))}
+                  </span>{" "}
+                  · {String(s.totalOrders ?? 0)} order
+                  {Number(s.totalOrders ?? 0) === 1 ? "" : "s"}
+                </p>
+              ) : (
+                <p className="text-base text-muted" role="status">
+                  Today so far: …
+                </p>
+              )}
+            </section>
+          ) : null}
+
+          {canSeeShopCard || !access ? (
+            <section
+              aria-label="Your shop"
+              className="border border-line bg-surface p-4 rounded-card"
+            >
+              {storeNotSetUp ? (
+                <>
+                  <p className="flex items-center gap-2 text-lg font-bold">
+                    <StoreIcon className="h-6 w-6 text-brand" aria-hidden /> No shop yet
+                  </p>
+                  <p className="mt-1 text-base text-muted">Finish setup to open your shop.</p>
+                </>
+              ) : store.isError ? (
+                <ErrorState
+                  message={problemMessage(store.error)}
+                  onRetry={() => void store.refetch()}
+                />
+              ) : (
+                <>
+                  <p className="flex items-center gap-2 text-lg font-bold">
+                    <StoreIcon className="h-6 w-6 shrink-0 text-brand" aria-hidden />
+                    <span className="min-w-0 truncate">{store.data?.name ?? "…"}</span>
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
+                    {(branches.data?.items ?? []).length > 0 ? (
+                      <span>
+                        {(branches.data?.items ?? []).length} branch
+                        {(branches.data?.items ?? []).length === 1 ? "" : "es"}
+                      </span>
+                    ) : null}
+                    {menu.data ? (
+                      menu.data.isPublished ? (
+                        <Badge tone="success">Menu is live</Badge>
+                      ) : (
+                        <Badge tone="warning">Menu not live yet</Badge>
+                      )
+                    ) : menu.isError ? (
+                      <span>Menu state could not be loaded.</span>
+                    ) : can(PERM.catalogView) ? (
+                      <span>Menu…</span>
+                    ) : null}
+                  </p>
+                  {store.data?.slug ? (
+                    <a
+                      href={`/s/${store.data.slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 flex items-center font-semibold text-brand min-h-touchlg"
+                    >
+                      See my shop as customers see it
+                    </a>
+                  ) : null}
+                </>
+              )}
+            </section>
+          ) : null}
+
+          {can(PERM.ordersView) ? (
+            <Link
+              to="/app/notifications"
+              className="flex items-center gap-3 border border-line bg-surface px-4 py-2 hover:border-brand min-h-touchxl rounded-card"
+            >
+              <BellRing className="h-6 w-6 shrink-0 text-brand" aria-hidden />
+              <span className="flex-1 text-base">
+                Order alerts not seen yet:{" "}
+                <strong>{shownCount(unread.isLoading, unread.isError, unread.data)}</strong>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+            </Link>
+          ) : null}
+
+          {canTenant(PERM.subscriptionView) ? (
+            <Link
+              to="/app/subscription"
+              className="flex items-center gap-3 border border-line bg-surface px-4 py-2 hover:border-brand min-h-touchxl rounded-card"
+            >
+              <CreditCard className="h-6 w-6 shrink-0 text-brand" aria-hidden />
+              <span className="flex-1 text-base">
+                Billing messages not read:{" "}
+                <strong>
+                  {shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
+                </strong>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+            </Link>
+          ) : null}
+
+          {can(PERM.kitchenView) ? (
+            <Link to="/app/kitchen">
+              <Button variant="outline" size="lg" className="w-full min-h-touchxl">
+                Open kitchen screen
+              </Button>
+            </Link>
+          ) : null}
+          {canTenant(PERM.catalogManage) ? (
+            <Link to="/app/menu/products/new">
+              <Button variant="outline" size="lg" className="w-full min-h-touchxl">
+                <Plus className="h-5 w-5" aria-hidden /> Add a menu item
+              </Button>
+            </Link>
+          ) : null}
         </div>
+      </div>
+
+      <Dialog
+        open={refusing !== null}
+        onClose={() => {
+          if (busyId === null) setRefusing(null);
+        }}
+        title={refusing ? `Refuse order ${refusing.orderNumber}?` : "Refuse order?"}
+      >
+        <p className="mb-3 text-base">
+          This order will be refused and will not be cooked. Please say why — a reason is
+          required.
+        </p>
+        {err ? (
+          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
+            {err}
+          </p>
         ) : null}
-        {canTenant(PERM.subscriptionView) ? (
-          <StatCard
-            to="/app/subscription"
-            icon={CreditCard}
-            iconClassName="text-brand"
-            value={shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
-            label="billing messages not read"
-          />
-        ) : null}
-        {canSeeSales && summary.data ? (
-          <div className="rounded-xl border border-line bg-surface p-5">
-            <p className="text-sm text-muted">Today so far</p>
-            <p className="text-3xl font-bold">{pkr(Number(s.salesTotal ?? 0))}</p>
-            <p className="text-muted">
-              {String(s.totalOrders ?? 0)} orders · {pkr(Number(s.outstandingAmount ?? s.outstanding ?? 0))} still to collect
-            </p>
+        <div className="space-y-2" role="group" aria-label="Reason for refusing">
+          {[...REFUSE_REASONS, OTHER_REASON].map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              aria-pressed={refuseChoice === reason}
+              onClick={() => setRefuseChoice(reason)}
+              className={cn(
+                "flex w-full items-center gap-2 border px-4 text-left text-base font-medium min-h-touchxl rounded-control",
+                refuseChoice === reason
+                  ? "border-brand bg-brand-soft text-brand-deep"
+                  : "border-strong bg-surface text-ink",
+              )}
+            >
+              {refuseChoice === reason ? (
+                <Check className="h-5 w-5 shrink-0" aria-hidden />
+              ) : null}
+              {reason}
+            </button>
+          ))}
+        </div>
+        {refuseChoice === OTHER_REASON ? (
+          <div className="mt-3">
+            <label htmlFor="refuse-reason-text" className="mb-1 block text-base font-medium">
+              Write the reason
+            </label>
+            <Textarea
+              id="refuse-reason-text"
+              value={refuseText}
+              maxLength={500}
+              onChange={(e) => setRefuseText(e.target.value)}
+              placeholder="Write the reason"
+            />
           </div>
         ) : null}
-      </div>
-
-      <div className="shift-quick-actions mt-6 flex flex-wrap gap-2">
-        {can(PERM.ordersCreate) ? (
-          <Link to="/app/orders/new">
-            <Button size="lg">
-              <Plus className="h-5 w-5" aria-hidden /> New order
-            </Button>
-          </Link>
-        ) : null}
-        {canTenant(PERM.catalogManage) ? (
-          <Link to="/app/menu/products/new">
-            <Button size="lg" variant="outline">
-              <Plus className="h-5 w-5" aria-hidden /> Add a menu item
-            </Button>
-          </Link>
-        ) : null}
-        {can(PERM.kitchenView) ? (
-          <Link to="/app/kitchen">
-            <Button size="lg" variant="outline">Open kitchen screen</Button>
-          </Link>
-        ) : null}
-      </div>
+        <div className="mt-4 flex gap-2">
+          <Button
+            variant="outline"
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={busyId !== null}
+            onClick={() => setRefusing(null)}
+          >
+            Go back
+          </Button>
+          <Button
+            variant="destructive"
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={!refuseReady || busyId !== null || !refusingDetailReady}
+            onClick={() => {
+              if (!refusing || !refuseReady) return;
+              void answer(
+                refusing,
+                5,
+                refuseReason,
+                `Order ${refusing.orderNumber} refused.`,
+              ).then((ok) => {
+                if (ok) setRefusing(null);
+              });
+            }}
+          >
+            {busyId !== null ? "Please wait…" : "Refuse order"}
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

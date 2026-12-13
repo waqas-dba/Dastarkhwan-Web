@@ -61,7 +61,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       <Button
         size="sm"
         variant="outline"
-        className="min-h-touch"
+        className="min-h-touchlg"
         aria-label={`Copy ${label}`}
         onClick={() => {
           void (async () => {
@@ -457,7 +457,7 @@ export default function SubscriptionPage() {
           </ul>
           {readAlerts.length > 0 ? (
             <details className="mt-3">
-              <summary className="flex min-h-touch cursor-pointer items-center text-sm font-medium">
+              <summary className="flex min-h-touchlg cursor-pointer items-center text-sm font-medium">
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
@@ -497,7 +497,7 @@ export default function SubscriptionPage() {
           {cycleToggle}
           {planCards("choose")}
           {allPlans.some((p) => p.trialDays) && !trialAlreadyUsed ? (
-            <label className="flex min-h-touch items-center gap-2 text-sm">
+            <label className="flex min-h-touchlg items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="h-5 w-5 shrink-0"
@@ -1139,7 +1139,7 @@ export default function SubscriptionPage() {
         <details
           onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="flex min-h-touch cursor-pointer items-center text-lg font-semibold">
+          <summary className="flex min-h-touchlg cursor-pointer items-center text-lg font-semibold">
             History
           </summary>
           <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
@@ -1207,13 +1207,13 @@ export default function SubscriptionPage() {
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">
           Need help with your plan or a bill?
           {SUPPORT_CONTACT.phone ? (
-            <a className="inline-flex min-h-touch items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
+            <a className="inline-flex min-h-touchlg items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
               Call <bdi>{SUPPORT_CONTACT.phone}</bdi>
             </a>
           ) : null}
           {SUPPORT_CONTACT.whatsApp ? (
             <a
-              className="inline-flex min-h-touch items-center font-semibold text-brand underline"
+              className="inline-flex min-h-touchlg items-center font-semibold text-brand underline"
               href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`}
               target="_blank"
               rel="noreferrer"
@@ -1223,7 +1223,7 @@ export default function SubscriptionPage() {
           ) : null}
           {SUPPORT_CONTACT.email ? (
             <a
-              className="inline-flex min-h-touch items-center break-all font-semibold text-brand underline"
+              className="inline-flex min-h-touchlg items-center break-all font-semibold text-brand underline"
               href={`mailto:${SUPPORT_CONTACT.email}`}
             >
               Email <bdi>{SUPPORT_CONTACT.email}</bdi>

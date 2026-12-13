@@ -66,6 +66,7 @@ const BranchDetailPage = lazy(() => import("@/features/store-admin/BranchDetailP
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
 const SubscriptionPage = lazy(() => import("@/features/subscription/SubscriptionPage"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
+const StoreGuidePage = lazy(() => import("@/features/guide/StoreGuidePage"));
 
 // Platform portal
 const PlatformLoginPage = lazy(() => import("@/features/platform/PlatformLoginPage"));
@@ -183,6 +184,7 @@ export const router = createBrowserRouter([
       { path: "team", element: wrap(<TeamPage />) },
       { path: "subscription", element: wrap(<SubscriptionPage />) },
       { path: "settings", element: wrap(<SettingsPage />) },
+      { path: "guide", element: wrap(<StoreGuidePage />) },
       { path: "*", element: <NotFoundPage home="/app" /> },
     ],
   },

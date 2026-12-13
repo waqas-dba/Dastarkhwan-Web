@@ -136,7 +136,7 @@ function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpd
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Advanced business settings">
       <details>
-      <summary className="min-h-touch cursor-pointer text-lg font-semibold">Advanced business settings</summary>
+      <summary className="min-h-touchlg cursor-pointer text-lg font-semibold">Advanced business settings</summary>
       <p className="mb-4 text-sm text-muted">
         Named settings saved on your business account. Only change these if Dastarkhwan support asks you to — most
         shops never need them.

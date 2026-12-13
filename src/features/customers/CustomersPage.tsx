@@ -28,6 +28,9 @@ export function CustomersPage() {
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
+          type="search"
+          inputMode="search"
+          autoComplete="off"
           aria-label="Search customers"
           placeholder="Search by name or phone…"
           value={search}
@@ -64,9 +67,9 @@ export function CustomersPage() {
       </ul>
       {customers.data && customers.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
           <span className="text-sm text-muted">Page {page}</span>
-          <Button variant="outline" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touchlg" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
     </div>
@@ -122,7 +125,7 @@ export function CustomerDetailPage() {
 
   return (
     <div>
-      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+      <Link to="/app/customers" className="mb-2 inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
       </Link>
       <PageHeader
@@ -140,12 +143,12 @@ export function CustomerDetailPage() {
           <Field label="What they like" htmlFor="cPrefs" optional helper="For example: less spicy, extra raita.">
             <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
-          {canEdit ? <Button onClick={() => void save()}>Save notes</Button> : null}
+          {canEdit ? <Button className="min-h-touchlg" onClick={() => void save()}>Save notes</Button> : null}
 
           <h3 className="mb-2 mt-6 font-semibold">Saved addresses</h3>
           <ul className="space-y-2">
             {c.addresses.map((a) => (
-              <li key={a.id} className="rounded-lg border border-line px-3 py-2 text-sm">
+              <li key={a.id} className="rounded-lg border border-line px-3 py-2 text-base">
                 {a.addressText}
                 {a.isDefault ? <span className="ms-2 font-semibold text-brand">Usual address</span> : null}
                 {a.deliveryInstructions ? <span className="block text-muted">{a.deliveryInstructions}</span> : null}

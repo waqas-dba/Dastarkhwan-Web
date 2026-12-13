@@ -210,7 +210,7 @@ export default function FeaturesPage() {
                 <option value="active">Switched on</option>
                 <option value="inactive">Switched off</option>
                 <option value="mandatory">Required in every plan</option>
-                <option value="custom">Custom keys (system does not read them)</option>
+                <option value="custom">Custom keys (display only — system does not read them)</option>
               </Select>
             </Field>
           </div>
@@ -246,7 +246,7 @@ export default function FeaturesPage() {
                           <span className="font-medium">{f.name}</span>
                           {isCustom ? (
                             <Badge tone="warning" className="ms-2 text-[10px]">
-                              Custom key — system does not read it
+                              Custom key — display only, system does not read it
                             </Badge>
                           ) : null}
                           {wrongKind ? (
@@ -266,7 +266,7 @@ export default function FeaturesPage() {
                             "On / off"
                           ) : (
                             <>
-                              Limit{f.unit ? ` (${f.unit})` : ""}
+                              Number limit{f.unit ? ` (${f.unit})` : ""}
                               {f.unlimitedAllowed ? (
                                 <Badge tone="info" className="ms-2">
                                   Unlimited allowed

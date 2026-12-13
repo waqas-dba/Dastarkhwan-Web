@@ -48,7 +48,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
-        className="absolute end-1 top-0 flex min-h-touch min-w-touch items-center justify-center text-muted"
+        className="absolute end-0 top-0 flex min-h-touchlg min-w-touchlg items-center justify-center text-muted"
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
       </button>
@@ -57,6 +57,41 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
   );
   },
 );
+
+/** "Remember me on this device" (owner directive 2026-12-13) — shared by
+ *  the tenant and platform sign-in forms. A native checkbox inside its
+ *  <label>: the whole row (≥48px) toggles it, keyboard focus stays
+ *  visible, and screen readers announce label + helper together.
+ *  Default checked at both call sites (login-persistence ruling
+ *  2026-12-12); unticking asks the server for a session-only refresh
+ *  cookie instead of a persistent one. forwardRef so react-hook-form's
+ *  register() can attach (same reason as PasswordInput above). */
+export const RememberMeField = forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement> & { id: string }
+>(function RememberMeField(props, ref) {
+  const { id, className, ...rest } = props;
+  return (
+    <label
+      htmlFor={id}
+      className="mb-2 flex min-h-touchlg cursor-pointer items-start gap-3 rounded-lg px-1 py-2"
+    >
+      <input
+        ref={ref}
+        id={id}
+        type="checkbox"
+        className={`mt-0.5 h-6 w-6 shrink-0 accent-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${className ?? ""}`}
+        {...rest}
+      />
+      <span>
+        <span className="block font-medium text-ink">Remember me on this device</span>
+        <span className="block text-sm text-muted">
+          Stay signed in on this phone or computer. Untick to sign out when you close the browser.
+        </span>
+      </span>
+    </label>
+  );
+});
 
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
@@ -98,7 +133,7 @@ function ErrorSummary({
           <li key={id}>
             <a
               href={`#${id}`}
-              className="underline"
+              className="inline-flex min-h-touchlg items-center underline"
               onClick={(ev) => {
                 ev.preventDefault();
                 document.getElementById(id)?.focus();
@@ -163,7 +198,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
           }}
         />
       </Field>
-      <Button variant="outline" className="w-full" disabled={state === "sending"} onClick={() => void send()}>
+      <Button variant="outline" size="lg" className="min-h-touchxl w-full" disabled={state === "sending"} onClick={() => void send()}>
         {state === "sending" ? "Please wait…" : "Send the email again"}
       </Button>
       {state === "failed" ? (
@@ -202,7 +237,7 @@ export function RegisterPage() {
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
         <h1 className="mb-2 text-2xl font-semibold">Please check your email</h1>
         <p className="mb-6 text-muted">We sent you an email with a link. Tap the link to confirm your email, then sign in.</p>
-        <Button className="mb-6 w-full" onClick={() => navigate("/login")}>
+        <Button size="lg" className="mb-6 min-h-touchxl w-full" onClick={() => navigate("/login")}>
           {"Sign in"}
         </Button>
         <div className="text-start">
@@ -224,7 +259,7 @@ export function RegisterPage() {
           <Input id="displayName" maxLength={200} autoComplete="name" placeholder="e.g. Ahmed Khan" {...register("displayName")} />
         </Field>
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" {...register("email")} />
+          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@example.com" {...register("email")} />
         </Field>
         <Field
           label="Mobile number"
@@ -237,24 +272,24 @@ export function RegisterPage() {
         <Field label="Password" htmlFor="password" helper={PASSWORD_HELPER} error={errors.password?.message}>
           <PasswordInput label="Password" id="password" autoComplete="new-password" {...register("password")} maxLength={256} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
           {isSubmitting ? "Please wait…" : "Create my account"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"By creating an account you agree to the"}{" "}
-        <Link className="font-semibold text-brand" to="/terms">
+        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/terms">
           {"Terms"}
         </Link>{" "}
         {"and"}{" "}
-        <Link className="font-semibold text-brand" to="/privacy">
+        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/privacy">
           {"Privacy Policy"}
         </Link>{" "}
         {"."}
       </p>
       <p className="mt-4 text-center text-sm text-muted">
         {"Already have an account?"}{" "}
-        <Link className="font-semibold text-brand" to="/login">
+        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/login">
           {"Sign in"}
         </Link>
       </p>
@@ -273,7 +308,12 @@ export function LoginPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting, submitCount },
-  } = useForm<LoginInput>({ resolver: zodResolver(loginSchema) });
+  } = useForm<LoginInput>({
+    resolver: zodResolver(loginSchema),
+    // Remember-me starts ticked: staying signed in is the norm, signing
+    // out on browser close is the deliberate untick.
+    defaultValues: { identifier: "", password: "", rememberMe: true },
+  });
 
   // Already signed in (persistent cookie refreshed on load): never ask
   // for credentials again — go straight to the destination.
@@ -294,7 +334,7 @@ export function LoginPage() {
     setServerError(null);
     setNeedsVerification(null);
     try {
-      await login(values.identifier, values.password, captcha.token ?? undefined);
+      await login(values.identifier, values.password, captcha.token ?? undefined, values.rememberMe);
       const returnTo = params.get("returnTo");
       const expired = params.get("expired");
       void expired;
@@ -357,28 +397,29 @@ export function LoginPage() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email or mobile number" htmlFor="identifier" error={errors.identifier?.message}>
-          <Input id="identifier" maxLength={320} autoComplete="username" placeholder="you@example.com or 0300 1234567" {...register("identifier")} />
+          <Input id="identifier" maxLength={320} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="you@example.com or 0300 1234567" {...register("identifier")} />
         </Field>
         <Field label="Password" htmlFor="password" error={errors.password?.message}>
           <PasswordInput label="Password" id="password" {...register("password")} maxLength={256} />
         </Field>
+        <RememberMeField id="rememberMe" {...register("rememberMe")} />
         {/* Forgot-password sits with the password field, where people look
             for it when they cannot remember it (Auth Forms Review F7). */}
-        <p className="-mt-2 mb-4 text-end text-sm">
-          <Link className="font-semibold text-brand" to="/forgot-password">
+        <p className="mb-2 text-end text-sm">
+          <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/forgot-password">
             {"Forgot your password?"}
           </Link>
         </p>
         {captcha.showWidget ? (
           <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
         ) : null}
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting || captcha.blocked}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting || captcha.blocked}>
           {isSubmitting ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Sign in"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
-        <Link className="font-semibold text-brand" to="/register">
+        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/register">
           {"Get started — choose your plan"}
         </Link>
       </p>
@@ -421,7 +462,7 @@ export function VerifyEmailPage() {
           <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
           <h1 className="mb-2 text-2xl font-semibold">Email confirmed</h1>
           <p className="mb-6 text-muted">Now sign in and set up your restaurant. It takes a few minutes.</p>
-          <Button className="w-full" onClick={() => navigate("/login")}>
+          <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
             {"Sign in"}
           </Button>
         </>
@@ -436,7 +477,7 @@ export function VerifyEmailPage() {
           <div className="mb-4 text-start">
             <ResendVerification />
           </div>
-          <Button className="w-full" onClick={() => navigate("/login")}>
+          <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
             {"Sign in"}
           </Button>
         </>
@@ -482,7 +523,7 @@ export function ForgotPasswordPage() {
         <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
         {forPlatform ? (
           <p className="mt-4 text-sm">
-            <Link className="font-semibold text-brand" to="/platform/login">
+            <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/platform/login">
               Back to staff sign in
             </Link>
           </p>
@@ -502,9 +543,9 @@ export function ForgotPasswordPage() {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" {...register("email")} />
+          <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register("email")} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
           {"Send the link"}
         </Button>
       </form>
@@ -573,7 +614,7 @@ export function ResetPasswordPage() {
         <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>
           <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} maxLength={256} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
           {"Save new password"}
         </Button>
       </form>
@@ -659,7 +700,7 @@ export function ChangePasswordPage() {
         <Field label="Write the new password again" htmlFor="cp-confirm" error={errors.confirmPw}>
           <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy}>
           {busy ? "Please wait…" : "Change my password"}
         </Button>
       </form>
@@ -722,7 +763,7 @@ export function ActivateEmployeePage() {
         <p className="mb-6 text-muted">
           Please open the full activation link your manager sent you, or ask them for a new one.
         </p>
-        <Button className="w-full" onClick={() => navigate("/login")}>
+        <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
           {"Sign in"}
         </Button>
       </div>
@@ -736,7 +777,7 @@ export function ActivateEmployeePage() {
         <p className="mb-6 text-muted">
           Your password is set. Sign in with your email or mobile number and your new password.
         </p>
-        <Button className="w-full" onClick={() => navigate("/login", { replace: true })}>
+        <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login", { replace: true })}>
           {"Sign in"}
         </Button>
       </div>
@@ -775,7 +816,7 @@ export function ActivateEmployeePage() {
             maxLength={256}
           />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
           {isSubmitting ? "Please wait…" : "Set password and activate"}
         </Button>
       </form>

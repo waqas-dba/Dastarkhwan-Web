@@ -9,6 +9,18 @@ export const COLOR_KEY = "dk.theme.color";
 export const VARS_KEY = "dk.theme.vars.v1";
 
 export function parseMode(raw: string | null): ThemeMode { return raw === "dark" ? "dark" : "light"; }
+
+/** The old shipped default/reset colour. Devices that never picked a
+ *  colour (or tapped reset) have it saved, so without this one-time
+ *  migration they would keep the tomato palette forever instead of the
+ *  locked Dastarkhwan green. Only the exact old default maps — any
+ *  other saved colour is the user's own choice and is kept. */
+export const LEGACY_DEFAULT_COLOR = "#C33922";
+export function parseColor(raw: string | null): string {
+  if (!raw || !isValidHex(raw)) return DEFAULT_APP_COLOR;
+  const saved = raw.toUpperCase();
+  return saved === LEGACY_DEFAULT_COLOR ? DEFAULT_APP_COLOR : saved;
+}
 export function resolveMode(mode: ThemeMode): ResolvedMode { return mode; }
 
 function readStored(key: string): string | null {
@@ -48,7 +60,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => parseMode(readStored(MODE_KEY)));
   const [color, setColorState] = useState(() => {
     const saved = readStored(COLOR_KEY);
-    return saved && isValidHex(saved) ? saved.toUpperCase() : DEFAULT_APP_COLOR;
+    const parsed = parseColor(saved);
+    // Persist the migrated value so the old default is gone for good;
+    // the cacheVars effect below refreshes the cached CSS vars to match.
+    if (saved && saved.toUpperCase() === LEGACY_DEFAULT_COLOR) writeStored(COLOR_KEY, parsed);
+    return parsed;
   });
   const tokens = useMemo(() => deriveBrandTokens(color, mode), [color, mode]);
 

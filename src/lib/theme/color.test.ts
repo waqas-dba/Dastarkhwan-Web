@@ -39,8 +39,8 @@ describe("contrastRatio", () => {
 describe("bestForeground", () => {
   it("picks white on dark colours and near-black on light ones", () => {
     expect(bestForeground("#145A46")).toBe("#FFFFFF");
-    expect(bestForeground("#D99A2B")).toBe("#151116");
-    expect(bestForeground("#FFFFFF")).toBe("#151116");
+    expect(bestForeground("#D99A2B")).toBe("#101613");
+    expect(bestForeground("#FFFFFF")).toBe("#101613");
     expect(bestForeground("#000000")).toBe("#FFFFFF");
   });
 
@@ -116,14 +116,20 @@ describe("deriveBrandTokens", () => {
 
   it("default green: unchanged in light, lightened with dark text in dark", () => {
     const light = deriveBrandTokens(DEFAULT_APP_COLOR, "light");
-    expect(light.brand).toBe("#C33922");
+    expect(light.brand).toBe("#145A46");
+    expect(light.deep).toBe("#0F4435");
+    expect(light.soft).toBe("#E7F0EB");
+    expect(light.fixed).toBe("#0F4435");
     expect(light.onBrand).toBe("#FFFFFF");
     const dark = deriveBrandTokens(DEFAULT_APP_COLOR, "dark");
-    expect(dark.brand).not.toBe("#C33922");
-    expect(dark.onBrand).toBe("#151116");
+    expect(dark.brand).toBe("#229977"); // lightened: #145A46 is 2.02:1 on dark surface
+    expect(dark.deep).toBe("#4AAB8F");
+    expect(dark.soft).toBe("#1B372D");
+    expect(dark.fixed).toBe("#0F4435");
+    expect(dark.onBrand).toBe("#101613");
   });
 
-  it("falls back to Dastarkhwan tomato for an invalid pick", () => {
+  it("falls back to Dastarkhwan green for an invalid pick", () => {
     expect(deriveBrandTokens("junk", "light").brand).toBe(DEFAULT_APP_COLOR);
   });
 });

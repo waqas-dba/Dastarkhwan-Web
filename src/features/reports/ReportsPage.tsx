@@ -259,15 +259,16 @@ export default function ReportsPage() {
               <Charts daily={dailyRows} />
             </Suspense>
             <div className="mt-3 max-h-56 overflow-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[560px] text-sm">
+                <caption className="sr-only">Sales for each day in the chosen period</caption>
                 <thead>
                   <tr className="text-start text-muted">
-                    <th className="p-1.5 text-start">Day</th>
-                    <th className="p-1.5 text-start">Orders</th>
-                    <th className="p-1.5 text-start">Finished</th>
-                    <th className="p-1.5 text-start">Sales</th>
-                    <th className="p-1.5 text-start">Collected</th>
-                    <th className="p-1.5 text-start">Still to collect</th>
+                    <th scope="col" className="p-1.5 text-start">Day</th>
+                    <th scope="col" className="p-1.5 text-start">Orders</th>
+                    <th scope="col" className="p-1.5 text-start">Finished</th>
+                    <th scope="col" className="p-1.5 text-start">Sales</th>
+                    <th scope="col" className="p-1.5 text-start">Collected</th>
+                    <th scope="col" className="p-1.5 text-start">Still to collect</th>
                   </tr>
                 </thead>
                 <tbody>

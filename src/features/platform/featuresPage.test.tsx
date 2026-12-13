@@ -74,7 +74,7 @@ describe("features list usage, delete and paging", () => {
     wrap();
     expect(await screen.findByText(/Used by 2 plans: Starter, Growth · 1 shop override/)).toBeTruthy();
     expect(screen.getByText(/Not used by any plan/)).toBeTruthy();
-    expect(screen.getByText(/Custom key — system does not read it/)).toBeTruthy();
+    expect(screen.getByText(/Custom key — display only, system does not read it/)).toBeTruthy();
     expect(screen.getByText(/Showing 1–20 of 42 features/)).toBeTruthy();
 
     const deleteButtons = screen.getAllByRole("button", { name: /Delete/ }) as HTMLButtonElement[];

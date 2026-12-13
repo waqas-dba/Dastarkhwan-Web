@@ -44,12 +44,28 @@ export default {
         warning: token("warning"),
         danger: token("danger"),
         info: token("info"),
+        // Order-status chip pairs (fg DEFAULT on bg). Measured ≥6.5:1 in
+        // light and dark (see src/index.css); storefront/print pin light.
+        status: {
+          new: { DEFAULT: token("status-new"), bg: token("status-new-bg") },
+          accepted: { DEFAULT: token("status-accepted"), bg: token("status-accepted-bg") },
+          preparing: { DEFAULT: token("status-preparing"), bg: token("status-preparing-bg") },
+          ready: { DEFAULT: token("status-ready"), bg: token("status-ready-bg") },
+          completed: { DEFAULT: token("status-completed"), bg: token("status-completed-bg") },
+          refused: { DEFAULT: token("status-refused"), bg: token("status-refused-bg") },
+          cancelled: { DEFAULT: token("status-cancelled"), bg: token("status-cancelled-bg") },
+        },
       },
       fontFamily: {
         sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
-        urdu: ['"Noto Nastaliq Urdu"', "serif"],
       },
-      minHeight: { touch: "44px", touchlg: "48px" },
+      minHeight: { touch: "44px", touchlg: "48px", touchxl: "56px" },
+      borderRadius: { control: "14px", card: "20px", sheet: "28px" },
+      fontSize: {
+        title: ["24px", { lineHeight: "30px", fontWeight: "800" }],
+        section: ["18px", { lineHeight: "24px", fontWeight: "700" }],
+        price: ["20px", { lineHeight: "24px", fontWeight: "700" }],
+      },
       // Lane J storefront depth scale (shared: tenant/platform cards may
       // adopt the same two elevations instead of inventing their own).
       boxShadow: {
@@ -57,7 +73,7 @@ export default {
         pop: "0 2px 6px rgb(31 41 51 / 0.08), 0 20px 40px -16px rgb(15 68 53 / 0.35)",
         bar: "0 10px 30px -8px rgb(15 68 53 / 0.55)",
       },
-      minWidth: { touch: "44px" },
+      minWidth: { touch: "44px", touchlg: "48px", touchxl: "56px" },
     },
   },
   plugins: [],

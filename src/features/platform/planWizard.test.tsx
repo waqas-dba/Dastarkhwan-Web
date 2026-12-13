@@ -17,6 +17,8 @@ const KNOWN_ROWS = [
   { key: "ordering.whatsapp", type: 0, purpose: "Order on WhatsApp.", group: "Ordering" },
   { key: "ordering.delivery", type: 0, purpose: "Home delivery.", group: "Ordering" },
   { key: "storefront.customization", type: 0, purpose: "Shop page style.", group: "Storefront" },
+  { key: "store.custom_domain", type: 0, purpose: "Own web address.", group: "Store" },
+  { key: "store.max_employees_per_branch", type: 1, purpose: "Employees per branch allowed.", group: "Store" },
 ];
 vi.mock("./api", () => ({
   createFeature: (...args: unknown[]) => createFeatureMock(...args),
@@ -67,7 +69,6 @@ function renderWizard(props: Partial<Parameters<typeof PlanWizard>[0]> = {}) {
 /** Fill steps 1–2 with valid values and land on Features & limits. */
 function goToFeaturesStep() {
   fireEvent.change(screen.getByLabelText(/Plan name/), { target: { value: "Growth" } });
-  fireEvent.change(screen.getByLabelText(/Category/), { target: { value: "Restaurant" } });
   fireEvent.click(screen.getByRole("button", { name: /Next: Price/ }));
   fireEvent.change(screen.getByLabelText(/Monthly price/), { target: { value: "2999" } });
   fireEvent.change(screen.getByLabelText(/Yearly price/), { target: { value: "29990" } });
@@ -98,6 +99,35 @@ describe("plan wizard required-feature blocking", () => {
 
     fireEvent.change(limit, { target: { value: "2" } });
     expect(next.disabled).toBe(false);
+  });
+
+  it("no category, no editable plan code; basics advance on name alone (2026-12-13)", () => {
+    renderWizard();
+    expect(screen.queryByLabelText(/Category/)).not.toBeInTheDocument();
+    // Code is system-generated: read-only words, no textbox to type in.
+    expect(screen.queryByLabelText(/Plan code/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Generated when you save, from the plan name/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Plan name/), { target: { value: "Growth" } });
+    fireEvent.click(screen.getByRole("button", { name: /Next: Price/ }));
+    expect(screen.getByLabelText(/Monthly price/)).toBeTruthy();
+  });
+
+  it("existing custom-key feature is display-only in the plan builder, kind shown", () => {
+    const custom: FeatureDto = {
+      key: "loyalty.points", name: "Points", type: 0, publiclyDisplayed: true,
+      unlimitedAllowed: false, active: true, mandatory: false, isKnownKey: false,
+    };
+    renderWizard({ features: [delivery, branches, custom] });
+    goToFeaturesStep();
+    expect(screen.getByText(/Custom key — display only/)).toBeTruthy();
+    expect(screen.getByText(/system does not read this key/)).toBeTruthy();
+    // Kind is shown in plain words for every selectable feature.
+    expect(screen.getAllByText("On / off").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Number limit")).toBeTruthy();
+    const switches = screen.getAllByRole("switch", { name: /Not included|Included/ }) as HTMLButtonElement[];
+    // Delivery (required, locked on) + Points (custom, read-only off).
+    expect(switches.some((sw) => sw.disabled)).toBe(true);
+    expect(switches.filter((sw) => sw.disabled).length).toBe(2);
   });
 
   it("blocks Next while features load", () => {
@@ -189,18 +219,20 @@ describe("feature key picker", () => {
     expect(kind.disabled).toBe(true);
   });
 
-  it("custom keys warn they do nothing, and duplicates fail live", async () => {
+  it("no custom-key creation is offered; only registry keys, by plain name with kind", async () => {
     wrap(
       <FeatureFormDialog existingFeatures={[delivery]} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Use a custom key instead/ }));
-    const key = screen.getByLabelText(/Feature key/);
-    fireEvent.change(key, { target: { value: "loyalty.points" } });
-    expect(screen.getByText(/does nothing unless the system reads it/)).toBeTruthy();
-    fireEvent.change(key, { target: { value: "ordering.delivery" } });
-    expect(screen.getByText(/already exists/)).toBeTruthy();
-    // Typing a known key locks its kind too.
-    expect((screen.getByLabelText(/^Kind/) as HTMLSelectElement).disabled).toBe(true);
+    expect(await screen.findByRole("button", { name: /Employees per branch/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Your own web address/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /custom key/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Feature key/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Number limit").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("On / off").length).toBeGreaterThanOrEqual(2);
+    // Saving without picking cannot create anything.
+    fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
+    expect(await screen.findByText(/Pick a feature from the list above first/)).toBeTruthy();
+    expect(createFeatureMock).not.toHaveBeenCalled();
   });
 
   it("server errors render inside the dialog", async () => {
@@ -216,30 +248,23 @@ describe("feature key picker", () => {
   });
 });
 
-describe("custom key acknowledgement and wrong-kind edit", () => {
-  it("custom key cannot be created until the acknowledgement is ticked, then sends it", async () => {
-    createFeatureMock.mockResolvedValue({
-      key: "loyalty.points", name: "Points", type: 1,
-      publiclyDisplayed: false, unlimitedAllowed: false, active: true,
-    });
-    wrap(<FeatureFormDialog existingFeatures={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Use a custom key instead/ }));
-    fireEvent.change(screen.getByLabelText(/Feature key/), { target: { value: "loyalty.points" } });
-    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Points" } });
-
-    fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
-    expect(await screen.findByText(/Tick this box first/)).toBeTruthy();
-    expect(createFeatureMock).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByLabelText(/I understand no part of the system reads this key yet/));
-    fireEvent.click(screen.getByRole("button", { name: /Create feature/ }));
-    await waitFor(() => expect(createFeatureMock).toHaveBeenCalled());
-    expect(createFeatureMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        acknowledgeUnknownKey: true,
-        feature: expect.objectContaining({ key: "loyalty.points" }),
-      }),
+describe("existing custom key (display-only) and wrong-kind edit", () => {
+  it("editing an existing custom key labels it display-only and cannot make it required", async () => {
+    const custom: FeatureDto = {
+      key: "loyalty.points", name: "Points", type: 1, unit: "points",
+      publiclyDisplayed: true, unlimitedAllowed: false, active: true,
+      mandatory: false, isKnownKey: false,
+    };
+    wrap(
+      <FeatureFormDialog existingFeatures={[custom]} editing={custom} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
+    expect(await screen.findByText(/Existing custom key — display only/)).toBeTruthy();
+    expect((screen.getByLabelText(/Feature key/) as HTMLInputElement).disabled).toBe(true);
+    const mandatory = screen.getByRole("switch", { name: /Required in every plan/ }) as HTMLButtonElement;
+    expect(mandatory.disabled).toBe(true);
+    expect(screen.getByText(/cannot be made required/)).toBeTruthy();
+    // Display facts stay editable so old data does not break.
+    expect((screen.getByLabelText(/^Name/) as HTMLInputElement).disabled).toBe(false);
   });
 
   it("falls back to the labelled built-in copy when the catalogue call fails", async () => {

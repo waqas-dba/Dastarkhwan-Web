@@ -591,7 +591,8 @@ export default function OnboardingPage() {
           <Field
             label="Kind of business"
             htmlFor="obType"
-            helper="Needed before your shop can open for orders."
+            optional
+            helper="You can leave this blank and add it later in Shop details."
             error={errors.obType}
           >
             <Select
@@ -635,10 +636,6 @@ export default function OnboardingPage() {
                 const errs: Record<string, string> = {};
                 if (!name) errs.obStore = "Please write your restaurant's name.";
                 else if (name.length > 160) errs.obStore = "Your restaurant's name can be at most 160 characters.";
-                // The backend refuses to open (activate) a shop with no
-                // business type, so it is required HERE, at its own step —
-                // not discovered later as a mystery failure.
-                if (!businessType) errs.obType = "Please choose the kind of business. Your shop cannot open for orders without it.";
                 if (wantedSlug.length < 3) {
                   errs.obSlug = "Your menu address needs at least 3 letters or numbers. Add a word, like your city.";
                 } else if (isReservedSlug(wantedSlug)) {
@@ -663,11 +660,10 @@ export default function OnboardingPage() {
                       defaultCurrency: existing.defaultCurrency ?? "PKR",
                       defaultLocale: existing.defaultLocale ?? "en-PK",
                       isPublic: existing.isPublic,
+                      // Optional: blank (incl. clearing) saves as null.
                       businessType: businessType
                         ? enumIndex(BUSINESS_TYPES, businessType)
-                        : existing.businessType == null
-                          ? null
-                          : enumIndex(BUSINESS_TYPES, enumName(existing.businessType, BUSINESS_TYPES)),
+                        : null,
                     });
                     if (wantedSlug !== existing.slug) {
                       await storeApi.changeSlug(wantedSlug);

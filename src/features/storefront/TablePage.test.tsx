@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TablePage from "./TablePage";
 
@@ -11,6 +11,7 @@ const fx = vi.hoisted(() => ({
   waErrors: [] as string[],
   sessionStatus: "Open",
   profileFails: false,
+  storeName: "Shop",
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -18,7 +19,7 @@ vi.mock("@/lib/api/client", () => ({
     if (path === "/qr/table/validate") {
       return {
         storeSlug: "shop",
-        storeName: "Shop",
+        storeName: fx.storeName,
         branchName: "Main",
         branchCode: "main",
         tableName: "Table 4",
@@ -37,7 +38,7 @@ vi.mock("@/lib/api/client", () => ({
       }
       return {
         slug: "shop",
-        name: "Shop",
+        name: fx.storeName,
         whatsAppNumber: "+923001234567",
         digitalMenuEnabled: true,
         taxRatePercent: 0,
@@ -48,7 +49,7 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path.includes("/menu")) {
       return {
-        storeName: "Shop",
+        storeName: fx.storeName,
         branchCode: "main",
         sections: [
           {
@@ -109,18 +110,10 @@ function renderTable() {
   );
 }
 
-function GoTo({ to }: { to: string }) {
-  const navigate = useNavigate();
-  return (
-    <button type="button" onClick={() => navigate(to)}>
-      go-to-other-table
-    </button>
-  );
-}
 
 async function addBurgerAndOpenDrawer() {
+  // PS-13: Burger is plain (no sizes/extras) — one tap adds it, no sheet.
   fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
-  fireEvent.click(await screen.findByRole("button", { name: /^Add ·/i }));
   fireEvent.click(await screen.findByRole("button", { name: /View order/i }));
 }
 
@@ -131,6 +124,7 @@ beforeEach(() => {
   fx.waErrors = [];
   fx.sessionStatus = "Open";
   fx.profileFails = false;
+  fx.storeName = "Shop";
   fakeWindows = [];
   sessionStorage.clear();
   vi.stubGlobal(
@@ -250,7 +244,8 @@ describe("table QR dine-in", () => {
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
     expect(fx.orderPosts).toHaveLength(1);
     expect(fx.waCalls).toBe(1);
-    // No WhatsApp panel/retry — the shop simply has no number.
+    // No WhatsApp retry — honest copy instead, order stands (PS-06).
+    await screen.findByText(/has not set up WhatsApp/i);
     expect(screen.queryByRole("button", { name: /WhatsApp again/i })).toBeNull();
     expect(screen.queryByText(/WhatsApp did not open/i)).toBeNull();
   });
@@ -288,5 +283,116 @@ describe("table cart survives a reload", () => {
     );
     await screen.findByRole("button", { name: /Add Burger/i });
     expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
+  });
+});
+
+describe("table identity + guest details (design lane)", () => {
+  it("header names the restaurant, branch and table; open-session strip tells the truth", async () => {
+    renderTable();
+    expect(await screen.findByRole("heading", { name: "Shop" })).toBeTruthy();
+    expect(screen.getAllByText(/Table 4/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/ordering for Table 4/i)).toBeTruthy();
+    expect(screen.getByText(/Your table is open/i)).toBeTruthy();
+    // Menu renders only what the published dine-in menu returns — no
+    // invented sold-out badge exists in the contract to show.
+    expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/sold out|finished/i);
+  });
+
+  it("long shop name is never truncated by the shop-page link (360px header)", async () => {
+    fx.storeName = "Karachi Darbar";
+    renderTable();
+    const heading = await screen.findByRole("heading", { name: "Karachi Darbar" });
+    expect(heading.textContent).toBe("Karachi Darbar");
+    // Wraps over two lines instead of ellipsising to "Karachi…".
+    expect(heading.className).not.toContain("truncate");
+    expect(heading.className).toContain("line-clamp-2");
+    expect(heading.className).toContain("break-words");
+    // Identity keeps a real basis in a wrapping row, so the link
+    // stacks below on narrow screens rather than squeezing the name.
+    const identity = heading.closest(".basis-64");
+    expect(identity).toBeTruthy();
+    expect(identity!.parentElement!.className).toContain("flex-wrap");
+    const link = screen.getByRole("link", { name: "See the shop page" });
+    expect(link.getAttribute("href")).toBe("/s/shop");
+    expect(link.className).toContain("min-h-touchlg"); // 48px target
+  });
+
+  it("bill asked for: Add is disabled with the plain reason on the card", async () => {
+    fx.sessionStatus = "BillRequested";
+    renderTable();
+    await screen.findByText(/Your bill has been asked for/i);
+    const add = await screen.findByRole("button", { name: /Add Burger/i });
+    expect(add).toBeDisabled();
+    expect(screen.getByText(/Bill asked for — please tell our staff/i)).toBeTruthy();
+  });
+
+  it("guest name/mobile errors are tied to their fields and focused", async () => {
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    // Dialog summarises the table order before asking for details.
+    // Section count + dialog summary both name the single item.
+    expect(screen.getAllByText(/1 item/i).length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
+    expect(await screen.findByText("Please write your name.")).toBeTruthy();
+    expect(document.activeElement?.id).toBe("guestName");
+    fireEvent.change(document.querySelector("#guestName") as Element, {
+      target: { value: "Guest One" },
+    });
+    fireEvent.change(document.querySelector("#guestPhone") as Element, {
+      target: { value: "123" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
+    expect(
+      await screen.findByText(/Pakistani mobile number, for example 0300 1234567/i),
+    ).toBeTruthy();
+    expect(document.activeElement?.id).toBe("guestPhone");
+    expect(fx.orderPosts).toHaveLength(0);
+  });
+});
+
+describe("plain quick-add + guest form (PS-13/PS-08)", () => {
+  it("one tap adds a plain item, stepper steps in place, no sheet opens", async () => {
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    // Stepper replaces Add; cart bar shows 1 item. No item sheet.
+    expect(await screen.findByRole("button", { name: "More" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Add ·/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /View order, 1 item/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByRole("button", { name: /View order, 2 items/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Less" }));
+    fireEvent.click(screen.getByRole("button", { name: "Less" }));
+    // Back to zero: Add returns, cart bar gone.
+    expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
+  });
+
+  it("guest dialog is a form: Enter (submit) sends; initial focus marked, no textarea", async () => {
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    const name = document.querySelector("#guestName") as HTMLInputElement;
+    const phone = document.querySelector("#guestPhone") as HTMLInputElement;
+    // PS-08: sensible initial control marked; nothing textarea-autofocused.
+    expect(name.hasAttribute("data-dialog-initial")).toBe(true);
+    expect(document.querySelector("[role='dialog'] textarea")).toBeNull();
+    const form = name.closest("form");
+    expect(form).toBeTruthy();
+    expect(form!.contains(phone)).toBe(true);
+    const submit = screen.getByRole("button", { name: /Send order & continue to WhatsApp/i });
+    expect((submit as HTMLButtonElement).type).toBe("submit");
+    expect(form!.contains(submit)).toBe(true);
+    fireEvent.change(name, { target: { value: "Guest One" } });
+    fireEvent.change(phone, { target: { value: "03217778888" } });
+    // Enter in a field submits the form — same path as the button.
+    fireEvent.submit(form!);
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts).toHaveLength(1);
   });
 });

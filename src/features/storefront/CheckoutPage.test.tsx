@@ -17,6 +17,9 @@ const fx = vi.hoisted(() => ({
   orderErrors: [] as string[],
   waErrors: [] as string[],
   orderDelayMs: 0,
+  taxRatePercent: 0,
+  serviceChargeRatePercent: 0,
+  itemPrice: 100,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -25,7 +28,7 @@ vi.mock("@/lib/api/client", () => ({
       return {
         slug: "shop", name: "Shop", phone: "+923001234567",
         whatsAppNumber: fx.whatsAppNumber,
-        digitalMenuEnabled: true, taxRatePercent: 0, serviceChargeRatePercent: 0,
+        digitalMenuEnabled: true, taxRatePercent: fx.taxRatePercent, serviceChargeRatePercent: fx.serviceChargeRatePercent,
         branches: [{
           name: "Main", code: "main", isMain: true, address: null,
           latitude: 33.7, longitude: 73.0, phone: "+923001234567", whatsAppNumber: fx.branchWhatsAppNumber,
@@ -33,14 +36,17 @@ vi.mock("@/lib/api/client", () => ({
           channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true },
           deliveryFeeAmount: 150, deliveryRadiusKm: fx.deliveryRadiusKm,
           deliveryAreaType: fx.deliveryAreaType, deliveryPolygon: fx.deliveryPolygon,
-          paymentMethods: { cashAtCounter: true, cashOnDelivery: true, manualTransfer: true },
+          paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
         }],
         theme: null,
       };
     }
     if (path.includes("/menu")) {
       return { storeName: "Shop", branchCode: "main", sections: [{ name: "Food", items: [
-        { name: "Item", price: 100, orderCode: "1-0.0", variants: [], modifierGroups: [] }] }] };
+        { name: "Item", price: fx.itemPrice, orderCode: "1-0.0",
+          variants: [{ name: "Large", price: 400, orderCode: "V1" }],
+          modifierGroups: [{ name: "Extras", isRequired: false, minSelections: 0, maxSelections: 2,
+            modifiers: [{ name: "Cheese", priceDelta: 50, orderCode: "M1" }] }] }] }] };
     }
     if (path.includes("/whatsapp-link")) {
       fx.waCalls.push({ path, body: opts?.body });
@@ -125,6 +131,9 @@ beforeEach(() => {
   fx.orderErrors = [];
   fx.waErrors = [];
   fx.orderDelayMs = 0;
+  fx.taxRatePercent = 0;
+  fx.serviceChargeRatePercent = 0;
+  fx.itemPrice = 100;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -299,13 +308,20 @@ describe("WhatsApp handoff states", () => {
   });
 });
 
-describe("branch WhatsApp (branch-own only)", () => {
-  it("shop number alone (no branch number) does not offer the WhatsApp handoff", async () => {
+describe("WhatsApp gating: branch → store (PS-06, server rule)", () => {
+  it("store-only number (no branch number) offers the WhatsApp handoff", async () => {
+    // Server rule: branch number ?? store number — the store fallback
+    // must be offered, not hidden (PS-06).
     fx.whatsAppNumber = "+923001234567";
     fx.branchWhatsAppNumber = null;
     renderCheckout();
     await fillContact();
-    expect(placeButton().textContent).not.toMatch(/WhatsApp/i);
+    expect(placeButton().textContent).toMatch(/WhatsApp/i);
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(fx.placed).toHaveLength(1);
+    expect(fx.waCalls).toHaveLength(1);
+    expect(fakeWindows[0]!.location.href).toContain("wa.me");
   });
 
   it("branch number alone (no shop number) still offers the WhatsApp handoff", async () => {
@@ -360,7 +376,10 @@ describe("delivery location pin", () => {
       target: { value: "House 1, Cantt" },
     });
     expect(placeButton()).toBeDisabled();
-    expect(screen.getByText(/Add your location pin/i)).toBeTruthy();
+    // The disabled reason travels with the dock, directly above the button.
+    const bar = screen.getByTestId("place-order-bar");
+    expect(bar.contains(placeButton())).toBe(true);
+    expect(bar.textContent).toMatch(/Add your location pin/i);
     // Manual pin.
     fireEvent.click(screen.getByRole("button", { name: /Choose location on map/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Drop pin here/i }));
@@ -462,5 +481,104 @@ describe("delivery location pin", () => {
     expect(screen.getByText(/^Item$/)).toBeTruthy();
     expect(screen.getByLabelText(/Quantity 1/)).toBeTruthy();
     await waitFor(() => expect(fakeWindows[0]!.close).toHaveBeenCalled());
+  });
+});
+
+describe("order summary + fixed place-order dock (PS-01)", () => {
+  it("summary shows variant, add-on, quantity and the backend-shaped breakdown; dock carries the same total", async () => {
+    fx.taxRatePercent = 5;
+    fx.serviceChargeRatePercent = 10;
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([
+      {
+        key: "1-0.0|V1|M1|less spicy", orderCode: "1-0.0", name: "Item",
+        unitPrice: 400, quantity: 2, variantOrderCode: "V1", variantName: "Large",
+        modifiers: [{ orderCode: "M1", name: "Cheese", priceDelta: 50 }],
+        notes: "less spicy", currency: "PKR",
+      },
+    ]));
+    renderCheckout();
+    const summary = await screen.findByLabelText("Your order");
+    // Line truth: size, add-on with its price, note, unit x quantity.
+    expect(summary.textContent).toContain("Large");
+    expect(summary.textContent).toContain("+ Cheese");
+    expect(summary.textContent).toContain("Note: less spicy");
+    expect(screen.getByLabelText("Quantity 2")).toBeTruthy();
+    // Breakdown mirrors the server composition: food 900 + service 10%
+    // (90) + tax 5% (45) = 1,035 on pickup (no delivery fee, and no
+    // discount line — discounts are staff-only, never invented here).
+    expect(summary.textContent).toContain("Food total");
+    expect(summary.textContent).toContain("Service charge (10%)");
+    expect(summary.textContent).toContain("Tax (5%)");
+    expect(summary.textContent).not.toContain("Delivery fee");
+    expect(summary.textContent).not.toContain("Discount");
+    expect(summary.textContent).toContain("1,035");
+    expect(summary.textContent).toContain("Pickup from Shop (Main)");
+    // PS-01 structural: the dock is FIXED to the viewport bottom and
+    // lives inside the form but OUTSIDE the layout grid (as the last
+    // grid row it could never stick); it carries button + total, and
+    // the form reserves bottom padding so content is not obscured.
+    const bar = screen.getByTestId("place-order-bar");
+    const form = bar.closest("form");
+    expect(form).toBeTruthy();
+    const grid = form!.querySelector(":scope > div");
+    expect(grid).toBeTruthy();
+    expect(grid!.contains(bar)).toBe(false);
+    expect(grid!.contains(summary)).toBe(true);
+    expect(bar.className).toContain("fixed");
+    expect(bar.className).toContain("bottom-0");
+    expect(bar.className).toContain("safe-area-inset-bottom");
+    expect(form!.className).toMatch(/pb-\[calc\(/);
+    expect(bar.contains(placeButton())).toBe(true);
+    expect(bar.textContent).toContain("1,035");
+  });
+
+  it("paisa totals show two decimals in summary and dock; whole rows stay whole", async () => {
+    // Screenshot case: food 1,570 + delivery 150 + tax 5% (78.50)
+    // = 1,798.50 — never "Rs 1,798.5".
+    fx.taxRatePercent = 5;
+    fx.itemPrice = 1570; // menu agrees, so no price-changed reprice
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([
+      { key: "X||", orderCode: "1-0.0", name: "Item", unitPrice: 1570, quantity: 1, modifiers: [], currency: "PKR" },
+    ]));
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    const summary = await screen.findByLabelText("Your order");
+    expect(summary.textContent).toContain("78.50");
+    expect(summary.textContent).toContain("1,798.50");
+    expect(summary.textContent).not.toMatch(/1,798\.5(?!\d)/);
+    expect(summary.textContent).toContain("1,570");
+    expect(summary.textContent).not.toContain("1,570.00");
+    const bar = screen.getByTestId("place-order-bar");
+    expect(bar.textContent).toContain("1,798.50");
+    expect(bar.textContent).not.toMatch(/1,798\.5(?!\d)/);
+  });
+});
+
+describe("reduced motion (PS-12)", () => {
+  it("invalid submit scrolls instantly, not smoothly, when prefers-reduced-motion", async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    renderCheckout();
+    await screen.findByRole("button", { name: /Place order/i });
+    // Empty name/phone: validation fails and scrolls to the first error.
+    fireEvent.click(placeButton());
+    await screen.findByText(/write your name/i);
+    expect(scrollIntoView).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "auto" }),
+    );
+    expect(scrollIntoView).not.toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "smooth" }),
+    );
   });
 });

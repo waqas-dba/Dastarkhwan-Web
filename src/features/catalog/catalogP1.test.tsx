@@ -181,7 +181,7 @@ describe("publication rule (FE-01)", () => {
     state.getDefaultMenu.mockResolvedValue(menu(false));
     state.getMenu.mockResolvedValue(detail(false));
     renderPage(<MenuBuilderPage />);
-    const toggle = await screen.findByRole("switch", { name: /Burger: selling/ });
+    const toggle = await screen.findByRole("switch", { name: /Burger: available/ });
     fireEvent.click(toggle);
     await waitFor(() => expect(state.updateItem).toHaveBeenCalledTimes(1));
     expect(state.publishMenu).not.toHaveBeenCalled();
@@ -193,7 +193,7 @@ describe("publication rule (FE-01)", () => {
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
     renderPage(<MenuBuilderPage />);
-    const toggle = await screen.findByRole("switch", { name: /Burger: selling/ });
+    const toggle = await screen.findByRole("switch", { name: /Burger: available/ });
     fireEvent.click(toggle);
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1"));
     expect(await screen.findByText(/Customers see it now/)).toBeInTheDocument();

@@ -8,7 +8,7 @@ import { Field } from "@/components/shared";
 import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
-import { PasswordInput } from "@/features/auth/pages";
+import { PasswordInput, RememberMeField } from "@/features/auth/pages";
 import { CaptchaWidget, useCaptcha } from "@/features/auth/captcha";
 import { platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
 import { Feedback } from "./shared";
@@ -37,6 +37,11 @@ export default function PlatformLoginPage() {
   const [view, setView] = useState<View>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // "Remember me on this device", ticked by default (owner directive
+  // 2026-12-13). Chosen on the password step and carried through every
+  // follow-up call (MFA setup/confirm), because confirm is what issues
+  // the signed-in token after enrollment.
+  const [rememberMe, setRememberMe] = useState(true);
   const [code, setCode] = useState("");
   const [enrollmentToken, setEnrollmentToken] = useState("");
   const [enrollmentUri, setEnrollmentUri] = useState("");
@@ -98,7 +103,7 @@ export default function PlatformLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined, captchaToken });
+      const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined, captchaToken, rememberMe });
       if (result?.accessToken) {
         setPlatformToken(result.accessToken);
         navigate(returnTo, { replace: true });
@@ -136,7 +141,7 @@ export default function PlatformLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const result = await platformMfaSetup({ email: email.trim(), password, captchaToken });
+      const result = await platformMfaSetup({ email: email.trim(), password, captchaToken, rememberMe });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);
         setCode("");
@@ -169,7 +174,7 @@ export default function PlatformLoginPage() {
       const result = await apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup-with-token", {
         auth: "platform",
         body: {
-          auth: { email: email.trim(), password, captchaToken },
+          auth: { email: email.trim(), password, captchaToken, rememberMe },
           enrollmentToken: enrollmentToken.trim(),
         },
       });
@@ -200,7 +205,7 @@ export default function PlatformLoginPage() {
       // Confirm answers with a signed-in token directly. Never replay the
       // same one-time code into a second login call — replay protection
       // would refuse it.
-      const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim(), captchaToken });
+      const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim(), captchaToken, rememberMe });
       if (!finish(result)) setError(genericError);
     } catch (err) {
       setError(failureMessage(err));
@@ -210,7 +215,7 @@ export default function PlatformLoginPage() {
   }
 
   return (
-    <div className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-10">
+    <div className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-6">
       <div className="platform-login-card w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl sm:p-8">
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -256,7 +261,7 @@ export default function PlatformLoginPage() {
               <Button
                 type="button"
                 variant="outline"
-                className="mt-2 w-full"
+                className="mt-2 min-h-touchlg w-full"
                 onClick={() => {
                   const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
                   void navigator.clipboard?.writeText(secret).then(
@@ -280,7 +285,7 @@ export default function PlatformLoginPage() {
             {captcha.showWidget ? (
               <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
             ) : null}
-            <Button type="submit" className="w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy || captcha.blocked}>
               {busy ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Confirm and sign in"}
             </Button>
             {mfaOptionalFromLogin ? (
@@ -293,7 +298,7 @@ export default function PlatformLoginPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="w-full"
+                  className="min-h-touchlg w-full"
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
@@ -304,9 +309,11 @@ export default function PlatformLoginPage() {
                 </Button>
               </div>
             ) : null}
-            <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("login")}>
-              Back to sign in
-            </Button>
+            {!mfaOptionalFromLogin ? (
+              <Button type="button" variant="ghost" className="mt-2 min-h-touchlg w-full" onClick={() => setView("login")}>
+                Back to sign in
+              </Button>
+            ) : null}
           </form>
         ) : (
           <form
@@ -319,6 +326,9 @@ export default function PlatformLoginPage() {
                 type="email"
                 inputMode="email"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -354,6 +364,9 @@ export default function PlatformLoginPage() {
                   <Input
                     id="pl-token"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     value={enrollmentToken}
                     onChange={(e) => setEnrollmentToken(e.target.value)}
                   />
@@ -373,10 +386,15 @@ export default function PlatformLoginPage() {
                 enrollment token from another admin instead.
               </p>
             ) : null}
+            <RememberMeField
+              id="pl-remember-me"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+            />
             {captcha.showWidget ? (
               <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
             ) : null}
-            <Button type="submit" className="w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy || captcha.blocked}>
               {busy
                 ? "Please wait…"
                 : captcha.blocked
@@ -395,25 +413,25 @@ export default function PlatformLoginPage() {
                     admin must give you an enrollment token:
                   </p>
                   {getPlatformToken() ? (
-                    <Button type="button" variant="outline" className="w-full" onClick={() => setView("enroll")}>
+                    <Button type="button" variant="outline" className="min-h-touchlg w-full" onClick={() => setView("enroll")}>
                       Set up my authenticator
                     </Button>
                   ) : null}
-                  <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => setView("token")}>
+                  <Button type="button" variant="outline" className="mt-2 min-h-touchlg w-full" onClick={() => setView("token")}>
                     I have an enrollment token
                   </Button>
                 </div>
                 <p className="mt-3 text-center text-sm">
                   <Link
                     to="/forgot-password?return=platform"
-                    className="font-medium text-primary underline-offset-4 hover:underline"
+                    className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
                   >
                     Forgot your password?
                   </Link>
                 </p>
               </>
             ) : (
-              <Button type="button" variant="ghost" className="mt-2 w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touchlg w-full" onClick={() => setView("login")}>
                 Back to sign in
               </Button>
             )}

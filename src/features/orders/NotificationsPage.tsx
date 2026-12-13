@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CheckCheck } from "lucide-react";
+import { BellRing, CheckCheck, OctagonX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
@@ -53,7 +53,7 @@ export default function NotificationsPage() {
         title="Order alerts"
         subtitle="Orders that arrived and orders that were cancelled."
         action={
-          <Button variant="outline" disabled={marking} onClick={() => void markAll()}>
+          <Button variant="outline" className="min-h-touchlg" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }
@@ -69,17 +69,21 @@ export default function NotificationsPage() {
                 <Link
                   to={`/app/orders/${n.orderId}`}
                   onClick={() => void ordersApi.markRead(n.id).catch(() => undefined)}
-                  className={`flex items-start gap-3 rounded-xl border p-4 ${n.isRead ? "border-line bg-surface" : "border-brand bg-brand-soft/60"}`}
+                  className={`flex min-h-touchxl items-start gap-3 rounded-card border p-4 ${n.isRead ? "border-line bg-surface" : "border-2 border-brand bg-brand-soft/60"}`}
                 >
-                  <BellRing className={`mt-0.5 h-6 w-6 ${isCancel ? "text-danger" : "text-brand"}`} aria-hidden />
+                  {isCancel ? (
+                    <OctagonX className="mt-0.5 h-7 w-7 shrink-0 text-danger" aria-hidden />
+                  ) : (
+                    <BellRing className="mt-0.5 h-7 w-7 shrink-0 text-brand" aria-hidden />
+                  )}
                   <span className="flex-1">
-                    <span className="block font-semibold">
+                    <span className="block text-base font-semibold">
                       {isCancel ? `Order ${n.orderNumber} was cancelled` : `New order ${n.orderNumber} — ${pkr(n.total)}`}
                     </span>
                     {n.isPossibleDuplicate ? (
-                      <span className="block text-sm font-medium text-warning">Maybe a repeat order — please check</span>
+                      <span className="block text-base font-medium text-warning">Maybe a repeat order — please check</span>
                     ) : null}
-                    <span className="text-sm text-muted">
+                    <span className="text-base text-muted">
                       {formatDateTime(n.createdAtUtc)}
                       {n.channel != null ? ` · ${enumName(n.channel, ORDER_CHANNEL)}` : ""}
                       {n.orderType != null ? ` · ${enumName(n.orderType, ORDER_TYPE)}` : ""}
@@ -94,9 +98,9 @@ export default function NotificationsPage() {
       )}
       {total > PAGE_SIZE ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="text-sm text-muted">Page {page} of {Math.ceil(total / PAGE_SIZE)}</span>
-          <Button variant="outline" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <span className="text-base text-muted">Page {page} of {Math.ceil(total / PAGE_SIZE)}</span>
+          <Button variant="outline" className="min-h-touchlg" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
     </div>

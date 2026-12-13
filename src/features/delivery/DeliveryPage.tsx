@@ -74,7 +74,7 @@ export default function DeliveryPage() {
               role="tab"
               aria-selected={active === t.key}
               onClick={() => setTab(t.key)}
-              className={`min-h-touch min-w-0 flex-1 rounded-lg px-2 font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-white" : "border border-line bg-surface text-ink"}`}
+              className={`min-h-touchlg min-w-0 flex-1 rounded-lg px-2 font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
             >
               {t.label}
             </button>
@@ -240,7 +240,7 @@ function DeliveryBoard() {
               role="tab"
               aria-selected={status === t.status}
               onClick={() => setStatus(t.status)}
-              className={`min-h-touch whitespace-nowrap rounded-lg px-3 font-medium ${status === t.status ? "bg-brand text-white" : "border border-line bg-surface text-ink"}`}
+              className={`min-h-touchlg whitespace-nowrap rounded-lg px-3 font-medium ${status === t.status ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
             >
               {t.label} ({count})
             </button>
@@ -397,7 +397,7 @@ function DeliveryCard({
         {item.customerPhone ? (
           <a
             href={`tel:${item.customerPhone}`}
-            className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand"
+            className="inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand"
           >
             <Phone className="h-4 w-4" aria-hidden /> {item.customerPhone}
           </a>
@@ -444,14 +444,14 @@ function DeliveryCard({
             href={map}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-touch items-center gap-1 rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+            className="inline-flex min-h-touchlg items-center gap-1 rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
           >
             <MapPin className="h-4 w-4" aria-hidden /> Open location in maps
           </a>
         ) : null}
         <Link
           to={`/app/orders/${item.orderId}`}
-          className="inline-flex min-h-touch items-center rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+          className="inline-flex min-h-touchlg items-center rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
         >
           View order
         </Link>
@@ -567,7 +567,7 @@ function FailureDialog({
             role="radio"
             aria-checked={picked === reason}
             onClick={() => setPicked(reason)}
-            className={`min-h-touch w-full rounded-lg border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
+            className={`min-h-touchlg w-full rounded-lg border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
           >
             {reason}
           </button>

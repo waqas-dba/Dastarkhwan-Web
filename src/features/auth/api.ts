@@ -25,18 +25,24 @@ function adoptSession(res: LoginResponse): LoginResponse {
 }
 
 /** POST /identity/auth/login — identifier is email OR Pakistani mobile (D-044).
- *  Every failure returns the same generic auth.invalid_credentials. */
+ *  Every failure returns the same generic auth.invalid_credentials.
+ *  `rememberMe` (default true, owner login-persistence ruling 2026-12-12)
+ *  chooses the refresh cookie's lifetime server-side: true = persistent
+ *  HttpOnly cookie surviving a browser restart, false = session-only
+ *  cookie dropped when the browser closes. The password is sent once,
+ *  here, and never stored by the client. */
 export async function login(
   identifier: string,
   password: string,
   captchaToken?: string,
+  rememberMe: boolean = true,
 ): Promise<LoginResponse> {
   const res = await apiRequest<LoginResponse>("/identity/auth/login", {
     auth: "none",
     noRefreshRetry: true,
     body: captchaToken
-      ? { email: identifier, password, captchaToken }
-      : { email: identifier, password },
+      ? { email: identifier, password, captchaToken, rememberMe }
+      : { email: identifier, password, rememberMe },
   });
   return adoptSession(res);
 }

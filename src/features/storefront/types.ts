@@ -39,7 +39,8 @@ export interface PublicChannels {
 export interface PublicPaymentMethods {
   cashAtCounter: boolean;
   cashOnDelivery: boolean;
-  manualTransfer: boolean;
+  // No manualTransfer: COD/cash only, no online or bank-transfer payment
+  // is offered anywhere (the field was unread phantom contract).
 }
 
 export interface PublicBranch {

@@ -16,11 +16,11 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { qk } from "@/lib/api/queryKeys";
-import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
-import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
+import { enumName } from "@/lib/utils";
 import { storeApi } from "./api";
 import { BusinessSettings } from "./BusinessSettings";
 import {
@@ -31,6 +31,7 @@ import {
   websiteError,
   whatsAppError,
 } from "./validate";
+
 
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
@@ -43,7 +44,6 @@ const BUSINESS_LABELS: Record<string, string> = {
   TakeawayOutlet: "Takeaway shop",
   OtherFoodBusiness: "Other food business",
 };
-const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
 type Form = Record<string, string>;
 
@@ -108,7 +108,6 @@ export default function StorePage() {
     return <ErrorState message={problemMessage(store.error)} onRetry={() => void store.refetch()} />;
 
   const s = store.data;
-  const statusName = enumName(s.status, STORE_STATUS);
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -137,8 +136,6 @@ export default function StorePage() {
       errors.descriptionShort = "The short description is too long — at most 300 letters.";
     if ((form.descriptionFull ?? "").trim().length > 2000)
       errors.descriptionFull = "The full description is too long — at most 2000 letters.";
-    if (!businessType && (statusName === "Active" || statusName === "Suspended"))
-      errors.businessType = "Please choose the kind of business — an open shop must keep one.";
     const phone = phoneError("phone number", form.phone ?? "");
     if (phone) errors.phone = phone;
     const wa = whatsAppError("WhatsApp number", form.whatsAppNumber ?? "");
@@ -183,7 +180,8 @@ export default function StorePage() {
         <Field
           label="Kind of business"
           htmlFor="businessType"
-          helper="Needed before your shop can open for orders."
+          optional
+          helper="You can leave this blank."
           error={fieldErr.businessType}
         >
           <Select
@@ -258,9 +256,7 @@ export default function StorePage() {
                     isPublic,
                     businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
                   }),
-                businessType
-                  ? "Shop details saved."
-                  : "Shop details saved. Choose the kind of business before you start the shop — it cannot open without one.",
+                "Shop details saved.",
                 "profile",
               );
             }}

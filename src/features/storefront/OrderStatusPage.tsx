@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { MessageCircle, Printer, ReceiptText, XCircle } from "lucide-react";
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Banknote,
+  Bike,
+  Check,
+  ChefHat,
+  Clock,
+  MessageCircle,
+  PartyPopper,
+  Phone,
+  Printer,
+  ReceiptText,
+  Route,
+  ShoppingBag,
+  XCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
-import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { enumName } from "@/lib/utils";
+import { cn, enumName } from "@/lib/utils";
 import { cancelOrder, getOrderStatus, getProfile, getReceipt } from "./api";
-import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import {
+  hasOrderWhatsApp,
   openWhatsAppForPlacedOrder,
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
@@ -25,6 +40,10 @@ import type { PublicOrderStatus, PublicReceipt } from "./types";
  *  must never reveal which one was wrong. */
 const NOT_FOUND_DEFAULT =
   "We could not find this order. Please check the order number and your mobile number, then try again.";
+
+/* Same card language as checkout / table (token utilities .sf-root remaps
+   to the shop's colours) — one customer journey, not three admin pages. */
+const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
 
 function orderStatusText(name: string, fulfillmentName?: string): string {
   switch (name) {
@@ -94,6 +113,44 @@ function fulfillmentText(name: string): string {
   }
 }
 
+
+/** Plain-language "what happens next" for every real backend status —
+ *  no ETA is ever promised (the contract carries none). */
+function whatNextText(name: string, fulfillmentName: string): string {
+  switch (name) {
+    case "PendingConfirmation":
+      return "The shop will accept your order, or call you if something is not available. Keep your phone nearby.";
+    case "Confirmed":
+      return "The shop said yes to your order. They will start making your food.";
+    case "Preparing":
+      return "Your food is being made now. This page will show when it is ready.";
+    case "Ready":
+      if (fulfillmentName === "Dispatched")
+        return "Your food is on its way. Keep your phone nearby so the rider can reach you.";
+      if (fulfillmentName === "AwaitingDispatch")
+        return "Your food is ready. The rider will bring it to your address.";
+      if (fulfillmentName === "Delivered")
+        return "Your food has been delivered. Enjoy your meal!";
+      return "Please come to the shop and give your order number at the counter.";
+    case "Completed":
+      return "Enjoy your food. Thank you for ordering with us.";
+    case "Rejected":
+      return "Please call the shop if you need help, or place a new order from the menu.";
+    case "Cancelled":
+      return "Nothing more will happen with this order. You can order again from the menu any time.";
+    default:
+      return "Please call the shop if you need help with this order.";
+  }
+}
+
+const JOURNEY = [
+  { status: "PendingConfirmation", label: "Waiting", sub: "The shop has your order", Icon: Clock },
+  { status: "Confirmed", label: "Accepted", sub: "The shop said yes", Icon: BadgeCheck },
+  { status: "Preparing", label: "Being made", sub: "Your food is being made", Icon: ChefHat },
+  { status: "Ready", label: "Ready", sub: "Ready for you", Icon: ShoppingBag },
+  { status: "Completed", label: "Done", sub: "Order finished", Icon: PartyPopper },
+] as const;
+
 function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
   const rows: { label: string; value: number }[] = [];
   if (receipt.discountAmount) rows.push({ label: "Discount", value: -receipt.discountAmount });
@@ -112,89 +169,104 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
   if (receipt.deliveryCharge)
     rows.push({ label: "Delivery fee", value: receipt.deliveryCharge });
   return (
-    <section className="rounded-xl border border-line bg-surface p-4" aria-label="Receipt">
-      <h2 className="text-lg font-bold text-ink">{receipt.storeName ?? ""}</h2>
-      {receipt.branchName ? <p className="text-sm text-muted">{receipt.branchName}</p> : null}
-      <p className="text-sm text-muted">
-        {"Your order number"}: <bdi>{receipt.orderNumber}</bdi>
-        {receipt.createdAtUtc ? <> · {formatDateTime(receipt.createdAtUtc)}</> : null}
-      </p>
-      <ul className="mt-3 divide-y divide-line">
-        {receipt.items.map((item, i) => (
-          <li key={`${item.productName}-${i}`} className="py-2">
-            <div className="flex justify-between gap-3 text-base">
-              <span>
-                {item.productName}
-                {item.variantName ? ` (${item.variantName})` : ""} × {item.quantity}
-              </span>
-              <span className="font-semibold">{money(item.lineTotal, receipt.currency)}</span>
+    <section className={`${CARD} overflow-hidden p-0`} aria-label="Receipt">
+      <div className="border-b-2 border-dashed border-line bg-warm px-5 py-4 text-center">
+        <h2 className="text-xl font-extrabold tracking-tight text-ink">{receipt.storeName ?? ""}</h2>
+        {receipt.branchName ? <p className="text-sm font-medium text-muted">{receipt.branchName}</p> : null}
+        <p className="mt-1 text-sm text-muted">
+          Your order number:{" "}
+          <bdi className="font-extrabold text-brand-deep">{receipt.orderNumber}</bdi>
+          {receipt.createdAtUtc ? <> · {formatDateTime(receipt.createdAtUtc)}</> : null}
+        </p>
+      </div>
+      <div className="px-5 py-4">
+        <ul className="divide-y divide-line">
+          {receipt.items.map((item, i) => (
+            <li key={`${item.productName}-${i}`} className="py-3 first:pt-0">
+              <div className="flex items-start justify-between gap-3 text-base">
+                <span className="min-w-0">
+                  <span className="font-bold text-ink">{item.productName}</span>
+                  {item.variantName ? (
+                    <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                      {item.variantName}
+                    </span>
+                  ) : null}
+                  <span className="block text-sm font-medium text-muted">
+                    {money(item.unitPrice, receipt.currency)} × {item.quantity}
+                  </span>
+                </span>
+                <span className="shrink-0 font-extrabold text-ink">{money(item.lineTotal, receipt.currency)}</span>
+              </div>
+              {item.modifiers && item.modifiers.length > 0 ? (
+                <ul className="mt-1 space-y-0.5 text-sm text-muted">
+                  {item.modifiers.map((m, mi) => (
+                    <li key={`${m.modifierName}-${mi}`}>
+                      + {m.modifierName}
+                      {m.priceDelta ? ` · ${money(m.priceDelta, receipt.currency)}` : " · Free"}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {item.notes ? <p className="mt-1 text-sm text-muted">“{item.notes}”</p> : null}
+            </li>
+          ))}
+        </ul>
+        <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
+          <div className="flex justify-between">
+            <dt className="text-muted">Food total</dt>
+            <dd className="font-semibold text-ink">{money(receipt.subtotal, receipt.currency)}</dd>
+          </div>
+          {rows.map((row) => (
+            <div key={row.label} className="flex justify-between">
+              <dt className="text-muted">{row.label}</dt>
+              <dd className="font-semibold text-ink">{row.value < 0 ? `−${money(-row.value, receipt.currency)}` : money(row.value, receipt.currency)}</dd>
             </div>
-            {item.notes ? <p className="text-sm text-muted">\u201c{item.notes}\u201d</p> : null}
-            {item.modifiers && item.modifiers.length > 0 ? (
-              <p className="text-sm text-muted">
-                {item.modifiers
-                  .map((m) => `${m.modifierName}${m.priceDelta ? ` (+ ${money(m.priceDelta, receipt.currency)})` : ""}`)
-                  .join(", ")}
-              </p>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      <dl className="mt-3 space-y-1 border-t border-line pt-3 text-base">
-        <div className="flex justify-between">
-          <dt className="text-muted">Food total</dt>
-          <dd>{money(receipt.subtotal, receipt.currency)}</dd>
-        </div>
-        {rows.map((row) => (
-          <div key={row.label} className="flex justify-between">
-            <dt className="text-muted">{row.label}</dt>
-            <dd>{row.value < 0 ? `−${money(-row.value, receipt.currency)}` : money(row.value, receipt.currency)}</dd>
+          ))}
+          <div className="flex items-baseline justify-between border-t-2 border-dashed border-line pt-3">
+            <dt className="text-lg font-extrabold text-ink">Total</dt>
+            <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">{money(receipt.total, receipt.currency)}</dd>
           </div>
-        ))}
-        <div className="flex justify-between text-lg font-bold text-ink">
-          <dt>Total</dt>
-          <dd>{money(receipt.total, receipt.currency)}</dd>
-        </div>
-        {receipt.status != null ? (
-          <div className="flex justify-between">
-            <dt className="text-muted">Order status</dt>
-            <dd>{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
-          </div>
-        ) : null}
-        {receipt.paymentStatus != null ? (
-          <div className="flex justify-between">
-            <dt className="text-muted">Payment</dt>
-            <dd>{paymentStatusText(enumName(receipt.paymentStatus, PAYMENT_STATUS))}</dd>
-          </div>
-        ) : null}
-        {receipt.paymentIntent != null ? (
-          <div className="flex justify-between">
-            <dt className="text-muted">Paying by</dt>
-            <dd>{paymentIntentText(enumName(receipt.paymentIntent, PAYMENT_INTENT))}</dd>
-          </div>
-        ) : null}
-        {receipt.amountPaid != null && receipt.amountPaid > 0 ? (
-          <div className="flex justify-between">
-            <dt className="text-muted">Paid</dt>
-            <dd>{money(receipt.amountPaid, receipt.currency)}</dd>
-          </div>
-        ) : null}
-        {receipt.outstandingAmount != null && receipt.outstandingAmount > 0 ? (
-          <div className="flex justify-between font-semibold">
-            <dt>Still to pay</dt>
-            <dd>{money(receipt.outstandingAmount, receipt.currency)}</dd>
-          </div>
-        ) : null}
-        {receipt.amountRefunded != null && receipt.amountRefunded > 0 ? (
-          <div className="flex justify-between">
-            <dt className="text-muted">Refunded</dt>
-            <dd>{money(receipt.amountRefunded, receipt.currency)}</dd>
-          </div>
-        ) : null}
-      </dl>
-      <Button variant="outline" className="mt-4 w-full" onClick={() => window.print()}>
-        <Printer className="h-5 w-5" aria-hidden /> {"Print receipt"}
-      </Button>
+          {receipt.status != null ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Order status</dt>
+              <dd className="text-right font-semibold text-ink">{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
+            </div>
+          ) : null}
+          {receipt.paymentStatus != null ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Payment</dt>
+              <dd className="text-right font-semibold text-ink">{paymentStatusText(enumName(receipt.paymentStatus, PAYMENT_STATUS))}</dd>
+            </div>
+          ) : null}
+          {receipt.paymentIntent != null ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Paying by</dt>
+              <dd className="text-right font-semibold text-ink">{paymentIntentText(enumName(receipt.paymentIntent, PAYMENT_INTENT))}</dd>
+            </div>
+          ) : null}
+          {receipt.amountPaid != null && receipt.amountPaid > 0 ? (
+            <div className="flex justify-between">
+              <dt className="text-muted">Paid</dt>
+              <dd className="font-semibold text-ink">{money(receipt.amountPaid, receipt.currency)}</dd>
+            </div>
+          ) : null}
+          {receipt.outstandingAmount != null && receipt.outstandingAmount > 0 ? (
+            <div className="flex justify-between font-extrabold text-ink">
+              <dt>Still to pay</dt>
+              <dd>{money(receipt.outstandingAmount, receipt.currency)}</dd>
+            </div>
+          ) : null}
+          {receipt.amountRefunded != null && receipt.amountRefunded > 0 ? (
+            <div className="flex justify-between">
+              <dt className="text-muted">Refunded</dt>
+              <dd className="font-semibold text-ink">{money(receipt.amountRefunded, receipt.currency)}</dd>
+            </div>
+          ) : null}
+        </dl>
+        <Button variant="outline" className="mt-4 min-h-touchlg w-full rounded-full font-bold print:hidden" onClick={() => window.print()}>
+          <Printer className="h-5 w-5" aria-hidden /> Print receipt
+        </Button>
+      </div>
     </section>
   );
 }
@@ -218,6 +290,19 @@ export default function OrderStatusPage() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelDone, setCancelDone] = useState(false);
   const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
+  // PS-09: a failed background refresh must not wipe the verified
+  // order — it only earns this quiet note beside the last good status.
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  // PS-06: the ORDER's branch (from the phone-verified receipt — the
+  // status DTO carries no branch) decides WhatsApp gating with the
+  // store fallback, exactly like the server. null = not learned yet,
+  // "unknown" = receipt could not be read, server decides on tap.
+  const [orderBranch, setOrderBranch] = useState<
+    { code: string | null; name: string | null } | "unknown" | null
+  >(null);
+  const orderBranchRef = useRef(orderBranch);
+  orderBranchRef.current = orderBranch;
+  const statusRef = useRef<PublicOrderStatus | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   // M2: the phone that actually verified this order, captured at lookup
   // success. The WhatsApp handoff (and receipt/cancel/refresh) use THIS,
@@ -228,15 +313,39 @@ export default function OrderStatusPage() {
   // could otherwise open two windows and fetch two links.
   const waRetryRef = useRef(false);
 
+  // One mutation, two error meanings (PS-09): a MANUAL lookup failure
+  // is the oracle-free not-found; a background POLL/refresh failure is
+  // transient — the verified order stays on screen with a quiet note.
+  type LookupKind = "manual" | "auto" | "poll" | "refresh";
+  const learnOrderBranch = (lookupPhone: string) => {
+    if (orderBranchRef.current !== null) return;
+    orderBranchRef.current = "unknown"; // one attempt; replaced below
+    void getReceipt(slug, orderNumber, lookupPhone)
+      .then((r) =>
+        setOrderBranch({ code: r.branchCode ?? null, name: r.branchName ?? null }),
+      )
+      .catch(() => setOrderBranch("unknown"));
+  };
   const statusMutation = useMutation({
-    mutationFn: (lookupPhone: string) => getOrderStatus(slug, orderNumber, lookupPhone),
-    onSuccess: (res, lookupPhone) => {
+    mutationFn: (vars: { phone: string; kind: LookupKind }) =>
+      getOrderStatus(slug, orderNumber, vars.phone),
+    onSuccess: (res, vars) => {
       setStatus(res);
       setLookupError(null);
-      setVerifiedPhone(lookupPhone);
+      setRefreshNote(null);
+      setVerifiedPhone(vars.phone);
+      if (vars.kind === "manual" || vars.kind === "auto") learnOrderBranch(vars.phone);
     },
-    onError: () => {
+    onError: (_err, vars) => {
+      if ((vars.kind === "poll" || vars.kind === "refresh") && statusRef.current) {
+        setRefreshNote(
+          "We could not refresh just now — this is the last update we received. This page will try again by itself.",
+        );
+        return;
+      }
       setStatus(null);
+      setReceipt(null);
+      setRefreshNote(null);
       setLookupError(NOT_FOUND_DEFAULT);
     },
   });
@@ -246,6 +355,7 @@ export default function OrderStatusPage() {
     onSuccess: (res) => {
       setReceipt(res);
       setReceiptError(null);
+      setOrderBranch({ code: res.branchCode ?? null, name: res.branchName ?? null });
     },
     onError: () => setReceiptError(NOT_FOUND_DEFAULT),
   });
@@ -269,13 +379,28 @@ export default function OrderStatusPage() {
         waRetryRef.current = false;
       });
   };
-  // Hide the WhatsApp action when the shop has no usable number (once
-  // the profile is known; while it loads, the server link is the truth).
+  // WhatsApp gating = the server rule (PS-06): the ORDER's branch
+  // number, else the store number — another branch's number never
+  // counts. While the profile loads, or if the order's branch could
+  // not be learned, attempt and let the server's link answer decide;
+  // while the branch is still being learned, wait rather than promise
+  // a button that may not exist.
   const profile = profileQuery.data;
+  const orderBranchProfile =
+    profile && orderBranch && orderBranch !== "unknown"
+      ? orderBranch.code
+        ? profile.branches.find((b) => b.code === orderBranch.code)
+        : profile.branches.find((b) => b.name === orderBranch.name)
+      : undefined;
   const usableWhatsApp = !profile
     ? true
-    : hasUsableWhatsAppNumber(profile.whatsAppNumber) ||
-      profile.branches.some((b) => hasUsableWhatsAppNumber(b.whatsAppNumber));
+    : orderBranch === null
+      ? false
+      : orderBranch === "unknown"
+        ? true
+        : hasOrderWhatsApp(orderBranchProfile?.whatsAppNumber, profile.whatsAppNumber);
+  const knownNoWhatsApp =
+    !!profile && !!orderBranch && orderBranch !== "unknown" && !usableWhatsApp;
 
   const cancelMutation = useMutation({
     mutationFn: () => cancelOrder(slug, orderNumber, verifiedPhone ?? phone.trim(), cancelReason.trim() || undefined),
@@ -283,7 +408,7 @@ export default function OrderStatusPage() {
       setConfirmCancel(false);
       setCancelDone(true);
       setCancelError(null);
-      statusMutation.mutate(verifiedPhone ?? phone.trim()); // refresh with the verified phone
+      statusMutation.mutate({ phone: verifiedPhone ?? phone.trim(), kind: "refresh" });
     },
     onError: () =>
       setCancelError("We could not cancel this order. Please call the shop."),
@@ -297,7 +422,7 @@ export default function OrderStatusPage() {
     }
     setPhoneError(null);
     setReceipt(null);
-    statusMutation.mutate(phone.trim());
+    statusMutation.mutate({ phone: phone.trim(), kind: "manual" });
   };
 
   // Auto-load when checkout stashed the phone from placement — the
@@ -307,7 +432,7 @@ export default function OrderStatusPage() {
   useEffect(() => {
     if (autoLoadedRef.current) return;
     autoLoadedRef.current = true;
-    if (phone && isValidPkMobile(phone)) autoLoad(phone.trim());
+    if (phone && isValidPkMobile(phone)) autoLoad({ phone: phone.trim(), kind: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -318,7 +443,6 @@ export default function OrderStatusPage() {
   // Tracking: refresh every 30s while the order is still moving, so the
   // customer does not have to keep tapping. Stops at a terminal status;
   // well inside the public rate limit.
-  const statusRef = useRef(status);
   statusRef.current = status;
   const verifiedPhoneRef = useRef(verifiedPhone);
   verifiedPhoneRef.current = verifiedPhone;
@@ -327,171 +451,367 @@ export default function OrderStatusPage() {
     if (!status) return;
     if (["Completed", "Rejected", "Cancelled"].includes(statusName)) return;
     const id = setInterval(() => {
-      if (statusRef.current) refreshStatus(verifiedPhoneRef.current ?? phone.trim());
+      if (statusRef.current) refreshStatus({ phone: verifiedPhoneRef.current ?? phone.trim(), kind: "poll" });
     }, 30_000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusName, status !== null]);
   const canCancel = status !== null && statusName === "PendingConfirmation" && !cancelDone;
+  const lookupPending =
+    statusMutation.isPending &&
+    statusMutation.variables?.kind !== "poll" &&
+    statusMutation.variables?.kind !== "refresh";
+
+  const terminal = ["Completed", "Rejected", "Cancelled"].includes(statusName);
+  const stage = JOURNEY.findIndex((s) => s.status === statusName);
+  const shopPhone = profile?.phone ?? null;
+  const deliveryJourney =
+    fulfillmentName === "AwaitingDispatch" ||
+    fulfillmentName === "Dispatched" ||
+    fulfillmentName === "Delivered" ||
+    fulfillmentName === "DeliveryFailed";
 
   return (
-    <main className="sf-root sf-journey mx-auto max-w-3xl p-4 pb-10" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <div><p className="section-kicker">From {profileQuery.data?.name ?? "the restaurant"}</p><h1 className="mb-1 text-2xl font-bold text-ink">Check my order</h1></div>
-        <ThemeToggle />
-      </div>
-      <p className="mb-4 text-base text-muted">
-        {"Your order number"}: <bdi className="font-semibold text-ink">{orderNumber}</bdi>
-      </p>
-
-      <form onSubmit={submitLookup} noValidate>
-        <Field label="Your mobile number" htmlFor="os-phone" error={phoneError ?? undefined}>
-          <Input
-            id="os-phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="03XX XXXXXXX"
-            value={phone}
-            onChange={(e) => {
-              setPhone(e.target.value);
-              if (waState !== "preparing" && waState !== "idle") setWaState("idle");
-            }}
-          />
-        </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={statusMutation.isPending}>
-          {statusMutation.isPending ? "Loading…" : "Check my order"}
-        </Button>
-      </form>
-
-      {lookupError ? (
-        <p role="alert" className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-base font-medium text-danger">
-          {lookupError}
-        </p>
-      ) : null}
-
-      {status ? (
-        <section className="mt-5 rounded-xl border border-line bg-surface p-4" aria-label="Check my order">
-          <p className="text-xl font-bold text-brand-deep" role="status">{orderStatusText(statusName, fulfillmentName)}</p>
-          {statusName !== "Cancelled" && statusName !== "Rejected" ? (
-            <ol className="mt-3 flex flex-wrap gap-1" aria-label="Order progress">
-              {["Waiting", "Accepted", "Being made", "Ready", "Done"].map((label, i) => {
-                const stage = ["PendingConfirmation", "Confirmed", "Preparing", "Ready", "Completed"].indexOf(statusName);
-                return (
-                  <li
-                    key={label}
-                    aria-current={i === stage ? "step" : undefined}
-                    className={`rounded-full px-2.5 py-1 text-xs font-bold ${i <= stage ? "bg-brand text-on-brand" : "bg-line/60 text-muted"}`}
-                  >
-                    {label}
-                  </li>
-                );
-              })}
-            </ol>
-          ) : null}
-          <dl className="mt-3 space-y-1 text-base">
-            <div className="flex justify-between">
-              <dt className="text-muted">Total</dt>
-              <dd className="font-semibold">{money(status.total, status.currency)}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted">Payment</dt>
-              <dd>{paymentStatusText(enumName(status.paymentStatus, PAYMENT_STATUS) )}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted">Progress</dt>
-              <dd>{fulfillmentText(enumName(status.fulfillmentStatus, FULFILLMENT_STATUS) )}</dd>
-            </div>
-            {status.createdAtUtc ? (
-              <div className="flex justify-between">
-                <dt className="text-muted">Ordered at</dt>
-                <dd>{formatDateTime(status.createdAtUtc)}</dd>
-              </div>
-            ) : null}
-          </dl>
-
-          <div className="mt-4 flex flex-col gap-2">
-            {statusName !== "Cancelled" && statusName !== "Rejected" && usableWhatsApp && waState !== "no-number" ? (
-            <>
-            <Button variant="accent" onClick={openWhatsApp} disabled={waState === "preparing"}>
-              <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-              {waState === "preparing"
-                ? "Preparing WhatsApp message…"
-                : waState === "opened"
-                  ? "Open WhatsApp again"
-                  : waState === "blocked" || waState === "failed"
-                    ? "Try WhatsApp again"
-                    : "Send order on WhatsApp"}
-            </Button>
-            {waState === "opened" ? (
-              <p role="status" className="text-sm text-muted">
-                WhatsApp has opened with your order message — press Send there.
-                Only open it again if you did not send it yet.
-              </p>
-            ) : null}
-            {waState === "blocked" || waState === "failed" ? (
-              <p role="alert" className="text-sm font-medium text-danger">
-                WhatsApp did not open. Your order is safe with the shop — please
-                try WhatsApp again, or call the shop.
-              </p>
-            ) : null}
-            </>) : null}
-            {waState === "no-number" ? (
-              <p role="status" className="text-sm text-muted">
-                This shop has not set up WhatsApp ordering messages. Your order is
-                saved in the shop&apos;s system.
-              </p>
-            ) : null}
-            <Button variant="outline" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
-              <ReceiptText className="h-5 w-5" aria-hidden />{" "}
-              {"See my bill"}
-            </Button>
-            {receiptError ? (
-              <p role="alert" className="text-sm font-medium text-danger">
-                {receiptError}
-              </p>
-            ) : null}
-            {canCancel ? (
-              <>
-                <Field label="Why do you want to cancel?" htmlFor="os-cancel-reason" optional>
-                  <Textarea
-                    id="os-cancel-reason"
-                    maxLength={500}
-                    value={cancelReason}
-                    onChange={(e) => setCancelReason(e.target.value)}
+    <main
+      className="sf-root sf-journey w-full pb-10"
+      data-template={sanitizeConfig(profileQuery.data?.theme).template}
+      style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}
+    >
+      {/* Same restaurant journey header as checkout: shop identity and the
+          order number stay in view; this page is the order's home. */}
+      <header
+        className="rounded-b-[2rem] text-white shadow-card"
+        style={{
+          backgroundImage:
+            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
+          backgroundSize: "18px 18px, auto",
+        }}
+      >
+        <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-3 sm:px-7">
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              to={`/s/${slug}`}
+              className="inline-flex min-h-touchlg items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
+            </Link>
+            {profile ? (
+              <span className="flex min-w-0 items-center gap-2.5">
+                {profile.logoUrl ? (
+                  <img
+                    src={profile.logoUrl}
+                    alt=""
+                    width={40}
+                    height={40}
+                    className="h-10 w-10 shrink-0 rounded-xl object-cover"
                   />
-                </Field>
-                <Button variant="destructive" onClick={() => setConfirmCancel(true)}>
-                  <XCircle className="h-5 w-5" aria-hidden />{" "}
-                  {"Cancel this order"}
-                </Button>
-                {cancelError ? (
-                  <p role="alert" className="text-sm font-medium text-danger">
-                    {cancelError}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            {cancelDone ? (
-              <p role="status" className="text-base font-medium text-success">
-                {"Your order is cancelled."}
-              </p>
+                ) : (
+                  <span
+                    aria-hidden
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-base font-extrabold"
+                  >
+                    {profile.name.trim().charAt(0).toUpperCase() || "?"}
+                  </span>
+                )}
+                <span className="truncate text-base font-extrabold">{profile.name}</span>
+              </span>
             ) : null}
           </div>
-        </section>
-      ) : null}
-
-      {receipt ? (
-        <div className="mt-5">
-          <ReceiptView receipt={receipt} />
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Check my order
+          </h1>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-[15px] font-medium text-white/85">
+            <span>Your order number</span>
+            <bdi className="rounded-full bg-white/15 px-3 py-1 text-base font-extrabold tracking-wide text-white">
+              {orderNumber}
+            </bdi>
+            {profile ? <span>from {profile.name}</span> : null}
+          </p>
         </div>
-      ) : null}
+      </header>
 
-      <p className="mt-6 text-center">
-        <Link to={`/s/${slug}`} className="text-base font-semibold text-brand underline">
-          {"Back to the menu"}
-        </Link>
-      </p>
+      <div className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-5 sm:px-7">
+        {/* Lookup: the phone that placed the order is the key — the same
+            oracle-free check the backend makes, said in plain words. */}
+        <section className={CARD} aria-labelledby="os-lookup-heading">
+          <h2 id="os-lookup-heading" className="text-lg font-extrabold tracking-tight text-ink">
+            {status ? "Your order" : "Find your order"}
+          </h2>
+          <p className="mb-3 mt-1 text-sm text-muted">
+            Write the mobile number you ordered with. Only that number can open
+            this order.
+          </p>
+          <form onSubmit={submitLookup} noValidate className="sm:flex sm:items-end sm:gap-3">
+            <div className="flex-1">
+              <Field label="Your mobile number" htmlFor="os-phone" error={phoneError ?? undefined}>
+                <Input
+                  id="os-phone"
+                  className="min-h-touchlg rounded-xl text-base"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  enterKeyHint="go"
+                  placeholder="03XX XXXXXXX"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (waState !== "preparing" && waState !== "idle") setWaState("idle");
+                  }}
+                />
+              </Field>
+            </div>
+            <Button
+              type="submit"
+              size="lg"
+              className="mb-3 min-h-[52px] w-full rounded-full px-7 font-extrabold sm:w-auto"
+              disabled={lookupPending}
+            >
+              {lookupPending ? "Loading…" : "Check my order"}
+            </Button>
+          </form>
+          {lookupError ? (
+            <p role="alert" className="mt-2 rounded-xl bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
+              {lookupError}
+            </p>
+          ) : null}
+        </section>
+
+        {status ? (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(19rem,0.85fr)]">
+            {/* Status journey: real backend stages, icon + plain words. */}
+            <section className={CARD} aria-label="Check my order">
+              <p className="text-2xl font-extrabold leading-tight tracking-tight text-brand-deep" role="status">
+                {orderStatusText(statusName, fulfillmentName)}
+              </p>
+              <div className="mt-3 rounded-2xl bg-brand-soft px-4 py-3">
+                <p className="text-sm font-extrabold uppercase tracking-wide text-brand-deep">
+                  What happens next
+                </p>
+                <p className="mt-1 text-base text-ink">
+                  {whatNextText(statusName, fulfillmentName)}
+                </p>
+              </div>
+
+              {statusName === "Cancelled" || statusName === "Rejected" ? (
+                <p className="mt-4 flex items-center gap-2.5 rounded-2xl bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
+                  <XCircle className="h-6 w-6 shrink-0" aria-hidden />
+                  {statusName === "Cancelled"
+                    ? "This order was cancelled — the kitchen will not make it."
+                    : "The shop could not take this order — the kitchen will not make it."}
+                </p>
+              ) : (
+                <ol className="mt-5" aria-label="Order progress">
+                  {JOURNEY.map((step, i) => {
+                    const state = i < stage ? "done" : i === stage ? "now" : "todo";
+                    const Icon =
+                      step.status === "Ready" && deliveryJourney ? Bike : step.Icon;
+                    return (
+                      <li key={step.status} className="relative flex gap-3.5 pb-5 last:pb-0">
+                        {i < JOURNEY.length - 1 ? (
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "absolute bottom-0 left-[23px] top-12 w-0.5 rounded",
+                              i < stage ? "bg-brand" : "bg-line",
+                            )}
+                          />
+                        ) : null}
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "relative z-10 grid h-12 w-12 shrink-0 place-items-center rounded-full border-2",
+                            state === "done" && "border-brand bg-brand text-white",
+                            state === "now" &&
+                              "border-brand bg-brand-soft text-brand-deep ring-4 ring-brand-soft",
+                            state === "todo" && "border-line bg-surface text-muted",
+                          )}
+                        >
+                          {state === "done" ? (
+                            <Check className="h-5 w-5" />
+                          ) : (
+                            <Icon className="h-5 w-5" />
+                          )}
+                        </span>
+                        <span className="min-w-0 pt-1.5">
+                          <span
+                            aria-current={state === "now" ? "step" : undefined}
+                            className={cn(
+                              "block text-base leading-tight",
+                              state === "todo"
+                                ? "font-semibold text-muted"
+                                : "font-extrabold text-ink",
+                            )}
+                          >
+                            {step.label}
+                            {state === "now" ? (
+                              <span className="ms-2 rounded-full bg-brand px-2 py-0.5 align-middle text-xs font-extrabold text-white">
+                                Now
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="mt-0.5 block text-sm text-muted">
+                            {step.status === "Ready" && deliveryJourney
+                              ? "The rider brings it to you"
+                              : step.sub}
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+              {refreshNote ? (
+                <p role="status" className="mt-4 flex items-center gap-2 text-sm font-medium text-muted">
+                  <Clock className="h-4 w-4 shrink-0" aria-hidden />
+                  {refreshNote}
+                </p>
+              ) : !terminal ? (
+                <p className="mt-4 flex items-center gap-2 text-sm font-medium text-muted">
+                  <Clock className="h-4 w-4 shrink-0" aria-hidden />
+                  This page updates by itself — you do not need to reload it.
+                </p>
+              ) : null}
+            </section>
+
+            {/* Order snapshot + actions */}
+            <section className={CARD} aria-label="Order details">
+              <h2 className="mb-3 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+                <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
+                  <ReceiptText className="h-5 w-5" />
+                </span>
+                Order details
+              </h2>
+              <dl className="space-y-2.5 text-base">
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-muted">Total</dt>
+                  <dd className="text-xl font-extrabold text-brand-deep">
+                    {money(status.total, status.currency)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-1.5 text-muted">
+                    <Banknote className="h-4 w-4" aria-hidden /> Payment
+                  </dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {paymentStatusText(enumName(status.paymentStatus, PAYMENT_STATUS))}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="flex items-center gap-1.5 text-muted">
+                    <Route className="h-4 w-4" aria-hidden /> Progress
+                  </dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {fulfillmentText(fulfillmentName)}
+                  </dd>
+                </div>
+                {status.createdAtUtc ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-1.5 text-muted">
+                      <Clock className="h-4 w-4" aria-hidden /> Ordered at
+                    </dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {formatDateTime(status.createdAtUtc)}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              <div className="mt-5 flex flex-col gap-2">
+                {statusName !== "Cancelled" && statusName !== "Rejected" && usableWhatsApp && waState !== "no-number" ? (
+                  <>
+                    <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={openWhatsApp} disabled={waState === "preparing"}>
+                      <MessageCircle className="h-5 w-5" aria-hidden />{" "}
+                      {waState === "preparing"
+                        ? "Preparing WhatsApp message…"
+                        : waState === "opened"
+                          ? "Open WhatsApp again"
+                          : waState === "blocked" || waState === "failed"
+                            ? "Try WhatsApp again"
+                            : "Send order on WhatsApp"}
+                    </Button>
+                    {waState === "opened" ? (
+                      <p role="status" className="text-center text-sm text-muted">
+                        WhatsApp has opened with your order message — press Send there.
+                        Only open it again if you did not send it yet.
+                      </p>
+                    ) : null}
+                    {waState === "blocked" || waState === "failed" ? (
+                      <p role="alert" className="text-center text-sm font-semibold text-danger">
+                        WhatsApp did not open. Your order is safe with the shop — please
+                        try WhatsApp again, or call the shop.
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+                {waState === "no-number" ||
+                (knownNoWhatsApp && statusName !== "Cancelled" && statusName !== "Rejected") ? (
+                  <p role="status" className="rounded-xl bg-warm px-3 py-2 text-center text-sm text-muted">
+                    This shop has not set up WhatsApp ordering messages. Your order is
+                    saved in the shop&apos;s system.
+                  </p>
+                ) : null}
+                {shopPhone ? (
+                  <a href={`tel:${shopPhone}`} className="block">
+                    <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-full font-extrabold">
+                      <Phone className="h-5 w-5" aria-hidden /> Call the shop
+                    </Button>
+                  </a>
+                ) : null}
+                <Button variant="outline" className="min-h-[52px] w-full rounded-full font-extrabold" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
+                  <ReceiptText className="h-5 w-5" aria-hidden /> See my bill
+                </Button>
+                {receiptError ? (
+                  <p role="alert" className="text-center text-sm font-semibold text-danger">
+                    {receiptError}
+                  </p>
+                ) : null}
+              </div>
+
+              {canCancel ? (
+                <div className="mt-6 border-t border-line pt-5">
+                  <h3 className="mb-1 text-base font-extrabold text-ink">Need to cancel?</h3>
+                  <p className="mb-3 text-sm text-muted">
+                    You can cancel while the shop has not accepted your order yet.
+                  </p>
+                  <Field label="Why do you want to cancel?" htmlFor="os-cancel-reason" optional>
+                    <Textarea
+                      id="os-cancel-reason"
+                      className="min-h-[72px] rounded-xl text-base"
+                      maxLength={500}
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                    />
+                  </Field>
+                  <Button variant="destructive" className="min-h-[52px] w-full rounded-full font-extrabold" onClick={() => setConfirmCancel(true)}>
+                    <XCircle className="h-5 w-5" aria-hidden /> Cancel this order
+                  </Button>
+                  {cancelError ? (
+                    <p role="alert" className="mt-2 text-center text-sm font-semibold text-danger">
+                      {cancelError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {cancelDone ? (
+                <p role="status" className="mt-4 rounded-xl bg-brand-soft px-3 py-2 text-center text-base font-bold text-brand-deep">
+                  Your order is cancelled.
+                </p>
+              ) : null}
+            </section>
+          </div>
+        ) : null}
+
+        {receipt ? <ReceiptView receipt={receipt} /> : null}
+
+        <p className="pt-2 text-center">
+          <Link
+            to={`/s/${slug}`}
+            className="inline-flex min-h-touchlg items-center px-3 text-base font-bold text-brand-deep underline"
+          >
+            Back to the menu
+          </Link>
+        </p>
+      </div>
 
       <ConfirmDialog
         open={confirmCancel}

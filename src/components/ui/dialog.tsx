@@ -17,12 +17,17 @@ export function Dialog({
   title,
   children,
   wide,
+  initialFocusClose,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  /** Focus the close button on open instead of the first field/action —
+   *  for auto-opening sheets where focusing a choice invites an
+   *  accidental Enter (storefront order-type popup). */
+  initialFocusClose?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -32,12 +37,27 @@ export function Dialog({
     if (!open) return;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const node = ref.current;
-    // First form field wins (typing starts immediately); fall back to the
-    // first button (e.g. a confirm dialog) rather than the close icon.
-    const initial =
-      node?.querySelector<HTMLElement>("input, select, textarea") ??
-      node?.querySelector<HTMLElement>("[data-dialog-initial]") ??
-      node?.querySelector<HTMLElement>("button:not([aria-label='Close'])");
+    // Initial focus (PS-08): an explicit [data-dialog-initial] action
+    // wins over every field — the item sheet must land on Add, not on
+    // its notes textarea. Otherwise the first input/select wins
+    // (typing starts immediately); a textarea is never auto-focused.
+    // Fall back to the first button rather than the close icon, and
+    // to the dialog itself when there is nothing focusable. A marked
+    // action that is disabled (closed shop) lands on Close instead of
+    // a stray remove/stepper button.
+    const marked = node?.querySelector<HTMLElement>("[data-dialog-initial]");
+    const closeBtn = node?.querySelector<HTMLElement>("[data-dialog-close]");
+    const initial = initialFocusClose
+      ? closeBtn
+      : marked
+        ? (marked as HTMLButtonElement).disabled
+          ? closeBtn
+          : marked
+        : (node?.querySelector<HTMLElement>(
+            "input:not([disabled]), select:not([disabled])",
+          ) ??
+          node?.querySelector<HTMLElement>("button:not([disabled]):not([aria-label='Close'])") ??
+          node);
     initial?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -66,7 +86,7 @@ export function Dialog({
       document.removeEventListener("keydown", onKey);
       previouslyFocused?.focus?.();
     };
-  }, [open]);
+  }, [open, initialFocusClose]);
 
   if (!open) return null;
   return (
@@ -77,6 +97,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
         className={cn(
           "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface p-5 shadow-pop sm:rounded-[24px] sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
@@ -88,7 +109,8 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-lg hover:bg-brand-soft"
+            data-dialog-close
+            className="-me-2 flex min-h-touchlg min-w-touchlg shrink-0 items-center justify-center rounded-lg hover:bg-brand-soft"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>

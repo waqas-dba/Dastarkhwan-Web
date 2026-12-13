@@ -271,15 +271,21 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 // Auth
 // ---------------------------------------------------------------------------
 
-export function platformLogin(body: { email: string; password: string; code?: string; captchaToken?: string }) {
+/** All platform auth calls share one request shape (backend
+ *  PlatformAuthRequest). `rememberMe` is required so no call site can
+ *  forget it: true = persistent HttpOnly refresh cookie surviving a
+ *  browser restart, false = session-only cookie dropped on browser
+ *  close. It must ride the MFA confirm call too — confirm is what
+ *  issues the signed-in token after enrollment. */
+export function platformLogin(body: { email: string; password: string; code?: string; captchaToken?: string; rememberMe: boolean }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/login", { auth: "platform", body });
 }
 
-export function platformMfaSetup(body: { email: string; password: string; captchaToken?: string }) {
+export function platformMfaSetup(body: { email: string; password: string; captchaToken?: string; rememberMe: boolean }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup", { auth: "platform", body });
 }
 
-export function platformMfaConfirm(body: { email: string; password: string; code: string; captchaToken?: string }) {
+export function platformMfaConfirm(body: { email: string; password: string; code: string; captchaToken?: string; rememberMe: boolean }) {
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/confirm", { auth: "platform", body });
 }
 
@@ -345,7 +351,7 @@ export function deleteTenant(id: string) {
 
 export interface ListPlansParams { page?: number; pageSize?: number; search?: string }
 
-/** One server page of plans; search matches code, name or category. */
+/** One server page of plans; search matches code or name. */
 export async function listPlansPage(params: ListPlansParams = {}): Promise<Page<PlanDto>> {
   return list<PlanDto>(
     await apiRequest<unknown>(

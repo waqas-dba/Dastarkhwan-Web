@@ -16,10 +16,12 @@ const state = vi.hoisted(() => ({
   subscription: null as unknown,
   branches: [] as unknown[],
   hoursWeekly: [] as unknown[],
+  calls: [] as { path: string; method?: string; body?: unknown }[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiRequest: vi.fn(async (path: string) => {
+  apiRequest: vi.fn(async (path: string, opts?: { method?: string; body?: unknown }) => {
+    state.calls.push({ path, method: opts?.method, body: opts?.body });
     if (path === "/onboarding/status") {
       return {
         stage: state.stage,
@@ -27,6 +29,13 @@ vi.mock("@/lib/api/client", () => ({
         preferredTenantId: null,
         tenants: state.tenants,
       };
+    }
+    if (path === "/store" && opts?.method === "POST") {
+      state.storeExists = true;
+      return { id: "s1", name: "Shop", slug: "shop", isPublic: false, businessType: null };
+    }
+    if (path === "/store/profile") {
+      return { id: "s1", name: "Shop", slug: "shop", isPublic: false, businessType: null };
     }
     if (path === "/store") {
       if (state.storeError) throw state.storeError;
@@ -97,6 +106,7 @@ describe("onboarding wizard resume", () => {
     state.subscription = null;
     state.branches = [];
     state.hoursWeekly = [];
+    state.calls = [];
     // The wizard runs signed-in; tenant-scoped reads wait for a scoped
     // token (tenant_id claim), so the harness signs in scoped.
     const payload = btoa(JSON.stringify({ tenant_id: "t1" }));
@@ -120,6 +130,24 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByText("Step 2 of 9")).toBeInTheDocument();
     // The plain-language label for the slug field, never the word "slug".
     expect(screen.getByLabelText(/online menu address/)).toBeInTheDocument();
+  });
+
+  it("kind of business is optional: Continue works blank, nothing invented (2026-12-13)", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    renderWizard();
+    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Kind of business/)).toBeInTheDocument();
+    expect(screen.getByText("(optional)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Restaurant name/), {
+      target: { value: "Khan Kitchen" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(
+      await screen.findByText("How can customers reach you?", { selector: "h1" }),
+    ).toBeInTheDocument();
+    // Store created; no profile save inventing a business type.
+    expect(state.calls.some((c) => c.path === "/store" && c.method === "POST")).toBe(true);
+    expect(state.calls.some((c) => c.path === "/store/profile")).toBe(false);
   });
 
   it("resumes at the plan step (4) when the store exists but no plan is chosen (D-146F)", async () => {

@@ -212,7 +212,7 @@ export default function StoreOverviewPage() {
             <li key={item.to}>
               <Link
                 to={item.to}
-                className="flex min-h-touch items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60"
+                className="flex min-h-touchlg items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60"
               >
                 <item.icon className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
                 <span>
@@ -236,10 +236,6 @@ export default function StoreOverviewPage() {
               <Button
                 disabled={!allReady || busy}
                 onClick={() => {
-                  if (s.businessType == null) {
-                    setErr("Choose the kind of business in Shop details and save — your shop cannot open for orders without it.");
-                    return;
-                  }
                   void run(() => storeApi.lifecycle("activate"), "Your shop is now open for customers.");
                 }}
               >

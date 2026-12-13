@@ -51,14 +51,14 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex shrink-0 items-center gap-2 rounded-xl px-3 min-h-touch text-sm font-medium",
+    "platform-nav-link flex shrink-0 items-center gap-2 rounded-xl px-3 min-h-touchlg text-sm font-medium",
     isActive ? "is-active" : "",
   );
 }
 
 function navClsDark({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-mobile-link flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touch text-sm font-medium",
+    "platform-mobile-link flex shrink-0 items-center gap-2 rounded-lg px-3 min-h-touchlg text-sm font-medium",
     isActive ? "is-active" : "",
   );
 }
@@ -145,7 +145,7 @@ export default function PlatformShell() {
             <div className="flex items-center gap-2">
               {access.roles.length > 0 ? <span className="platform-role-pill hidden sm:inline-flex">{access.roles.join(" · ")}</span> : null}
               <ThemeToggle />
-              <Button variant="outline" size="sm" className="platform-signout" onClick={signOut} disabled={signingOut}>
+              <Button variant="outline" className="platform-signout min-h-touchlg" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">{signingOut ? "Signing out…" : "Sign out"}</span>
               </Button>
             </div>
@@ -170,7 +170,7 @@ export default function PlatformShell() {
               <p className="mt-1 text-sm text-muted">
                 Nothing is shown until we know what your role may open. Check your connection and try again.
               </p>
-              <Button className="mt-4" size="sm" onClick={() => void access.refetch()}>
+              <Button className="mt-4 min-h-touchlg" onClick={() => void access.refetch()}>
                 Try again
               </Button>
             </div>
@@ -188,7 +188,7 @@ export default function PlatformShell() {
                 Your role ({access.roles.join(", ") || "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
-              <Button className="mt-4" size="sm" onClick={() => navigate(firstAllowedPath(access.can))}>
+              <Button className="mt-4 min-h-touchlg" onClick={() => navigate(firstAllowedPath(access.can))}>
                 Go to my work
               </Button>
             </div>

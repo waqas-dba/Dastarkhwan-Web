@@ -1,5 +1,36 @@
 import { ApiProblem } from "@/lib/api/problem";
+import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import { getOrderWhatsAppLink } from "./api";
+
+/**
+ * THE WhatsApp gating rule, shared by checkout, order status and the
+ * table page (PS-06) — it mirrors the server exactly
+ * (OrdersEndpointExtensions whatsapp-link): the ORDER's branch number
+ * wins, and only when the branch has none does the store number apply
+ * (`branch?.WhatsAppNumber ?? store.WhatsAppNumber`). A branch number
+ * that is present but unusable (e.g. a landline) therefore means NO
+ * handoff — the server does not fall through to the store number, so
+ * neither does the UI. Another branch's number never counts.
+ * Returns the number the server will use, or null when there is truly
+ * no usable number (callers then say so honestly instead of offering
+ * a button that can only 404).
+ */
+export function orderWhatsAppNumber(
+  branchWhatsAppNumber: string | null | undefined,
+  storeWhatsAppNumber: string | null | undefined,
+): string | null {
+  const chosen = branchWhatsAppNumber?.trim()
+    ? branchWhatsAppNumber
+    : storeWhatsAppNumber;
+  return hasUsableWhatsAppNumber(chosen) ? (chosen ?? null) : null;
+}
+
+export function hasOrderWhatsApp(
+  branchWhatsAppNumber: string | null | undefined,
+  storeWhatsAppNumber: string | null | undefined,
+): boolean {
+  return orderWhatsAppNumber(branchWhatsAppNumber, storeWhatsAppNumber) !== null;
+}
 
 /**
  * One-order WhatsApp handoff mechanics (Phase 1 design §5.3, approved

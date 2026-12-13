@@ -1,8 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bike,
-  Check,
-  ChevronDown,
   Minus,
   Plus,
   QrCode,
@@ -11,7 +9,6 @@ import {
   Trash2,
   ArrowRight,
   UtensilsCrossed,
-  PhoneCall,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -28,7 +25,7 @@ import {
   type CartLine,
   type CartModifierSelection,
 } from "./cart";
-import { choiceLabel, type OrderChoice, type OrderOption } from "./orderType";
+import type { OrderChoice, OrderOption } from "./orderType";
 import type { PublicMenuItem } from "./types";
 
 export function QtyStepper({
@@ -44,6 +41,7 @@ export function QtyStepper({
 }) {
   return (
     <div
+      role="group"
       className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-white shadow-card"
       aria-label={label}
     >
@@ -51,7 +49,7 @@ export function QtyStepper({
         type="button"
         onClick={() => onChange(quantity - 1)}
         aria-label="Less"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+        className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
       >
         <Minus className="h-5 w-5" aria-hidden />
       </button>
@@ -63,7 +61,7 @@ export function QtyStepper({
         onClick={() => onChange(quantity + 1)}
         disabled={quantity >= MAX_LINE_QUANTITY || incrementDisabled}
         aria-label="More"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
+        className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
       >
         <Plus className="h-5 w-5" aria-hidden />
       </button>
@@ -84,6 +82,34 @@ export function itemNeedsChoices(item: PublicMenuItem): boolean {
   return item.variants.length > 0 || item.modifierGroups.length > 0;
 }
 
+/**
+ * Designed no-photo tile: soft brand wash, dot pattern and a small
+ * utensils mark in a white disc. Food-first and quiet — never a giant
+ * initial letter dominating the card (the old placeholder read as a
+ * broken image). Decorative; the dish name beside it carries meaning.
+ */
+export function FoodFallback({ large = false }: { large?: boolean }) {
+  return (
+    <div aria-hidden className="sf-food-fallback">
+      <span className={large ? "sf-food-fallback-disc sf-food-fallback-disc-lg" : "sf-food-fallback-disc"}>
+        <UtensilsCrossed className={large ? "h-8 w-8" : "h-6 w-6"} aria-hidden />
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Sold-out truth: the public menu contract (CatalogPublicMenuItemDto)
+ * OMITS unavailable items server-side and projects no availability
+ * field, so a rendered item is orderable. This defensive read only
+ * lights up if the backend later projects `isAvailable` (the staff
+ * menu DTO already carries it) — then the card/sheet say so honestly
+ * instead of letting the customer add a finished dish.
+ */
+export function itemSoldOut(item: PublicMenuItem): boolean {
+  return (item as PublicMenuItem & { isAvailable?: boolean }).isAvailable === false;
+}
+
 export function ItemCard({
   item,
   plainQty = 0,
@@ -102,61 +128,34 @@ export function ItemCard({
   onQuickAdd?: (item: PublicMenuItem) => void;
   onPlainQty?: (item: PublicMenuItem, qty: number) => void;
 }) {
-  // Backend omits sold-out items from the public menu; no sold-out field
-  // exists in the contract, so nothing here invents one (G-11).
-  const soldOut = false;
+  const soldOut = itemSoldOut(item);
   const needsChoices = itemNeedsChoices(item);
   const addDisabled = soldOut || !!disabledReason;
-  /* Lane J card (reference pattern: Tasty Bites grid card + food-app list
-   * row): photo-led — a list row with a big photo on phones, an image-top
-   * grid card from sm up. Price and the one action share a footer row so
-   * the eye lands name -> price -> Add. No-photo items get a designed
-   * brand tile (pattern + utensils mark), never a bare letter box. */
+  /* Food card: one list row at every width (the menu grid supplies the
+   * columns on desktop) — copy first, photo tile on the end side. The
+   * layout is owned here with utilities, NOT the .sf-food-card rules in
+   * index.css: those set grid-template-columns 1fr/112px while this
+   * markup rendered photo-first, which squeezed the copy into the 112px
+   * column, hid the price and clipped Add (screenshot 08). Their
+   * descendant rules also forced the footer button to 42px and clamped
+   * every <p> in the copy. Price and the one action share a wrapping
+   * footer row so the eye lands name -> price -> Add and nothing clips
+   * at 360px. No-photo items get a designed brand tile (pattern +
+   * utensils mark), never a bare letter box. */
   return (
     <article
-      className={cn("sf-food-card group", soldOut && "opacity-60")}
+      className={cn(
+        "sf-item-card group flex min-h-[128px] overflow-hidden rounded-[20px] border border-line bg-surface shadow-card transition hover:border-brand sm:min-h-[142px]",
+        soldOut && "opacity-60",
+      )}
     >
-      <div className="relative min-h-[142px] w-[112px] shrink-0">
-        {item.imageUrl ? (
-          <img
-            src={item.imageUrl}
-            alt=""
-            width={480}
-            height={300}
-            loading="lazy"
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <div
-            aria-hidden
-            className="flex h-full w-full items-center justify-center bg-brand text-white"
-            style={{
-              backgroundImage:
-                "radial-gradient(rgb(255 255 255 / 0.16) 1.2px, transparent 1.3px), linear-gradient(140deg, var(--sf-primary, #145a46), var(--sf-deep, #0f4435))",
-              backgroundSize: "16px 16px, auto",
-            }}
-          >
-            <span className="flex flex-col items-center gap-1">
-              <UtensilsCrossed className="h-11 w-11 text-white/85" aria-hidden />
-              <span className="text-2xl font-extrabold text-white/95">
-                {item.name.trim().charAt(0).toUpperCase() || "?"}
-              </span>
-            </span>
-          </div>
-        )}
-        {soldOut ? (
-          <span className="absolute start-2 top-2 rounded-full bg-ink/85 px-2.5 py-1 text-xs font-bold text-white">
-            Finished
-          </span>
-        ) : null}
-      </div>
-      <div className="sf-food-card-copy">
+      <div className="sf-item-copy flex min-w-0 flex-1 flex-col p-3.5 sm:p-4">
         {/* The name always opens the detail sheet — a closed shop's menu
             is still browsable; only Add (and the sheet's Add) is gated. */}
         <button
           type="button"
           onClick={() => onSelect(item)}
-          className="block w-full text-start"
+          className="block min-h-touchlg w-full text-start"
         >
           <span className="block text-[17px] font-extrabold leading-snug tracking-tight text-ink">
             {item.name}
@@ -181,17 +180,20 @@ export function ItemCard({
             ) : null}
           </p>
         ) : null}
+        {soldOut ? (
+          <p className="mt-2 text-sm font-bold text-muted">Finished for today — please pick another dish.</p>
+        ) : null}
         {disabledReason && !soldOut ? (
           <p className="mt-2 text-sm font-semibold text-muted">{disabledReason}</p>
         ) : null}
-        <div className="mt-auto flex items-end justify-between gap-2 pt-3">
-          <p className="leading-none">
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-2 gap-y-2 pt-3">
+          <p className="min-w-0 leading-none">
             {item.variants.length > 0 || mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
               <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">
                 From
               </span>
             ) : null}
-            <span className="text-xl font-extrabold tracking-tight text-brand-deep">
+            <span className="whitespace-nowrap text-xl font-extrabold tracking-tight text-brand-deep">
               {money(fromPrice(item), item.currency)}
             </span>
           </p>
@@ -208,12 +210,34 @@ export function ItemCard({
               onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
               disabled={addDisabled}
               aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
-              className="inline-flex min-h-touch items-center gap-1 rounded-full bg-brand px-5 text-[15px] font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-touchlg shrink-0 items-center gap-1 rounded-full bg-brand px-5 text-[15px] font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
             </button>
           )}
         </div>
+      </div>
+      {/* Photo / placeholder tile: fixed sensible width, never dominating
+          the copy; stretches to the card height. Decorative (alt="") —
+          the name beside it carries the meaning. */}
+      <div className="sf-item-media relative w-24 shrink-0 self-stretch sm:w-28">
+        {item.imageUrl ? (
+          <img
+            src={item.imageUrl}
+            alt=""
+            width={480}
+            height={300}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <FoodFallback />
+        )}
+        {soldOut ? (
+          <span className="absolute start-2 top-2 rounded-full bg-ink/85 px-2.5 py-1 text-xs font-bold text-white">
+            Finished for today
+          </span>
+        ) : null}
       </div>
     </article>
   );
@@ -235,8 +259,14 @@ function initialSelection(item: PublicMenuItem): SheetSelection {
   item.modifierGroups.forEach((_g, gi) => {
     groups[gi] = [];
   });
+  // Preselect the cheapest size: the card's "From" price is the
+  // cheapest, so the sheet must open on that same price (PS-10).
+  const cheapest = item.variants.reduce<(typeof item.variants)[number] | null>(
+    (best, v) => (best === null || v.price < best.price ? v : best),
+    null,
+  );
   return {
-    variantOrderCode: item.variants[0]?.orderCode ?? null,
+    variantOrderCode: cheapest?.orderCode ?? null,
     groups,
     quantity: 1,
     notes: "",
@@ -318,6 +348,11 @@ export function ItemSheet({
     });
   };
 
+  const soldOut = itemSoldOut(item);
+  const effectiveDisabledReason = soldOut
+    ? "Finished for today — please pick another dish."
+    : disabledReason;
+
   const handleAdd = () => {
     if (invalidGroup >= 0) {
       setShowError(true);
@@ -339,19 +374,15 @@ export function ItemSheet({
             loading="lazy"
             className="aspect-video w-full rounded-[20px] object-cover shadow-card"
           />
-        ) : null}
+        ) : (
+          <div className="aspect-[21/9] w-full overflow-hidden rounded-[20px] shadow-card">
+            <FoodFallback large />
+          </div>
+        )}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
-        <p className="text-lg font-bold text-brand-deep">
-          {money(
-            Math.round(
-              (draft.unitPrice + mandatoryModifierMinimum(item.modifierGroups)) * 100,
-            ) / 100,
-            item.currency,
-          )}
-          {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
-            <span className="ms-2 text-sm font-semibold text-muted">incl. required choices</span>
-          ) : null}
-        </p>
+        {/* No top price (PS-10): it went stale/double-counted once
+            extras were picked. The sticky footer + Add button carry
+            the one live total. */}
 
         {item.variants.length > 0 ? (
           <fieldset>
@@ -363,7 +394,7 @@ export function ItemSheet({
                 <label
                   key={v.orderCode}
                   className={cn(
-                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                    "flex min-h-touchlg cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2",
                     sel.variantOrderCode === v.orderCode
                       ? "border-brand bg-brand-soft"
                       : "border-strong bg-surface",
@@ -379,7 +410,12 @@ export function ItemSheet({
                     />
                     <span className="text-base text-ink">{v.name}</span>
                   </span>
-                  <span className="font-semibold text-ink">{money(v.price, item.currency)}</span>
+                  <span className="text-end font-semibold text-ink">
+                    {money(v.price, item.currency)}
+                    {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
+                      <span className="block text-xs font-semibold text-muted">+ required choices below</span>
+                    ) : null}
+                  </span>
                 </label>
               ))}
             </div>
@@ -394,6 +430,7 @@ export function ItemSheet({
             <fieldset key={`${g.name}-${gi}`}>
               <legend className="mb-1 text-base font-semibold text-ink">{g.name}</legend>
               <p className="mb-2 text-sm text-muted">
+                {min > 0 ? <span className="me-2 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
                 {single
                   ? min > 0
                     ? "Choose one — must pick one"
@@ -402,6 +439,7 @@ export function ItemSheet({
                     ? `Choose at least ${min} — must pick`
                     : "Choose any you like"}
                 {g.maxSelections > 1 ? ` · up to ${g.maxSelections}` : ""}
+                {selected.length > 0 ? ` · ${selected.length} picked` : ""}
               </p>
               <div className="space-y-2">
                 {g.modifiers.map((m) => {
@@ -411,7 +449,7 @@ export function ItemSheet({
                     <label
                       key={m.orderCode}
                       className={cn(
-                        "flex min-h-touch items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                        "flex min-h-touchlg items-center justify-between gap-3 rounded-lg border px-3 py-2",
                         checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
                         atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
@@ -474,14 +512,14 @@ export function ItemSheet({
               onChange={(q) => setSel({ ...sel, quantity: Math.max(1, q) })}
               label={item.name}
             />
-            <span className="text-lg font-bold text-ink">{money(lineDisplayPrice(draft), draft.currency)}</span>
+            <span className="text-lg font-bold text-ink" aria-live="polite">{money(lineDisplayPrice(draft), draft.currency)}</span>
           </div>
-          {disabledReason ? (
+          {effectiveDisabledReason ? (
             <p role="status" className="text-center text-base font-semibold text-muted">
-              {disabledReason}
+              {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!disabledReason}>
+          <Button size="lg" data-dialog-initial className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> Add · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
@@ -508,6 +546,7 @@ export function CartBar({
       <button
         type="button"
         onClick={onView}
+        aria-label={`View order, ${count} ${count === 1 ? "item" : "items"}, ${money(total, currency)}`}
         className="mx-auto flex min-h-[60px] w-full max-w-3xl items-center justify-between gap-3 rounded-full bg-brand py-2 pe-2 ps-5 text-white shadow-bar transition hover:bg-brand-deep active:scale-[0.99]"
       >
         <span className="flex items-center gap-2.5 text-base font-bold">
@@ -569,7 +608,7 @@ export function CartLinesList({
                 type="button"
                 onClick={() => onRemove(line.key)}
                 aria-label={`Remove ${line.name}`}
-                className="flex min-h-touch min-w-touch items-center justify-center rounded-lg text-danger hover:bg-danger/10"
+                className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-lg text-danger hover:bg-danger/10"
               >
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
@@ -635,7 +674,8 @@ export function CartDrawer({
             </span>
           </div>
           <p className="text-sm text-muted">
-            {totalNote ?? "The shop checks the prices and confirms your final total."}
+            {totalNote ??
+              "The shop checks the prices and confirms your final total. You place the order here on this page — after that you can send it to the shop on WhatsApp. Nothing is sent automatically."}
           </p>
           {checkoutBlockedReason ? (
             <p role="alert" className="text-sm font-medium text-danger">
@@ -644,6 +684,7 @@ export function CartDrawer({
           ) : null}
           <Button
             size="lg"
+            data-dialog-initial
             className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
@@ -738,7 +779,7 @@ export function OrderTypeSheet({
     options.length > 0 && options.every((o) => !o.available) ? (options[0]?.reason ?? null) : null;
 
   return (
-    <Dialog open={open} onClose={onClose} title={shopName}>
+    <Dialog open={open} onClose={onClose} title={shopName} initialFocusClose>
       <div className="space-y-3 pb-1">
         <p className="text-2xl font-extrabold tracking-tight text-ink">How do you want your food?</p>
 
@@ -790,7 +831,7 @@ export function OrderTypeSheet({
             <button
               type="button"
               onClick={onJustBrowse}
-              className="min-h-touch w-full text-center text-base font-semibold text-brand-deep underline"
+              className="min-h-touchlg w-full text-center text-base font-semibold text-brand-deep underline"
             >
               Just see the menu
             </button>
@@ -798,179 +839,5 @@ export function OrderTypeSheet({
         )}
       </div>
     </Dialog>
-  );
-}
-
-/** The chosen type stays visible and switchable at all times. */
-export function OrderTypePill({
-  choice,
-  onClick,
-}: {
-  choice: OrderChoice | null;
-  onClick: () => void;
-}) {
-  const Icon = choice === "pickup" ? ShoppingBag : Bike;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-card transition active:scale-95",
-        choice ? "bg-brand text-white" : "border-2 border-brand bg-surface text-brand-deep",
-      )}
-      aria-label={
-        choice
-          ? `Order type: ${choiceLabel(choice)}. Tap to change`
-          : "Choose delivery or pickup"
-      }
-    >
-      <Icon className="h-5 w-5" aria-hidden />
-      {choice ? choiceLabel(choice) : "Delivery or pickup?"}
-      <ChevronDown className="h-4 w-4" aria-hidden />
-    </button>
-  );
-}
-
-/* ---- Phone-confirm sheet -------------------------------------------------
- * For customers who cannot use the app: one big button that calls the shop
- * right now. Opened from the sticky cart bar; no typing involved. */
-
-export function CallToOrderSheet({
-  open,
-  onClose,
-  phone,
-  shopName,
-}: {
-  open: boolean;
-  onClose: () => void;
-  phone: string | null;
-  shopName: string;
-}) {
-  return (
-    <Dialog open={open} onClose={onClose} title={`Call ${shopName}`}>
-      <div className="space-y-3 pb-1">
-        <p className="text-xl font-extrabold text-ink">Prefer to order by phone?</p>
-        <p className="text-base text-muted">
-          Tap the green button and your phone will dial the shop. Say what you want to eat — they
-          will note your order.
-        </p>
-        {phone ? (
-          <a href={`tel:${phone}`} className="block">
-            <Button
-              size="lg"
-              className="min-h-[64px] w-full rounded-full text-xl font-extrabold shadow-bar"
-              onClick={onClose}
-            >
-              <PhoneCall className="h-7 w-7" aria-hidden /> Call {phone}
-            </Button>
-          </a>
-        ) : (
-          <p className="rounded-lg bg-warm px-3 py-2 text-base text-ink">
-            This shop has no phone number yet. Please order from the menu.
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-touch w-full text-center text-base font-semibold text-muted underline"
-        >
-          Go back to my order
-        </button>
-      </div>
-    </Dialog>
-  );
-}
-
-/* ---- Checkout stepper ----------------------------------------------------
- * Three big numbered steps (address → payment → confirm) so the form reads
- * as a short path, not a wall of fields. Back/next are always one thumb away. */
-
-export function Stepper({ current }: { current: number }) {
-  const steps = ["Address", "Payment", "Confirm"];
-  return (
-    <ol className="mb-4 flex items-center gap-2" aria-label="Order progress">
-      {steps.map((label, i) => {
-        const state = i < current ? "done" : i === current ? "now" : "todo";
-        return (
-          <li key={label} className="flex flex-1 items-center gap-2">
-            <span
-              aria-current={state === "now" ? "step" : undefined}
-              className={cn(
-                "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold",
-                state === "done" && "bg-brand text-white",
-                state === "now" && "bg-accent text-accent-foreground ring-2 ring-brand",
-                state === "todo" && "border-2 border-strong bg-surface text-muted",
-              )}
-            >
-              {state === "done" ? <Check className="h-5 w-5" aria-hidden /> : i + 1}
-            </span>
-            <span
-              className={cn(
-                "hidden text-sm font-bold sm:block",
-                state === "todo" ? "text-muted" : "text-ink",
-              )}
-            >
-              {label}
-            </span>
-            {i < steps.length - 1 ? <span aria-hidden className="h-0.5 flex-1 rounded bg-line" /> : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** A large radio card: whole row is tappable, thick border when picked. */
-export function BigRadioCard({
-  checked,
-  onSelect,
-  icon,
-  title,
-  hint,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  icon: ReactNode;
-  title: string;
-  hint?: string;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition active:scale-[0.99]",
-        checked ? "border-brand bg-brand-soft shadow-card" : "border-strong bg-surface",
-      )}
-    >
-      <input
-        type="radio"
-        className="sr-only"
-        checked={checked}
-        onChange={onSelect}
-      />
-      {icon ? (
-        <span
-          aria-hidden
-          className={cn(
-            "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
-            checked ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
-          )}
-        >
-          {icon}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1">
-        <span className="block text-[17px] font-extrabold leading-tight text-ink">{title}</span>
-        {hint ? <span className="mt-0.5 block text-sm font-medium text-muted">{hint}</span> : null}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2",
-          checked ? "border-brand bg-brand text-white" : "border-strong",
-        )}
-      >
-        {checked ? <Check className="h-4 w-4" /> : null}
-      </span>
-    </label>
   );
 }

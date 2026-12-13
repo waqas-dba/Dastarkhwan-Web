@@ -16,7 +16,7 @@ const store = {
   phone: "+92 300 1234567",
   isPublic: true,
   status: 0,
-  businessType: 0,
+  businessType: null,
   taxRatePercent: 0,
   serviceChargeRatePercent: 0,
 } as StoreDto;
@@ -154,6 +154,14 @@ describe("storeChecklist", () => {
     const item = branchChecklist(store, branch, undefined, delivery).find((i) => i.id === "hours");
     expect(item?.unknown).toBe(true);
     expect(item?.fixHref).toBe("/app/store/branches/b1/hours");
+  });
+  it("missing business type never blocks completeness (2026-12-13)", () => {
+    const items = storeChecklist(store, [{ ...branch, status: 1 } as BranchDto], {
+      menuReady: true,
+      planActive: true,
+    });
+    expect(items.map((i) => i.id)).not.toContain("business-type");
+    expect(checklistComplete(items)).toBe(true);
   });
   it("unknown menu/plan are omitted, never claimed done", () => {
     const items = storeChecklist(store, [{ ...branch, status: 1 } as BranchDto]);

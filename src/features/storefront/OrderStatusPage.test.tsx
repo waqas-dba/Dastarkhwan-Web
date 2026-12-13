@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderStatusPage from "./OrderStatusPage";
@@ -11,6 +11,11 @@ const fx = vi.hoisted(() => ({
   whatsAppNumber: "+923001234567" as string | null,
   orderPhone: "03217778888",
   waPhones: [] as string[],
+  statusCode: 0,
+  fulfillmentCode: 0,
+  branches: [] as { name: string; code: string; whatsAppNumber: string | null }[],
+  receiptBranchCode: "main" as string | null,
+  statusErrors: [] as string[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -20,25 +25,41 @@ vi.mock("@/lib/api/client", () => ({
         slug: "shop",
         name: "Shop",
         whatsAppNumber: fx.whatsAppNumber,
+        phone: "+923001234567",
         digitalMenuEnabled: true,
-        branches: [],
+        branches: fx.branches,
         theme: null,
       };
     }
     if (path.endsWith("/status")) {
       fx.statusCalls += 1;
+      const statusError = fx.statusErrors.shift();
+      if (statusError) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(500, statusError, "boom");
+      }
       if (opts?.body?.phone !== fx.orderPhone) {
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(404, "orders.not_found", "nope");
       }
       return {
         orderNumber: "DK-main-1",
-        status: 0,
+        status: fx.statusCode,
         paymentStatus: 0,
-        fulfillmentStatus: 0,
+        fulfillmentStatus: fx.fulfillmentCode,
         total: 250,
         currency: "PKR",
         createdAtUtc: null,
+      };
+    }
+    if (path.endsWith("/receipt")) {
+      if (opts?.body?.phone !== fx.orderPhone) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(404, "orders.not_found", "nope");
+      }
+      return {
+        orderNumber: "DK-main-1", branchCode: fx.receiptBranchCode, branchName: "Main",
+        storeName: "Shop", items: [], subtotal: 250, total: 250, currency: "PKR",
       };
     }
     if (path.endsWith("/whatsapp-link")) {
@@ -87,6 +108,11 @@ beforeEach(() => {
   fx.waErrors = [];
   fx.whatsAppNumber = "+923001234567";
   fx.waPhones = [];
+  fx.statusCode = 0;
+  fx.fulfillmentCode = 0;
+  fx.branches = [];
+  fx.receiptBranchCode = "main";
+  fx.statusErrors = [];
   sessionStorage.clear();
   fakeWindow = {
     closed: false,
@@ -157,6 +183,109 @@ describe("order status page", () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
+    // Honest copy once gating knows there is truly no number (PS-06).
+    await screen.findByText(/has not set up WhatsApp/i);
+    expect(screen.queryByRole("button", { name: /WhatsApp/i })).toBeNull();
+  });
+
+  it("other-branch-only number hides WhatsApp on status (PS-06)", async () => {
+    // Server uses the ORDER's branch (main: no number) then the store
+    // (none) — the other branch's number must not promise a button.
+    fx.whatsAppNumber = null;
+    fx.branches = [
+      { name: "Main", code: "main", whatsAppNumber: null },
+      { name: "Other", code: "other", whatsAppNumber: "+923219998888" },
+    ];
+    fx.receiptBranchCode = "main";
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    await screen.findByText(/Waiting — the shop has your order/i);
+    await screen.findByText(/has not set up WhatsApp/i);
+    expect(screen.queryByRole("button", { name: /WhatsApp/i })).toBeNull();
+  });
+
+  it("order-branch number offers WhatsApp even with no store number (PS-06)", async () => {
+    fx.whatsAppNumber = null;
+    fx.branches = [
+      { name: "Main", code: "main", whatsAppNumber: "0321 7778888" },
+      { name: "Other", code: "other", whatsAppNumber: null },
+    ];
+    fx.receiptBranchCode = "main";
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: /Send order on WhatsApp/i }),
+    ).toBeTruthy();
+  });
+
+  it("poll failure keeps the verified order + quiet note; next poll recovers (PS-09)", async () => {
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    // Fake timers BEFORE render so the 30s poll interval is fake too;
+    // shouldAdvanceTime lets findBy* settle the first lookup.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      await screen.findByText(/Waiting — the shop has your order/i);
+      fx.statusErrors = ["http.500"];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      // Still rendered, no not-found wipe, quiet couldn't-refresh note.
+      expect(screen.getByText(/Waiting — the shop has your order/i)).toBeTruthy();
+      expect(screen.getByText(/could not refresh just now/i)).toBeTruthy();
+      expect(screen.queryByText(/could not find this order/i)).toBeNull();
+      // Recovery: the next poll succeeds and the note clears.
+      fx.statusCode = 2; // Preparing
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.queryByText(/could not refresh just now/i)).toBeNull();
+      expect(screen.getAllByText(/Your food is being made/i).length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("manual lookup failure shows the oracle-free not-found (PS-09)", async () => {
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    await screen.findByText(/Waiting — the shop has your order/i);
+    fireEvent.change(document.querySelector("#os-phone") as Element, {
+      target: { value: "03009998888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check my order/i }));
+    await screen.findByText(/could not find this order/i);
+    expect(screen.queryByText(/Waiting — the shop has your order/i)).toBeNull();
+  });
+});
+
+describe("status journey (design lane)", () => {
+  it("Preparing: icon+words journey with current step marked, what-happens-next, call action, self-updating note", async () => {
+    fx.statusCode = 2; // Preparing
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+     expect((await screen.findAllByText(/Your food is being made/i)).length).toBeGreaterThan(0);
+    const journey = screen.getByLabelText("Order progress");
+    for (const label of ["Waiting", "Accepted", "Being made", "Ready", "Done"]) {
+      expect(journey.textContent).toContain(label);
+    }
+    const current = journey.querySelector('[aria-current="step"]');
+    expect(current?.textContent).toContain("Being made");
+    expect(screen.getByText(/What happens next/i)).toBeTruthy();
+    expect(screen.getByText(/updates by itself/i)).toBeTruthy();
+    const call = screen.getByRole("link", { name: /Call the shop/i });
+    expect(call.getAttribute("href")).toBe("tel:+923001234567");
+    // No invented ETA anywhere on the page.
+    expect(document.body.textContent).not.toMatch(/minutes|arriving in/i);
+  });
+
+  it("Rejected: no journey steps, honest next step instead", async () => {
+    fx.statusCode = 5; // Rejected
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+     expect((await screen.findAllByText(/The shop could not take this order/i)).length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Order progress")).toBeNull();
+    expect(screen.getByText(/place a new order from the menu/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /WhatsApp/i })).toBeNull();
   });
 });

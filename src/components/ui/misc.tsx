@@ -81,7 +81,7 @@ export function Switch({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex min-h-touch w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50"
+      className="flex min-h-touchlg w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50"
     >
       <span className="text-base text-ink">{label}</span>
       <span

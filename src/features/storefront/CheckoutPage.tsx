@@ -4,26 +4,41 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { CheckCircle2, MapPin, MessageCircle, Phone } from "lucide-react";
+import {
+  ArrowLeft,
+  Banknote,
+  Bike,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Phone,
+  Plus,
+  ReceiptText,
+  ShoppingBag,
+  ShoppingBasket,
+  UserRound,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
-import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile, placeOrder } from "./api";
-import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import {
   closeWhatsAppWindow,
+  hasOrderWhatsApp,
   openWhatsAppForPlacedOrder,
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import type { CSSProperties } from "react";
-import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, pointInPolygon, repriceLines } from "./cart";
+import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines } from "./cart";
 import {
   channelName,
   closedReason,
@@ -41,6 +56,14 @@ import type { PublicBranch, PublicOrderRequest, StoreProfile } from "./types";
 const MapPicker = lazy(() =>
   import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
 );
+
+/* One card language for the whole customer journey, built only from the
+   token utilities .sf-root remaps to the shop's published colours, so the
+   pages match the storefront whatever shared CSS the menu lane adds. */
+const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
+const INPUT = "min-h-touchlg rounded-xl text-base";
+const RADIO_CARD =
+  "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
 
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 const ORDER_TYPE_TAKEAWAY = 0;
@@ -181,12 +204,9 @@ function CheckoutForm({
   // body read this same number.
   const orderType = Number(watch("orderType"));
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
-  // WhatsApp handoff is offered only when THIS BRANCH has its own
-  // usable number — branch contacts are branch-own only, the shop
-  // number is never used for a branch.
-  const usableWhatsApp = hasUsableWhatsAppNumber(
-    branch?.whatsAppNumber?.trim() ? branch.whatsAppNumber : null,
-  );
+  // WhatsApp gating = the server rule (PS-06): this branch's number,
+  // else the store number — one shared helper for every page.
+  const usableWhatsApp = hasOrderWhatsApp(branch?.whatsAppNumber, profile.whatsAppNumber);
   const shopPhone = branch?.phone ?? null;
   // D-146B: the public profile now projects the branch's accepted payment
   // methods, so checkout offers only those and sends the chosen intent
@@ -497,7 +517,15 @@ function CheckoutForm({
               ? "co-phone"
               : "co-address",
         )
-        ?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+        ?.scrollIntoView?.({
+          block: "center",
+          behavior:
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+              ? "auto"
+              : "smooth",
+        });
     }
   };
 
@@ -558,77 +586,125 @@ function CheckoutForm({
 
   if (placedNumber) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-6 text-center">
-        <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-        <h1 className="text-2xl font-bold text-ink">Order placed</h1>
-        <p className="mt-3 text-sm text-muted">Your order number</p>
-        <p className="text-4xl font-bold tracking-wide text-brand-deep">
-          <bdi>{placedNumber}</bdi>
-        </p>
-        {waState === "opened" ? (
-          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
-            Your order is saved with {profile.name}. WhatsApp has opened with your
-            order message — press <strong>Send</strong> there so the shop also gets
-            it on WhatsApp.
+      <div className="mx-auto max-w-2xl overflow-hidden rounded-[24px] border border-line bg-surface shadow-card">
+        <div
+          className="px-6 py-8 text-center text-white"
+          style={{
+            backgroundImage:
+              "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
+            backgroundSize: "18px 18px, auto",
+          }}
+        >
+          <span className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-white/15">
+            <CheckCircle2 className="h-9 w-9" aria-hidden />
+          </span>
+          <h1 className="text-3xl font-extrabold tracking-tight">Order placed</h1>
+          <p className="mt-1 text-[15px] font-medium text-white/85">
+            Thank you — {profile.name} has your order.
           </p>
-        ) : waState === "preparing" ? (
-          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
-            Your order is saved with {profile.name}. Preparing your WhatsApp
-            message…
-          </p>
-        ) : waState === "no-number" ? (
-          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
-            This shop has not set up WhatsApp ordering messages, so no WhatsApp
-            message could be prepared. Your order is saved in the shop&apos;s
-            system. Save this number — you can check your order with it and your
-            mobile number.
-          </p>
-        ) : (
-          <p role="status" className="mx-auto mt-3 max-w-sm text-base text-ink">
-            Your order is saved with the shop, but WhatsApp did not open. Do not
-            place the order again — tap below to try WhatsApp again.
-          </p>
-        )}
-        <div className="mt-5 flex flex-col gap-2">
-          {waState === "blocked" || waState === "failed" ? (
-            <Button variant="accent" size="lg" className="w-full" onClick={retryWhatsApp}>
-              <MessageCircle className="h-5 w-5" aria-hidden /> Try WhatsApp again
-            </Button>
-          ) : null}
+        </div>
+        <div className="p-6">
+          <div className="rounded-2xl border-2 border-dashed border-line bg-warm px-4 py-4 text-center">
+            <p className="text-sm font-bold uppercase tracking-wide text-muted">
+              Your order number
+            </p>
+            <p className="mt-1 text-4xl font-extrabold tracking-wide text-brand-deep">
+              <bdi>{placedNumber}</bdi>
+            </p>
+            <p className="mt-1 text-sm text-muted">
+              Keep this number — with your mobile number it opens your order page.
+            </p>
+          </div>
           {waState === "opened" ? (
-            <>
-              <Button variant="accent" size="lg" className="w-full" onClick={retryWhatsApp}>
-                <MessageCircle className="h-5 w-5" aria-hidden /> Open WhatsApp again
-              </Button>
-              <p className="text-sm text-muted">
-                Only if you did not send it yet — check WhatsApp first so the shop
-                does not get it twice.
-              </p>
-            </>
-          ) : null}
-          {waState === "preparing" ? (
-            <Button variant="accent" size="lg" className="w-full" disabled>
-              <MessageCircle className="h-5 w-5" aria-hidden /> Preparing WhatsApp
+            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+              Your order is saved with {profile.name}. WhatsApp has opened with your
+              order message — press <strong>Send</strong> there so the shop also gets
+              it on WhatsApp.
+            </p>
+          ) : waState === "preparing" ? (
+            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+              Your order is saved with {profile.name}. Preparing your WhatsApp
               message…
-            </Button>
-          ) : null}
-          {waState === "no-number" && shopPhone ? (
-            <a href={`tel:${shopPhone}`} className="block">
-              <Button variant="accent" size="lg" className="w-full">
-                <Phone className="h-5 w-5" aria-hidden /> Call the shop
+            </p>
+          ) : waState === "no-number" ? (
+            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+              This shop has not set up WhatsApp ordering messages, so no WhatsApp
+              message could be prepared. Your order is saved in the shop&apos;s
+              system. Save this number — you can check your order with it and your
+              mobile number.
+            </p>
+          ) : (
+            <p role="status" className="mt-4 rounded-2xl bg-warning/10 px-4 py-3 text-base text-ink">
+              Your order is saved with the shop, but WhatsApp did not open. Do not
+              place the order again — tap below to try WhatsApp again.
+            </p>
+          )}
+
+          <h2 className="mt-6 text-lg font-extrabold tracking-tight text-ink">
+            What happens next
+          </h2>
+          <ol className="mt-3 space-y-3">
+            {[
+              "The shop confirms your order. Keep your phone nearby in case they call.",
+              waState === "opened" || waState === "preparing"
+                ? "Press Send in WhatsApp so the shop also gets your order there."
+                : "Your order is already saved with the shop — you do not need to send it again.",
+              "Check your order any time from the button below — it updates by itself.",
+            ].map((step, i) => (
+              <li key={step} className="flex items-start gap-3">
+                <span
+                  aria-hidden
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-soft text-sm font-extrabold text-brand-deep"
+                >
+                  {i + 1}
+                </span>
+                <span className="pt-1 text-base text-ink">{step}</span>
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-6 flex flex-col gap-2">
+            {waState === "blocked" || waState === "failed" ? (
+              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={retryWhatsApp}>
+                <MessageCircle className="h-5 w-5" aria-hidden /> Try WhatsApp again
               </Button>
-            </a>
-          ) : null}
-          <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`}>
-            <Button size="lg" className="w-full">
-              Check my order
-            </Button>
-          </Link>
-          <Link to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}>
-            <Button variant="outline" className="w-full">
+            ) : null}
+            {waState === "opened" ? (
+              <>
+                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={retryWhatsApp}>
+                  <MessageCircle className="h-5 w-5" aria-hidden /> Open WhatsApp again
+                </Button>
+                <p className="text-center text-sm text-muted">
+                  Only if you did not send it yet — check WhatsApp first so the shop
+                  does not get it twice.
+                </p>
+              </>
+            ) : null}
+            {waState === "preparing" ? (
+              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" disabled>
+                <MessageCircle className="h-5 w-5" aria-hidden /> Preparing WhatsApp
+                message…
+              </Button>
+            ) : null}
+            {waState === "no-number" && shopPhone ? (
+              <a href={`tel:${shopPhone}`} className="block">
+                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
+                  <Phone className="h-5 w-5" aria-hidden /> Call the shop
+                </Button>
+              </a>
+            ) : null}
+            <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`} className="block">
+              <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
+                <ClipboardList className="h-5 w-5" aria-hidden /> Check my order
+              </Button>
+            </Link>
+            <Link
+              to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
+              className="inline-flex min-h-touchlg items-center justify-center px-3 text-base font-bold text-brand-deep underline"
+            >
               Back to the menu
-            </Button>
-          </Link>
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -636,397 +712,627 @@ function CheckoutForm({
 
   if (cart.lines.length === 0) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-6 text-center">
-        <p className="text-base text-ink">Your order is empty. Tap Add on any food you like.</p>
+      <div className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+        <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
+          <ShoppingBasket className="h-8 w-8" aria-hidden />
+        </span>
+        <p className="text-lg font-bold text-ink">Your order is empty.</p>
+        <p className="mt-1 text-base text-muted">Tap Add on any food you like.</p>
         <Link
           to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
-          className="mt-4 inline-block"
+          className="mt-5 inline-block"
         >
-          <Button>Back to the menu</Button>
+          <Button size="lg" className="min-h-[52px] rounded-full px-7 font-extrabold">
+            Back to the menu
+          </Button>
         </Link>
       </div>
     );
   }
 
+  const itemCount = cart.lines.reduce((sum, l) => sum + l.quantity, 0);
+  const unavailableKeys = new Set(unavailable.map((l) => l.key));
+  const payLine =
+    paymentOptions.find((o) => o.value === paymentIntent)?.label ??
+    (isDelivery ? "Pay the shop when your order arrives" : "Pay the shop at the counter");
 
   return (
-    <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="sf-checkout-form space-y-4 [&>div]:rounded-[20px] [&>div]:bg-surface [&>div]:p-5 [&>div]:shadow-card [&>div]:ring-1 [&>div]:ring-black/5 [&>fieldset]:rounded-[20px] [&>fieldset]:bg-surface [&>fieldset]:p-5 [&>fieldset]:shadow-card [&>fieldset]:ring-1 [&>fieldset]:ring-black/5 [&>fieldset>legend]:float-left [&>fieldset>legend]:w-full">
-      {/* Fulfilment */}
-      <fieldset>
-        <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">
-          {"How will you get your order?"}
-        </legend>
-        {closed ? (
-          // The full "cannot place an order" sentence is the alert right
-          // above the button (disabledReason); saying it here too made
-          // screen readers announce it twice.
-          <p className="text-base font-medium text-danger">{closedReason(branch)}</p>
-        ) : fulfilmentOptions.length === 0 ? (
-          <p className="text-base text-muted">
-            This shop does not take online orders for delivery or pickup. Please call
-            the shop to order.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {fulfilmentOptions.map((opt) => (
-              <label
-                key={opt.value}
-                className={cn(
-                  "flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border px-3 py-2",
-                  orderType === opt.value ? "border-brand bg-brand-soft" : "border-strong bg-surface",
-                )}
-              >
-                <input
-                  type="radio"
-                  value={opt.value}
-                  className="h-5 w-5 accent-brand"
-                  {...register("orderType", {
-                    valueAsNumber: true,
-                    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-                      saveChoice(
-                        slug,
-                        branch?.code,
-                        Number(e.target.value) === ORDER_TYPE_DELIVERY
-                          ? "delivery"
-                          : "pickup",
-                      ),
-                  })}
-                />
-                <span>
-                  <span className="block text-base text-ink">{opt.label}</span>
-                  {opt.hint ? (
-                    <span className="block text-sm text-muted">{opt.hint}</span>
-                  ) : null}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-      </fieldset>
-
-      {/* Contact */}
-      <div>
-        <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
-          <Input id="co-name" maxLength={160} autoComplete="name" {...register("customerName")} />
-        </Field>
-        <Field
-          label="Your mobile number"
-          htmlFor="co-phone"
-          error={errors.customerPhone?.message}
+    <form
+      onSubmit={handleSubmit(onSubmit, onInvalid)}
+      noValidate
+      // Bottom padding clears the fixed place-order dock (button + hint,
+      // plus one alert line) so no form content hides underneath it.
+      className="pb-[calc(17rem+env(safe-area-inset-bottom))] lg:pb-[calc(13rem+env(safe-area-inset-bottom))]"
+    >
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.12fr)_minmax(20rem,0.88fr)]">
+      <div className="space-y-4 lg:col-start-1">
+        {/* Compact order strip (mobile): the full summary sits below the
+            details, so the total and a way to it stay in reach up top. The
+            sticky place-order bar carries the total the whole way down. */}
+        <a
+          href="#checkout-summary"
+          className="flex min-h-[56px] items-center justify-between gap-3 rounded-[20px] border border-line bg-surface px-5 py-3 shadow-card lg:hidden"
         >
-          <Input
-            id="co-phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="03XX XXXXXXX"
-            {...register("customerPhone")}
-          />
-        </Field>
-      </div>
+          <span className="flex items-center gap-2.5 text-base font-bold text-ink">
+            <ReceiptText className="h-5 w-5 text-brand-deep" aria-hidden />
+            Your order · {itemCount} {itemCount === 1 ? "item" : "items"}
+          </span>
+          <span className="text-base font-extrabold text-brand-deep">
+            {money(estimatedTotal, shopCurrency)}
+          </span>
+        </a>
 
-      {/* Delivery details — absent for takeaway */}
-      {isDelivery ? (
-        <div>
-          <Field
-            label="Delivery address"
-            htmlFor="co-address"
-            helper="Write enough detail so the shop or rider can find you."
-            error={errors.deliveryAddress?.message}
-          >
-            <Textarea
-              id="co-address"
-              rows={3}
-              placeholder="House/flat, street, area, city and nearby landmark"
-              {...register("deliveryAddress")}
+        {/* Fulfilment */}
+        <fieldset className={CARD}>
+          <legend className="float-left mb-3 w-full text-lg font-extrabold tracking-tight text-ink">
+            How will you get your order?
+          </legend>
+          {closed ? (
+            // The full "cannot place an order" sentence is the alert right
+            // above the button (disabledReason); saying it here too made
+            // screen readers announce it twice.
+            <p className="clear-both text-base font-semibold text-danger">{closedReason(branch)}</p>
+          ) : fulfilmentOptions.length === 0 ? (
+            <p className="clear-both text-base text-muted">
+              This shop does not take online orders for delivery or pickup. Please call
+              the shop to order.
+            </p>
+          ) : (
+            <div className="clear-both grid gap-2 sm:grid-cols-2">
+              {fulfilmentOptions.map((opt) => {
+                const selected = orderType === opt.value;
+                const Icon = opt.value === ORDER_TYPE_DELIVERY ? Bike : ShoppingBag;
+                return (
+                  <label
+                    key={opt.value}
+                    className={cn(
+                      RADIO_CARD,
+                      selected ? "border-brand bg-brand-soft shadow-card" : "border-strong bg-surface",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      value={opt.value}
+                      className="sr-only"
+                      {...register("orderType", {
+                        valueAsNumber: true,
+                        onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                          saveChoice(
+                            slug,
+                            branch?.code,
+                            Number(e.target.value) === ORDER_TYPE_DELIVERY
+                              ? "delivery"
+                              : "pickup",
+                          ),
+                      })}
+                    />
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-12 w-12 shrink-0 place-items-center rounded-full",
+                        selected ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
+                      )}
+                    >
+                      <Icon className="h-6 w-6" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-extrabold leading-tight text-ink">
+                        {opt.label}
+                      </span>
+                      {opt.hint ? (
+                        <span className="mt-0.5 block text-sm font-medium text-muted">{opt.hint}</span>
+                      ) : null}
+                    </span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-7 w-7 shrink-0 place-items-center rounded-full border-2",
+                        selected ? "border-brand bg-brand text-white" : "border-strong text-transparent",
+                      )}
+                    >
+                      <Check className="h-4 w-4" />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+
+        {/* Contact */}
+        <section className={CARD} aria-labelledby="co-details-heading">
+          <h2 id="co-details-heading" className="mb-1 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+            <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
+              <UserRound className="h-5 w-5" />
+            </span>
+            Your details
+          </h2>
+          <p className="mb-4 text-sm text-muted">
+            The shop uses these to confirm your order. No account, no password.
+          </p>
+          <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
+            <Input
+              id="co-name"
+              className={INPUT}
+              maxLength={160}
+              autoComplete="name"
+              enterKeyHint="next"
+              placeholder="Your full name"
+              {...register("customerName")}
             />
           </Field>
+          <Field
+            label="Your mobile number"
+            htmlFor="co-phone"
+            helper="The shop may call this number about your order."
+            error={errors.customerPhone?.message}
+          >
+            <Input
+              id="co-phone"
+              className={INPUT}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              enterKeyHint="next"
+              placeholder="03XX XXXXXXX"
+              {...register("customerPhone")}
+            />
+          </Field>
+        </section>
 
-          {/* Location pin (§5.5): optional with no delivery area set,
-              required when the branch set a distance or drew its area —
-              driven by the public branch profile, never hardcoded. */}
-          <div className="mb-4">
-            <p className="mb-1 flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
-              Location pin
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-xs font-extrabold",
-                  locationRequired
-                    ? "bg-warning/15 text-warning"
-                    : "bg-brand-soft text-brand-deep",
-                )}
-              >
-                {locationRequired ? "Required" : "Optional"}
+        {/* Delivery details — absent for takeaway */}
+        {isDelivery ? (
+          <section className={CARD} aria-labelledby="co-delivery-heading">
+            <h2 id="co-delivery-heading" className="mb-4 flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+              <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
+                <Bike className="h-5 w-5" />
               </span>
-            </p>
-            <p className="mb-3 text-sm text-muted">
-              {locationRequired
-                ? "This shop delivers in a fixed area, so we need your pin to check your address is inside it."
-                : "A pin helps the rider find you. You can order with your address only."}
-            </p>
-            {coords ? (
-              <p role="status" className="mb-3 text-base font-semibold text-success">
-                ✓ Location added
+              Where should we deliver?
+            </h2>
+            <Field
+              label="Delivery address"
+              htmlFor="co-address"
+              helper="Write enough detail so the shop or rider can find you."
+              error={errors.deliveryAddress?.message}
+            >
+              <Textarea
+                id="co-address"
+                className="min-h-[88px] rounded-xl text-base"
+                rows={3}
+                maxLength={1000}
+                autoComplete="street-address"
+                placeholder="House/flat, street, area, city and nearby landmark"
+                {...register("deliveryAddress")}
+              />
+            </Field>
+
+            {/* Location pin (§5.5): optional with no delivery area set,
+                required when the branch set a distance or drew its area —
+                driven by the public branch profile, never hardcoded. */}
+            <div className="mb-4 rounded-2xl bg-warm p-4">
+              <p className="mb-1 flex flex-wrap items-center gap-2 text-base font-bold text-ink">
+                <MapPin className="h-5 w-5 text-brand-deep" aria-hidden />
+                Location pin
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-xs font-extrabold",
+                    locationRequired
+                      ? "bg-warning/15 text-warning"
+                      : "bg-brand-soft text-brand-deep",
+                  )}
+                >
+                  {locationRequired ? "Required" : "Optional"}
+                </span>
               </p>
-            ) : null}
-            {outsideArea ? (
-              <p role="alert" className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">
-                This pin looks outside the shop&apos;s delivery area. Move the pin
-                if it is wrong, or choose pickup instead.
+              <p className="mb-3 text-sm text-muted">
+                {locationRequired
+                  ? "This shop delivers in a fixed area, so we need your pin to check your address is inside it."
+                  : "A pin helps the rider find you. You can order with your address only."}
               </p>
-            ) : null}
-            <div className="flex flex-col gap-2">
-              <Button type="button" variant="outline" className="min-h-touch w-full" onClick={useMyLocation}>
-                <MapPin className="h-5 w-5" aria-hidden /> Use my current location
-              </Button>
-              <p className="text-center text-sm text-muted">
-                Your phone will ask permission first.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-touch w-full"
-                onClick={() => (mapOpen ? setMapOpen(false) : openMap())}
-                aria-expanded={mapOpen}
-              >
-                <MapPin className="h-5 w-5" aria-hidden />{" "}
-                {coords ? "Change location on map" : "Choose location on map"}
-              </Button>
               {coords ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="min-h-touch w-full"
-                  onClick={() => {
-                    setCoords(null);
-                    setLocNote(null);
-                  }}
-                >
-                  Clear location pin
-                </Button>
+                <p role="status" className="mb-3 flex items-center gap-1.5 text-base font-bold text-success">
+                  <CheckCircle2 className="h-5 w-5" aria-hidden /> ✓ Location added
+                </p>
               ) : null}
-            </div>
-            {locNote ? (
-              <p role="status" className="mt-3 text-sm text-muted">
-                {locNote}
-              </p>
-            ) : null}
-            {mapOpen ? (
-              <div className="mt-3">
-                <Suspense fallback={<p role="status" className="text-base text-muted">Loading map…</p>}>
-                  <MapPicker
-                    key={`customer-pin-${mapSeed}`}
-                    pinOnly
-                    value={{
-                      latitude: coords?.lat ?? null,
-                      longitude: coords?.lng ?? null,
-                      radiusKm: null,
-                    }}
-                    onChange={(v) => {
-                      if (v.latitude != null && v.longitude != null) {
-                        setCoords({ lat: v.latitude, lng: v.longitude });
-                        setLocNote(null);
-                      }
-                    }}
-                    center={
-                      branch?.latitude != null && branch?.longitude != null
-                        ? { latitude: branch.latitude, longitude: branch.longitude }
-                        : null
-                    }
-                    overlayRadiusKm={polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
-                    overlayPolygon={
-                      polygonArea
-                        ? (branch?.deliveryPolygon?.map(
-                            (pt) => [pt.latitude, pt.longitude] as [number, number],
-                          ) ?? null)
-                        : null
-                    }
-                    hint="Tap the map to drop your pin where the food should come. Drag the pin to fix it. The shaded part is where the shop delivers."
-                  />
-                </Suspense>
+              {outsideArea ? (
+                <p role="alert" className="mb-3 rounded-xl bg-warning/10 px-3 py-2 text-base font-medium text-ink">
+                  This pin looks outside the shop&apos;s delivery area. Move the pin
+                  if it is wrong, or choose pickup instead.
+                </p>
+              ) : null}
+              <div className="flex flex-col gap-2">
+                <Button type="button" variant="outline" className="min-h-[52px] w-full rounded-full font-bold" onClick={useMyLocation}>
+                  <MapPin className="h-5 w-5" aria-hidden /> Use my current location
+                </Button>
+                <p className="text-center text-sm text-muted">
+                  Your phone will ask permission first.
+                </p>
                 <Button
                   type="button"
-                  className="mt-3 min-h-touch w-full"
-                  disabled={!coords}
-                  onClick={() => setMapOpen(false)}
+                  variant="outline"
+                  className="min-h-[52px] w-full rounded-full font-bold"
+                  onClick={() => (mapOpen ? setMapOpen(false) : openMap())}
+                  aria-expanded={mapOpen}
                 >
-                  Save location
+                  <MapPin className="h-5 w-5" aria-hidden />{" "}
+                  {coords ? "Change location on map" : "Choose location on map"}
                 </Button>
-                {!coords ? (
-                  <p className="mt-2 text-center text-sm text-muted">
-                    Tap the map to drop your pin first.
-                  </p>
+                {coords ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="min-h-touchlg w-full rounded-full font-bold"
+                    onClick={() => {
+                      setCoords(null);
+                      setLocNote(null);
+                    }}
+                  >
+                    Clear location pin
+                  </Button>
                 ) : null}
               </div>
-            ) : null}
-          </div>
+              {locNote ? (
+                <p role="status" className="mt-3 text-sm text-muted">
+                  {locNote}
+                </p>
+              ) : null}
+              {mapOpen ? (
+                <div className="mt-3">
+                  <Suspense fallback={<p role="status" className="text-base text-muted">Loading map…</p>}>
+                    <MapPicker
+                      key={`customer-pin-${mapSeed}`}
+                      pinOnly
+                      value={{
+                        latitude: coords?.lat ?? null,
+                        longitude: coords?.lng ?? null,
+                        radiusKm: null,
+                      }}
+                      onChange={(v) => {
+                        if (v.latitude != null && v.longitude != null) {
+                          setCoords({ lat: v.latitude, lng: v.longitude });
+                          setLocNote(null);
+                        }
+                      }}
+                      center={
+                        branch?.latitude != null && branch?.longitude != null
+                          ? { latitude: branch.latitude, longitude: branch.longitude }
+                          : null
+                      }
+                      overlayRadiusKm={polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
+                      overlayPolygon={
+                        polygonArea
+                          ? (branch?.deliveryPolygon?.map(
+                              (pt) => [pt.latitude, pt.longitude] as [number, number],
+                            ) ?? null)
+                          : null
+                      }
+                      hint="Tap the map to drop your pin where the food should come. Drag the pin to fix it. The shaded part is where the shop delivers."
+                    />
+                  </Suspense>
+                  <Button
+                    type="button"
+                    className="mt-3 min-h-[52px] w-full rounded-full font-extrabold"
+                    disabled={!coords}
+                    onClick={() => setMapOpen(false)}
+                  >
+                    Save location
+                  </Button>
+                  {!coords ? (
+                    <p className="mt-2 text-center text-sm text-muted">
+                      Tap the map to drop your pin first.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
 
-          <Field
-            label="Landmark or anything to help the rider?"
-            htmlFor="co-delivery-notes"
-            optional
-          >
-            <Input id="co-delivery-notes" maxLength={1000} {...register("deliveryInstructions")} />
+            <Field
+              label="Landmark or anything to help the rider?"
+              htmlFor="co-delivery-notes"
+              optional
+            >
+              <Input id="co-delivery-notes" className={INPUT} maxLength={1000} {...register("deliveryInstructions")} />
+            </Field>
+          </section>
+        ) : null}
+
+        {/* Payment (D-146B): only the methods this branch accepts, from the
+            public profile. No toggles / none enabled → no choice offered and
+            no intent sent, exactly as before. Cash only — no online payment. */}
+        <fieldset className={CARD}>
+          <legend className="float-left mb-3 flex w-full items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+            <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
+              <Banknote className="h-5 w-5" />
+            </span>
+            How will you pay?
+          </legend>
+          {paymentOptions.length === 0 ? (
+            <p className="clear-both rounded-2xl bg-warm px-4 py-3 text-base text-ink">
+              Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
+              will confirm how to pay.
+            </p>
+          ) : (
+            <div className="clear-both space-y-2">
+              {paymentOptions.map((opt) => {
+                const selected = paymentIntent === opt.value;
+                return (
+                  <label
+                    key={opt.value}
+                    className={cn(
+                      RADIO_CARD,
+                      selected ? "border-brand bg-brand-soft shadow-card" : "border-strong bg-surface",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="paymentIntent"
+                      value={opt.value}
+                      checked={selected}
+                      onChange={() => setPaymentIntent(opt.value)}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-12 w-12 shrink-0 place-items-center rounded-full",
+                        selected ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
+                      )}
+                    >
+                      <Banknote className="h-6 w-6" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-extrabold leading-tight text-ink">{opt.label}</span>
+                      {opt.hint ? <span className="mt-0.5 block text-sm font-medium text-muted">{opt.hint}</span> : null}
+                    </span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "grid h-7 w-7 shrink-0 place-items-center rounded-full border-2",
+                        selected ? "border-brand bg-brand text-white" : "border-strong text-transparent",
+                      )}
+                    >
+                      <Check className="h-4 w-4" />
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+
+        <section className={CARD}>
+          <Field label="Anything we should know?" htmlFor="co-notes" optional>
+            <Textarea
+              id="co-notes"
+              className="min-h-[72px] rounded-xl text-base"
+              maxLength={1000}
+              placeholder="For example: less spicy, extra plates"
+              {...register("notes")}
+            />
           </Field>
+        </section>
+      </div>
+
+      {/* Summary — DISPLAY estimate only; the shop's server total is final
+          (expectedTotal guards it: a mismatch refuses, never re-prices
+          silently). Discount is staff-only, so no discount line can appear
+          here; delivery fee / service / tax show only as the branch and
+          profile configure them. */}
+      <section
+        id="checkout-summary"
+        className={`${CARD} scroll-mt-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1`}
+        aria-label="Your order"
+      >
+        <div className="mb-1 flex items-center justify-between gap-3">
+          <h2 className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
+            {itemCount} {itemCount === 1 ? "item" : "items"}
+          </span>
         </div>
-      ) : null}
-
-      {/* Payment (D-146B): only the methods this branch accepts, from the
-          public profile. No toggles / none enabled → no choice offered and
-          no intent sent, exactly as before. */}
-      <fieldset>
-        <legend className="mb-3 text-lg font-extrabold tracking-tight text-ink">How will you pay?</legend>
-        {paymentOptions.length === 0 ? (
-          <p className="rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink">
-            Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
-            will confirm how to pay.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {paymentOptions.map((opt) => (
-              <label
-                key={opt.value}
-                className={cn(
-                  "flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border px-3 py-2",
-                  paymentIntent === opt.value ? "border-brand bg-brand-soft" : "border-strong bg-surface",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="paymentIntent"
-                  value={opt.value}
-                  checked={paymentIntent === opt.value}
-                  onChange={() => setPaymentIntent(opt.value)}
-                  className="h-5 w-5 accent-brand"
-                />
-                <span>
-                  <span className="block text-base text-ink">{opt.label}</span>
-                  {opt.hint ? <span className="block text-sm text-muted">{opt.hint}</span> : null}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-      </fieldset>
-
-      <Field label="Anything we should know? (optional)" htmlFor="co-notes" optional>
-        <Textarea id="co-notes" maxLength={1000} {...register("notes")} />
-      </Field>
-
-      {priceNote ? (
-        <p role="status" className="rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
-      ) : null}
-
-      {/* Summary — DISPLAY estimate only; the shop confirms the final total. */}
-      <section className="rounded-[20px] bg-surface p-5 shadow-card ring-1 ring-black/5" aria-label="Your order">
-        <h2 className="mb-2 text-base font-semibold text-ink">Your order</h2>
-        <p className="mb-2 text-base font-semibold text-brand-deep">
-          {isDelivery
-            ? "Delivery to your address"
-            : `Pickup from ${profile.name}${branch ? ` (${branch.name})` : ""}`}
+        <p className="mb-3 flex items-start gap-2 text-base font-bold text-brand-deep">
+          {isDelivery ? (
+            <Bike className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+          ) : (
+            <ShoppingBag className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+          )}
+          <span>
+            {isDelivery
+              ? `Delivery from ${profile.name}${branch ? ` (${branch.name})` : ""} to your address`
+              : `Pickup from ${profile.name}${branch ? ` (${branch.name})` : ""}`}
+            {!isDelivery && (branch?.address?.locality || branch?.address?.city) ? (
+              <span className="block text-sm font-medium text-muted">
+                {[branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ")}
+              </span>
+            ) : null}
+          </span>
         </p>
+        {priceNote ? (
+          <p role="status" className="mb-3 rounded-xl bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
+        ) : null}
         {unavailable.length > 0 ? (
-          <p role="alert" className="mb-2 text-sm font-medium text-danger">
+          <p role="alert" className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
             Not available for {isDelivery ? "delivery" : "pickup"}:{" "}
             {unavailable.map((l) => l.name).join(", ")}. Please remove
             {unavailable.length === 1 ? " it" : " them"} below, or choose the other order type.
           </p>
         ) : null}
-        <ul className="space-y-2 text-sm text-muted">
-          {cart.lines.map((line) => (
-            <li key={line.key} className="flex items-start justify-between gap-3">
-              <span className="min-w-0">
-                <span className="font-medium text-ink">
-                  {line.name}
-                  {line.variantName ? ` (${line.variantName})` : ""}
-                </span>
-                {line.modifiers.length > 0 ? (
-                  <span className="block">
-                    {line.modifiers.map((m) => `${m.name}${m.priceDelta ? ` (+ ${money(m.priceDelta, line.currency ?? shopCurrency)})` : ""}`).join(", ")}
+        <ul className="divide-y divide-line">
+          {cart.lines.map((line) => {
+            const lineUnavailable = unavailableKeys.has(line.key);
+            return (
+              <li key={line.key} className={cn("py-3 first:pt-1", lineUnavailable && "opacity-60")}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-base font-bold leading-snug text-ink">
+                      <span>{line.name}</span>
+                      {line.variantName ? (
+                        <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                          {line.variantName}
+                        </span>
+                      ) : null}
+                    </p>
+                    {line.modifiers.length > 0 ? (
+                      <ul className="mt-1 space-y-0.5 text-sm text-muted">
+                        {line.modifiers.map((m) => (
+                          <li key={m.orderCode}>
+                            + {m.name}
+                            {m.priceDelta ? ` · ${money(m.priceDelta, line.currency ?? shopCurrency)}` : " · Free"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {line.notes ? <p className="mt-1 text-sm text-muted">Note: {line.notes}</p> : null}
+                    {lineUnavailable ? (
+                      <p className="mt-1 text-sm font-bold text-danger">
+                        Not available for {isDelivery ? "delivery" : "pickup"}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-sm font-semibold text-muted">
+                      {money(lineUnitDisplayPrice(line), line.currency ?? shopCurrency)} × {line.quantity}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-base font-extrabold text-ink">
+                    {money(lineDisplayPrice(line), line.currency ?? shopCurrency)}
                   </span>
-                ) : null}
-                {line.notes ? <span className="block">Note: {line.notes}</span> : null}
-                <span className="mt-1 flex items-center gap-2">
-                  <button type="button" aria-label={`One less ${line.name}`} className="flex min-h-touch min-w-touch items-center justify-center rounded-full border border-strong font-bold text-ink" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.setQty(line.key, line.quantity - 1)}>−</button>
-                  <span aria-label={`Quantity ${line.quantity}`} className="font-semibold text-ink">{line.quantity}</span>
-                  <button type="button" aria-label={`One more ${line.name}`} className="flex min-h-touch min-w-touch items-center justify-center rounded-full border border-strong font-bold text-ink" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.setQty(line.key, line.quantity + 1)}>+</button>
-                  <button type="button" aria-label={`Remove ${line.name}`} className="min-h-touch font-semibold text-danger" disabled={mutation.isPending || waState === "preparing"} onClick={() => cart.remove(line.key)}>Remove</button>
-                </span>
-              </span>
-              <span className="shrink-0">{money(lineDisplayPrice(line), line.currency ?? shopCurrency)}</span>
-            </li>
-          ))}
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    aria-label={`Remove ${line.name}`}
+                    className="min-h-touchlg px-2 text-sm font-bold text-danger underline"
+                    disabled={mutation.isPending || waState === "preparing"}
+                    onClick={() => cart.remove(line.key)}
+                  >
+                    Remove
+                  </button>
+                  <div
+                    role="group"
+                    aria-label={line.name}
+                    className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-white shadow-card"
+                  >
+                    <button
+                      type="button"
+                      aria-label={`One less ${line.name}`}
+                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      disabled={mutation.isPending || waState === "preparing"}
+                      onClick={() => cart.setQty(line.key, line.quantity - 1)}
+                    >
+                      <Minus className="h-5 w-5" aria-hidden />
+                    </button>
+                    <span aria-label={`Quantity ${line.quantity}`} className="min-w-8 text-center text-base font-extrabold">
+                      {line.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`One more ${line.name}`}
+                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      disabled={mutation.isPending || waState === "preparing"}
+                      onClick={() => cart.setQty(line.key, line.quantity + 1)}
+                    >
+                      <Plus className="h-5 w-5" aria-hidden />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
-        <dl className="mt-3 space-y-1 border-t border-line pt-3 text-base">
+        <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
           <div className="flex justify-between">
             <dt className="text-muted">Food total</dt>
-            <dd>{money(subtotal, shopCurrency)}</dd>
+            <dd className="font-semibold text-ink">{money(subtotal, shopCurrency)}</dd>
           </div>
           {isDelivery ? (
             <div className="flex justify-between">
               <dt className="text-muted">Delivery fee</dt>
-              <dd>{deliveryFee === 0 ? "Free" : money(deliveryFee, shopCurrency)}</dd>
+              <dd className="font-semibold text-ink">{deliveryFee === 0 ? "Free" : money(deliveryFee, shopCurrency)}</dd>
             </div>
           ) : null}
           {serviceRate > 0 ? (
             <div className="flex justify-between">
-              <dt className="text-muted">
-                {"Service charge"} ({serviceRate}%)
-              </dt>
-              <dd>{money(serviceEstimate, shopCurrency)}</dd>
+              <dt className="text-muted">Service charge ({serviceRate}%)</dt>
+              <dd className="font-semibold text-ink">{money(serviceEstimate, shopCurrency)}</dd>
             </div>
           ) : null}
           {taxRate > 0 ? (
             <div className="flex justify-between">
-              <dt className="text-muted">
-                {"Tax"} ({taxRate}%)
-              </dt>
-              <dd>{money(taxEstimate, shopCurrency)}</dd>
+              <dt className="text-muted">Tax ({taxRate}%)</dt>
+              <dd className="font-semibold text-ink">{money(taxEstimate, shopCurrency)}</dd>
             </div>
           ) : null}
-          <div className="flex justify-between text-lg font-bold text-ink">
-            <dt>Total</dt>
-            <dd>{money(estimatedTotal, shopCurrency)}</dd>
+          <div className="flex items-baseline justify-between border-t-2 border-dashed border-line pt-3">
+            <dt className="text-lg font-extrabold text-ink">Total</dt>
+            <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
+              {money(estimatedTotal, shopCurrency)}
+            </dd>
           </div>
         </dl>
-        <p className="mt-2 text-sm text-muted">
-          {"This is an estimate. The shop confirms your final total."}
+        <p className="mt-3 flex items-center gap-2 text-base font-semibold text-ink">
+          <Banknote className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
+          You will pay: {payLine}
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          This is an estimate. The shop confirms your final total.
         </p>
       </section>
 
-      {serverError ? (
-        <p role="alert" className="rounded-lg bg-danger/10 px-3 py-2 text-base font-medium text-danger">
-          {serverError}
-        </p>
-      ) : null}
+      </div>
 
-      {disabledReason && !mutation.isPending ? (
-        <p role="alert" className="rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-ink">
-          {disabledReason}
-        </p>
-      ) : null}
-      <div>
-        <Button
-          type="submit"
-          size="lg"
-          className="min-h-[60px] w-full rounded-full text-lg font-extrabold shadow-bar"
-          disabled={mutation.isPending || waState === "preparing" || disabledReason !== null}
-          onClick={handlePlaceOrderClick}
-        >
-          {mutation.isPending
-            ? "Placing your order…"
-            : waState === "preparing"
-              ? "Preparing WhatsApp message…"
-              : usableWhatsApp
-                ? `Place order & continue to WhatsApp · ${money(estimatedTotal, shopCurrency)}`
-                : `Place order · ${money(estimatedTotal, shopCurrency)}`}
-        </Button>
-        {usableWhatsApp && !disabledReason ? (
-          <p className="mt-2 text-center text-sm text-muted">
-            Your order is saved with the shop, then WhatsApp opens — just press
-            Send there.
-          </p>
-        ) : null}
+      {/* Place-order dock (PS-01): FIXED to the viewport bottom like the
+          storefront CartBar — as the last grid row it had zero travel
+          and could never stick. It stays inside the <form> so the submit
+          button keeps its form semantics, outside the grid so it is
+          always under the thumb; the form's bottom padding keeps the
+          last content clear of it. Centred max-width on desktop. The
+          reason a disabled button is disabled sits directly above it —
+          never a silent grey button. */}
+      <div
+        data-testid="place-order-bar"
+        className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:px-7"
+        style={{
+          backgroundImage:
+            "linear-gradient(to top, var(--sf-paper-2) 80%, transparent)",
+        }}
+      >
+        <div className="mx-auto w-full max-w-3xl space-y-2">
+          {serverError ? (
+            <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
+              {serverError}
+            </p>
+          ) : null}
+          {disabledReason && !mutation.isPending ? (
+            <p role="alert" className="rounded-xl bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
+              {disabledReason}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            size="lg"
+            className="min-h-[64px] w-full justify-between gap-3 rounded-full px-5 text-left text-[17px] font-extrabold shadow-bar"
+            disabled={mutation.isPending || waState === "preparing" || disabledReason !== null}
+            onClick={handlePlaceOrderClick}
+          >
+            <span className="leading-tight">
+              {mutation.isPending
+                ? "Placing your order…"
+                : waState === "preparing"
+                  ? "Preparing WhatsApp message…"
+                  : usableWhatsApp
+                    ? "Place order & continue to WhatsApp"
+                    : "Place order"}
+            </span>
+            <span className="shrink-0 rounded-full bg-white/15 px-4 py-2 text-base font-extrabold">
+              {money(estimatedTotal, shopCurrency)}
+            </span>
+          </Button>
+          {!disabledReason ? (
+            <p className="text-center text-sm text-muted">
+              {usableWhatsApp
+                ? "Your order is saved with the shop, then WhatsApp opens — just press Send there."
+                : "This shop has not set up WhatsApp ordering messages — your order still goes straight to the shop."}
+            </p>
+          ) : null}
+        </div>
       </div>
     </form>
   );
@@ -1050,67 +1356,141 @@ function CheckoutInner({
     ? resolveBranch(profile.branches, branchCode)
     : { branch: undefined, unknownBranch: false };
 
+  const area = [branch?.address?.locality, branch?.address?.city]
+    .filter(Boolean)
+    .join(", ");
+
   return (
-    <main className="sf-root sf-journey w-full pb-10" style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}>
-      <header className="sf-checkout-intro text-white">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-7">
-          <Link
-            to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-            className="inline-flex min-h-touch items-center gap-1.5 rounded-full px-3.5 text-sm font-extrabold transition hover:bg-white/10"
-          >
-            ← Back to menu
-          </Link>
-          <ThemeToggle onDarkBar />
-        </div>
-        <div className="mx-auto w-full max-w-6xl px-4 pb-5 sm:px-7">
-          <h1 className="text-3xl font-extrabold tracking-tight">Place your order</h1>
+    <main
+      className="sf-root sf-journey w-full pb-4"
+      data-template={sanitizeConfig(profile?.theme).template}
+      style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}
+    >
+      {/* Journey header: the restaurant's own colours and name stay on
+          screen from menu to confirmation, so checkout never feels like
+          leaving the restaurant for an admin form. */}
+      <header
+        className="rounded-b-[2rem] text-white shadow-card"
+        style={{
+          backgroundImage:
+            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
+          backgroundSize: "18px 18px, auto",
+        }}
+      >
+        <div className="mx-auto w-full max-w-6xl px-4 pb-6 pt-3 sm:px-7">
+          <div className="flex items-center justify-between gap-3">
+            <Link
+              to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
+              className="inline-flex min-h-touchlg items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
+            </Link>
+            {profile ? (
+              <span className="flex min-w-0 items-center gap-2.5">
+                {profile.logoUrl ? (
+                  <img
+                    src={profile.logoUrl}
+                    alt=""
+                    width={40}
+                    height={40}
+                    className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                  />
+                ) : (
+                  <span
+                    aria-hidden
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-base font-extrabold"
+                  >
+                    {profile.name.trim().charAt(0).toUpperCase() || "?"}
+                  </span>
+                )}
+                <span className="truncate text-base font-extrabold">{profile.name}</span>
+              </span>
+            ) : null}
+          </div>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Place your order
+          </h1>
           {profile ? (
-            <p className="mt-1 text-[15px] font-medium text-white/85">from {profile.name}</p>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium text-white/85">
+              <span>
+                from {profile.name}
+                {branch ? ` · ${branch.name}` : ""}
+                {area ? ` · ${area}` : ""}
+              </span>
+              {branch?.availability ? (
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                  {branch.availability.isOpen ? "Open now" : closedReason(branch)}
+                </span>
+              ) : null}
+            </p>
           ) : null}
         </div>
       </header>
       <div className="mx-auto w-full max-w-6xl px-4 pt-5 sm:px-7">
-      {profileQuery.isLoading ? (
-        <p role="status" className="text-base text-muted">
-          {"Loading…"}
-        </p>
-      ) : profileQuery.isError || !profile ? (
-        <p role="alert" className="text-base text-danger">
-          {"We could not find this shop."}
-        </p>
-      ) : profile && !profile.digitalMenuEnabled ? (
-        <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
-          <p className="text-base text-ink">This shop takes orders by phone. Please call {profile.name} to order.</p>
-          {profile.phone ? (
-            <a href={`tel:${profile.phone}`} className="mt-4 inline-block">
-              <Button>Call {profile.phone}</Button>
-            </a>
-          ) : null}
-        </div>
-      ) : unknownBranch ? (
-        <div role="alert" className="rounded-xl border border-line bg-surface p-6 text-center">
-          <p className="text-base text-ink">We could not find this branch of {profile.name}. The link may be old.</p>
-          <Link to={`/s/${slug}`} className="mt-4 inline-block">
-            <Button>Go to the shop page</Button>
-          </Link>
-        </div>
-      ) : (
-        // Cart keyed by the RESOLVED branch code (same key the storefront
-        // used), so a direct checkout URL without ?branch= still finds
-        // the customer's cart instead of showing it empty.
-        <CartProvider slug={slug} branchCode={branch?.code ?? branchCode}>
-        <CheckoutForm
-          slug={slug}
-          profile={profile}
-          branch={branch}
-          initialChoice={
-            typeParam === "delivery" || typeParam === "pickup"
-              ? typeParam
-              : loadChoice(slug, branch?.code)
-          }
-        />
-        </CartProvider>
-      )}
+        {profileQuery.isLoading ? (
+          <div role="status" aria-label="Loading checkout" className="grid gap-4 lg:grid-cols-2">
+            <span className="sr-only">Loading…</span>
+            <div aria-hidden className="space-y-4">
+              <div className="h-36 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
+              <div className="h-52 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
+            </div>
+            <div aria-hidden className="h-64 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
+          </div>
+        ) : profileQuery.isError || !profile ? (
+          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+            <p className="text-lg font-bold text-ink">We could not find this shop.</p>
+            <p className="mt-1 text-base text-muted">
+              The link may be old. Please check it and try again.
+            </p>
+          </div>
+        ) : profile && !profile.digitalMenuEnabled ? (
+          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+            <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
+              <Phone className="h-8 w-8" aria-hidden />
+            </span>
+            <p className="text-lg font-bold text-ink">
+              This shop takes orders by phone.
+            </p>
+            <p className="mt-1 text-base text-muted">
+              Please call {profile.name} to order.
+            </p>
+            {profile.phone ? (
+              <a href={`tel:${profile.phone}`} className="mt-5 inline-block">
+                <Button size="lg" className="min-h-[56px] rounded-full px-7 text-lg font-extrabold">
+                  <Phone className="h-5 w-5" aria-hidden /> Call {profile.phone}
+                </Button>
+              </a>
+            ) : null}
+          </div>
+        ) : unknownBranch ? (
+          <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
+            <p className="text-lg font-bold text-ink">
+              We could not find this branch of {profile.name}.
+            </p>
+            <p className="mt-1 text-base text-muted">The link may be old.</p>
+            <Link to={`/s/${slug}`} className="mt-5 inline-block">
+              <Button size="lg" className="min-h-[52px] rounded-full px-7 font-extrabold">
+                Go to the shop page
+              </Button>
+            </Link>
+          </div>
+        ) : (
+          // Cart keyed by the RESOLVED branch code (same key the storefront
+          // used), so a direct checkout URL without ?branch= still finds
+          // the customer's cart instead of showing it empty.
+          <CartProvider slug={slug} branchCode={branch?.code ?? branchCode}>
+            <CheckoutForm
+              slug={slug}
+              profile={profile}
+              branch={branch}
+              initialChoice={
+                typeParam === "delivery" || typeParam === "pickup"
+                  ? typeParam
+                  : loadChoice(slug, branch?.code)
+              }
+            />
+          </CartProvider>
+        )}
       </div>
     </main>
   );

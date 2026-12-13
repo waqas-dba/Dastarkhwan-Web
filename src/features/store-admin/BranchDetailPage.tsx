@@ -136,7 +136,7 @@ export default function BranchDetailPage() {
 
   return (
     <div>
-      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
+      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
       </Link>
       <PageHeader
@@ -166,18 +166,18 @@ export default function BranchDetailPage() {
             key={t.key}
             to={`/app/store/branches/${id}/${t.key}`}
             aria-current={activeSection === t.key ? "page" : undefined}
-            className={`flex min-h-touch items-center whitespace-nowrap rounded-lg px-3 font-medium ${activeSection === t.key ? "bg-brand text-on-brand" : "bg-surface text-ink border border-line"}`}
+            className={`flex min-h-touchlg items-center whitespace-nowrap rounded-lg px-3 font-medium ${activeSection === t.key ? "bg-brand text-on-brand" : "bg-surface text-ink border border-line"}`}
           >
             {t.label}
           </NavLink>
         ))}
         {canManage ? (
-          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touchlg items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
             Payment
           </Link>
         ) : null}
         {can(PERM.tablesManage) || canManage ? (
-          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touchlg items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
             Tables &amp; QR
           </Link>
         ) : null}
@@ -608,7 +608,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
       {undoDay ? (
         <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           {DAY_NAMES[undoDay.day]} is now closed.{" "}
-          <button type="button" className="min-h-touch font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
+          <button type="button" className="min-h-touchlg font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
             Undo
           </button>
         </p>

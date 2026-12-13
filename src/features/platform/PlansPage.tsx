@@ -47,7 +47,6 @@ import {
   missingMandatoryKeys,
   planStatusName,
   planVisibilityName,
-  suggestCode,
   updateDraftBody,
   validatePlanBasics,
   validatePlanChoices,
@@ -59,6 +58,7 @@ import {
   type PlanFormErrors,
 } from "./planContract";
 import { FeatureFormDialog } from "./FeatureFormDialog";
+import { featureKindLabel } from "./featureKeys";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
 
 const PLANS_PAGE_SIZE = 20;
@@ -209,7 +209,7 @@ export default function PlansPage() {
             <Field label="Search plans" htmlFor="plans-search">
               <span className="relative block">
                 <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-                <Input id="plans-search" className="ps-9" placeholder="Search by name, code or category…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <Input id="plans-search" className="ps-9" placeholder="Search by name or code…" value={search} onChange={(e) => setSearch(e.target.value)} />
               </span>
             </Field>
             <Field label="Show" htmlFor="plans-filter">
@@ -248,7 +248,7 @@ export default function PlansPage() {
                       </Badge>
                     ) : null}
                     <span className="block text-xs text-muted">
-                      {p.code} · {p.category} ·{" "}
+                      {p.code} ·{" "}
                       {planVisibilityName(p.visibility) === "Public" ? "Shown to everyone" : "Hidden (private)"}
                       {p.draftVersion ? ` · draft v${p.draftVersion.versionNumber} not published` : ""}
                     </span>
@@ -542,7 +542,6 @@ export function PlanWizard({
   const [form, setForm] = useState<PlanForm>(() =>
     isCreate ? emptyPlanForm() : formFromPlan(mode.plan),
   );
-  const [codeTouched, setCodeTouched] = useState(!isCreate);
   const [errors, setErrors] = useState<PlanFormErrors>({});
   const [publishNow, setPublishNow] = useState(isCreate);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -638,7 +637,7 @@ export function PlanWizard({
 
   function stepErrors(s: number): PlanFormErrors {
     return s === 0
-      ? validatePlanBasics(form, isCreate)
+      ? validatePlanBasics(form)
       : s === 1
         ? validatePlanPricing(form)
         : s === 2
@@ -732,33 +731,18 @@ export function PlanWizard({
               id="pw-name"
               value={form.name}
               maxLength={160}
-              onChange={(e) => {
-                set("name", e.target.value);
-                if (!codeTouched) set("code", suggestCode(e.target.value));
-              }}
+              onChange={(e) => set("name", e.target.value)}
             />
           </Field>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field
-              label="Plan code"
-              htmlFor="pw-code"
-              error={errors.code}
-              helper={isCreate ? "Permanent short name. Cannot be changed later." : "Permanent — cannot be changed."}
-            >
-              <Input
-                id="pw-code"
-                value={form.code}
-                maxLength={80}
-                disabled={!isCreate}
-                onChange={(e) => {
-                  setCodeTouched(true);
-                  set("code", e.target.value.toUpperCase());
-                }}
-              />
-            </Field>
-            <Field label="Category" htmlFor="pw-category" error={errors.category} helper="Your own grouping label for this list. Shops do not see it.">
-              <Input id="pw-category" value={form.category} maxLength={40} onChange={(e) => set("category", e.target.value)} />
-            </Field>
+          {/* Plan code is system-generated, never typed (owner directive
+              2026-12-13): read-only display only, no editable textbox. */}
+          <div className="mb-3 rounded-lg border border-line px-3 py-2">
+            <span className="block text-sm font-medium text-ink">Plan code</span>
+            <span className="block text-sm text-muted">
+              {isCreate
+                ? "Generated when you save, from the plan name. It is permanent and cannot be changed later — renaming the plan will not change it."
+                : `${form.code} — permanent, cannot be changed. Renaming the plan does not change it.`}
+            </span>
           </div>
           <Field label="Description" htmlFor="pw-desc" optional helper="One short line shops read on the pricing page.">
             <Textarea id="pw-desc" rows={2} maxLength={2000} value={form.description} onChange={(e) => set("description", e.target.value)} />
@@ -962,6 +946,13 @@ export function PlanWizard({
                   const choice = form.choices[f.key] ?? { included: false, limit: "", unlimited: false };
                   const isBoolean = featureTypeName(f.type) === "Boolean";
                   const isMandatory = f.mandatory === true;
+                  // Existing custom key: display-only (system does not read
+                  // it). Its current inclusion is preserved read-only; it
+                  // cannot be newly added/changed here. A mandatory custom
+                  // key stays includable only because the backend refuses
+                  // to publish/assign a plan missing a mandatory feature.
+                  const isCustom = f.isKnownKey === false;
+                  const customReadOnly = isCustom && !isMandatory;
                   const mandatoryZero =
                     isMandatory &&
                     !isBoolean &&
@@ -974,8 +965,16 @@ export function PlanWizard({
                         <span className="min-w-0">
                           <span className="block text-sm font-medium text-ink">
                             {f.name || featureLabel(f.key)}
+                            <Badge tone="info" className="ml-2 text-[10px]">
+                              {featureKindLabel(featureTypeName(f.type))}
+                            </Badge>
                             {isMandatory ? (
                               <Badge tone="brand" className="ml-2 text-[10px]">Required</Badge>
+                            ) : null}
+                            {isCustom ? (
+                              <Badge tone="warning" className="ml-2 text-[10px]">
+                                Custom key — display only
+                              </Badge>
                             ) : null}
                           </span>
                           <span className="block break-all font-mono text-xs text-muted">{f.key}</span>
@@ -984,12 +983,15 @@ export function PlanWizard({
                             {f.description ? ` · ${f.description}` : ""}
                             {isMandatory && isBoolean ? " · Required — always included" : ""}
                             {isMandatory && !isBoolean ? " · Required — enter a limit of 1 or more, or unlimited" : ""}
+                            {isCustom
+                              ? " · The system does not read this key, so it switches nothing on and limits nothing for shops — shown for pricing display only."
+                              : ""}
                           </span>
                         </span>
                         {isBoolean ? (
                           <Switch
                             checked={choice.included}
-                            disabled={isMandatory && choice.included}
+                            disabled={customReadOnly || (isMandatory && choice.included)}
                             onChange={(v) => {
                               // Required features can always be switched ON;
                               // they only refuse to be switched off.
@@ -1003,6 +1005,7 @@ export function PlanWizard({
                             {f.unlimitedAllowed ? (
                               <Switch
                                 checked={choice.unlimited}
+                                disabled={customReadOnly}
                                 onChange={(v) => setChoice(f.key, { unlimited: v })}
                                 label="Unlimited"
                               />
@@ -1014,7 +1017,7 @@ export function PlanWizard({
                               min={isMandatory ? "1" : "0"}
                               inputMode="decimal"
                               placeholder={f.unit ? `Max ${f.unit}` : "Max"}
-                              disabled={choice.unlimited}
+                              disabled={choice.unlimited || customReadOnly}
                               value={choice.limit}
                               onChange={(e) => setChoice(f.key, { limit: e.target.value })}
                             />
@@ -1044,8 +1047,12 @@ export function PlanWizard({
         <div className="space-y-3">
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
             {[
-              ["Plan", `${form.name.trim()} (${form.code.trim().toUpperCase()})`],
-              ["Category", form.category.trim()],
+              [
+                "Plan",
+                isCreate
+                  ? `${form.name.trim()} (code generated when you save)`
+                  : `${form.name.trim()} (${form.code})`,
+              ],
               ["Visibility", form.visibility === "Public" ? "Everyone can see it" : "Hidden — staff assign only"],
               ["Price", `${money(Number(form.monthlyPrice) || 0, form.currency)} / month (30 days) · ${money(Number(form.annualPrice) || 0, form.currency)} / year (365 days)`],
               ["Free trial", `${form.trialDays || 0} days`],

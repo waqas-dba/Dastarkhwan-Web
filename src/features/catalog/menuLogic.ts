@@ -555,6 +555,52 @@ export function shouldAutoPublish(menu: { isPublished: boolean } | null | undefi
   return menu?.isPublished === true;
 }
 
+export interface PublishBarState {
+  show: boolean;
+  /** Plain-words headline; a count is only claimed when this session
+   *  actually made that many unpublished edits (the backend reports
+   *  hasUnpublishedChanges as a boolean, never a number). */
+  headline: string;
+  detail: string;
+  actionLabel: string;
+}
+
+/**
+ * Sticky publish bar truth (contract: customers only ever see the frozen
+ * publish snapshot, so every draft edit — sold-out included — needs a
+ * publish). A live menu auto-republishes each edit (FE-01), so the bar
+ * only appears when real unpublished state exists: a never-live /
+ * taken-offline menu, or a live menu whose republish did not land
+ * (hasUnpublishedChanges). A live, clean menu shows no bar.
+ */
+export function publishBarState(
+  menu: { isPublished: boolean; hasUnpublishedChanges: boolean } | null | undefined,
+  sessionChanges = 0,
+  archived = false,
+): PublishBarState {
+  const hidden: PublishBarState = { show: false, headline: "", detail: "", actionLabel: "Put live now" };
+  if (!menu || archived) return hidden;
+  if (menu.isPublished && !menu.hasUnpublishedChanges) return hidden;
+  const count =
+    sessionChanges > 0
+      ? `${sessionChanges} change${sessionChanges === 1 ? "" : "s"} not live yet`
+      : null;
+  if (!menu.isPublished) {
+    return {
+      show: true,
+      headline: count ?? "This menu is not live yet",
+      detail: "Customers cannot see it. Nothing here goes live until you publish.",
+      actionLabel: "Put live now",
+    };
+  }
+  return {
+    show: true,
+    headline: count ?? "Changes not live yet",
+    detail: "Customers still see the previous menu exactly as it was.",
+    actionLabel: "Publish changes",
+  };
+}
+
 /** Import row resolution may arrive as a number or a string enum (FE-10).
  *  Normalise both to the numeric value the write endpoint expects:
  *  0 decide-for-me, 1 add-new, 2 update-matched, 3 skip. Unknown = 0,

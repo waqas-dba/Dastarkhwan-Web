@@ -5,6 +5,7 @@ import {
   deactivatedMandatoryFeatures,
   createFeatureBody,
   createPlanBody,
+  derivePlanCode,
   emptyPlanForm,
   entitlementsToChoices,
   featureInUse,
@@ -33,7 +34,6 @@ function validForm(): PlanForm {
     ...emptyPlanForm(),
     name: "Growth",
     code: "GROWTH",
-    category: "Restaurant",
     monthlyPrice: "2999",
     annualPrice: "29990",
     choices: {
@@ -44,16 +44,13 @@ function validForm(): PlanForm {
 }
 
 describe("plan contract validation mirrors backend", () => {
-  it("requires name, code and category on create", () => {
-    const errors = validatePlanBasics(emptyPlanForm(), true);
+  it("requires name only — code is system-generated, never typed (2026-12-13); no category", () => {
+    const errors = validatePlanBasics(emptyPlanForm());
     expect(errors.name).toBeTruthy();
-    expect(errors.code).toBeTruthy();
-    expect(errors.category).toBeTruthy();
-  });
-
-  it("code not required when editing a draft", () => {
-    const form = { ...validForm(), code: "" };
-    expect(validatePlanBasics(form, false).code).toBeUndefined();
+    expect(errors.code).toBeUndefined();
+    expect(emptyPlanForm()).not.toHaveProperty("category");
+    expect(validatePlanBasics(validForm())).toEqual({});
+    expect(validatePlanBasics({ ...validForm(), code: "" })).toEqual({});
   });
 
   it("rejects negative prices, >2 decimals, bad currency, out-of-range days", () => {
@@ -74,7 +71,7 @@ describe("plan contract validation mirrors backend", () => {
   });
 
   it("accepts a valid form", () => {
-    expect(validatePlanBasics(validForm(), true)).toEqual({});
+    expect(validatePlanBasics(validForm())).toEqual({});
     expect(validatePlanPricing(validForm())).toEqual({});
     expect(validatePlanChoices(validForm(), features)).toEqual({});
   });
@@ -92,7 +89,6 @@ describe("plan payloads match backend shape", () => {
     expect(body).toMatchObject({
       code: "GROWTH",
       name: "Growth",
-      category: "Restaurant",
       visibility: 0,
       monthlyPrice: 2999,
       annualPrice: 29990,
@@ -104,6 +100,11 @@ describe("plan payloads match backend shape", () => {
       { featureKey: "ordering.delivery", booleanValue: true, unlimited: false },
       { featureKey: "store.max_branches", numericValue: 3, unlimited: false },
     ]);
+  });
+
+  it("payloads carry no category at all (removed end-to-end 2026-12-13)", () => {
+    expect(createPlanBody(validForm(), features)).not.toHaveProperty("category");
+    expect(updateDraftBody(validForm(), features)).not.toHaveProperty("category");
   });
 
   it("update draft body has no code", () => {
@@ -138,6 +139,25 @@ describe("plan payloads match backend shape", () => {
 
   it("suggests an upper-case code from the name", () => {
     expect(suggestCode("Growth Plus!")).toBe("GROWTH_PLUS");
+  });
+
+  it("create body derives the code from the name and ignores any form code (interim, backend gap)", () => {
+    const form = { ...validForm(), name: "Growth Plus!", code: "TYPED_BY_HAND" };
+    expect(createPlanBody(form, features).code).toBe("GROWTH_PLUS");
+    expect(derivePlanCode("!!!")).toBe("PLAN");
+    expect(createPlanBody({ ...validForm(), name: "!!!" }, features).code).toBe("PLAN");
+  });
+
+  it("an existing custom-key entitlement already on a draft is preserved, not dropped", () => {
+    const custom: FeatureDto = {
+      key: "loyalty.points", name: "Points", type: 0, publiclyDisplayed: true,
+      unlimitedAllowed: false, active: true, isKnownKey: false,
+    };
+    const form = validForm();
+    form.choices["loyalty.points"] = { included: true, limit: "", unlimited: false };
+    expect(choicesToEntitlements(form, [...features, custom])).toContainEqual({
+      featureKey: "loyalty.points", booleanValue: true, unlimited: false,
+    });
   });
 });
 
@@ -208,10 +228,10 @@ describe("feature edit contract (Lane D)", () => {
     expect(updateFeatureBody(form, "Numeric").type).toBe(1);
   });
 
-  it("custom-key acknowledgement rides beside the feature, defaulting off", () => {
+  it("unknown-key acknowledgement is never sent — custom keys cannot be created (2026-12-13)", () => {
     const custom = { ...form, key: "loyalty.points" };
     expect(createFeatureBody(custom).acknowledgeUnknownKey).toBe(false);
-    expect(createFeatureBody(custom, true).acknowledgeUnknownKey).toBe(true);
+    expect(validateFeatureForm({ ...form, key: "" }).key).toMatch(/Pick a feature from the list/);
   });
 
   it("usage text names plans (with overflow) and overrides; in-use blocks delete", () => {

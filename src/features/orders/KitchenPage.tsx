@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { ErrorState, problemMessage } from "@/components/shared";
+import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
@@ -78,19 +79,32 @@ export default function KitchenPage() {
     refetchInterval: visibleRefetchInterval(30_000),
   });
   const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const chooseBranch = (id: string) => {
     setBranchId(id);
     branchCtx.selectBranch(id);
   };
 
-  const act = async (orderId: string, target: number) => {
+  const act = async (orderId: string, orderNumber: string, target: number) => {
+    if (busyId !== null) return; // one tap, one move — never double-submit
+    setBusyId(orderId);
     setErr(null);
+    setMsg(null);
     try {
       await ordersApi.kitchenTransition(orderId, target, null);
+      setMsg(
+        target === 2
+          ? `Order ${orderNumber} — cooking started.`
+          : `Order ${orderNumber} — food is ready.`,
+      );
       await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen", activeBranch] });
+      await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     } catch (e) {
       setErr(problemMessage(e));
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -100,7 +114,7 @@ export default function KitchenPage() {
   return (
     <div className="-m-4 min-h-screen bg-brand-fixed p-4 text-white sm:-m-6 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-2xl font-bold">
+        <h1 className="flex items-center gap-2 text-title">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
         </h1>
         {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
@@ -108,7 +122,7 @@ export default function KitchenPage() {
             aria-label="Branch"
             value={activeBranch}
             onChange={(e) => chooseBranch(e.target.value)}
-            className="max-w-[240px] border-white/40 bg-brand-fixed text-white"
+            className="min-h-touchlg max-w-[240px] border-white/40 bg-brand-fixed text-white"
           >
             {namedBranches.length > 0
               ? namedBranches.map((b) => (
@@ -123,6 +137,7 @@ export default function KitchenPage() {
         ) : null}
       </div>
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {msg ? <div className="mb-4" aria-live="polite"><SuccessNote>{msg}</SuccessNote></div> : null}
       {branches.isError ? (
         <div className="mb-4">
           <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
@@ -141,26 +156,26 @@ export default function KitchenPage() {
       ) : null}
       {queue.isError ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
       {!activeBranch && !discovering && !discoveryError ? (
-        <p className="rounded-xl bg-white/10 p-8 text-center text-xl">
+        <p className="rounded-card bg-white/10 p-8 text-center text-xl">
           {canReadStore
             ? "No branch yet. Once the owner adds a branch, its kitchen orders will appear here."
             : "No branch found yet. This screen finds your branch from live orders — when an order is accepted, it will appear here. If orders are waiting and nothing shows, ask the owner to check your kitchen access."}
         </p>
       ) : null}
       {discovering && !activeBranch ? (
-        <p role="status" className="rounded-xl bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
+        <p role="status" className="rounded-card bg-white/10 p-8 text-center text-xl">Finding your branch…</p>
       ) : null}
       {queue.data?.hasMore ? (
-        <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
+        <p className="mb-4 rounded-card bg-white/10 p-4 text-center">
           Showing the oldest {queue.data.orders.length} of {queue.data.totalCount} orders. Finish
           some and newer orders will appear.
         </p>
       ) : null}
       {queue.data && queue.data.orders.length === 0 ? (
-        <p className="rounded-xl bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
+        <p className="rounded-card bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
       ) : null}
       {!canAct && (queue.data?.orders.length ?? 0) > 0 ? (
-        <p className="mb-4 rounded-xl bg-white/10 p-4 text-center">
+        <p className="mb-4 rounded-card bg-white/10 p-4 text-center">
           You can see the queue, but your access does not include starting or finishing orders.
         </p>
       ) : null}
@@ -168,7 +183,7 @@ export default function KitchenPage() {
         {(queue.data?.orders ?? []).map((o) => {
           const status = enumName(o.status, ORDER_STATUS);
           return (
-            <article key={o.id} className="rounded-2xl bg-surface p-4 text-ink shadow">
+            <article key={o.id} className="rounded-card bg-surface p-4 text-ink shadow">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-2xl font-bold">
                   <bdi>{o.orderNumber}</bdi>
@@ -177,8 +192,12 @@ export default function KitchenPage() {
                   <Clock className="h-5 w-5" aria-hidden /> {elapsedLabel(o.createdAtUtc)}
                 </span>
               </div>
-              <p className="mb-2 text-base text-muted">
-                {o.customerName} · {enumName(o.orderType, ORDER_TYPE)} · {status === "Confirmed" ? "Accepted — not started" : "Cooking"}
+              <p className="mb-2 flex flex-wrap items-center gap-2 text-base text-muted">
+                <span>
+                  {o.customerName} · {enumName(o.orderType, ORDER_TYPE)}
+                </span>
+                <OrderStatusBadge status={o.status} />
+                <span>{status === "Confirmed" ? "Not started yet" : "Cooking now"}</span>
               </p>
               <ul className="mb-3 space-y-1 text-lg">
                 {o.items.map((item) => (
@@ -196,12 +215,27 @@ export default function KitchenPage() {
               {o.notes ? <p className="mb-3 text-base text-muted">Order note: {o.notes}</p> : null}
               {canAct ? (
                 status === "Confirmed" ? (
-                  <Button size="lg" className="w-full text-lg" onClick={() => void act(o.id, 2)}>
-                    <ChefHat className="h-6 w-6" aria-hidden /> Start cooking
+                  <Button
+                    size="lg"
+                    className="min-h-touchxl w-full text-lg"
+                    disabled={busyId !== null}
+                    aria-label={`Start cooking order ${o.orderNumber}`}
+                    onClick={() => void act(o.id, o.orderNumber, 2)}
+                  >
+                    <ChefHat className="h-6 w-6" aria-hidden />
+                    {busyId === o.id ? "Please wait…" : "Start cooking"}
                   </Button>
                 ) : (
-                  <Button size="lg" variant="accent" className="w-full text-lg" onClick={() => void act(o.id, 3)}>
-                    <CheckCircle2 className="h-6 w-6" aria-hidden /> Food is ready
+                  <Button
+                    size="lg"
+                    variant="accent"
+                    className="min-h-touchxl w-full text-lg"
+                    disabled={busyId !== null}
+                    aria-label={`Mark order ${o.orderNumber} ready`}
+                    onClick={() => void act(o.id, o.orderNumber, 3)}
+                  >
+                    <CheckCircle2 className="h-6 w-6" aria-hidden />
+                    {busyId === o.id ? "Please wait…" : "Food is ready"}
                   </Button>
                 )
               ) : null}

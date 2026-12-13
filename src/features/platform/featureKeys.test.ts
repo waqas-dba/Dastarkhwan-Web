@@ -7,7 +7,8 @@ import {
 } from "./featureKeys";
 
 describe("known feature key catalogue", () => {
-  it("bundled fallback mirrors exactly the seven keys the backend reads, with their kinds", () => {
+  it("bundled fallback mirrors exactly the nine keys the backend reads, with their kinds", () => {
+    // Backend registry: KnownEntitlementKeys.All (Subscription.Contracts).
     expect(BUNDLED_KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
       ["store.max_branches", "Numeric"],
       ["store.digital_menu", "Boolean"],
@@ -16,7 +17,11 @@ describe("known feature key catalogue", () => {
       ["ordering.whatsapp", "Boolean"],
       ["ordering.delivery", "Boolean"],
       ["storefront.customization", "Boolean"],
+      ["store.custom_domain", "Boolean"],
+      ["store.max_employees_per_branch", "Numeric"],
     ]);
+    // Every key has a plain name a non-technical operator can pick by.
+    expect(BUNDLED_KNOWN_FEATURE_KEYS.every((k) => k.name.length > 3 && k.purpose.length > 10)).toBe(true);
   });
 
   it("never offers permission keys as features", () => {

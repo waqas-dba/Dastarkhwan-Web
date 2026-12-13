@@ -157,21 +157,23 @@ export default function OrdersPage() {
         subtitle="Tap an order to see it and take action."
         action={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => void exportCsv()}>
+            <Button variant="outline" className="min-h-touchlg" onClick={() => void exportCsv()}>
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
             {can(PERM.ordersCreate) ? (
-              planBlocked ? (
-                <Button disabled aria-describedby="new-order-plan-note">
-                  <Plus className="h-5 w-5" aria-hidden /> New order
-                </Button>
-              ) : (
-                <Link to="/app/orders/new">
-                  <Button>
+              <span className="hidden sm:inline-flex">
+                {planBlocked ? (
+                  <Button size="lg" className="min-h-touchxl" disabled aria-describedby="new-order-plan-note">
                     <Plus className="h-5 w-5" aria-hidden /> New order
                   </Button>
-                </Link>
-              )
+                ) : (
+                  <Link to="/app/orders/new">
+                    <Button size="lg" className="min-h-touchxl">
+                      <Plus className="h-5 w-5" aria-hidden /> New order
+                    </Button>
+                  </Link>
+                )}
+              </span>
             ) : null}
           </div>
         }
@@ -181,7 +183,7 @@ export default function OrdersPage() {
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
       ) : null}
-      <div className="mb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Order status">
+      <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Order status">
         {TABS.map((t) => {
           const active = (params.get("status") ?? "") === t.status;
           return (
@@ -189,25 +191,30 @@ export default function OrdersPage() {
               key={t.label}
               role="tab"
               aria-selected={active}
+              aria-label={t.label}
               onClick={() => setParam("status", t.status)}
               className={cn(
-                "min-h-touch whitespace-nowrap rounded-lg px-3 font-medium",
-                active ? "bg-brand text-on-brand" : "border border-line bg-surface",
+                "flex shrink-0 items-center whitespace-nowrap px-3 text-base font-semibold min-h-touchlg rounded-control",
+                active
+                  ? "border-2 border-brand bg-brand-soft text-brand-deep"
+                  : "border border-line bg-surface text-ink",
               )}
             >
-              {t.label}
+              {t.status === "" ? "All orders" : <OrderStatusBadge status={Number(t.status)} />}
             </button>
           );
         })}
       </div>
       <div className="mb-3 flex gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+          <Search className="absolute start-3 top-3.5 h-5 w-5 text-muted" aria-hidden />
           <Input
             aria-label="Search by order number or phone"
             placeholder="Order number or phone…"
+            inputMode="search"
+            autoComplete="off"
             value={search}
-            className="ps-10"
+            className="ps-10 min-h-touchlg"
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") setParam("search", search);
@@ -217,6 +224,7 @@ export default function OrdersPage() {
         </div>
         <Button
           variant="outline"
+          className="min-h-touchlg"
           aria-expanded={filtersOpen}
           aria-controls="order-filters"
           onClick={() => setFiltersOpen((open) => !open)}
@@ -226,30 +234,30 @@ export default function OrdersPage() {
         </Button>
       </div>
       {filtersOpen ? (
-        <div id="order-filters" className="mb-4 rounded-xl border border-line bg-surface p-3">
+        <div id="order-filters" className="mb-4 border border-line bg-surface p-3 rounded-card">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
-              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full">
+              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touchlg">
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
                 {branchOptions.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </Select>
             ) : null}
-            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full">
+            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full min-h-touchlg">
               <option value="">All ways in</option>
               <option value="0">Website</option>
               <option value="1">Counter / phone</option>
               <option value="2">WhatsApp</option>
             </Select>
-            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full">
+            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full min-h-touchlg">
               <option value="">All kinds</option>
               <option value="0">Takeaway</option>
               <option value="1">Walk-in</option>
               <option value="2">Delivery</option>
               <option value="3">Dine-in</option>
             </Select>
-            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full">
+            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full min-h-touchlg">
               <option value="">Any payment</option>
               <option value="0">Unpaid</option>
               <option value="1">Payment pending</option>
@@ -257,18 +265,18 @@ export default function OrdersPage() {
               <option value="3">Payment failed</option>
               <option value="4">Refunded</option>
             </Select>
-            <label className="flex items-center gap-2 text-sm text-muted">
+            <label className="flex items-center gap-2 text-base text-muted">
               From
-              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full" />
+              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full min-h-touchlg" />
             </label>
-            <label className="flex items-center gap-2 text-sm text-muted">
+            <label className="flex items-center gap-2 text-base text-muted">
               To
-              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full" />
+              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full min-h-touchlg" />
             </label>
           </div>
           {hasAnyFilter ? (
             <div className="mt-3">
-              <Button variant="ghost" size="sm" onClick={clearFilters}>Clear filters</Button>
+              <Button variant="ghost" className="min-h-touchlg" onClick={clearFilters}>Clear filters</Button>
             </div>
           ) : null}
         </div>
@@ -294,31 +302,51 @@ export default function OrdersPage() {
       <ul className="space-y-3">
         {(orders.data?.items ?? []).map((o) => (
           <li key={o.id}>
-            <Link to={`/app/orders/${o.id}`} className="block rounded-xl border border-line bg-surface p-4">
+            <Link
+              to={`/app/orders/${o.id}`}
+              className="block min-h-[72px] border border-line bg-surface p-4 hover:border-brand rounded-card"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-lg font-bold">
                   Order <bdi>{o.orderNumber}</bdi>
                 </span>
+                <span className="ms-auto font-extrabold text-price">{pkr(o.total)}</span>
+              </div>
+              <p className="mt-1 text-base text-muted">
+                {o.customerName} · {enumName(o.orderType, ORDER_TYPE)} · {enumName(o.channel, ORDER_CHANNEL)} · {formatDateTime(o.createdAtUtc)}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={o.status} />
                 <PaymentStatusBadge status={o.paymentStatus} />
                 <FulfillmentBadge status={o.fulfillmentStatus} />
+                {o.amountPaid > 0 && o.amountPaid < o.total ? (
+                  <span className="text-base font-medium text-warning">{pkr(o.amountPaid)} paid so far</span>
+                ) : null}
               </div>
-              <p className="mt-1 text-sm text-muted">
-                {o.customerName} · {enumName(o.orderType, ORDER_TYPE)} · {enumName(o.channel, ORDER_CHANNEL)} · {formatDateTime(o.createdAtUtc)}
-              </p>
-              <p className="mt-1 font-semibold">
-                {pkr(o.total)}
-                {o.amountPaid > 0 && o.amountPaid < o.total ? <span className="text-sm font-normal text-warning"> · {pkr(o.amountPaid)} paid so far</span> : null}
-              </p>
             </Link>
           </li>
         ))}
       </ul>
       {orders.data && orders.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
-          <span className="text-sm text-muted">Page {filters.page}</span>
-          <Button variant="outline" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
+          <Button variant="outline" className="min-h-touchlg" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
+          <span className="text-base text-muted">Page {filters.page}</span>
+          <Button variant="outline" className="min-h-touchlg" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
+        </div>
+      ) : null}
+      {can(PERM.ordersCreate) ? (
+        <div className="sticky bottom-20 z-10 mt-4 sm:hidden">
+          {planBlocked ? (
+            <Button size="lg" className="w-full text-lg shadow-pop min-h-touchxl" disabled aria-describedby="new-order-plan-note">
+              <Plus className="h-6 w-6" aria-hidden /> New order
+            </Button>
+          ) : (
+            <Link to="/app/orders/new" className="block">
+              <Button size="lg" className="w-full text-lg shadow-pop min-h-touchxl">
+                <Plus className="h-6 w-6" aria-hidden /> New order
+              </Button>
+            </Link>
+          )}
         </div>
       ) : null}
       <span className="sr-only">{ORDER_STATUS.length} statuses</span>

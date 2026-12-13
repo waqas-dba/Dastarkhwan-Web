@@ -212,7 +212,7 @@ export default function StorefrontThemePage() {
                 selected={draft.template === "classic"}
                 disabled={!canManage}
                 name="Classic"
-                blurb="Big photo on top, your shop name under it. Simple and clear."
+                blurb="Cover photo strip on top, your shop name centred under it, menu in one column."
                 tokens={themeTokens(draft)}
                 modern={false}
                 onSelect={() => patch({ template: "classic" })}
@@ -221,7 +221,7 @@ export default function StorefrontThemePage() {
                 selected={draft.template === "modern"}
                 disabled={!canManage}
                 name="Modern"
-                blurb="A coloured band with your shop name in big letters."
+                blurb="Your shop name in big letters over the cover photo; menu cards spread out on wide screens."
                 tokens={themeTokens(draft)}
                 modern
                 onSelect={() => patch({ template: "modern" })}
@@ -242,7 +242,7 @@ export default function StorefrontThemePage() {
               onChange={(c) => patch({ primaryColor: c })}
             />
             <ColorPicker
-              legend="Highlight colour — the WhatsApp button and small touches"
+              legend="Highlight colour — the item-count badge on the order button and small touches"
               value={draft.accentColor}
               disabled={!canManage}
               onChange={(c) => patch({ accentColor: c })}
@@ -271,7 +271,7 @@ export default function StorefrontThemePage() {
               />
               <SwitchRow
                 icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
-                label="Opening hours"
+                label="Opening hours — customers still see open or closed when ordering"
                 checked={draft.showHours}
                 disabled={!canManage}
                 onChange={(v) => patch({ showHours: v })}
@@ -287,12 +287,15 @@ export default function StorefrontThemePage() {
           </section>
 
           {/* 4 — Section order */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order of parts">
+          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order of information cards">
             <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
-              <Rows3 className="h-5 w-5 text-brand" aria-hidden /> Order of parts
+              <Rows3 className="h-5 w-5 text-brand" aria-hidden /> Order of information cards
             </h2>
             <p className="mb-3 text-sm text-muted">
-              Use the up and down arrows to choose what customers see first.
+              The delivery/pickup choices always sit above the menu. Use the
+              up and down arrows to order the information cards around the
+              menu — cards above “Menu” in this list show before the food,
+              cards below it show after.
             </p>
             <ul className="space-y-2">
               {draft.sectionOrder.map((key, idx) => (
@@ -305,6 +308,7 @@ export default function StorefrontThemePage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      className="min-h-touchlg"
                       disabled={!canManage || idx === 0}
                       aria-label={`Move ${SECTION_LABELS[key]} up`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "up") })}
@@ -314,6 +318,7 @@ export default function StorefrontThemePage() {
                     <Button
                       size="sm"
                       variant="outline"
+                      className="min-h-touchlg"
                       disabled={!canManage || idx === draft.sectionOrder.length - 1}
                       aria-label={`Move ${SECTION_LABELS[key]} down`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "down") })}
@@ -337,15 +342,16 @@ export default function StorefrontThemePage() {
               {unsaved && !unpublished ? " Your draft is not saved yet." : ""}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={!canManage || busy} onClick={saveDraft}>
+              <Button variant="outline" size="lg" disabled={!canManage || busy} onClick={saveDraft}>
                 <Save className="h-5 w-5" aria-hidden /> Save draft
               </Button>
-              <Button disabled={!canManage || busy} onClick={publish}>
+              <Button size="lg" disabled={!canManage || busy} onClick={publish}>
                 <Send className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Publish — make it live"}
               </Button>
               {published && unpublished ? (
                 <Button
                   variant="ghost"
+                  size="lg"
                   disabled={!canManage || busy}
                   onClick={() => {
                     setDraft({ ...published, sectionOrder: [...published.sectionOrder] });
@@ -380,7 +386,7 @@ function NotInPlan() {
         nothing is broken.
       </p>
       <Link to="/app/subscription">
-        <Button>
+        <Button size="lg">
           <CreditCard className="h-5 w-5" aria-hidden /> See plans
         </Button>
       </Link>
@@ -412,7 +418,7 @@ function TemplateCard({
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={`min-h-touch rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
+      className={`min-h-touchlg rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
         selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
       }`}
     >
@@ -473,7 +479,7 @@ function ColorPicker({
               aria-checked={selected}
               disabled={disabled}
               onClick={() => onChange(name)}
-              className={`flex min-h-touch items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
+              className={`flex min-h-touchlg items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
                 selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
               }`}
             >

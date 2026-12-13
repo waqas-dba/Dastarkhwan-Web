@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -10,6 +11,12 @@ const fixture = vi.hoisted(() => ({
   isOpen: true,
   paths: [] as string[],
   theme: null as unknown,
+  coverUrl: null as string | null,
+  twoBranches: false,
+  twoSections: false,
+  storeWhatsApp: "+923001234567" as string | null,
+  branchWhatsApp: "+923001234567" as string | null,
+  availabilityUnknown: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -22,12 +29,21 @@ vi.mock("@/lib/api/client", () => ({
         descriptionShort: null,
         descriptionFull: "Family recipes since 1998.",
         logoUrl: null,
-        coverUrl: null,
+        coverUrl: fixture.coverUrl,
         phone: "+923001234567",
-        whatsAppNumber: "+923001234567",
+        whatsAppNumber: fixture.storeWhatsApp,
         digitalMenuEnabled: true,
         taxRatePercent: 0,
         branches: [
+          ...(fixture.twoBranches
+            ? [{
+                name: "West", code: "west", isMain: false,
+                address: { locality: "Hall Road", city: "Mirpur" },
+                phone: "+923001234567", whatsAppNumber: fixture.branchWhatsApp,
+                availability: fixture.availabilityUnknown ? null : { isOpen: true, todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }], nextOpeningUtc: null, nextClosingUtc: null },
+                channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+              }]
+            : []),
           {
             name: "Main",
             code: "main",
@@ -35,8 +51,8 @@ vi.mock("@/lib/api/client", () => ({
             address: { locality: "Cantt", city: "Mirpur" },
             // Branch-own contacts (no shop-number fallback).
             phone: "+923001234567",
-            whatsAppNumber: "+923001234567",
-            availability: {
+            whatsAppNumber: fixture.branchWhatsApp,
+            availability: fixture.availabilityUnknown ? null : {
               isOpen: fixture.isOpen,
               todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
               nextOpeningUtc: fixture.isOpen ? null : new Date().toISOString(),
@@ -55,6 +71,15 @@ vi.mock("@/lib/api/client", () => ({
         storeName: "Shop",
         branchCode: "main",
         sections: [
+          ...(fixture.twoSections
+            ? [{
+                name: "Drinks",
+                items: [{
+                  name: "Mint Cooler", description: null, imageUrl: null, price: 200,
+                  orderCode: "2-0.0", variants: [], modifierGroups: [],
+                }],
+              }]
+            : []),
           {
             name: "Burgers",
             items: [
@@ -76,13 +101,14 @@ vi.mock("@/lib/api/client", () => ({
   }),
 }));
 
-function renderShop() {
+function renderShop(initial = "/s/shop") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/s/shop"]}>
+      <MemoryRouter initialEntries={[initial]}>
         <Routes>
           <Route path="/s/:slug" element={<StorefrontPage />} />
+          <Route path="/s/:slug/b/:branchCode" element={<StorefrontPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -95,7 +121,13 @@ describe("order-type popup", () => {
     sessionStorage.clear();
     fixture.paths = [];
     fixture.theme = null;
+    fixture.coverUrl = null;
+    fixture.twoBranches = false;
+    fixture.twoSections = false;
     fixture.isOpen = true;
+    fixture.storeWhatsApp = "+923001234567";
+    fixture.branchWhatsApp = "+923001234567";
+    fixture.availabilityUnknown = false;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
@@ -193,16 +225,18 @@ describe("order-type popup", () => {
     renderShop();
     await screen.findByText("Choose how you’d like it");
     expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
-    const contact = screen.getByRole("link", { name: /WhatsApp/i });
-    expect(contact.getAttribute("href")).toBe("https://wa.me/923001234567");
+    const contacts = screen.getAllByRole("link", { name: /WhatsApp us/i });
+    expect(contacts.length).toBeGreaterThan(0);
+    for (const c of contacts) expect(c.getAttribute("href")).toBe("https://wa.me/923001234567");
+    expect(screen.getByText(/WhatsApp is for questions/)).toBeTruthy();
   });
 
-  it("published theme reaches customers via .sf-root vars; default uses the new restaurant palette", async () => {
+  it("published theme reaches customers via .sf-root vars; default uses the brand green palette", async () => {
     fixture.theme = { template: "modern", primaryColor: "maroon", accentColor: "teal", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
     const { container, unmount } = renderShop();
     await screen.findByText("Choose how you’d like it");
     const root = container.querySelector(".sf-root") as HTMLElement;
-    expect(root.style.getPropertyValue("--sf-primary")).toBe("#C33922");
+    expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
     expect(root.style.getPropertyValue("--sf-accent")).toBe("#0F766E");
     expect(screen.queryByText("Opening hours")).toBeNull(); // showHours honoured
     unmount();
@@ -210,7 +244,7 @@ describe("order-type popup", () => {
     const second = renderShop();
     await screen.findByText("Choose how you’d like it");
     const root2 = second.container.querySelector(".sf-root") as HTMLElement;
-    expect(root2.style.getPropertyValue("--sf-primary")).toBe("#C33922");
+    expect(root2.style.getPropertyValue("--sf-primary")).toBe("#145A46");
     expect(root2.style.getPropertyValue("--sf-accent")).toBe("#D99A2B");
   });
 
@@ -232,9 +266,191 @@ describe("order-type popup", () => {
 
   it("classic template puts the shop name under the cover, not over it", async () => {
     fixture.theme = { template: "classic", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
+    const heading = await screen.findByRole("heading", { name: "Shop" });
+    const root = container.querySelector(".sf-root") as HTMLElement;
+    expect(root.dataset.template).toBe("classic");
+    // Masthead below a cover strip; no overlay copy block.
+    expect(container.querySelector(".sf-hero-masthead")).toBeTruthy();
+    expect(container.querySelector(".sf-hero-cover-strip")).toBeTruthy();
+    expect(container.querySelector(".sf-hero-copy")).toBeNull();
+    expect(heading.closest(".sf-hero-masthead")).toBeTruthy();
+  });
+
+  it("modern template overlays the name on the cover and differs from classic", async () => {
+    fixture.theme = { template: "modern", primaryColor: "saffron-dark", accentColor: "charcoal", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
+    const heading = await screen.findByRole("heading", { name: "Shop" });
+    const root = container.querySelector(".sf-root") as HTMLElement;
+    expect(root.dataset.template).toBe("modern");
+    expect(heading.closest(".sf-hero-copy")).toBeTruthy();
+    expect(container.querySelector(".sf-hero-masthead")).toBeNull();
+    // Colour application: saffron-dark primary + charcoal accent reach the root.
+    expect(root.style.getPropertyValue("--sf-primary")).toBe("#8A5A00");
+    expect(root.style.getPropertyValue("--sf-accent")).toBe("#374151");
+    expect(root.style.getPropertyValue("--sf-primary-fg")).toBe("#FFFFFF");
+    // No cover photo -> designed pattern fallback, status pill present.
+    expect(container.querySelector(".sf-hero-pattern")).toBeTruthy();
+    expect(screen.getByText(/Open now · taking orders/)).toBeTruthy();
+    // Tap-to-call in the hero.
+    expect(screen.getAllByRole("link", { name: /Call us/ }).length).toBeGreaterThan(0);
+  });
+
+  it("section toggles hide about/hours/branches-card/cover everywhere; contact once, picker stays", async () => {
+    fixture.coverUrl = "https://example.test/cover.jpg";
+    fixture.twoBranches = true;
+    fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: false, showHours: false, showAbout: false, showBranches: false, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
+    await screen.findByText("Zinger Burger");
+    const doc = container.textContent ?? "";
+    // Whole document, not just the info cards (PS-02): no hours text
+    // anywhere — hero pill/today-hours, ordering card, Visit panel.
+    expect(screen.queryByText("About us")).toBeNull();
+    expect(screen.queryByText("Opening hours")).toBeNull();
+    expect(doc).not.toMatch(/Today 9:00/);
+    expect(doc).not.toMatch(/till/i);
+    expect(doc).not.toMatch(/Open now · taking orders/);
+    expect(doc).not.toMatch(/Visit Main/); // duplicated Visit panel is gone
+    // Functional open/closed truth stays exactly once: the ordering card.
+    expect(doc.match(/Open now/g)).toHaveLength(1);
+    expect(container.querySelector(".sf-hero img")).toBeNull(); // cover hidden despite coverUrl
+    // Contact renders once (Find us card carries the #visit anchor).
+    expect(screen.getAllByText("Find us")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /WhatsApp us/i })).toHaveLength(1);
+    expect(container.querySelector('[data-section="contact"]')?.id).toBe("visit");
+    // showBranches=false hides the branches CARD only; the functional
+    // branch picker above the menu stays (editor label says so).
+    expect(screen.queryByText("Our branches")).toBeNull();
+    expect(container.querySelector('[data-section="branches"]')).toBeNull();
+    expect(screen.getByText("Pick your nearest branch")).toBeTruthy();
+  });
+
+  it("showCover + toggles on renders cover and info sections in chosen order", async () => {
+    fixture.coverUrl = "https://example.test/cover.jpg";
+    fixture.twoBranches = true;
+    fixture.theme = { template: "modern", primaryColor: "teal", accentColor: "maroon", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["branches", "hours", "menu", "about", "contact"] };
+    const { container } = renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(container.querySelector(".sf-hero img")?.getAttribute("src")).toBe("https://example.test/cover.jpg");
+    const order = Array.from(container.querySelectorAll("[data-section]")).map((el) => el.getAttribute("data-section"));
+    expect(order).toEqual(["branches", "hours", "about", "contact"]);
+    const text = container.textContent ?? "";
+    expect(text.indexOf("Our branches")).toBeLessThan(text.indexOf("Zinger Burger"));
+    expect(text.indexOf("Zinger Burger")).toBeLessThan(text.indexOf("About us"));
+  });
+
+  it("PS-02: closed + showHours=false prints no clock time anywhere in the document", async () => {
+    fixture.isOpen = false;
+    fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
+    fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
+    await screen.findByText("Zinger Burger");
+    const doc = container.textContent ?? "";
+    // Functional closed truth stays (banner/sheet/ordering card)…
+    expect(doc).toMatch(/Closed now/);
+    // …but no opening time, today-hours or clock time of any kind,
+    // in the banner, order-type sheet or anywhere else.
+    expect(doc).not.toMatch(/Opens/);
+    expect(doc).not.toMatch(/Today 9:00/);
+    expect(doc).not.toMatch(/\d{1,2}:\d{2}\s*(am|pm)/i);
+    expect(screen.queryByText("Opening hours")).toBeNull();
+  });
+
+  it("PS-06: contact WhatsApp shows when the number lives only on the store", async () => {
+    fixture.branchWhatsApp = null;
+    fixture.storeWhatsApp = "+923009876543";
     renderShop();
+    await screen.findByText("Zinger Burger");
+    const contacts = screen.getAllByRole("link", { name: /WhatsApp us/i });
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]?.getAttribute("href")).toBe("https://wa.me/923009876543");
+  });
+
+  it("PS2-01: unknown branch availability is neutral, never Closed now", async () => {
+    fixture.twoBranches = true;
+    fixture.availabilityUnknown = true;
+    const { container } = renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.getByText("Pick your nearest branch")).toBeTruthy();
+    expect(screen.getByText("Our branches")).toBeTruthy();
+    const doc = container.textContent ?? "";
+    expect(doc).not.toMatch(/Closed now|Open now|\(closed now\)|\(open now\)/);
+    // Neutral dots in picker + branch list; no red/green verdict dots.
+    expect(container.querySelectorAll(".bg-muted").length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelectorAll(".bg-danger")).toHaveLength(0);
+    expect(container.querySelectorAll(".bg-success")).toHaveLength(0);
+  });
+
+  it("PS-11: unknown-branch recovery button is a 48px target", async () => {
+    renderShop("/s/shop/b/nope");
+    const button = await screen.findByRole("button", { name: "Go to the shop page" });
+    expect(button.className).toContain("min-h-touchlg");
+  });
+});
+
+describe("classic cover + motion + nav targets (PS-11/PS-12)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    fixture.theme = null;
+    fixture.coverUrl = null;
+    fixture.twoBranches = false;
+    fixture.twoSections = false;
+    fixture.isOpen = true;
+  });
+
+  it("classic with cover off renders no cover strip at all", async () => {
+    fixture.coverUrl = "https://example.test/cover.jpg";
+    fixture.theme = { template: "classic", primaryColor: "green", accentColor: "saffron-dark", showCover: false, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
     await screen.findByRole("heading", { name: "Shop" });
-    const hero = document.querySelector(".sf-hero");
-    expect(hero?.classList.contains("sf-hero-classic")).toBe(true);
+    expect(container.querySelector(".sf-hero-cover-strip")).toBeNull();
+    expect(container.querySelector(".sf-hero-masthead")).toBeTruthy();
+  });
+
+  it("classic masthead CTA row centres when it wraps on mobile", async () => {
+    fixture.theme = { template: "classic", primaryColor: "maroon", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    const { container } = renderShop();
+    await screen.findByRole("heading", { name: "Shop" });
+    const actions = container.querySelector(".sf-hero-masthead .sf-hero-actions");
+    expect(actions).toBeTruthy();
+    expect(actions!.textContent).toContain("Explore the menu");
+    expect(actions!.textContent).toContain("Call us");
+    // The centring lives in CSS (jsdom has no layout): the masthead
+    // actions rule must centre each wrapped line, like the facts row.
+    const css = readFileSync("src/index.css", "utf8");
+    expect(css).toMatch(/\.sf-hero-masthead \.sf-hero-actions \{ justify-content: center; \}/);
+  });
+
+  it("category scroll respects prefers-reduced-motion", async () => {
+    fixture.twoSections = true;
+    localStorage.setItem("dk.orderType.shop.main", "pickup");
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true, media: "(prefers-reduced-motion: reduce)", addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as typeof window.matchMedia;
+    try {
+      renderShop();
+      fireEvent.click(await screen.findByRole("link", { name: /Burgers/ }));
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto", block: "start" });
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("desktop nav links are 48px targets", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    for (const name of ["Menu", "Visit us"]) {
+      expect(screen.getByRole("link", { name }).className).toContain("min-h-touchlg");
+    }
+  });
+});
+
+describe("storefront header", () => {
+  it("has no app Light/Dark toggle — the storefront is pinned light in shop colours", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.queryByRole("button", { name: /Switch to (dark|light) mode/ })).toBeNull();
+    expect(screen.queryByText("Dark")).toBeNull();
   });
 });

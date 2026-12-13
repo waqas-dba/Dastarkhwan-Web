@@ -173,7 +173,7 @@ export default function BranchesPage() {
                 {canManage ? (
                   <Link
                     to={`/app/delivery?tab=settings&branchId=${b.id}`}
-                    className="mt-1 inline-flex min-h-touch items-center font-semibold text-brand"
+                    className="mt-1 inline-flex min-h-touchlg items-center font-semibold text-brand"
                   >
                     Delivery settings for this branch
                   </Link>

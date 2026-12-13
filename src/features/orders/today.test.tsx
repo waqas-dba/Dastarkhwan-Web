@@ -1,0 +1,248 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import DashboardPage from "./DashboardPage";
+import type { OrderSummary } from "./api";
+
+/** Today home: new orders answerable inline, refuse needs a reason, honest
+ *  empty state, sales only for billing/manager eyes. APIs are mocked at the
+ *  module boundary (same style as mobileNav.test.tsx). */
+
+const pendingOrder: OrderSummary = {
+  id: "o1",
+  orderNumber: "A-101",
+  branchId: "b1",
+  channel: 0,
+  orderType: 2, // Delivery
+  status: 0, // PendingConfirmation
+  paymentStatus: 0,
+  fulfillmentStatus: 0,
+  customerName: "Ali Raza",
+  total: 1450,
+  currency: "PKR",
+  amountPaid: 0,
+  createdAtUtc: new Date(Date.now() - 4 * 60_000).toISOString(),
+};
+
+const state = vi.hoisted(() => ({
+  permissions: [] as string[],
+  pending: [] as unknown[],
+  transition: vi.fn(async () => ({})),
+  summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, outstandingAmount: 0 })),
+  listCalls: [] as { status?: string; branchId?: string }[],
+  planBlocked: false,
+  detailFails: false,
+}));
+
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({
+    can: (p: string) => state.permissions.includes(p),
+    canTenant: (p: string) => state.permissions.includes(p),
+    access: { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: [] },
+  }),
+  useHasTenantScope: () => true,
+  useMyTenants: () => ({
+    isSuccess: true,
+    isLoading: false,
+    data: [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }],
+  }),
+}));
+
+vi.mock("@/lib/branch/BranchContext", () => ({
+  useBranch: () => ({
+    branches: [
+      { branchId: "b1", name: "Main Branch", status: "Active", isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
+    ],
+    selectedBranch: { branchId: "b1", name: "Main Branch", status: "Active", isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
+    selectedBranchId: "b1",
+    selectBranch: vi.fn(),
+    hasTenantWideAccess: true,
+    isBranchOnly: false,
+    isLoading: false,
+    branchesUnavailable: false,
+    refetch: vi.fn(),
+  }),
+  branchStatusLabel: (status: string) =>
+    status === "Active" || status === "1" ? "Open" : status,
+}));
+
+vi.mock("./api", () => ({
+  ordersApi: {
+    list: vi.fn(async (f: { status?: string; branchId?: string }) => {
+      state.listCalls.push(f);
+      const items = f.status === "0" ? state.pending : [];
+      return { items, totalCount: items.length, page: 1, pageSize: 30 };
+    }),
+    get: vi.fn(async (id: string) => {
+      if (state.detailFails) throw new Error("detail down");
+      return {
+      ...pendingOrder,
+      id,
+      concurrencyStamp: "stamp-1",
+      items: [
+        { id: "i1", menuItemId: "m1", productName: "Burger", quantity: 2, unitPrice: 500, lineTotal: 1000, modifiers: [] },
+        { id: "i2", menuItemId: "m2", productName: "Fries", quantity: 1, unitPrice: 450, lineTotal: 450, modifiers: [] },
+      ],
+      };
+    }),
+    transition: (...args: unknown[]) => state.transition(...(args as [])),
+    unreadCount: vi.fn(async () => 1),
+    summary: (...args: unknown[]) => state.summary(...(args as [])),
+  },
+}));
+
+vi.mock("@/features/store-admin/api", () => ({
+  storeApi: {
+    getStore: vi.fn(async () => ({ id: "s1", name: "Test Foods", slug: "test-foods", isPublic: true, status: 1 })),
+    listBranches: vi.fn(async () => ({
+      items: [{ id: "b1", name: "Main Branch", timezone: "Asia/Karachi", status: 1 }],
+      totalCount: 1,
+      branchCount: 1,
+      branchLimit: null,
+      isUnlimited: true,
+      isOverLimit: false,
+    })),
+  },
+}));
+
+vi.mock("@/features/catalog/api", () => ({
+  catalogApi: {
+    getDefaultMenu: vi.fn(async () => ({ id: "menu1", name: "Main", isPublished: true, status: 1 })),
+  },
+}));
+
+vi.mock("@/features/catalog/PlanMenuNote", () => ({
+  useMenuPlanBlocked: () => state.planBlocked,
+}));
+
+vi.mock("@/features/subscription/api", () => ({
+  subscriptionApi: { alertsUnread: vi.fn(async () => 0) },
+}));
+
+function renderToday() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/app"]}>
+        <DashboardPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  state.permissions = ["orders.view", "orders.update", "orders.create", "store.view", "store.manage", "catalog.view", "catalog.manage"];
+  state.pending = [pendingOrder];
+  state.transition.mockClear();
+  state.summary.mockClear();
+  state.listCalls = [];
+  state.planBlocked = false;
+  state.detailFails = false;
+});
+
+describe("Today home", () => {
+  it("renders a new order inline with type, item count and total", async () => {
+    renderToday();
+    expect(
+      await screen.findByText((_, el) => el?.tagName === "BDI" && el.textContent === "A-101"),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Ali Raza · Delivery · 3 items/)).toBeInTheDocument();
+    expect(screen.getByText(/1,450/)).toBeInTheDocument();
+    expect(screen.getByText("Main Branch")).toBeInTheDocument();
+    expect(screen.getByText("Open")).toBeInTheDocument();
+  });
+
+  it("Accept calls the transition API once with targetStatus 1", async () => {
+    renderToday();
+    const accept = await screen.findByRole("button", { name: "Accept order A-101" });
+    // Disabled until the detail read (with its concurrency stamp) lands.
+    await waitFor(() => expect(accept).not.toBeDisabled());
+    fireEvent.click(accept);
+    await waitFor(() => expect(state.transition).toHaveBeenCalledTimes(1));
+    expect(state.transition).toHaveBeenCalledWith("o1", 1, null, "stamp-1");
+    expect(await screen.findByText("Order A-101 accepted.")).toBeInTheDocument();
+  });
+
+  it("Refuse cannot submit until a reason is chosen, then sends it", async () => {
+    renderToday();
+    const refuse = await screen.findByRole("button", { name: "Refuse order A-101" });
+    await waitFor(() => expect(refuse).not.toBeDisabled());
+    fireEvent.click(refuse);
+    const submit = await screen.findByRole("button", { name: "Refuse order" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Kitchen is too busy right now" }));
+    expect(submit).not.toBeDisabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(state.transition).toHaveBeenCalledTimes(1));
+    expect(state.transition).toHaveBeenCalledWith(
+      "o1",
+      5,
+      "Kitchen is too busy right now",
+      "stamp-1",
+    );
+    expect(await screen.findByText("Order A-101 refused.")).toBeInTheDocument();
+  });
+
+  it("shows the plain empty state when no orders are waiting", async () => {
+    state.pending = [];
+    renderToday();
+    expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
+    expect(screen.getByText(/checks for new orders every 30 seconds/)).toBeInTheDocument();
+  });
+
+  it("hides sales (and never calls summary) without billing/manager permission", async () => {
+    renderToday();
+    await screen.findByText("A-101");
+    expect(screen.queryByText(/Today so far/)).not.toBeInTheDocument();
+    expect(state.summary).not.toHaveBeenCalled();
+  });
+
+  it("shows one sales line with billing permission", async () => {
+    state.permissions = [...state.permissions, "billing.view"];
+    renderToday();
+    expect(await screen.findByText(/8,200/)).toBeInTheDocument();
+    expect(screen.getByText(/Today so far/)).toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.tagName === "P" && /9 orders/.test(el.textContent ?? "")),
+    ).toBeInTheDocument();
+  });
+
+  it("filters counts, list and sales to the selected branch named in the header", async () => {
+    state.permissions = [...state.permissions, "billing.view"];
+    renderToday();
+    expect(await screen.findByText("Main Branch")).toBeInTheDocument();
+    await waitFor(() => expect(state.listCalls.length).toBeGreaterThan(0));
+    expect(state.listCalls.every((f) => f.branchId === "b1")).toBe(true);
+    await waitFor(() => expect(state.summary).toHaveBeenCalled());
+    expect(state.summary.mock.calls[0]?.[2]).toBe("b1");
+  });
+
+  it("keeps Accept/Refuse disabled with a retry note when order details fail to load", async () => {
+    state.detailFails = true;
+    renderToday();
+    const accept = await screen.findByRole("button", { name: "Accept order A-101" });
+    expect(await screen.findByText(/Order details could not be loaded/)).toBeInTheDocument();
+    expect(accept).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refuse order A-101" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    fireEvent.click(accept);
+    expect(state.transition).not.toHaveBeenCalled();
+  });
+
+  it("sold-out shortcut does not promise marking sold out when the plan blocks menu changes", async () => {
+    state.planBlocked = true;
+    renderToday();
+    expect(await screen.findByText(/Menu changes are paused by your plan/)).toBeInTheDocument();
+    expect(screen.queryByText(/Mark it sold out so customers stop ordering it/)).not.toBeInTheDocument();
+  });
+
+  it("hides Accept/Refuse without orders.update", async () => {
+    state.permissions = ["orders.view"];
+    renderToday();
+    await screen.findByText("A-101");
+    expect(screen.queryByRole("button", { name: "Accept order A-101" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refuse order A-101" })).not.toBeInTheDocument();
+    expect(screen.getByText(/does not include accepting or refusing/)).toBeInTheDocument();
+  });
+});

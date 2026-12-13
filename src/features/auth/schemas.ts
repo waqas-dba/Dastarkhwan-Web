@@ -89,6 +89,10 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export const loginSchema = z.object({
   identifier: z.string().trim().min(1, "Please write your email or mobile number"),
   password: z.string().min(1, "Please write your password"),
+  // "Remember me on this device" — default checked in the form (owner
+  // login-persistence ruling 2026-12-12): checked asks the server for a
+  // persistent refresh cookie, unchecked for a session-only one.
+  rememberMe: z.boolean(),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

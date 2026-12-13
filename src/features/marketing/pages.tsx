@@ -59,7 +59,7 @@ export function HomePage() {
         ))}
       </section>
       <section className="marketing-local-note">
-        <div><span className="marketing-eyebrow">Built around your business</span><h2>Made for Pakistan &amp; AJK.</h2><p>Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.</p></div>
+        <div><span className="marketing-eyebrow">Phones and payments</span><h2>Works on the phone you have.</h2><p>Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.</p></div>
         <Link to="/how-it-works"><Button variant="outline">See how it works</Button></Link>
       </section>
     </div>
@@ -293,8 +293,8 @@ export function DesignSystemPage() {
       <section>
         <h2 className="mb-3 font-semibold">Colours</h2>
         <div className="flex flex-wrap gap-2 text-sm">
-          <span className="rounded-lg bg-brand px-3 py-2 text-white">Brand #145A46</span>
-          <span className="rounded-lg bg-brand-deep px-3 py-2 text-white">Deep #0F3D32</span>
+          <span className="rounded-lg bg-brand px-3 py-2 text-on-brand">Brand #145A46</span>
+          <span className="rounded-lg bg-brand-deep px-3 py-2 text-on-brand-deep">Deep #0F4435</span>
           <span className="rounded-lg bg-accent px-3 py-2 text-accent-foreground">Saffron #D99A2B</span>
           <span className="rounded-lg bg-brand-soft px-3 py-2">Brand soft</span>
           <span className="rounded-lg bg-warm px-3 py-2">Warm background</span>

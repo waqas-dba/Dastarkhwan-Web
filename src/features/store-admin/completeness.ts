@@ -144,14 +144,9 @@ export function storeChecklist(
   branches: BranchDto[],
   extras: StoreChecklistExtras = {},
 ): ChecklistItem[] {
+  // No business-type item: it is not a required field (owner directive
+  // 2026-12-13) and must never block completeness or activation.
   const items: ChecklistItem[] = [
-    {
-      id: "business-type",
-      label: "Kind of business chosen and saved",
-      done: s.businessType != null,
-      fixHref: "/app/store/details",
-      fixLabel: "Choose in Shop details",
-    },
     {
       id: "contact",
       label: "Phone or WhatsApp number customers can reach",

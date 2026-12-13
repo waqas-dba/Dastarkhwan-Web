@@ -11,14 +11,22 @@ export function money(
   const n = typeof amount === "string" ? Number(amount) : (amount ?? 0);
   const code = (currency ?? "").trim().toUpperCase() || "PKR";
   if (!Number.isFinite(n)) return code === "PKR" ? "Rs 0" : `${code} 0`;
+  // Whole rupees stay whole ("Rs 1,798"); any paisa part shows BOTH
+  // decimals ("Rs 1,798.50", never "Rs 1,798.5"). Decide on the
+  // paisa-rounded value so float dust (1800.0000001) still reads whole.
+  const fractionDigits = Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2;
   try {
     return new Intl.NumberFormat(locale, {
       style: "currency",
       currency: code,
-      maximumFractionDigits: Number.isInteger(n) ? 0 : 2,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
     }).format(n);
   } catch {
-    return `${code} ${Number.isInteger(n) ? n : n.toFixed(2)}`;
+    return `${code} ${n.toLocaleString(locale, {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    })}`;
   }
 }
 

@@ -2,22 +2,30 @@ import { visibleRefetchInterval } from "@/lib/polling";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, ReceiptText } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+  ReceiptText,
+  Search,
+  UtensilsCrossed,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
-import { ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { money } from "@/lib/format";
-import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
-import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
 import {
   closeWhatsAppWindow,
+  hasOrderWhatsApp,
   openWhatsAppForPlacedOrder,
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
@@ -25,6 +33,7 @@ import {
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import {
   addLine,
+  buildCartLine,
   cartCount,
   cartDisplayTotal,
   estimateTotals,
@@ -39,6 +48,11 @@ import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
 import { isValidPkMobile } from "./orderType";
 import type { PublicMenuItem, PublicOrderLineRequest, TableBill } from "./types";
 
+/* Same card language as checkout / order status (token utilities .sf-root
+   remaps to the shop's colours) — the table guest is in the same
+   restaurant experience as the storefront customer. */
+const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
+
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 
 function toOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
@@ -52,6 +66,19 @@ function toOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
     variantOrderCode: line.variantOrderCode ?? null,
     modifierOrderCodes: line.modifiers.map((m) => m.orderCode),
   }));
+}
+
+function billOrderStatusText(name: string): string {
+  switch (name) {
+    case "PendingConfirmation": return "Waiting for staff to accept";
+    case "Confirmed": return "Accepted";
+    case "Preparing": return "Being made";
+    case "Ready": return "Ready";
+    case "Completed": return "Done";
+    case "Rejected": return "Shop could not take it";
+    case "Cancelled": return "Cancelled";
+    default: return name;
+  }
 }
 
 function BillView({ bill }: { bill: TableBill }) {
@@ -71,50 +98,78 @@ function BillView({ bill }: { bill: TableBill }) {
   if (bill.outstandingAmount != null && bill.outstandingAmount > 0)
     rows.push({ label: "Still to pay", value: bill.outstandingAmount, strong: true });
   return (
-    <section className="rounded-xl border border-line bg-surface p-4" aria-label="My bill">
-      <h2 className="mb-3 text-lg font-bold text-ink">My bill</h2>
-      {bill.orders.length === 0 ? (
-        <p className="text-base text-muted">You have not ordered anything yet.</p>
-      ) : (
-        <>
-          <ul className="divide-y divide-line">
-            {bill.orders.map((o) => {
-              const oStatus = enumName(o.status, ORDER_STATUS);
-              const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
-              return (
-                <li key={o.orderNumber} className="flex items-center justify-between py-2">
-                  <span className="text-base">
-                    <bdi>{o.orderNumber}</bdi>
-                    <span className="ms-2 text-sm text-muted">
-                      {oStatus === "PendingConfirmation" ? "Waiting for staff to accept" : oStatus}
+    <section className={`${CARD} overflow-hidden p-0`} aria-label="My bill">
+      <div className="flex items-center justify-between gap-3 border-b-2 border-dashed border-line bg-warm px-5 py-4">
+        <h2 className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-ink">
+          <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
+            <ReceiptText className="h-5 w-5" />
+          </span>
+          My bill
+        </h2>
+        {bill.orders.length > 0 ? (
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
+            {bill.orders.length} {bill.orders.length === 1 ? "order" : "orders"}
+          </span>
+        ) : null}
+      </div>
+      <div className="px-5 py-4">
+        {bill.orders.length === 0 ? (
+          <p className="text-base text-muted">You have not ordered anything yet.</p>
+        ) : (
+          <>
+            <ul className="divide-y divide-line">
+              {bill.orders.map((o) => {
+                const oStatus = enumName(o.status, ORDER_STATUS);
+                const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
+                return (
+                  <li key={o.orderNumber} className="flex items-center justify-between gap-3 py-3 first:pt-0">
+                    <span className="min-w-0 text-base">
+                      <bdi className="font-bold text-ink">{o.orderNumber}</bdi>
+                      <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                        {billOrderStatusText(oStatus)}
+                      </span>
+                      {excluded ? (
+                        <span className="block text-sm text-muted">not counted in the total</span>
+                      ) : null}
                     </span>
-                    {excluded ? (
-                      <span className="block text-sm text-muted">not counted in the total</span>
-                    ) : null}
-                  </span>
-                  <span className={`font-semibold ${excluded ? "text-muted line-through" : ""}`}>
-                    {money(o.total, bill.currency)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <dl className="mt-3 space-y-1 border-t border-line pt-3">
-            {rows.map((row) => (
-              <div
-                key={row.label}
-                className={`flex justify-between ${row.strong ? "text-lg font-bold text-ink" : ""}`}
-              >
-                <dt>{row.label}</dt>
-                <dd>{row.value < 0 ? `−${money(-row.value, bill.currency)}` : money(row.value, bill.currency)}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-2 text-sm text-muted">
-            Please pay your waiter or at the counter when you are ready.
-          </p>
-        </>
-      )}
+                    <span className={`shrink-0 font-extrabold ${excluded ? "text-muted line-through" : "text-ink"}`}>
+                      {money(o.total, bill.currency)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
+              {rows.map((row) => (
+                <div
+                  key={row.label}
+                  className={
+                    row.strong
+                      ? "flex items-baseline justify-between border-t-2 border-dashed border-line pt-2.5"
+                      : "flex justify-between"
+                  }
+                >
+                  <dt className={row.strong ? "text-lg font-extrabold text-ink" : "text-muted"}>
+                    {row.label}
+                  </dt>
+                  <dd
+                    className={
+                      row.strong
+                        ? "text-2xl font-extrabold tracking-tight text-brand-deep"
+                        : "font-semibold text-ink"
+                    }
+                  >
+                    {row.value < 0 ? `−${money(-row.value, bill.currency)}` : money(row.value, bill.currency)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 rounded-xl bg-warm px-3 py-2 text-center text-sm font-medium text-muted">
+              Please pay your waiter or at the counter when you are ready.
+            </p>
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -166,7 +221,8 @@ export default function TablePage() {
   const [guestOpen, setGuestOpen] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
-  const [guestError, setGuestError] = useState<string | null>(null);
+  const [guestNameError, setGuestNameError] = useState<string | null>(null);
+  const [guestPhoneError, setGuestPhoneError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
   const [search, setSearch] = useState("");
   // S-6: key per attempt content, not per page mount.
@@ -253,13 +309,12 @@ export default function TablePage() {
   const profileBranch = profileQuery.data?.branches.find(
     (b) => b.code === ctx?.branchCode,
   );
-  const usableWhatsApp = !profileQuery.data
-    ? true
-    : hasUsableWhatsAppNumber(
-        profileBranch?.whatsAppNumber?.trim()
-          ? profileBranch.whatsAppNumber
-          : profileQuery.data.whatsAppNumber,
-      );
+  // Same shared rule (PS-06): table's branch number, else store number.
+  // Branch/profile unknown → attempt, server decides (see above).
+  const usableWhatsApp =
+    !profileQuery.data || !ctx?.branchCode || !profileBranch
+      ? true
+      : hasOrderWhatsApp(profileBranch.whatsAppNumber, profileQuery.data.whatsAppNumber);
   const billAsked = hasValidateSession
     ? ctx?.sessionStatus === "BillRequested"
     : sessionProbe.data != null &&
@@ -410,7 +465,8 @@ export default function TablePage() {
       orderMutation.mutate();
     } else {
       setDrawerOpen(false);
-      setGuestError(null);
+      setGuestNameError(null);
+      setGuestPhoneError(null);
       setGuestOpen(true);
     }
   };
@@ -418,14 +474,17 @@ export default function TablePage() {
   const confirmGuestAndSend = () => {
     if (orderMutation.isPending || sendingRef.current) return;
     if (!guestName.trim() || guestName.trim().length > 160) {
-      setGuestError("Please write your name.");
+      setGuestNameError("Please write your name.");
+      document.getElementById("guestName")?.focus();
       return;
     }
+    setGuestNameError(null);
     if (!isValidPkMobile(guestPhone)) {
-      setGuestError("Please write a Pakistani mobile number, for example 0300 1234567.");
+      setGuestPhoneError("Please write a Pakistani mobile number, for example 0300 1234567.");
+      document.getElementById("guestPhone")?.focus();
       return;
     }
-    setGuestError(null);
+    setGuestPhoneError(null);
     preOpenForSend();
     orderMutation.mutate();
   };
@@ -450,10 +509,18 @@ export default function TablePage() {
 
   if (tableQuery.isLoading) return <SkeletonPage />;
   if (tableQuery.isError || !ctx) {
+    // No valid table token → no dine-in surface at all. The resolver is
+    // oracle-free (every failure looks the same), so the page says only
+    // "ask staff" — never why the code failed.
     return (
-      <main className="mx-auto max-w-3xl p-4">
-        <div className="rounded-xl border border-line bg-surface p-6 text-center">
-          <h1 className="mb-2 text-xl font-bold text-ink">Please ask our staff for help</h1>
+      <main className="sf-root sf-journey grid min-h-[70dvh] place-items-center p-4">
+        <div className={`${CARD} w-full max-w-md py-10 text-center`}>
+          <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
+            <UtensilsCrossed className="h-8 w-8" aria-hidden />
+          </span>
+          <h1 className="mb-2 text-2xl font-extrabold tracking-tight text-ink">
+            Please ask our staff for help
+          </h1>
           <p className="text-base text-muted">
             This table code is not working right now. Please ask our staff — they
             will open your table and help you order.
@@ -464,167 +531,351 @@ export default function TablePage() {
   }
 
   const tableLabel = [ctx.sectionName, ctx.tableName].filter(Boolean).join(" · ");
+  const cartCurrency = lines.find((l) => l.currency)?.currency ?? null;
+  const profile = profileQuery.data;
+  // PS-13: plain items (no sizes/extras/notes line) one-tap add and
+  // step in place, exactly like the storefront — the sheet is only
+  // for items with choices.
+  const plainQtyByCode = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.variantOrderCode && line.modifiers.length === 0 && !line.notes) {
+      plainQtyByCode.set(line.orderCode, (plainQtyByCode.get(line.orderCode) ?? 0) + line.quantity);
+    }
+  }
+  const setPlainQty = (item: PublicMenuItem, qty: number) => {
+    const line = lines.find(
+      (l) => l.orderCode === item.orderCode && !l.variantOrderCode && l.modifiers.length === 0 && !l.notes,
+    );
+    if (line) setLines((prev) => setQty(prev, line.key, qty));
+  };
 
   return (
-    <main className="sf-root sf-journey mx-auto max-w-3xl p-4 pb-28" style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}>
-      <header className="sf-info-panel mb-4">
-        <div className="flex items-start justify-between gap-3">
-          <div><p className="section-kicker">Dining here</p><h1 className="text-2xl font-bold text-ink">{ctx.storeName ?? ""}</h1></div>
-          <ThemeToggle />
+    <main
+      className="sf-root sf-journey w-full pb-28"
+      data-template={sanitizeConfig(profile?.theme).template}
+      style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}
+    >
+      {/* Restaurant + table identity, in the shop's own colours: the guest
+          always knows whose menu this is and which table the food goes to. */}
+      <header
+        className="rounded-b-[2rem] text-white shadow-card"
+        style={{
+          backgroundImage:
+            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
+          backgroundSize: "18px 18px, auto",
+        }}
+      >
+        <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-5 sm:px-7">
+          {/* Identity wins at 360px: the name gets a 16rem basis and
+              wraps (never truncates to "Karachi…"); the shop-page link
+              stacks below it instead of squeezing it. */}
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
+              {profile?.logoUrl ? (
+                <img
+                  src={profile.logoUrl}
+                  alt=""
+                  width={48}
+                  height={48}
+                  className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-lg font-extrabold"
+                >
+                  {(ctx.storeName ?? "").trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-white/75">
+                  Dining here
+                </p>
+                <h1 className="line-clamp-2 break-words text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">
+                  {ctx.storeName ?? ""}
+                </h1>
+              </div>
+            </div>
+            {slug ? (
+              <Link
+                to={`/s/${slug}`}
+                className="-ml-3 inline-flex min-h-touchlg shrink-0 items-center rounded-full px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
+              >
+                See the shop page
+              </Link>
+            ) : null}
+          </div>
+          <p className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-base font-extrabold text-brand-deep shadow-card">
+              <UtensilsCrossed className="h-5 w-5" aria-hidden />
+              {ctx.tableName ?? "Your table"}
+            </span>
+            {[ctx.branchName, ctx.sectionName].filter(Boolean).length > 0 ? (
+              <span className="text-[15px] font-medium text-white/85">
+                {[ctx.branchName, ctx.sectionName].filter(Boolean).join(" · ")}
+              </span>
+            ) : null}
+          </p>
+          <p className="mt-2.5 text-[15px] font-medium text-white/85">
+            You are ordering for {ctx.tableName ?? "your table"} — eating here.
+            Pick your food, send the order, and it comes to this table.
+          </p>
         </div>
-        <p className="text-base text-muted">
-          {[ctx.branchName, tableLabel].filter(Boolean).join(" · ")}
-        </p>
-        <p className="mt-1 text-base font-semibold text-brand">
-          You are ordering for {ctx.tableName ?? "your table"} — eating here.
-        </p>
-        {slug ? (
-          <Link
-            to={`/s/${slug}`}
-            className="mt-1 inline-block text-base font-semibold text-brand underline"
-          >
-            See the shop page
-          </Link>
-        ) : null}
       </header>
 
-      {!tableQuery.isLoading && !sessionOpen && !billAsked ? (
-        <div className="mb-5 rounded-xl border border-warning/60 bg-warning/10 p-4" role="status">
-          <p className="text-base font-semibold text-ink">
-            Please ask our staff to open your table.
-          </p>
-          <p className="mt-1 text-base text-muted">
-            You can look at the menu now. Once our staff open{" "}
-            {ctx.tableName ?? "your table"}, you can send your order from here and
-            it will go on your table&apos;s bill.
-          </p>
-          <Button
-            variant="outline"
-            className="mt-3"
-            onClick={() => void sessionProbe.refetch()}
-            disabled={tableQuery.isFetching}
+      <div className="mx-auto w-full max-w-5xl px-4 pt-5 sm:px-7">
+        {sessionOpen && !billAsked ? (
+          <p
+            role="status"
+            className="mb-4 flex items-center gap-2.5 rounded-[20px] border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
           >
-            {sessionProbe.isFetching ? "Checking…" : "Check again"}
-          </Button>
-        </div>
-      ) : null}
-      {billAsked ? (
-        <div className="mb-5 rounded-xl border border-line bg-surface p-4" role="status">
-          <p className="text-base font-semibold text-ink">Your bill has been asked for.</p>
-          <p className="mt-1 text-base text-muted">
-            Please pay your waiter or at the counter. If you want to order more,
-            please tell our staff.
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
+            Your table is open — send your order and it goes on your table&apos;s bill.
           </p>
-        </div>
-      ) : null}
+        ) : null}
+        {!tableQuery.isLoading && !sessionOpen && !billAsked ? (
+          <div className="mb-5 rounded-[20px] border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
+            <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
+              <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
+              Please ask our staff to open your table.
+            </p>
+            <p className="mt-1.5 text-base text-muted">
+              You can look at the menu now. Once our staff open{" "}
+              {ctx.tableName ?? "your table"}, you can send your order from here and
+              it will go on your table&apos;s bill.
+            </p>
+            <Button
+              variant="outline"
+              className="mt-3 min-h-[52px] rounded-full px-6 font-extrabold"
+              onClick={() => void sessionProbe.refetch()}
+              disabled={tableQuery.isFetching}
+            >
+              {sessionProbe.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          </div>
+        ) : null}
+        {billAsked ? (
+          <div className={`${CARD} mb-5`} role="status">
+            <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
+              <ReceiptText className="h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
+              Your bill has been asked for.
+            </p>
+            <p className="mt-1.5 text-base text-muted">
+              Please pay your waiter or at the counter. If you want to order more,
+              please tell our staff.
+            </p>
+          </div>
+        ) : null}
 
-      {sentNote ? (
-        <div className="mb-4">
-          <SuccessNote>{sentNote}</SuccessNote>
-          {sentOrder && waState !== "no-number" && waState !== "idle" ? (
-            <div className="mt-3 rounded-xl border border-line bg-surface p-4">
-              {waState === "opened" ? (
-                <p role="status" className="text-base text-ink">
-                  WhatsApp has opened with your order message — press{" "}
-                  <strong>Send</strong> there so the shop also gets it on WhatsApp.
-                </p>
-              ) : waState === "preparing" ? (
-                <p role="status" className="text-base text-ink">
-                  Preparing your WhatsApp message…
-                </p>
-              ) : (
-                <p role="status" className="text-base text-ink">
-                  Your order is with the kitchen and on your table bill, but
-                  WhatsApp did not open. Do not send the order again — tap below
-                  to try WhatsApp again.
-                </p>
-              )}
-              <Button
-                variant="accent"
-                className="mt-3 min-h-touch w-full"
-                disabled={waState === "preparing"}
-                onClick={retryWhatsApp}
-              >
-                <MessageCircle className="h-5 w-5" aria-hidden />{" "}
-                {waState === "preparing"
-                  ? "Preparing WhatsApp message…"
-                  : waState === "opened"
-                    ? "Open WhatsApp again"
-                    : "Try WhatsApp again"}
-              </Button>
-              {waState === "opened" ? (
-                <p className="mt-2 text-sm text-muted">
-                  Only if you did not send it yet — check WhatsApp first so the
-                  shop does not get it twice.
-                </p>
-              ) : null}
-            </div>
+        {sentNote ? (
+          <div className="mb-4 overflow-hidden rounded-[20px] border border-line bg-surface shadow-card">
+            <p role="status" className="flex items-start gap-3 bg-brand-soft px-5 py-4 text-base font-semibold text-brand-deep">
+              <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
+              <span>{sentNote}</span>
+            </p>
+            {sentOrder && waState !== "idle" ? (
+              <div className="px-5 py-4">
+                {waState === "no-number" ? (
+                  <p role="status" className="text-base text-ink">
+                    This shop has not set up WhatsApp ordering messages, so no
+                    WhatsApp message could be prepared. Your order is with the
+                    kitchen and on your table bill.
+                  </p>
+                ) : waState === "opened" ? (
+                  <p role="status" className="text-base text-ink">
+                    WhatsApp has opened with your order message — press{" "}
+                    <strong>Send</strong> there so the shop also gets it on WhatsApp.
+                  </p>
+                ) : waState === "preparing" ? (
+                  <p role="status" className="text-base text-ink">
+                    Preparing your WhatsApp message…
+                  </p>
+                ) : (
+                  <p role="status" className="text-base text-ink">
+                    Your order is with the kitchen and on your table bill, but
+                    WhatsApp did not open. Do not send the order again — tap below
+                    to try WhatsApp again.
+                  </p>
+                )}
+                {waState !== "no-number" ? (
+                <Button
+                  variant="accent"
+                  className="mt-3 min-h-[56px] w-full rounded-full text-lg font-extrabold"
+                  disabled={waState === "preparing"}
+                  onClick={retryWhatsApp}
+                >
+                  <MessageCircle className="h-5 w-5" aria-hidden />{" "}
+                  {waState === "preparing"
+                    ? "Preparing WhatsApp message…"
+                    : waState === "opened"
+                      ? "Open WhatsApp again"
+                      : "Try WhatsApp again"}
+                </Button>
+                ) : null}
+                {waState === "opened" ? (
+                  <p className="mt-2 text-center text-sm text-muted">
+                    Only if you did not send it yet — check WhatsApp first so the
+                    shop does not get it twice.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {sendError ? (
+          <p role="alert" className="mb-4 flex items-start gap-2.5 rounded-[20px] bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+            <span>{sendError}</span>
+          </p>
+        ) : null}
+
+        <Button
+          variant="outline"
+          className="mb-5 min-h-[52px] w-full rounded-full text-base font-extrabold"
+          onClick={() => billMutation.mutate()}
+          disabled={billMutation.isPending}
+        >
+          <ReceiptText className="h-5 w-5" aria-hidden />{" "}
+          {billMutation.isPending ? "Loading your bill…" : "See my bill"}
+        </Button>
+        {billError ? (
+          <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm font-semibold text-danger">
+            {billError}
+          </p>
+        ) : null}
+        {bill ? (
+          <div className="mb-5" id="table-bill">
+            <BillView bill={bill} />
+          </div>
+        ) : null}
+
+        {/* Menu: the same item cards / sheet / cart as the storefront.
+            Sold-out food is simply absent from the published dine-in menu
+            (the public contract has no sold-out flag) — nothing here
+            invents a badge for it. */}
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <Field label="Search food" htmlFor="table-search" optional>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute start-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
+                  aria-hidden
+                />
+                <Input
+                  id="table-search"
+                  type="search"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  className="min-h-[52px] rounded-full ps-11 text-base"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search food…"
+                />
+              </div>
+            </Field>
+          </div>
+          {search ? (
+            <Button
+              variant="outline"
+              className="mb-3 min-h-[52px] rounded-full px-4 font-bold"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+            >
+              <X className="h-5 w-5" aria-hidden /> Clear
+            </Button>
           ) : null}
         </div>
-      ) : null}
-      {sendError ? (
-        <p role="alert" className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-base font-medium text-danger">
-          {sendError}
-        </p>
-      ) : null}
+        {menuQuery.isLoading ? (
+          <div role="status" aria-label="Loading menu" className="space-y-3 pt-2">
+            <span className="sr-only">Loading…</span>
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                aria-hidden
+                className="h-[128px] rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse"
+              />
+            ))}
+          </div>
+        ) : menuQuery.isError ? (
+          <ErrorState
+            message="The menu is not ready yet. Please ask our staff."
+            onRetry={() => void menuQuery.refetch()}
+          />
+        ) : sections.length === 0 ? (
+          <div className={`${CARD} py-10 text-center`}>
+            <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
+              <UtensilsCrossed className="h-8 w-8" aria-hidden />
+            </span>
+            <p className="text-base font-semibold text-ink">
+              {search.trim()
+                ? "No food found. Try another word."
+                : "The menu is empty right now. Please ask our staff what is available today."}
+            </p>
+            {search.trim() ? (
+              <Button
+                variant="outline"
+                className="mt-4 min-h-[52px] rounded-full px-6 font-extrabold"
+                onClick={() => setSearch("")}
+              >
+                See the whole menu
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          sections.map((section, idx) => (
+            <section key={`${section.name ?? "menu"}-${idx}`} className="pt-6 first:pt-2">
+              <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2">
+                <h2 className="text-2xl font-extrabold tracking-tight text-ink">
+                  {section.name ?? "Menu"}
+                </h2>
+                <span className="shrink-0 text-sm font-bold text-muted">
+                  {section.items.length} {section.items.length === 1 ? "item" : "items"}
+                </span>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 [&>*]:h-full">
+                {section.items.map((item) => (
+                  <ItemCard
+                    key={item.orderCode}
+                    item={item}
+                    plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
+                    onSelect={setSelectedItem}
+                    onQuickAdd={(it) =>
+                      setLines((prev) => addLine(prev, buildCartLine(it, { quantity: 1 })))
+                    }
+                    onPlainQty={setPlainQty}
+                    disabledReason={
+                      billAsked
+                        ? "Bill asked for — please tell our staff to order more"
+                        : null
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          ))
+        )}
 
-      <Button
-        variant="outline"
-        className="mb-5 w-full"
-        onClick={() => billMutation.mutate()}
-        disabled={billMutation.isPending}
-      >
-        <ReceiptText className="h-5 w-5" aria-hidden /> See my bill
-      </Button>
-      {billError ? (
-        <p role="alert" className="mb-4 text-sm font-medium text-danger">
-          {billError}
-        </p>
-      ) : null}
-      {bill ? (
-        <div className="mb-5" id="table-bill">
-          <BillView bill={bill} />
-        </div>
-      ) : null}
-
-      <div className="mb-3">
-        <Field label="Search food" htmlFor="table-search" optional>
-          <Input id="table-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search food…" />
-        </Field>
-      </div>
-      {menuQuery.isLoading ? (
-        <p role="status" className="text-base text-muted">Loading…</p>
-      ) : menuQuery.isError ? (
-        <ErrorState
-          message="The menu is not ready yet. Please ask our staff."
-          onRetry={() => void menuQuery.refetch()}
-        />
-      ) : sections.length === 0 ? (
-        <p className="text-base text-muted">
-          {search.trim() ? "No food found. Try another word." : "The menu is empty right now. Please ask our staff what is available today."}
-        </p>
-      ) : (
-        sections.map((section, idx) => (
-          <section key={`${section.name ?? "menu"}-${idx}`} className="pt-4">
-            <h2 className="mb-3 text-lg font-bold text-ink">{section.name ?? "Menu"}</h2>
-            <div className="space-y-3">
-              {section.items.map((item) => (
-                <ItemCard key={item.orderCode} item={item} onSelect={setSelectedItem} disabledReason={billAsked ? "Bill asked for — please tell our staff to order more" : null} />
-              ))}
-            </div>
+        {lines.length > 0 && !billAsked ? (
+          <section className={`${CARD} mt-6`}>
+            <Field
+              label="Anything we should know?"
+              htmlFor="table-notes"
+              optional
+              helper="Food total shown below — tax and service charge are added on your bill."
+            >
+              <Input
+                id="table-notes"
+                className="min-h-touchlg rounded-xl text-base"
+                value={orderNotes}
+                maxLength={1000}
+                placeholder="For example: less spicy, extra plates"
+                onChange={(e) => setOrderNotes(e.target.value)}
+              />
+            </Field>
           </section>
-        ))
-      )}
+        ) : null}
+      </div>
 
-      {lines.length > 0 && !billAsked ? (
-        <div className="mt-4">
-          <Field label="Anything we should know? (optional)" htmlFor="table-notes" optional
-            helper="Food total shown below — tax and service charge are added on your bill.">
-            <Input id="table-notes" value={orderNotes} maxLength={1000}
-              onChange={(e) => setOrderNotes(e.target.value)} />
-          </Field>
-        </div>
-      ) : null}
       <ItemSheet
         item={selectedItem}
         open={selectedItem !== null}
@@ -632,7 +883,7 @@ export default function TablePage() {
         disabledReason={billAsked ? "Your bill has been asked for — please tell our staff to order more" : null}
         onAdd={(line) => setLines((prev) => addLine(prev, line))}
       />
-      <CartBar count={count} total={total} onView={() => setDrawerOpen(true)} />
+      <CartBar count={count} total={total} currency={cartCurrency} onView={() => setDrawerOpen(true)} />
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -652,38 +903,57 @@ export default function TablePage() {
       />
 
       <Dialog open={guestOpen} onClose={() => setGuestOpen(false)} title="Your name and mobile">
+        <p className="mb-3 flex items-center gap-2 rounded-2xl bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep">
+          <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden />
+          <span>
+            {count} {count === 1 ? "item" : "items"} · {money(total, cartCurrency)} for{" "}
+            {ctx.tableName ?? "your table"}
+            {tableLabel && ctx.sectionName ? ` (${ctx.sectionName})` : ""}
+          </span>
+        </p>
         <p className="mb-4 text-sm text-muted">
           We need these once so the kitchen knows whose order this is. No account,
           no password.
         </p>
-        {guestError ? (
-          <p role="alert" className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-base font-medium text-danger">
-            {guestError}
-          </p>
-        ) : null}
-        <Field label="Your name" htmlFor="guestName">
+        {/* A real form: Enter in either field sends, like the button. */}
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            confirmGuestAndSend();
+          }}
+        >
+        <Field label="Your name" htmlFor="guestName" error={guestNameError ?? undefined}>
           <Input
             id="guestName"
+            data-dialog-initial={guestName.trim() ? undefined : ""}
+            className="min-h-touchlg rounded-xl text-base"
             autoComplete="name"
+            enterKeyHint="next"
+            maxLength={160}
+            placeholder="Your full name"
             value={guestName}
             onChange={(e) => setGuestName(e.target.value)}
           />
         </Field>
-        <Field label="Your mobile number" htmlFor="guestPhone">
+        <Field label="Your mobile number" htmlFor="guestPhone" error={guestPhoneError ?? undefined}>
           <Input
             id="guestPhone"
+            data-dialog-initial={guestName.trim() ? "" : undefined}
+            className="min-h-touchlg rounded-xl text-base"
             type="tel"
             inputMode="tel"
             autoComplete="tel"
+            enterKeyHint="go"
             placeholder="0300 1234567"
             value={guestPhone}
             onChange={(e) => setGuestPhone(e.target.value)}
           />
         </Field>
         <Button
-          className="w-full"
+          type="submit"
+          className="min-h-[56px] w-full rounded-full text-lg font-extrabold"
           disabled={orderMutation.isPending}
-          onClick={confirmGuestAndSend}
         >
           {orderMutation.isPending
             ? "Sending…"
@@ -691,6 +961,7 @@ export default function TablePage() {
               ? "Send order & continue to WhatsApp"
               : "Send order"}
         </Button>
+        </form>
       </Dialog>
     </main>
   );

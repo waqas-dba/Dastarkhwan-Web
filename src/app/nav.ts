@@ -101,6 +101,10 @@ export interface NavItem {
    *  of one group must stay next to each other in NAV. Home has no group
    *  (no heading above it). */
   group?: string;
+  /** Extra route prefixes that light this item up (the mobile "Menu" tab
+   *  is active on every /app/menu/* screen, whichever menu screen it
+   *  opens). Only set on mobile-bar clones, never on NAV itself. */
+  activePrefixes?: string[];
 }
 
 export const NAV: NavItem[] = [
@@ -174,6 +178,10 @@ export const NAV: NavItem[] = [
   },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Team & account", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
   { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Team & account" },
+  // Store Guide: visual help for every signed-in person; the page itself
+  // permission-gates its sections, so no requirement here (kitchen-only
+  // staff still get their orders section).
+  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Team & account" },
 ];
 
 export function visibleNav(
@@ -211,7 +219,7 @@ export function mobileNav(
 
 /** Mobile header menu (legacy "more" list): every destination the person may
  *  open that did not fit the five-slot quick menu. Kept exported because the
- *  shell now uses mobileBarNav / mobileMoreNav below, but the contract is
+ *  shell now uses mobileBarTabs / mobileMoreNav below, but the contract is
  *  still covered by nav.test.ts. */
 export function mobileMenuNav(
   can: (permission: string) => boolean,
@@ -226,13 +234,45 @@ export function mobileMenuNav(
  *  every label readable on a small Android phone. */
 export const MOBILE_BAR_SLOTS = 4;
 
-/** Phone bottom bar: the first MOBILE_BAR_SLOTS daily destinations the
- *  person may open (same preference order as mobileNav). */
-export function mobileBarNav(
+/**
+ * Phone bottom bar tabs (locked layout): Home, Orders, Menu, then the first
+ * permitted of Team / Kitchen / New order / Tables. "Menu" opens the menu
+ * builder for whole-business catalog.manage and the foods list for
+ * catalog.view-only staff, and lights up on every /app/menu/* screen.
+ * "Team" is the Manage employees screen under its short bar label. When an
+ * earlier slot is not permitted (e.g. kitchen staff have no menu), the bar
+ * fills from Kitchen / Tables / New order / Delivery / Settings so it is
+ * never short while permitted destinations remain. Permission-true exactly
+ * like the sidebar: tabs are clones of visible NAV items, so requirements
+ * (including tenantOnly) are inherited, never re-decided here.
+ */
+export function mobileBarTabs(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
-  return mobileNav(can, canTenant).slice(0, MOBILE_BAR_SLOTS);
+  const visible = new Map(visibleNav(can, canTenant).map((i) => [i.to, i]));
+  const tabs: NavItem[] = [];
+  const push = (item: NavItem | undefined) => {
+    if (item && tabs.length < MOBILE_BAR_SLOTS && !tabs.some((t) => t.to === item.to)) tabs.push(item);
+  };
+  push(visible.get("/app"));
+  push(visible.get("/app/orders"));
+  const menu = visible.get("/app/menu/builder") ?? visible.get("/app/menu/products");
+  if (menu) push({ ...menu, label: "Menu", activePrefixes: ["/app/menu"] });
+  const team = visible.get("/app/team");
+  // Role tab: first permitted of Team / Kitchen / New order / Tables.
+  const roleTab = [
+    team ? { ...team, label: "Team" } : undefined,
+    visible.get("/app/kitchen"),
+    visible.get("/app/orders/new"),
+    visible.get("/app/tables"),
+  ].find((i) => i && !tabs.some((t) => t.to === i.to));
+  push(roleTab);
+  // Fill any still-empty slots so the bar is never short.
+  for (const to of ["/app/kitchen", "/app/tables", "/app/orders/new", "/app/delivery", "/app/settings"]) {
+    push(visible.get(to));
+  }
+  return tabs;
 }
 
 /** Phone "More" sheet: every destination the person may open that is not in
@@ -243,8 +283,29 @@ export function mobileMoreNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
-  const bar = new Set(mobileBarNav(can, canTenant).map((i) => i.to));
+  const bar = new Set(mobileBarTabs(can, canTenant).map((i) => i.to));
   return visibleNav(can, canTenant).filter((i) => !bar.has(i.to));
+}
+
+/** Which bottom-bar tab is lit for a pathname. Longest matching route wins,
+ *  so /app/orders/new lights "New order", not "Orders", when both are tabs;
+ *  the Menu tab matches all of /app/menu/* via activePrefixes. */
+export function isMobileBarTabActive(tabs: NavItem[], item: NavItem, pathname: string): boolean {
+  const matchLength = (tab: NavItem): number => {
+    const prefixes = tab.activePrefixes ?? [tab.to];
+    let best = -1;
+    for (const prefix of prefixes) {
+      const hit =
+        prefix === "/app"
+          ? pathname === "/app"
+          : pathname === prefix || pathname.startsWith(`${prefix}/`);
+      if (hit) best = Math.max(best, prefix.length);
+    }
+    return best;
+  };
+  const mine = matchLength(item);
+  if (mine < 0) return false;
+  return tabs.every((tab) => tab === item || matchLength(tab) < mine);
 }
 
 /**

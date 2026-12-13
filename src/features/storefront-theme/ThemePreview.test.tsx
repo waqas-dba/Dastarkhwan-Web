@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { ThemePreview } from "./ThemePreview";
+import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "./theme";
+
+const cfg = (patch: Partial<StorefrontConfig>): StorefrontConfig => ({
+  ...DEFAULT_STOREFRONT_CONFIG,
+  ...patch,
+});
+
+/** PS-05: the preview must mirror the real storefront at phone width. */
+describe("ThemePreview truth", () => {
+  it("modern menu is list rows with end-side photo tiles, not a 2-column photo-top grid", () => {
+    const { container } = render(
+      <ThemePreview config={cfg({ template: "modern" })} storeName="Shop" />,
+    );
+    const menu = container.querySelector('[data-preview-menu="modern"]') as HTMLElement;
+    expect(menu.querySelector(".grid-cols-2")).toBeNull();
+    const items = container.querySelectorAll("[data-preview-item]");
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      const tile = item.querySelector("[data-preview-photo-tile]") as HTMLElement;
+      // Tile is the END-side child, after the copy — like the real card.
+      expect(item.lastElementChild).toBe(tile);
+      expect(item.className).toContain("rounded-xl");
+    }
+  });
+
+  it("classic menu is a single column of squared cards under a centred title", () => {
+    const { container } = render(
+      <ThemePreview config={cfg({ template: "classic" })} storeName="Shop" />,
+    );
+    const menu = container.querySelector('[data-preview-menu="classic"]') as HTMLElement;
+    expect(menu.querySelector("p")?.className).toContain("text-center");
+    for (const item of container.querySelectorAll("[data-preview-item]")) {
+      expect(item.className).toContain("rounded-[4px]");
+      expect(item.querySelector("[data-preview-photo-tile]")).toBeTruthy();
+    }
+    expect(container.querySelector("[data-preview-cover-strip]")).toBeTruthy();
+  });
+
+  it("classic with cover off shows no strip, like the real page", () => {
+    const { container } = render(
+      <ThemePreview config={cfg({ template: "classic", showCover: false })} storeName="Shop" />,
+    );
+    expect(container.querySelector("[data-preview-cover-strip]")).toBeNull();
+  });
+
+  it("WhatsApp is a white outline button; accent is the cart-count badge", () => {
+    const { container } = render(
+      <ThemePreview
+        config={cfg({ primaryColor: "maroon", accentColor: "teal" })}
+        storeName="Shop"
+      />,
+    );
+    const whatsApp = container.querySelector("[data-preview-whatsapp]") as HTMLElement;
+    expect(whatsApp.className).toContain("bg-white");
+    expect(whatsApp.className).toContain("border");
+    expect(whatsApp.style.backgroundColor).toBe("");
+    const badge = container.querySelector("[data-preview-accent-badge]") as HTMLElement;
+    expect(badge.style.backgroundColor).toBe("rgb(15, 118, 110)"); // teal accent
+  });
+
+  it("preview is pinned light and honours the hours toggle", () => {
+    const { container } = render(
+      <ThemePreview config={cfg({ showHours: false })} storeName="Shop" />,
+    );
+    const root = container.querySelector("[data-preview-root]") as HTMLElement;
+    expect(root.className).toContain("bg-white");
+    expect(root.style.colorScheme).toBe("light");
+    expect(container.querySelector('[data-preview-section="hours"]')).toBeNull();
+    expect(screen.queryByText(/Open now/)).toBeNull();
+    expect(screen.getByText("Find us")).toBeTruthy();
+  });
+});

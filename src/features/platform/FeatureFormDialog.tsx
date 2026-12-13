@@ -9,6 +9,7 @@ import { Badge, Switch } from "@/components/ui/misc";
 import { createFeature, listKnownEntitlementKeys, updateFeature } from "./api";
 import {
   BUNDLED_KNOWN_FEATURE_KEYS,
+  featureKindLabel,
   findKnownKey,
   groupKnownFeatureKeys,
   knownKeysFromDto,
@@ -58,11 +59,14 @@ function formFromFeature(f: FeatureDto): FeatureForm {
  *
  * Creating starts from the list of keys the system actually reads
  * (GET known-entitlement-keys; the bundled copy in featureKeys.ts is a
- * labelled fallback only if that call fails): picking one fills key, name
- * and kind, and the kind stays locked — a known key created with the
- * wrong kind can never be fixed in place. A custom key is still possible,
- * but only after ticking that no part of the system reads it yet
- * (acknowledgeUnknownKey), matching the backend refusal.
+ * labelled fallback only if that call fails): picking one by its plain
+ * name fills key, name and kind (number limit vs on/off, shown on every
+ * row), and the kind stays locked — a known key created with the wrong
+ * kind can never be fixed in place. Custom/invented keys cannot be
+ * created here at all (owner directive 2026-12-13): nothing reads them,
+ * so they would enforce nothing. An EXISTING custom-key feature can
+ * still be edited for its display facts, labelled display-only, so old
+ * data does not break.
  */
 export function FeatureFormDialog({
   existingFeatures,
@@ -81,13 +85,10 @@ export function FeatureFormDialog({
 }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<FeatureForm>(() => (editing ? formFromFeature(editing) : emptyForm));
-  const [customKey, setCustomKey] = useState(false);
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
-  const [ackError, setAckError] = useState<string | null>(null);
 
   // The catalogue of keys the system reads, from the server. Only if that
   // call fails do we fall back to the bundled copy — labelled in the UI.
@@ -114,19 +115,26 @@ export function FeatureFormDialog({
   // While the catalogue is still loading we cannot tell known from custom,
   // so creation waits for it (validate-first, no guessing).
   const catalogueLoading = knownKeysQuery.isLoading;
-  const isUnknownKey = !editing && !!form.key.trim() && !known && !catalogueLoading;
+  // Existing feature whose key the system does not read (created before
+  // custom-key creation was removed): display-only, never presented as
+  // enforcement. isKnownKey=true from the backend wins over a catalogue
+  // that is merely behind this build.
+  const isCustomExisting =
+    !!editing && !catalogueLoading && !known && editing.isKnownKey !== true;
   // Legacy wrong-kind row: stored kind is not the kind the system expects.
   const wrongKind = !!editing && !!known && known.type !== featureTypeName(editing.type);
   // A known key's kind is fixed by the system; never let it be created wrong.
-  const typeLocked = !!editing || !!known;
+  // Kind is never a free choice: editing keeps the stored kind, creating
+  // takes the picked key's kind (and waits for a pick).
+  const typeLocked = true;
   const groups = useMemo(() => groupKnownFeatureKeys(catalogue, search), [catalogue, search]);
 
   const liveErrors = validateFeatureForm(form, {
     keyRequired: !editing,
     existingKeys: editing ? undefined : existingByKey.keys(),
   });
-  // Key problems (bad pattern, duplicate) show as soon as a key is typed;
-  // the rest wait until Save is pressed, so the form does not shout early.
+  // A duplicate-key problem shows as soon as a key is picked; the rest
+  // wait until Save is pressed, so the form does not shout early.
   const errors: Partial<Record<keyof FeatureForm, string>> = submitted
     ? liveErrors
     : { key: form.key.trim() ? liveErrors.key : undefined };
@@ -138,9 +146,6 @@ export function FeatureFormDialog({
 
   function pick(k: KnownFeatureKey) {
     setPickedKey(k.key);
-    setCustomKey(false);
-    setAcknowledged(false);
-    setAckError(null);
     setServerError(null);
     setForm((f) => ({
       ...f,
@@ -152,23 +157,13 @@ export function FeatureFormDialog({
     }));
   }
 
-  function typeCustomKey(value: string) {
-    const key = value.toLowerCase();
-    const match = findKnownKey(catalogue, key);
-    setPickedKey(null);
-    setAcknowledged(false);
-    setAckError(null);
-    setServerError(null);
-    setForm((f) => ({ ...f, key, ...(match ? { type: match.type } : {}) }));
-  }
-
   const saveMut = useMutation({
     mutationFn: () =>
       editing
         ? // Assert the kind the system expects, so a legacy wrong-kind row
           // is refused with the backend's remove/delete/recreate guidance.
           updateFeature(editing.key, updateFeatureBody(form, known?.type ?? form.type))
-        : createFeature(createFeatureBody(form, isUnknownKey && acknowledged)),
+        : createFeature(createFeatureBody(form)),
     onSuccess: (feature) => {
       void qc.invalidateQueries({ queryKey: ["platform", "features"] });
       onSaved(feature, editing ? "edited" : "created");
@@ -180,7 +175,7 @@ export function FeatureFormDialog({
       if (e instanceof ApiProblem) {
         if (e.code === "subscription.feature_key_unknown") {
           setServerError(
-            `The system does not read this key. Tick the box below to say you understand, or pick a key from the list. ${e.detail}`,
+            `The system does not read this key, so it cannot be created. Pick a key from the list instead. ${e.detail}`,
           );
           return;
         }
@@ -208,13 +203,10 @@ export function FeatureFormDialog({
       setServerError("Still loading the list of keys the system reads — one moment, then save again.");
       return;
     }
-    if (isUnknownKey && !acknowledged) {
-      setAckError(
-        "Tick this box first: a custom key does nothing until the system is built to read it.",
-      );
+    if (!editing && !known) {
+      setServerError("Pick a feature from the list above first — only keys the system reads can be created.");
       return;
     }
-    setAckError(null);
     if (Object.keys(liveErrors).length === 0) saveMut.mutate();
   }
 
@@ -228,7 +220,7 @@ export function FeatureFormDialog({
       <form onSubmit={submit}>
         <Feedback error={serverError} />
 
-        {!editing && !customKey ? (
+        {!editing ? (
           <div className="mb-3">
             <p className="mb-2 text-sm text-muted">
               Pick what this feature controls. These are the only keys the system reads — you do not
@@ -269,7 +261,7 @@ export function FeatureFormDialog({
                 </p>
               ) : groups.length === 0 ? (
                 <p className="px-2 py-3 text-sm text-muted">
-                  Nothing matches “{search}”. Try a shorter word, or use a custom key below.
+                  Nothing matches “{search}”. Try a shorter word.
                 </p>
               ) : (
                 groups.map((group) => (
@@ -295,7 +287,7 @@ export function FeatureFormDialog({
                               <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
                                 {k.name}
                                 <Badge tone="info" className="text-[10px]">
-                                  {k.type === "Boolean" ? "On / off" : "Limit"}
+                                  {featureKindLabel(k.type)}
                                 </Badge>
                                 {existing ? (
                                   <Badge tone={existing.active ? "success" : "warning"} className="text-[10px]">
@@ -320,75 +312,35 @@ export function FeatureFormDialog({
                 {errors.key}
               </p>
             ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              onClick={() => {
-                setCustomKey(true);
-                setPickedKey(null);
-                set("key", "");
-              }}
-            >
-              Use a custom key instead
-            </Button>
           </div>
         ) : null}
 
-        {editing || customKey ? (
+        {editing ? (
           <>
             <Field
               label="Feature key"
               htmlFor="ft-key"
               error={errors.key}
-              helper={
-                editing
-                  ? "Permanent — the key cannot be changed."
-                  : "Small letters with dots or underscores, for example ordering.delivery. This cannot be changed later."
-              }
+              helper="Permanent — the key cannot be changed."
             >
-              <Input
-                id="ft-key"
-                value={form.key}
-                maxLength={100}
-                disabled={!!editing}
-                onChange={(e) => typeCustomKey(e.target.value)}
-              />
+              <Input id="ft-key" value={form.key} maxLength={100} disabled readOnly />
             </Field>
-            {isUnknownKey ? (
+            {isCustomExisting ? (
               <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2">
                 <p role="alert" className="text-sm">
-                  This key does nothing unless the system reads it — and the system does not read
-                  “{form.key.trim()}”. Plans can list it, but it will not switch anything on or
-                  limit anything for shops. Pick from the list if you want a feature that works.
+                  Existing custom key — display only. The system does not read “{editing.key}”, so
+                  this feature switches nothing on and limits nothing for shops; it can only be
+                  shown on pricing. New custom keys cannot be created. You can still fix its name
+                  and display settings, or delete it once no plan uses it.
                 </p>
-                <label className="mt-2 flex min-h-touch items-start gap-2 text-sm font-medium text-ink">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-5 w-5 shrink-0"
-                    checked={acknowledged}
-                    onChange={(e) => {
-                      setAcknowledged(e.target.checked);
-                      setAckError(null);
-                      setServerError(null);
-                    }}
-                  />
-                  I understand no part of the system reads this key yet
-                </label>
-                {ackError ? (
-                  <p className="mt-1 text-sm font-medium text-danger" role="alert">
-                    {ackError}
-                  </p>
-                ) : null}
               </div>
             ) : null}
             {wrongKind && editing ? (
               <div role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
                 <p>
                   This feature was created with the wrong kind: the system expects{" "}
-                  {known?.type === "Boolean" ? "on / off" : "a limit"} for “{editing.key}”, but it
-                  is saved as {featureTypeName(editing.type) === "Boolean" ? "on / off" : "a limit"}.
+                  {known?.type === "Boolean" ? "on / off" : "a number limit"} for “{editing.key}”, but it
+                  is saved as {featureTypeName(editing.type) === "Boolean" ? "on / off" : "a number limit"}.
                   The kind cannot be changed, so saving will be refused. The fix is to remove it
                   from every plan, delete it, then create it again from the list.
                 </p>
@@ -408,22 +360,8 @@ export function FeatureFormDialog({
             {known ? (
               <p className="mb-3 rounded-lg border border-line px-3 py-2 text-sm text-muted">
                 {known.purpose} Its kind is fixed to{" "}
-                {known.type === "Boolean" ? "on / off" : "a limit"} — that is what the system expects.
+                {known.type === "Boolean" ? "on / off" : "a number limit"} — that is what the system expects.
               </p>
-            ) : null}
-            {!editing ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mb-3"
-                onClick={() => {
-                  setCustomKey(false);
-                  set("key", "");
-                }}
-              >
-                Pick from the list instead
-              </Button>
             ) : null}
           </>
         ) : null}
@@ -444,7 +382,7 @@ export function FeatureFormDialog({
               ? "Permanent — the kind cannot be changed."
               : known
                 ? "Fixed for this key — the system expects this kind."
-                : undefined
+                : "Pick a feature from the list above; its kind is fixed by the system."
           }
         >
           <Select
@@ -454,7 +392,7 @@ export function FeatureFormDialog({
             onChange={(e) => set("type", e.target.value as FeatureType)}
           >
             <option value="Boolean">On / off — plan includes it or not</option>
-            <option value="Numeric">Limit — plan sets a maximum number</option>
+            <option value="Numeric">Number limit — plan sets a maximum number</option>
           </Select>
         </Field>
         {form.type === "Numeric" ? (
@@ -484,12 +422,14 @@ export function FeatureFormDialog({
         <div className="mb-3 rounded-lg border border-line px-3 py-2">
           <Switch
             checked={form.mandatory}
+            disabled={isCustomExisting && !form.mandatory}
             onChange={(v) => set("mandatory", v)}
             label="Required in every plan"
           />
           <span className="text-xs text-muted">
-            Every plan must include this feature — the plan designer will not let a plan be saved
-            without it.
+            {isCustomExisting && !form.mandatory
+              ? "A display-only custom key cannot be made required — it grants shops nothing. Pick a key the system reads for a real requirement."
+              : "Every published or assigned plan must include this feature — the system refuses to publish or assign a plan without it (a number limit of 0 does not count)."}
           </span>
         </div>
         <Button type="submit" className="w-full" disabled={saveMut.isPending}>
