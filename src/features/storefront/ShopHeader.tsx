@@ -322,11 +322,11 @@ export function ShopHero({
       <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
       <div className="absolute inset-0 flex items-start pt-5 md:pt-8 lg:pt-10 justify-start">
         <div className="w-full px-4 md:px-6 lg:px-8">
-          <div className="max-w-2xl text-left">
-            <h2 className="text-balance text-2xl font-extrabold tracking-tight text-white md:text-4xl lg:text-5xl">
+          <div className="max-w-full text-left">
+            <h2 className="text-balance text-2xl font-extrabold leading-tight tracking-tight text-white md:text-4xl lg:text-5xl break-words">
               {profile.descriptionShort ?? "Fresh food, delivered fast."}
             </h2>
-            <p className="mt-2 text-pretty text-sm leading-relaxed text-white/90 md:mt-3 md:text-base lg:text-lg max-w-xl">
+            <p className="mt-2 text-pretty text-sm leading-relaxed text-white/90 md:mt-3 md:text-base lg:text-lg max-w-full">
               Order from {profile.name} — fresh, tasty, made to satisfy every craving.
             </p>
           </div>
