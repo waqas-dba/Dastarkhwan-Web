@@ -33,7 +33,6 @@ import {
   OrderTypePill,
   OrderTypeSheet,
 } from "./components";
-import { CategoryTabs } from "./CategoryTabs";
 import {
   channelName,
   choiceLabel,
@@ -120,6 +119,109 @@ function InfoStrip({ title, children }: { title?: string; children: ReactNode })
   );
 }
 
+/** Dastarkhwan platform badge — repeated across the page so the platform
+ *  brand is visible next to every shop. */
+function DastarkhwanBadge({ className }: { className?: string }) {
+  return (
+    <span className={cn("flex min-h-touch items-center justify-center gap-1 rounded-full border border-brand bg-surface px-2 py-0.5 text-[10px] font-bold text-brand", className)}>
+      <span className="h-3 w-3 shrink-0 rounded-full bg-brand text-white text-[8px] flex items-center justify-center">
+        D
+      </span>
+      Dastarkhwan
+    </span>
+  );
+}
+
+/** One category tag button at the top of the menu. Tapping scrolls to that
+ *  section. Hidden when there is only one category. */
+function CategoryTag({
+  idx,
+  name,
+  active,
+  onSelect,
+}: {
+  idx: number;
+  name: string;
+  active: boolean;
+  onSelect: (idx: number) => void;
+}) {
+  return (
+    <button
+      key={idx}
+      type="button"
+      onClick={() => onSelect(idx)}
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "min-h-touch shrink-0 rounded-full border-2 px-2.5 py-1 text-xs font-bold transition active:scale-95",
+        active ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-ink hover:border-brand",
+      )}
+    >
+      {name}
+    </button>
+  );
+}
+
+/** Group branches by city, show city as a header then branch names under it. */
+function BranchSelector({
+  slug,
+  branches,
+  selectedBranch,
+  onSelect,
+}: {
+  slug: string;
+  branches: PublicBranch[];
+  selectedBranch: PublicBranch | undefined;
+  onSelect: (code: string) => void;
+}) {
+  const byCity = useMemo(() => {
+    const map = new Map<string, PublicBranch[]>();
+    for (const b of branches) {
+      const city = b.address?.city ?? "Other";
+      const list = map.get(city) ?? [];
+      list.push(b);
+      map.set(city, list);
+    }
+    return map;
+  }, [branches]);
+
+  return (
+    <nav aria-label="Branches" className="mt-2 border-t border-line pt-2 px-2">
+      <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-ink">
+        <MapPin className="h-3 w-3 text-brand" aria-hidden /> Pick your nearest branch
+      </p>
+      <div className="space-y-1.5">
+        {[...byCity.keys()].map((city) => (
+          <div key={city} className="mb-1">
+            <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">
+              {city}
+            </p>
+            <div className="no-scrollbar flex gap-1 overflow-x-auto pb-1">
+              {byCity.get(city)!.map((b) => (
+                <Link
+                  key={b.code}
+                  to={`/s/${slug}/b/${b.code}`}
+                  onClick={() => onSelect(b.code)}
+                  className={cn(
+                    "flex min-h-touch shrink-0 items-center gap-1 rounded-full border-2 px-2.5 py-1 text-xs font-bold transition active:scale-95",
+                    b.code === selectedBranch?.code
+                      ? "border-brand bg-brand-soft text-brand"
+                      : "border-line bg-warm text-ink hover:border-strong",
+                  )}
+                >
+                  {b.code === selectedBranch?.code ? <Check className="h-3 w-3" aria-hidden /> : null}
+                  <OpenDot open={!!b.availability?.isOpen} />
+                  {b.name}
+                  <span className="sr-only">{b.availability?.isOpen ? "(open now)" : "(closed now)"}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 function StorefrontInner({
   slug,
   profile,
@@ -152,6 +254,7 @@ function StorefrontInner({
   const options = useMemo(() => orderOptions(branch), [branch]);
   const closed = isBranchClosed(branch);
   const choiceReady = !!branch && choiceLoadedFor === branch.code;
+  // Auto-open the delivery/pickup popup on first load when no choice exists yet.
   const autoOpenSheet = choiceReady && !!profile.digitalMenuEnabled && !choice && options.length > 0;
   const showSheet = sheetOpen ?? autoOpenSheet;
 
@@ -263,33 +366,16 @@ function StorefrontInner({
     if (line) cart.setQty(line.key, qty);
   };
 
-  const branchesBlock =
-    profile.branches.length > 1 ? (
-      <nav aria-label="Branches" className="mt-2 border-t border-line pt-2 px-2">
-        <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-ink">
-          <MapPin className="h-3 w-3 text-brand" aria-hidden /> Pick your nearest branch
-        </p>
-        <div className="no-scrollbar flex gap-1 overflow-x-auto pb-1">
-          {profile.branches.map((b) => (
-            <Link
-              key={b.code}
-              to={`/s/${slug}/b/${b.code}`}
-              className={cn(
-                "flex min-h-touch shrink-0 items-center gap-1 rounded-full border-2 px-2.5 py-1 text-xs font-bold transition active:scale-95",
-                b.code === branch?.code
-                  ? "border-brand bg-brand-soft text-brand"
-                  : "border-line bg-warm text-ink hover:border-strong",
-              )}
-            >
-              {b.code === branch?.code ? <Check className="h-3 w-3" aria-hidden /> : null}
-              <OpenDot open={!!b.availability?.isOpen} />
-              {branchLabel(b)}
-              <span className="sr-only">{b.availability?.isOpen ? "(open now)" : "(closed now)"}</span>
-            </Link>
-          ))}
-        </div>
-      </nav>
-    ) : null;
+  const branchesBlock = profile.branches.length > 1 ? (
+    <BranchSelector
+      slug={slug}
+      branches={profile.branches}
+      selectedBranch={branch}
+      onSelect={(code) => {
+        navigate(`/s/${slug}/b/${code}`);
+      }}
+    />
+  ) : null;
 
   const infoCards: Record<string, React.ReactNode> = {
     branches:
@@ -410,7 +496,7 @@ function StorefrontInner({
     <main className="sf-root w-full pb-24" style={themeCssVars(theme) as CSSProperties}>
       <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} />
 
-      {/* Simple header: name + short status + call button, no oversized hero */}
+      {/* Simple header: Dastarkhwan logo + shop name + status + call button */}
       <header className="mx-auto w-full max-w-3xl px-4 py-2">
         <div className="flex items-center gap-2">
           {profile.logoUrl ? (
@@ -422,6 +508,7 @@ function StorefrontInner({
           )}
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h1>
+            <DastarkhwanBadge className="mt-0.5" />
             {branch ? (
               <p className="flex items-center gap-1 text-sm text-muted">
                 <OpenDot open={!!branch.availability?.isOpen} />
@@ -451,11 +538,10 @@ function StorefrontInner({
       {renderInfo(infoKeysBefore)}
 
       <div className="mx-auto w-full max-w-3xl px-4 pt-3">
-        {/* Order type pill + category tabs in one slim bar */}
+        {/* Order type pill in slim bar */}
         <div className="sticky top-12 z-20 -mx-4 bg-white/80 backdrop-blur-sm px-4 py-1.5 lg:mx-0 lg:px-0 lg:top-0">
           <div className="flex items-center gap-2">
             <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
-            <CategoryTabs tabs={tabs} active={activeSection} onSelect={scrollToSection} />
           </div>
         </div>
 
@@ -551,27 +637,43 @@ function StorefrontInner({
                 ) : null}
               </div>
             ) : (
-              filteredSections.map(({ section, idx }) => (
-                <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-20 pt-4">
-                  <h2 className="mb-2 flex items-center gap-1 text-lg font-extrabold tracking-tight text-ink">
-                    <span aria-hidden className="h-4 w-0.5 shrink-0 rounded-full bg-brand" />
-                    {section.name ?? "Menu"}
-                  </h2>
-                  <div className="space-y-1">
-                    {section.items.map((item) => (
-                      <ItemCard
-                        key={item.orderCode}
-                        item={item}
-                        plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
-                        disabledReason={addDisabledReason}
-                        onSelect={setSelectedItem}
-                        onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))}
-                        onPlainQty={setPlainQty}
+              <>
+                {/* Category tag buttons at the top of the menu */}
+                {tabs.length > 1 ? (
+                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto mb-3 px-1">
+                    {tabs.map((t) => (
+                      <CategoryTag
+                        key={t.idx}
+                        idx={t.idx}
+                        name={t.name}
+                        active={activeSection === t.idx}
+                        onSelect={scrollToSection}
                       />
                     ))}
                   </div>
-                </section>
-              ))
+                ) : null}
+                {filteredSections.map(({ section, idx }) => (
+                  <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-24 pt-4">
+                    <h2 className="mb-2 flex items-center gap-1 text-lg font-extrabold tracking-tight text-ink">
+                      <span aria-hidden className="h-4 w-0.5 shrink-0 rounded-full bg-brand" />
+                      {section.name ?? "Menu"}
+                    </h2>
+                    <div className="space-y-1">
+                      {section.items.map((item) => (
+                        <ItemCard
+                          key={item.orderCode}
+                          item={item}
+                          plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
+                          disabledReason={addDisabledReason}
+                          onSelect={setSelectedItem}
+                          onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))}
+                          onPlainQty={setPlainQty}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </>
             )}
           </>
         ) : null}
@@ -581,7 +683,8 @@ function StorefrontInner({
 
       <footer className="mt-4 bg-brand text-white">
         <div className="mx-auto w-full max-w-3xl px-4 py-4">
-          <p className="text-lg font-extrabold tracking-tight">{profile.name}</p>
+          <DastarkhwanBadge className="mb-1" />
+          <p className="text-lg font-extrabold tracking-tight text-ink">{profile.name}</p>
           <p className="mt-2 border-t border-white/15 pt-1 text-xs font-medium text-white/70">
             Order directly from {profile.name} — powered by Dastarkhwan
           </p>
