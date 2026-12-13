@@ -58,7 +58,7 @@ export interface MockState {
   mustChangePassword?: boolean;
 }
 
-const shopProfile = {
+export const shopProfile = {
   slug: "shop",
   name: "Shop",
   descriptionShort: null,
@@ -107,7 +107,7 @@ const shopProfile = {
   theme: null,
 };
 
-const shopMenu = {
+export const shopMenu = {
   storeName: "Shop",
   branchCode: "main",
   sections: [

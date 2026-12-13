@@ -14,8 +14,6 @@ import type { Permission } from "../permissions";
 export function useTenantSession(): {
   user: SessionUser | null;
   isSignedIn: boolean;
-  /** Current in-memory access token. Effects that must re-run when a
-   *  refresh rotates (and un-scopes) the token depend on this. */
   accessToken: string | null;
 } {
   const session = useSyncExternalStore(subscribeSession, getTenantSession);

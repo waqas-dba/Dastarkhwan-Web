@@ -321,9 +321,7 @@ img { max-width: 100%; }
 .sf-root .sf-menu-sticky { position: sticky; z-index: 20; top: 68px; background: var(--sf-paper-2); padding-block: .5rem; }
 .sf-root .sf-category-rail { position: static; display: flex; gap: .5rem; overflow-x: auto; margin: 0 calc(var(--space-page) * -1); padding: .75rem var(--space-page); border-bottom: 1px solid var(--sf-line); background: var(--sf-paper); scrollbar-width: none; }
 .sf-root .sf-category-rail::-webkit-scrollbar { display: none; }
-.sf-root .sf-category-rail a { display: inline-flex; min-height: 48px; flex: 0 0 auto; align-items: center; gap: .5rem; border: 1px solid var(--sf-line); border-radius: 999px; padding: .4rem 1rem .4rem .45rem; color: var(--sf-muted); font-size: .9rem; font-weight: 700; }
-.sf-root .sf-category-thumb { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
-.sf-root .sf-category-dot { width: 10px; height: 10px; margin-inline-start: .35rem; border-radius: 50%; background: var(--sf-primary); }
+.sf-root .sf-category-rail a { display: inline-flex; min-height: 48px; flex: 0 0 auto; align-items: center; gap: .5rem; border: 1px solid var(--sf-line); border-radius: 999px; padding: .4rem 1rem; color: var(--sf-muted); font-size: .9rem; font-weight: 700; }
 .sf-root .sf-category-rail a[aria-current=true] { border-color: var(--sf-primary); background: var(--sf-primary); color: var(--sf-primary-fg, #fff); }
 .sf-root .sf-menu-section { margin-top: 2.2rem; scroll-margin-top: 13rem; } /* > sticky ShopBar 68 + segmented ~60 + category rail ~72 */
 .sf-root #menu { scroll-margin-top: 5rem; }
@@ -363,8 +361,6 @@ img { max-width: 100%; }
 .sf-root[data-template="classic"] .sf-category-rail { justify-content: flex-start; }
 @media (min-width: 900px) {
   .sf-root[data-template="classic"] .sf-category-rail { justify-content: center; }
-  /* Modern desktop: photo-led — wider media tile on menu cards. */
-  .sf-root[data-template="modern"] .sf-item-media { width: 9rem; }
 }
 
 /* Marketing pages use a different, product-led editorial palette. */

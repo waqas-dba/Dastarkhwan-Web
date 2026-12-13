@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCartLine, repriceLines } from "./cart";
+import { EMPTY_GUID, buildCartLine, repriceLines, shopStorageKey, toPublicOrderLines } from "./cart";
 import { isValidPkMobile, resolveBranch, unavailableLines } from "./orderType";
 import type { PublicBranch, PublicMenu, PublicMenuItem } from "./types";
 
@@ -57,6 +57,33 @@ describe("storefront contract (audit 06)", () => {
     expect(isValidPkMobile("0300123456")).toBe(false); // short
     expect(isValidPkMobile("12345")).toBe(false);
     expect(isValidPkMobile("+1 555 123 4567")).toBe(false);
+  });
+
+  it("checkout and table send one shared order-line shape (empty Guid, orderCodes)", () => {
+    const line = buildCartLine(item(800), {
+      variant: item(800).variants[0],
+      modifiers: [{ orderCode: "M1", name: "Raita", priceDelta: 50 }],
+      quantity: 2,
+      notes: "less spicy",
+    });
+    expect(toPublicOrderLines([line])).toEqual([
+      {
+        menuItemId: EMPTY_GUID,
+        variantId: null,
+        modifierIds: [],
+        quantity: 2,
+        notes: "less spicy",
+        orderCode: "K1",
+        variantOrderCode: "K1-H",
+        modifierOrderCodes: ["M1"],
+      },
+    ]);
+  });
+
+  it("cart and order-type storage keys share one scheme", () => {
+    expect(shopStorageKey("cart", "shop", "main")).toBe("dk.cart.shop.main");
+    expect(shopStorageKey("orderType", "shop", "main")).toBe("dk.orderType.shop.main");
+    expect(shopStorageKey("cart", "shop", null)).toBe("dk.cart.shop.default");
   });
 
   it("unknown branch code never falls back to main (S-4)", () => {

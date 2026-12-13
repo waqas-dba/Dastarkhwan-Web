@@ -52,7 +52,7 @@ export function QtyStepper({
       <button
         type="button"
         onClick={() => onChange(quantity - 1)}
-        aria-label="Less"
+        aria-label={`Less ${label}`}
         className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
       >
         <Minus className="h-5 w-5" aria-hidden />
@@ -64,7 +64,7 @@ export function QtyStepper({
         type="button"
         onClick={() => onChange(quantity + 1)}
         disabled={quantity >= MAX_LINE_QUANTITY || incrementDisabled}
-        aria-label="More"
+        aria-label={`More ${label}`}
         className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
       >
         <Plus className="h-5 w-5" aria-hidden />
@@ -105,7 +105,7 @@ export function FoodFallback({ large = false }: { large?: boolean }) {
 /**
  * Sold-out truth: the backend projects `isAvailable` on the public menu
  * item (additive field). `=== false` is sold out — shown greyed with a
- * "Sold out" chip and never addable. Absent/null (older payloads) means
+ * plain "Finished" action and never addable. Absent/null (older payloads) means
  * orderable, exactly as before. Channel/branch-off/no-price items are
  * still omitted server-side and never render at all.
  */
@@ -183,11 +183,6 @@ export function ItemCard({
             ) : null}
           </p>
         ) : null}
-        {soldOut ? (
-          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-ink/85 px-2.5 py-1 text-[13px] font-extrabold text-white">
-            <CircleSlash className="h-4 w-4" aria-hidden /> Sold out
-          </p>
-        ) : null}
         {disabledReason && !soldOut ? (
           <p className="mt-2 text-sm font-semibold text-muted">{disabledReason}</p>
         ) : null}
@@ -206,10 +201,10 @@ export function ItemCard({
             <button
               type="button"
               disabled
-              aria-label={`${item.name} is sold out`}
+              aria-label={`${item.name} is finished`}
               className="inline-flex min-h-touchlg shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-5 text-[15px] font-extrabold text-muted"
             >
-              <CircleSlash className="h-5 w-5" aria-hidden /> Sold out
+              <CircleSlash className="h-5 w-5" aria-hidden /> Finished
             </button>
           ) : plainQty > 0 && !needsChoices ? (
             <QtyStepper
@@ -231,11 +226,11 @@ export function ItemCard({
           )}
         </div>
       </div>
-      {/* Photo / placeholder tile: fixed sensible width, never dominating
-          the copy; stretches to the card height. Decorative (alt="") —
-          the name beside it carries the meaning. */}
-      <div className="sf-item-media relative w-24 shrink-0 self-stretch sm:w-28">
-        {item.imageUrl ? (
+      {/* GloriaFood row: copy left, 104px photo right. No photo means a
+          text-only row — no placeholder tile pretending to be a photo.
+          Decorative (alt=""); the name beside it carries the meaning. */}
+      {item.imageUrl ? (
+        <div className="sf-item-media relative w-[104px] shrink-0 self-stretch">
           <img
             src={item.imageUrl}
             alt=""
@@ -245,15 +240,8 @@ export function ItemCard({
             decoding="async"
             className={cn("absolute inset-0 h-full w-full object-cover", soldOut && "grayscale")}
           />
-        ) : (
-          <FoodFallback />
-        )}
-        {soldOut ? (
-          <span className="absolute start-2 top-2 inline-flex items-center gap-1 rounded-full bg-ink/85 px-2.5 py-1 text-[13px] font-bold text-white">
-            <CircleSlash className="h-3.5 w-3.5" aria-hidden /> Sold out
-          </span>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -383,7 +371,7 @@ export function ItemSheet({
 
   const soldOut = itemSoldOut(item);
   const effectiveDisabledReason = soldOut
-    ? "Sold out — this dish is finished. Please pick another dish."
+    ? "Finished — this dish is finished for today. Please pick another dish."
     : disabledReason;
 
   const handleAdd = () => {
@@ -826,7 +814,6 @@ export function OrderTypeSheet({
   shopName,
   options,
   current,
-  deliveryFee: _deliveryFee,
   dineInHint,
   onChoose,
   onJustBrowse,
@@ -836,7 +823,6 @@ export function OrderTypeSheet({
   shopName: string;
   options: OrderOption[];
   current: OrderChoice | null;
-  deliveryFee?: number | null;
   /** Shop has table ordering — hint only, never a dine-in card. */
   dineInHint: boolean;
   onChoose: (choice: OrderChoice) => void;

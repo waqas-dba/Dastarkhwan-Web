@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   sessionStatus: "Open",
   profileFails: false,
   storeName: "Shop",
+  menuFinished: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -55,7 +56,7 @@ vi.mock("@/lib/api/client", () => ({
           {
             name: "Food",
             items: [
-              { name: "Burger", price: 500, orderCode: "B1", variants: [], modifierGroups: [] },
+              { name: "Burger", price: 500, orderCode: "B1", variants: [], modifierGroups: [], isAvailable: !fx.menuFinished },
             ],
           },
         ],
@@ -125,6 +126,7 @@ beforeEach(() => {
   fx.sessionStatus = "Open";
   fx.profileFails = false;
   fx.storeName = "Shop";
+  fx.menuFinished = false;
   fakeWindows = [];
   sessionStorage.clear();
   vi.stubGlobal(
@@ -359,13 +361,13 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     renderTable();
     fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
     // Stepper replaces Add; cart bar shows 1 item. No item sheet.
-    expect(await screen.findByRole("button", { name: "More" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "More Burger" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add ·/i })).toBeNull();
     expect(screen.getByRole("button", { name: /View order, 1 item/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Burger" }));
     expect(await screen.findByRole("button", { name: /View order, 2 items/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Less" }));
-    fireEvent.click(screen.getByRole("button", { name: "Less" }));
+    fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
+    fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     // Back to zero: Add returns, cart bar gone.
     expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
@@ -394,5 +396,31 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     fireEvent.submit(form!);
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
     expect(fx.orderPosts).toHaveLength(1);
+  });
+
+  it("R-01: persisted line for a now-finished dish is flagged and cannot be sent", async () => {
+    fx.menuFinished = true;
+    sessionStorage.setItem(
+      "dk.tableCart",
+      JSON.stringify({
+        token: "secret-token",
+        lines: [
+          { key: "B1||", orderCode: "B1", name: "Burger", unitPrice: 500, quantity: 1, modifiers: [] },
+        ],
+      }),
+    );
+    renderTable();
+    // Menu card itself is greyed Finished; saved line is flagged in the drawer.
+    expect(await screen.findByRole("button", { name: "Burger is finished" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /View order/i }));
+    expect(await screen.findByText("Finished — please remove this item")).toBeTruthy();
+    expect(screen.getByText(/Finished — please remove Burger from your order/)).toBeTruthy();
+    const send = screen.getByRole("button", { name: /Send order/i }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(send);
+    expect(fx.orderPosts).toHaveLength(0);
+    // Removing the finished line unblocks the (now empty) order.
+    fireEvent.click(screen.getByRole("button", { name: "Remove Burger" }));
+    expect(screen.queryByText("Finished — please remove this item")).toBeNull();
   });
 });

@@ -21,6 +21,7 @@ const fx = vi.hoisted(() => ({
   serviceChargeRatePercent: 0,
   itemPrice: 100,
   deliveryFeeAmount: 150 as number | null,
+  menuFails: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -43,6 +44,10 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path.includes("/menu")) {
+      if (fx.menuFails) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(500, "menu.unavailable", "nope");
+      }
       return { storeName: "Shop", branchCode: "main", sections: [{ name: "Food", items: [
         { name: "Item", price: fx.itemPrice, orderCode: "1-0.0",
           variants: [{ name: "Large", price: 400, orderCode: "V1" }],
@@ -120,6 +125,12 @@ function placeButton() {
   return screen.getByRole("button", { name: /Place order/i });
 }
 
+/** R-02: after switching order type the new channel menu is checked
+ *  before Place order enables — wait for that, like a customer would. */
+async function placeReady() {
+  await waitFor(() => expect(placeButton()).not.toBeDisabled());
+}
+
 beforeEach(() => {
   fx.whatsAppNumber = "+923001234567";
   fx.branchWhatsAppNumber = "+923001234567";
@@ -136,6 +147,7 @@ beforeEach(() => {
   fx.serviceChargeRatePercent = 0;
   fx.itemPrice = 100;
   fx.deliveryFeeAmount = 150;
+  fx.menuFails = false;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -178,6 +190,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
     fireEvent.change(document.querySelector("#co-address") as Element, {
       target: { value: "House 1, Street 2, Cantt" },
     });
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/press\s*Send/i);
     expect(fx.placed).toHaveLength(1);
@@ -202,6 +215,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
     tapType("0");
     expect(document.querySelector("#co-address")).toBeNull();
     expect(screen.queryByText("Delivery fee")).toBeNull();
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/Order placed/i);
     expect(fx.placed[0]).toMatchObject({
@@ -222,6 +236,7 @@ describe("checkout order-type switch (root-cause regression)", () => {
     renderCheckout();
     await fillContact();
     tapType("2");
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/write your delivery address/i);
     expect(document.activeElement?.id).toBe("co-address");
@@ -369,7 +384,7 @@ describe("delivery location pin", () => {
     fireEvent.change(document.querySelector("#co-address") as Element, {
       target: { value: "House 1, Cantt" },
     });
-    expect(placeButton()).not.toBeDisabled();
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/Order placed/i);
     expect(fx.placed[0]).toMatchObject({ deliveryLatitude: null, deliveryLongitude: null });
@@ -394,7 +409,7 @@ describe("delivery location pin", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Drop pin here/i }));
     expect(screen.getByText(/✓ Location added/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Save location/i }));
-    expect(placeButton()).not.toBeDisabled();
+    await placeReady();
     // Clear returns to required-missing.
     fireEvent.click(screen.getByRole("button", { name: /Clear location pin/i }));
     expect(placeButton()).toBeDisabled();
@@ -402,6 +417,7 @@ describe("delivery location pin", () => {
     fireEvent.click(screen.getByRole("button", { name: /Choose location on map/i }));
     fireEvent.click(await screen.findByRole("button", { name: /Drop pin here/i }));
     fireEvent.click(screen.getByRole("button", { name: /Save location/i }));
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/Order placed/i);
     expect(fx.placed[0]).toMatchObject({ deliveryLatitude: 33.71, deliveryLongitude: 73.01 });
@@ -472,7 +488,7 @@ describe("delivery location pin", () => {
     // Map opened for the manual path.
     fireEvent.click(await screen.findByRole("button", { name: /Drop pin here/i }));
     fireEvent.click(screen.getByRole("button", { name: /Save location/i }));
-    expect(placeButton()).not.toBeDisabled();
+    await placeReady();
   });
 
   it("server out-of-area refusal: clear message, address and cart retained", async () => {
@@ -483,6 +499,7 @@ describe("delivery location pin", () => {
     fireEvent.change(document.querySelector("#co-address") as Element, {
       target: { value: "House 9, Far Town" },
     });
+    await placeReady();
     fireEvent.click(placeButton());
     await screen.findByText(/outside the delivery area/i);
     expect((document.querySelector("#co-address") as HTMLTextAreaElement).value)
@@ -694,5 +711,23 @@ describe("unknown delivery fee", () => {
     expect(summary.textContent).toContain("Delivery fee");
     expect(summary.textContent).toContain("The shop will confirm the fee");
     expect(summary.textContent).not.toContain("Free");
+  });
+});
+
+describe("checkout menu-check fail-closed (R-02)", () => {
+  it("menu cannot be checked → Place order blocked with retry; retry unblocks", async () => {
+    fx.menuFails = true;
+    renderCheckout();
+    await fillContact();
+    expect(await screen.findByText(/We could not check the menu just now/)).toBeTruthy();
+    expect(placeButton()).toBeDisabled();
+    fireEvent.click(placeButton());
+    expect(fx.attempts).toHaveLength(0);
+    fx.menuFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Check the menu again" }));
+    await waitFor(() => expect(placeButton()).not.toBeDisabled());
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    expect(fx.placed).toHaveLength(1);
   });
 });

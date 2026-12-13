@@ -2,18 +2,15 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowRight,
   Banknote,
   Bike,
   Check,
   Clock,
   MapPin,
   MessageCircle,
-  Phone,
   QrCode,
   Search,
   ShoppingBag,
-  ShoppingBasket,
   X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/misc";
@@ -41,7 +38,6 @@ import {
   choiceLabel,
   choiceStillValid,
   closedReason,
-  formatClock,
   isBranchClosed,
   loadChoice,
   orderOptions,
@@ -53,31 +49,18 @@ import {
 } from "./orderType";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 import { hasOrderWhatsApp, orderWhatsAppNumber } from "./whatsappHandoff";
+import { CategoryTabs } from "./CategoryTabs";
+import { ShopBar, ShopHero } from "./ShopHeader";
+import {
+  CallLink,
+  OpenDot,
+  areaOf,
+  branchLabel,
+  formatIntervalTime,
+  fullAddress,
+  statusLineOf,
+} from "./shopInfo";
 import { orderedSections, sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
-
-function formatIntervalTime(raw: string | null | undefined): string {
-  if (!raw) return "";
-  if (raw.includes("T")) return formatClock(raw);
-  const [h = "0", m = "00"] = raw.split(":");
-  const hour = Number(h);
-  if (Number.isNaN(hour)) return raw.slice(0, 5);
-  const suffix = hour >= 12 ? "pm" : "am";
-  const display = hour % 12 === 0 ? 12 : hour % 12;
-  return `${display}:${m} ${suffix}`;
-}
-
-function branchLabel(branch: PublicBranch): string {
-  const parts = [branch.address?.locality, branch.address?.city].filter(Boolean);
-  return parts.length > 0 ? `${branch.name} · ${parts.join(", ")}` : branch.name;
-}
-
-function fullAddress(branch: PublicBranch | undefined): string {
-  const a = branch?.address;
-  if (!a) return "";
-  return [a.building, a.street, a.locality, a.city, a.district, a.province, a.postalCode]
-    .filter(Boolean)
-    .join(", ");
-}
 
 /* ── Loading skeletons (mirror real layout so data causes ~zero CLS) ─────── */
 
@@ -91,7 +74,7 @@ function ItemRowSkeleton() {
         <Skeleton className="mt-1 h-5 w-4/5" />
         <Skeleton className="mt-3 h-12 w-40 rounded-full" />
       </div>
-      <Skeleton className="w-24 shrink-0 self-stretch rounded-none sm:w-28" />
+      <Skeleton className="w-[104px] shrink-0 self-stretch rounded-none" />
     </div>
   );
 }
@@ -130,155 +113,6 @@ function StorefrontSkeleton() {
         <MenuSkeleton />
       </div>
     </main>
-  );
-}
-
-/** Sticky top bar: identity + call + basket, always reachable. */
-function ShopBar({ profile, phone, cart, onCart, showAbout, showMenu }: { profile: StoreProfile; phone: string | null; cart: ReturnType<typeof useCart>; onCart: () => void; showAbout: boolean; showMenu: boolean }) {
-  return (
-    <header className="sf-site-header sticky top-0 z-40">
-      <div className="mx-auto flex min-h-[68px] w-full max-w-7xl items-center gap-3 px-4 sm:px-7">
-        {profile.logoUrl ? (
-          <img src={profile.logoUrl} alt="" width={44} height={44} decoding="async" className="aspect-square h-11 w-11 shrink-0 rounded-xl object-cover" />
-        ) : (
-          <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand text-lg font-extrabold text-white">
-            {profile.name.trim().charAt(0).toUpperCase() || "?"}
-          </span>
-        )}
-        <span className="min-w-0 flex-1 truncate text-base font-extrabold tracking-tight text-ink sm:text-lg">{profile.name}</span>
-        {/* Anchors only for sections that actually render (configured
-            switches + real content) — never a dead jump. */}
-        <nav aria-label="Restaurant website" className="hidden items-center gap-1 text-sm font-bold text-muted lg:flex">
-          <a href="#top" className="inline-flex min-h-touchlg items-center px-3 hover:text-brand focus-visible:outline focus-visible:outline-[3px]">Home</a>
-          {showMenu ? <a href="#menu" className="inline-flex min-h-touchlg items-center px-3 hover:text-brand focus-visible:outline focus-visible:outline-[3px]">Menu</a> : null}
-          {showAbout ? <a href="#about" className="inline-flex min-h-touchlg items-center px-3 hover:text-brand focus-visible:outline focus-visible:outline-[3px]">About</a> : null}
-          <a href="#visit" className="inline-flex min-h-touchlg items-center px-3 hover:text-brand focus-visible:outline focus-visible:outline-[3px]">Contact</a>
-        </nav>
-        {showMenu ? (
-          <a href="#menu" className="inline-flex min-h-touchlg shrink-0 items-center gap-1 rounded-full bg-brand px-4 text-sm font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95">
-            Order
-          </a>
-        ) : null}
-        {/* No app Light/Dark toggle here: the storefront is pinned light
-            (.sf-root shop colours) whatever the app theme is, so the
-            toggle changed nothing a customer can see — a dead control.
-            Shop colours are the shop's. */}
-        {phone ? (
-          <a href={`tel:${phone}`} aria-label={`Call ${profile.name}`} className="hidden min-h-touchlg items-center gap-2 rounded-full px-3 text-sm font-extrabold text-brand transition hover:bg-brand-soft sm:flex">
-            <Phone className="h-5 w-5" aria-hidden />
-            <span>Call</span>
-          </a>
-        ) : null}
-        <button type="button" onClick={onCart} aria-label={cart.count > 0 ? `View order, ${cart.count} items` : "Your order is empty"} className="relative flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-brand text-white transition active:scale-95">
-          <ShoppingBasket className="h-6 w-6" aria-hidden />
-          {cart.count > 0 ? (
-            <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[11px] font-extrabold text-brand ring-2 ring-brand">{cart.count}</span>
-          ) : null}
-        </button>
-      </div>
-    </header>
-  );
-}
-
-/**
- * Restaurant identity hero — the shop's own front door, no admin language.
- * Modern: full-bleed cover (or designed brand pattern) with the name over
- * it, bottom-anchored so the status pill can never clip at the top.
- * Classic: a cover strip, then a centred masthead BELOW it on paper —
- * a genuinely different layout, not a recolour. Both carry logo, honest
- * open/closed state, branch/area, today's hours and tap-to-call.
- */
-function Hero({ profile, branch, showCover, showHours, template, phone }: { profile: StoreProfile; branch?: PublicBranch; showCover: boolean; showHours: boolean; template: "modern" | "classic"; phone: string | null }) {
-  const availability = branch?.availability;
-  const isOpen = availability?.isOpen ?? null;
-  const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
-  const hasCover = !!(profile.coverUrl && showCover);
-  const statusText = isOpen === null ? "Welcome in" : isOpen ? "Open now · taking orders" : "Currently closed · menu is open to browse";
-  // PS-12: unknown availability gets a neutral dot, not the red closed one.
-  const dotClass = isOpen === null ? "sf-status-unknown" : isOpen ? "sf-status-open" : "sf-status-closed";
-  // PS-02: showHours=false hides the status pill and today's hours here.
-  // Open/closed truth still shows where it is functional — the ordering
-  // card (no clock times) and the closed-menu banner.
-  const statusPill = (extra?: string) =>
-    showHours ? (
-      <p className={cn("sf-hero-eyebrow", extra)}>
-        <span aria-hidden className={cn("sf-status-dot", dotClass)} />
-        {statusText}
-      </p>
-    ) : null;
-  const facts = (
-    <>
-      {branch ? <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4 shrink-0" aria-hidden />{branch.name}{area ? ` · ${area}` : ""}</span> : null}
-      {showHours && availability?.todayIntervals?.[0] ? <span className="inline-flex items-center gap-1.5"><Clock className="h-4 w-4 shrink-0" aria-hidden />Today {formatIntervalTime(availability.todayIntervals[0].opensAt)}–{formatIntervalTime(availability.todayIntervals[0].closesAt)}</span> : null}
-    </>
-  );
-  const logo = profile.logoUrl ? (
-    <img src={profile.logoUrl} alt="" width={72} height={72} decoding="async" className="sf-hero-logo aspect-square" />
-  ) : null;
-
-  if (template === "classic") {
-    return (
-      <header className="sf-hero">
-        {/* PS-12: cover off means no strip at all in Classic (the
-            preview shows the same); cover on with no photo keeps the
-            designed pattern strip. */}
-        {hasCover ? (
-          <div className="sf-hero-cover-strip"><img src={profile.coverUrl!} alt="" width={1800} height={600} fetchPriority="high" decoding="async" /></div>
-        ) : showCover ? (
-          <div className="sf-hero-cover-strip sf-hero-pattern" aria-hidden />
-        ) : null}
-        <div className="sf-hero-masthead">
-          {logo}
-          {statusPill("sf-hero-eyebrow-classic")}
-          <h1>{profile.name}</h1>
-          {profile.descriptionShort ? <p className="sf-hero-tagline">{profile.descriptionShort}</p> : null}
-          <div className="sf-hero-facts">{facts}</div>
-          <div className="sf-hero-actions">
-            <a href="#menu" className="sf-hero-cta">See menu &amp; order <ArrowRight className="h-4 w-4" aria-hidden /></a>
-            {phone ? <a href={`tel:${phone}`} className="sf-hero-call"><Phone className="h-4 w-4" aria-hidden /> Call us</a> : null}
-          </div>
-        </div>
-      </header>
-    );
-  }
-
-  return (
-    <header className={cn("sf-hero", !hasCover && "sf-hero-pattern")}>
-      {hasCover ? <img src={profile.coverUrl!} alt="" width={1800} height={900} fetchPriority="high" decoding="async" /> : null}
-      <div className="sf-hero-copy">
-        <div className="flex items-center gap-3">
-          {logo}
-          {statusPill()}
-        </div>
-        <h1>{profile.name}</h1>
-        {profile.descriptionShort ? <p className="max-w-xl text-base text-white/90 sm:text-lg">{profile.descriptionShort}</p> : null}
-        <div className="sf-hero-actions">
-          <a href="#menu" className="sf-hero-cta">See menu &amp; order <ArrowRight className="h-4 w-4" aria-hidden /></a>
-          {phone ? <a href={`tel:${phone}`} className="sf-hero-call sf-hero-call-dark"><Phone className="h-4 w-4" aria-hidden /> Call us</a> : null}
-        </div>
-        <div className="sf-hero-facts">{facts}</div>
-      </div>
-    </header>
-  );
-}
-
-/** Sticky category rail: photo thumb (first dish photo in the section)
- *  or a quiet brand dot, name and count. Sticks under the shop bar. */
-function CategoryTiles({ groupNav, activeSection, scrollToSection }: { groupNav: { idx: number; name: string; count: number; imageUrl: string | null }[]; activeSection: number; scrollToSection: (idx: number) => void }) {
-  if (groupNav.length <= 1) return null;
-  return (
-    <nav aria-label="Menu categories" className="sf-category-rail">
-      {groupNav.map(({ idx, name, count, imageUrl }) => (
-        <a key={idx} href={`#menu-section-${idx}`} aria-current={activeSection === idx ? "true" : undefined} onClick={(event) => { event.preventDefault(); scrollToSection(idx); }}>
-          {imageUrl ? (
-            <img src={imageUrl} alt="" width={32} height={32} loading="lazy" decoding="async" className="sf-category-thumb aspect-square" />
-          ) : (
-            <span aria-hidden className="sf-category-dot" />
-          )}
-          {name}<span className="text-xs opacity-70">{count}</span>
-        </a>
-      ))}
-    </nav>
   );
 }
 
@@ -422,7 +256,7 @@ function StorefrontInner({
     : options.map((o) => (o.reason ? { ...o, reason: "Closed now" } : o));
   const noOnlineOrdering = !closed && options.length === 0;
   const phone = branch?.phone ?? null;
-  const area = [branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ");
+  const area = areaOf(branch);
 
   const soldOutKeys = new Set(
     (menu?.sections.flatMap((s) => s.items) ?? [])
@@ -443,7 +277,7 @@ function StorefrontInner({
     unavailable.map((l) => [
       l.key,
       soldOutKeys.has(l.orderCode)
-        ? "Sold out — please remove this item"
+        ? "Finished — please remove this item"
         : `Not available for ${choice ? choiceLabel(choice) : "this order type"}`,
     ]),
   );
@@ -453,7 +287,7 @@ function StorefrontInner({
       ? "This shop does not take online orders for delivery or pickup. Please call the shop."
       : unavailable.length > 0
         ? unavailable.some((l) => soldOutKeys.has(l.orderCode))
-          ? `Remove the sold-out ${unavailable.length === 1 ? "item" : "items"} from your order to continue.`
+          ? `Remove the finished ${unavailable.length === 1 ? "item" : "items"} from your order to continue.`
           : `Remove the ${unavailable.length === 1 ? "item" : "items"} not available for ${choice ? choiceLabel(choice) : "this order type"}, or switch the order type.`
         : null;
   const addDisabledReason = closed
@@ -475,24 +309,9 @@ function StorefrontInner({
     if (line) cart.setQty(line.key, qty);
   };
 
-  const statusLine = availability ? (
-    availability.isOpen ? (
-      <>
-        Open now
-        {availability.nextClosingUtc ? ` · till ${formatClock(availability.nextClosingUtc)}` : null}
-      </>
-    ) : closedText
-  ) : null;
-
-  // Ordering card keeps open/closed truth (functional: it decides
-  // whether Add works) but drops clock times when hours are hidden.
-  const orderingStatus = !availability
-    ? null
-    : theme.showHours
-      ? statusLine
-      : availability.isOpen
-        ? "Open now"
-        : "Closed now";
+  // One open/closed sentence (shopInfo) for the ordering strip and the
+  // hours card; clock times drop out when the owner hid hours (PS-02).
+  const statusLine = statusLineOf(branch, theme.showHours);
 
   const deliveryFact = branch?.channels?.delivery && branch.deliveryFeeAmount != null
     ? branch.deliveryFeeAmount === 0
@@ -512,8 +331,7 @@ function StorefrontInner({
             b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-line bg-warm text-ink hover:border-strong",
           )}>
             {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
-            {/* PS2-01: unknown availability is neutral — never "closed". */}
-            <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${b.availability == null ? "bg-muted" : b.availability.isOpen ? "bg-success" : "bg-danger"}`} />
+            <OpenDot availability={b.availability} />
             {branchLabel(b)}
             {b.availability ? <span className="sr-only">{b.availability.isOpen ? "(open now)" : "(closed now)"}</span> : null}
           </Link>
@@ -529,10 +347,13 @@ function StorefrontInner({
         <ul className="space-y-2">
           {profile.branches.map((b) => (
             <li key={b.code}>
-              <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touchlg items-center gap-2 font-semibold text-brand">
-                <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${b.availability == null ? "bg-muted" : b.availability.isOpen ? "bg-success" : "bg-danger"}`} />
-                {branchLabel(b)}
-                {b.availability ? <span className="text-sm font-medium text-muted">{b.availability.isOpen ? "Open now" : "Closed now"}</span> : null}
+              <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touchlg items-start gap-2 py-1 font-semibold text-brand">
+                <OpenDot availability={b.availability} className="mt-2" />
+                <span>
+                  {branchLabel(b)}
+                  {b.availability ? <span className="ms-2 text-sm font-medium text-muted">{b.availability.isOpen ? "Open now" : "Closed now"}</span> : null}
+                  {fullAddress(b) ? <span className="block text-sm font-medium text-muted">{fullAddress(b)}</span> : null}
+                </span>
               </Link>
             </li>
           ))}
@@ -579,11 +400,7 @@ function StorefrontInner({
           <p className="mt-2 text-base text-muted">{branch.deliveryFeeAmount != null ? (branch.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}.`) : null}{branch.deliveryRadiusKm != null ? ` We deliver within ${branch.deliveryRadiusKm} km.` : null}</p>
         ) : null}
         <div className="mt-5 flex flex-wrap gap-2">
-          {phone ? (
-            <a href={`tel:${phone}`} className="flex-1 flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
-              <Phone className="h-5 w-5" aria-hidden /> Call us
-            </a>
-          ) : null}
+          <CallLink phone={phone} iconClassName="h-5 w-5" className="flex-1 flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95" />
           {whatsAppHref ? (
             <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
               <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp us
@@ -652,7 +469,6 @@ function StorefrontInner({
       ) : !canOrderDelivery && !canOrderPickup ? (
         <p className="text-base text-ink">
           This shop does not take online orders for delivery or pickup. Please call the shop to order.
-          {branch?.channels?.dineIn ? " Eating here? Scan the QR code on your table to order." : ""}
         </p>
       ) : (
         <>
@@ -697,6 +513,15 @@ function StorefrontInner({
           )}
         </>
       )}
+      {/* R-03: the table-QR hint lives here whenever dine-in is on, so
+          single-branch + hours-hidden shops still tell seated guests
+          how to order (the strip/hours copies are conditional). */}
+      {branch?.channels?.dineIn ? (
+        <p className="mt-4 flex items-center gap-2 text-base text-muted">
+          <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
+          Eating here? Scan the QR code on your table to order.
+        </p>
+      ) : null}
     </div>
   ) : null;
   const renderInfo = (keys: string[]) => {
@@ -712,31 +537,34 @@ function StorefrontInner({
     );
   };
 
-  const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length, imageUrl: s.items.find((i) => i.imageUrl)?.imageUrl ?? null }));
+  const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length }));
 
   return (
     <main id="top" className="sf-root w-full" data-template={theme.template} style={themeCssVars(theme) as CSSProperties}>
-      <ShopBar profile={profile} phone={phone} cart={cart} onCart={() => setDrawerOpen(true)} showAbout={!!infoCards.about} showMenu={profile.digitalMenuEnabled} />
-      <Hero profile={profile} branch={branch} showCover={theme.showCover} showHours={theme.showHours} template={theme.template} phone={phone} />
+      <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} showAbout={!!infoCards.about} showMenu={profile.digitalMenuEnabled} />
+      <ShopHero profile={profile} branch={branch} showCover={theme.showCover} showHours={theme.showHours} template={theme.template} phone={phone} />
       <div className="sf-content lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6">
        <div className="min-w-0">
-        {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
-          <section aria-label="Ordering and location" className="sf-info-panel mb-5 grid gap-4 md:grid-cols-[1fr_auto] md:items-center">
-            {options.length > 0 && profile.digitalMenuEnabled ? (
-              <div>
-                <p className="section-kicker mb-1">Choose how you’d like it</p>
-                {branch ? <p className="mb-3 text-sm font-semibold text-muted">{branch.name}{area ? ` · ${area}` : ""}{orderingStatus ? <> · {orderingStatus}</> : null}</p> : null}
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Order type">
-                  {options.map((opt) => {
-                    const selected = choice === opt.choice;
-                    const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
-                    return <button key={opt.choice} type="button" disabled={!opt.available} aria-pressed={selected} aria-label={choiceLabel(opt.choice)} onClick={() => choose(opt.choice)} className={cn("inline-flex min-h-[56px] items-center gap-2.5 rounded-2xl border-2 px-4 py-2 text-start font-bold transition", selected ? "border-transparent bg-brand text-white" : "border-line bg-warm text-ink hover:border-brand", !opt.available && "cursor-not-allowed opacity-55")}><Icon className="h-6 w-6 shrink-0" aria-hidden /><span><span className="block leading-tight">{choiceLabel(opt.choice)}</span><span className={cn("block text-[13px] font-semibold leading-tight", selected ? "text-white/85" : "text-muted")}>{opt.choice === "delivery" ? "We bring it to your home" : "You come and take it"}</span></span>{selected ? <Check className="h-5 w-5 shrink-0" aria-hidden /> : null}</button>;
-                  })}
-                </div>
-                {deliveryFact && choice === "delivery" ? <p className="mt-2 text-sm text-muted">{deliveryFact}</p> : null}
-                {branch?.channels?.dineIn ? <p className="mt-2 flex items-center gap-1.5 text-sm text-muted"><QrCode className="h-4 w-4 shrink-0" aria-hidden /> Eating here? Scan the QR code on your table to order.</p> : null}
-              </div>
+        {/* Slim ordering strip: branch + open state + delivery facts.
+            The order-type choice itself lives ONCE, in the sticky
+            Delivery|Pickup control at the menu top (browse-first: no
+            popup blocks the menu; the sheet prompts only at checkout
+            when no choice exists). Branch picker and delivery facts
+            stay reachable here, so removing the duplicate card loses
+            nothing. Single-branch shops skip the strip entirely: the
+            hero already carries branch + status, and delivery facts
+            live in How ordering works / the cart rail / checkout. */}
+        {branchesBlock ? (
+          <section aria-label="Ordering and location" className="sf-info-panel mb-5">
+            {branch ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-bold text-ink">
+                <OpenDot availability={availability} />
+                {branch.name}{area ? ` · ${area}` : ""}
+                {statusLine ? <span className="font-semibold text-muted">· {statusLine}</span> : null}
+              </p>
             ) : null}
+            {deliveryFact && choice === "delivery" ? <p className="mt-1 text-sm text-muted">{deliveryFact}</p> : null}
+            {branch?.channels?.dineIn ? <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><QrCode className="h-4 w-4 shrink-0" aria-hidden /> Eating here? Scan the QR code on your table to order.</p> : null}
             {branchesBlock}
           </section>
         ) : null}
@@ -747,21 +575,21 @@ function StorefrontInner({
             <p className="section-kicker">Made here, ordered here</p><h2 id="menu-title" className="sf-section-title">The menu</h2>
           </div>
           {/* Browse-first: order type is a sticky segmented control at
-              the menu top, synced with the ordering card + checkout.
+              the menu top, synced with checkout.
               Nothing blocks browsing before a choice exists. */}
           <div className="sf-menu-sticky">
             {options.length > 0 && profile.digitalMenuEnabled ? (
               <OrderTypeSegmented options={displayOptions} current={choice} onChoose={choose} />
             ) : null}
-            {groupNav.length > 0 ? <CategoryTiles groupNav={groupNav} activeSection={activeSection} scrollToSection={scrollToSection} /> : null}
+            <CategoryTabs tabs={groupNav} activeSection={activeSection} onSelect={scrollToSection} />
           </div>
           {closed ? <p role="status" className="sf-info-panel mb-4 flex items-center gap-2"><Clock className="h-5 w-5 text-warning" aria-hidden />{closedText}. Browse now and order when we open.</p> : null}
           {noOnlineOrdering && profile.digitalMenuEnabled ? <p role="status" className="sf-info-panel mb-4">This shop does not take online orders for delivery or pickup. Please call the shop to order.</p> : null}
-          {unavailable.length > 0 ? <div role="alert" className="sf-info-panel mb-4 border-danger/40"><p className="font-bold">{unavailable.map((l) => `${l.name} (${soldOutKeys.has(l.orderCode) ? "sold out" : `not available for ${choice ? choiceLabel(choice) : "this order type"}`})`).join(", ")}. Please remove {unavailable.length === 1 ? "it" : "them"}{choice && unavailable.some((l) => !soldOutKeys.has(l.orderCode)) ? " or switch the order type" : ""} — nothing was removed for you.</p><div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" className="min-h-touchlg" onClick={() => setDrawerOpen(true)}>Review your order</Button>{choice ? <Button variant="outline" className="min-h-touchlg" onClick={() => setSheetOpen(true)}>Change order type</Button> : null}</div></div> : null}
+          {unavailable.length > 0 ? <div role="alert" className="sf-info-panel mb-4 border-danger/40"><p className="font-bold">{unavailable.map((l) => `${l.name} (${soldOutKeys.has(l.orderCode) ? "finished" : `not available for ${choice ? choiceLabel(choice) : "this order type"}`})`).join(", ")}. Please remove {unavailable.length === 1 ? "it" : "them"}{choice && unavailable.some((l) => !soldOutKeys.has(l.orderCode)) ? " or switch the order type" : ""} — nothing was removed for you.</p><div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" className="min-h-touchlg" onClick={() => setDrawerOpen(true)}>Review your order</Button>{choice ? <Button variant="outline" className="min-h-touchlg" onClick={() => setSheetOpen(true)}>Change order type</Button> : null}</div></div> : null}
           {(menuLoading || menuUpdating) && choice ? <p role="status" className="mb-3 text-sm font-semibold text-muted">Updating menu for {choiceLabel(choice)}…</p> : null}
           {profile.digitalMenuEnabled && totalItems > 8 ? <div className="relative my-4"><Search className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search the menu" className="min-h-12 rounded-full ps-12 pe-12 text-base" aria-label="Search the menu" />{search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute end-1 top-1/2 flex min-h-touchlg min-w-touchlg -translate-y-1/2 items-center justify-center rounded-full text-muted"><X className="h-5 w-5" aria-hidden /></button> : null}</div> : null}
           {search.trim() ? <p role="status" className="mb-3 text-sm text-muted">{filteredSections.reduce((n, f) => n + f.section.items.length, 0)} foods found for “{search.trim()}”</p> : null}
-          {!profile.digitalMenuEnabled ? <div className="sf-info-panel my-5"><p>This shop takes orders by phone.</p>{phone ? <a className="sf-add-button mt-4" href={`tel:${phone}`}><Phone className="h-4 w-4" aria-hidden />Call the shop</a> : null}</div> : menuLoading && !menu ? <div role="status" aria-label="Loading menu"><MenuSkeleton /></div> : menuMissing || (menuError && !menu) ? <div className="sf-info-panel my-5"><p>The menu is not ready yet. Please call the restaurant.</p>{phone ? <a className="sf-add-button mt-4" href={`tel:${phone}`}><Phone className="h-4 w-4" aria-hidden />Call the shop</a> : null}</div> : menu ? filteredSections.length === 0 ? <div className="py-10 text-center"><p className="text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>{search ? <Button variant="outline" className="mt-4 min-h-touchlg" onClick={() => setSearch("")}>See all food</Button> : null}</div> : filteredSections.map(({ section, idx }) => <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="sf-menu-section"><h3 className="sf-section-title">{section.name ?? "Menu"}</h3><div className="sf-menu-list">{section.items.map((item) => <ItemCard key={item.orderCode} item={item} plainQty={plainQtyByCode.get(item.orderCode) ?? 0} disabledReason={addDisabledReason} onSelect={setSelectedItem} onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))} onPlainQty={setPlainQty} />)}</div></section>) : null}
+          {!profile.digitalMenuEnabled ? <div className="sf-info-panel my-5"><p>This shop takes orders by phone.</p><CallLink phone={phone} className="sf-add-button mt-4">Call the shop</CallLink></div> : menuLoading && !menu ? <div role="status" aria-label="Loading menu"><MenuSkeleton /></div> : menuMissing || (menuError && !menu) ? <div className="sf-info-panel my-5"><p>The menu is not ready yet. Please call the restaurant.</p><CallLink phone={phone} className="sf-add-button mt-4">Call the shop</CallLink></div> : menu ? filteredSections.length === 0 ? <div className="py-10 text-center"><p className="text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>{search ? <Button variant="outline" className="mt-4 min-h-touchlg" onClick={() => setSearch("")}>See all food</Button> : null}</div> : filteredSections.map(({ section, idx }) => <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="sf-menu-section"><h3 className="sf-section-title">{section.name ?? "Menu"}</h3><div className="sf-menu-list">{section.items.map((item) => <ItemCard key={item.orderCode} item={item} plainQty={plainQtyByCode.get(item.orderCode) ?? 0} disabledReason={addDisabledReason} onSelect={setSelectedItem} onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))} onPlainQty={setPlainQty} />)}</div></section>) : null}
         </section>
         {infoKeysAfter.length ? renderInfo(infoKeysAfter) : null}
        </div>
@@ -785,17 +613,13 @@ function StorefrontInner({
          />
        </aside>
       </div>
+      {/* Footer carries identity only — address, hours and phone live
+          once, in the Find us / Opening hours cards above. */}
       <footer className="sf-site-footer mt-10 border-t border-line px-4 py-7 text-center text-sm text-muted">
         <p className="text-base font-extrabold text-ink">{profile.name}</p>
-        {fullAddress(branch) ? <p className="mt-1">{fullAddress(branch)}</p> : null}
-        <p className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-          {phone ? <a href={`tel:${phone}`} className="inline-flex min-h-touchlg items-center gap-1.5 font-bold text-brand-deep"><Phone className="h-4 w-4" aria-hidden /> {phone}</a> : null}
-          {theme.showHours && availability?.todayIntervals?.[0] ? <span className="inline-flex items-center gap-1.5"><Clock className="h-4 w-4" aria-hidden /> Today {formatIntervalTime(availability.todayIntervals[0].opensAt)}–{formatIntervalTime(availability.todayIntervals[0].closesAt)}</span> : null}
-          {branch?.channels?.delivery && branch.deliveryFeeAmount != null ? <span>{branch.deliveryFeeAmount === 0 ? "Free delivery" : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`}</span> : null}
-        </p>
         <p className="mt-1">Order directly from the restaurant · Powered by Dastarkhwan</p>
       </footer>
-      <OrderTypeSheet open={sheetOpen} shopName={profile.name} options={displayOptions} current={choice} deliveryFee={branch?.deliveryFeeAmount ?? undefined} dineInHint={!!branch?.channels?.dineIn} onChoose={choose} onJustBrowse={() => { setSheetOpen(false); setPendingCheckout(false); }} onClose={() => { setSheetOpen(false); setPendingCheckout(false); }} />
+      <OrderTypeSheet open={sheetOpen} shopName={profile.name} options={displayOptions} current={choice} dineInHint={!!branch?.channels?.dineIn} onChoose={choose} onJustBrowse={() => { setSheetOpen(false); setPendingCheckout(false); }} onClose={() => { setSheetOpen(false); setPendingCheckout(false); }} />
       <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => { setSelectedItem(null); setEditingLine(null); }} disabledReason={addDisabledReason} initialLine={editingLine} onAdd={(line) => { if (editingLine) cart.replace(replaceCartLine(cart.lines, editingLine.key, line)); else cart.add(line); setEditingLine(null); }} />
       <div className="lg:hidden">
         <CartBar count={cart.count} total={cart.displayTotal} currency={shopCurrency} onView={() => setDrawerOpen(true)} />

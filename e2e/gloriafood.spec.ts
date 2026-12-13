@@ -34,12 +34,12 @@ test("browse without sheet; See menu & order CTA above the fold at 360x640", asy
   }
 });
 
-test("sold-out item is greyed with a Sold out chip and cannot be added", async ({ page }) => {
+test("sold-out item is greyed, says Finished once, and cannot be added", async ({ page }) => {
   await mockApi(page, state());
   await page.goto("/s/shop");
   await expect(page.getByText("Sold Out Karahi").first()).toBeVisible();
-  await expect(page.getByText("Sold out").first()).toBeVisible();
-  const soldOut = page.getByRole("button", { name: "Sold Out Karahi is sold out" });
+  await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+  const soldOut = page.getByRole("button", { name: "Sold Out Karahi is finished" });
   await expect(soldOut).toBeDisabled();
   await expect(page.getByRole("button", { name: "Add Sold Out Karahi" })).toHaveCount(0);
 });

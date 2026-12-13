@@ -1,4 +1,4 @@
-import type { CartLine } from "./cart";
+import { shopStorageKey, type CartLine } from "./cart";
 import type { PublicBranch, PublicMenu } from "./types";
 
 /** The two order types a public storefront may offer. Dine-in is NEVER a
@@ -24,7 +24,7 @@ export function choiceLabel(choice: OrderChoice): string {
 /* ---- Remembered choice (per store + branch, on this device) ------------ */
 
 function storageKey(slug: string, branchCode?: string | null): string {
-  return `dk.orderType.${slug}.${branchCode || "default"}`;
+  return shopStorageKey("orderType", slug, branchCode);
 }
 
 export function loadChoice(slug: string, branchCode?: string | null): OrderChoice | null {

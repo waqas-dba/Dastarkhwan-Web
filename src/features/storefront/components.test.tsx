@@ -128,13 +128,13 @@ describe("food card layout (screenshot 08 regression)", () => {
     // must own its layout and not carry those classes.
     expect(card?.className).not.toContain("sf-food-card");
     expect(card?.className).toContain("flex");
-    // Copy column is the flexible first child; the placeholder tile is a
-    // fixed-width end tile that cannot dominate or squeeze the text.
+    // GloriaFood row: copy is the only child when there is no photo —
+    // a text-only row, no placeholder tile pretending to be a photo.
     const [copy, tile] = Array.from(card?.children ?? []);
     expect(copy?.className).toContain("flex-1");
     expect(copy?.className).toContain("min-w-0");
-    expect(tile?.className).toContain("w-24");
-    expect(tile?.className).toContain("shrink-0");
+    expect(tile).toBeUndefined();
+    expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Zinger Burger")).toBeTruthy();
     // PS-11: the item-name button is a full 48px target too.
     expect(copy?.querySelector("button")?.className).toContain("min-h-touchlg");
@@ -146,12 +146,12 @@ describe("food card layout (screenshot 08 regression)", () => {
     expect(add.parentElement?.className).toContain("flex-wrap");
   });
 
-  it("photo card: image fills the same fixed tile, Choose stays 48px", () => {
+  it("photo card: image fills the 104px tile, Choose stays 48px", () => {
     const withPhoto: PublicMenuItem = { ...sized, imageUrl: "https://example.test/burger.jpg" };
     const { container } = render(<ItemCard item={withPhoto} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     const img = container.querySelector("img");
     expect(img?.className).toContain("object-cover");
-    expect(img?.parentElement?.className).toContain("w-24");
+    expect(img?.parentElement?.className).toContain("w-[104px]");
     expect(screen.getByText(/500/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Choose options for Burger" }).className).toContain(
       "min-h-touchlg",
@@ -168,16 +168,16 @@ describe("sold-out honesty", () => {
     expect(itemSoldOut(plain)).toBe(false);
     render(<ItemCard item={plain} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Add Karahi" })).toBeTruthy();
-    expect(screen.queryByText(/Sold out/)).toBeNull();
+    expect(screen.queryByText(/Finished/)).toBeNull();
   });
   it("if the backend projects isAvailable=false, card and sheet refuse plainly", () => {
     const soldOut = { ...plain, isAvailable: false } as PublicMenuItem;
     expect(itemSoldOut(soldOut)).toBe(true);
     const { unmount } = render(<ItemCard item={soldOut} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Add Karahi" })).toBeNull();
-    const soldOutBtn = screen.getByRole("button", { name: "Karahi is sold out" }) as HTMLButtonElement;
+    const soldOutBtn = screen.getByRole("button", { name: "Karahi is finished" }) as HTMLButtonElement;
     expect(soldOutBtn.disabled).toBe(true);
-    expect(screen.getAllByText(/Sold out/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Finished")).toHaveLength(1); // said once, at the action point
     expect(screen.getByText(/1,?200/)).toBeTruthy(); // price still shown
     unmount();
     const onAdd = vi.fn();
@@ -187,11 +187,12 @@ describe("sold-out honesty", () => {
     fireEvent.click(add);
     expect(onAdd).not.toHaveBeenCalled();
   });
-  it("no-photo card uses the designed motif, not a giant initial", () => {
+  it("no-photo card is text-only: no placeholder tile, no giant initial", () => {
     const { container } = render(<ItemCard item={plain} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(container.querySelector(".sf-food-fallback")).toBeTruthy();
-    // The old placeholder rendered the initial as a huge standalone letter.
+    expect(container.querySelector(".sf-food-fallback")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
     expect(screen.queryByText("K")).toBeNull();
+    expect(screen.getByText("Karahi")).toBeTruthy();
   });
 });
 
@@ -222,7 +223,7 @@ describe("item sheet selection rules", () => {
     expect((screen.getByLabelText(/Salad/) as HTMLInputElement).disabled).toBe(true);
     // Live total: 1000 + 80 + 50 = 1130, then qty 2 = 2260.
     expect(screen.getByRole("button", { name: /Add ·/ })).toHaveTextContent(/1,?130/);
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More Platter" }));
     expect(screen.getByRole("button", { name: /Add ·/ })).toHaveTextContent(/2,?260/);
     fireEvent.change(screen.getByLabelText(/Anything we should know/), { target: { value: "less spicy" } });
     fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));

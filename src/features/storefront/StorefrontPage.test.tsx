@@ -170,9 +170,9 @@ describe("browse-first order type (GloriaFood)", () => {
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("delivery");
-    // Segmented control and ordering card stay in sync.
+    // The choice lives once: only the sticky segmented control offers it.
     expect(screen.getByRole("button", { name: "Delivery — We bring it to your home" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: /^Delivery$/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: /^Delivery$/ })).toBeNull();
   });
 
   it("remembered choice loads the channel menu directly", async () => {
@@ -198,12 +198,12 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("closed shop: cards greyed with the opening time, menu browsable, Add disabled", async () => {
+  it("closed shop: order types greyed with the opening time, menu browsable, Add disabled", async () => {
     fixture.isOpen = false;
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
-    expect(await screen.findByText("Choose how you’d like it")).toBeTruthy();
-    // Segmented control and ordering card both carry the closed reason.
+    expect(await screen.findByRole("heading", { name: "The menu" })).toBeTruthy();
+    // The segmented control carries the closed reason.
     const deliveryCards = screen.getAllByRole("button", {
       name: /Delivery.*Closed now/,
     }) as HTMLButtonElement[];
@@ -218,15 +218,15 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.getAllByText("Closed now").length).toBeGreaterThan(0);
   });
 
-  it("ordering card switches type in one tap without reopening the popup", async () => {
+  it("sticky switcher switches type in one tap without reopening the popup", async () => {
     localStorage.setItem("dk.orderType.shop.main", "delivery");
     renderShop();
-    const pickupCard = await screen.findByRole("button", { name: /^Pickup$/ });
-    fireEvent.click(pickupCard);
+    const pickup = await screen.findByRole("button", { name: "Pickup — You come and take it" });
+    fireEvent.click(pickup);
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.queryByText("Choose how you’d like it")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("pickup");
   });
 
@@ -237,13 +237,13 @@ describe("browse-first order type (GloriaFood)", () => {
     // A-15: Add is disabled while the channel menu updates; wait for it.
     await waitFor(() => expect((addBtn as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(addBtn);
-    expect((await screen.findAllByRole("button", { name: "More" })).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("button", { name: "More Zinger Burger" })).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/View order/).length).toBeGreaterThan(0);
   });
   it("does not bypass checkout for WhatsApp ordering; keeps a contact link in the visit panel", async () => {
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true };
     renderShop();
-    await screen.findByText("Choose how you’d like it");
+    await screen.findByRole("heading", { name: "The menu" });
     expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
     const contacts = screen.getAllByRole("link", { name: /WhatsApp us/i });
     expect(contacts.length).toBeGreaterThan(0);
@@ -254,7 +254,7 @@ describe("browse-first order type (GloriaFood)", () => {
   it("published theme reaches customers via .sf-root vars; default uses the brand green palette", async () => {
     fixture.theme = { template: "modern", primaryColor: "maroon", accentColor: "teal", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
     const { container, unmount } = renderShop();
-    await screen.findByText("Choose how you’d like it");
+    await screen.findByRole("heading", { name: "The menu" });
     const root = container.querySelector(".sf-root") as HTMLElement;
     expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
     expect(root.style.getPropertyValue("--sf-accent")).toBe("#0F766E");
@@ -262,7 +262,7 @@ describe("browse-first order type (GloriaFood)", () => {
     unmount();
     fixture.theme = null;
     const second = renderShop();
-    await screen.findByText("Choose how you’d like it");
+    await screen.findByRole("heading", { name: "The menu" });
     const root2 = second.container.querySelector(".sf-root") as HTMLElement;
     expect(root2.style.getPropertyValue("--sf-primary")).toBe("#145A46");
     expect(root2.style.getPropertyValue("--sf-accent")).toBe("#D99A2B");
@@ -271,7 +271,7 @@ describe("browse-first order type (GloriaFood)", () => {
   it("section order interleaves with the menu truthfully (H4)", async () => {
     fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: true, showAbout: true, showBranches: true, sectionOrder: ["about", "menu", "hours", "contact", "branches"] };
     const { container } = renderShop();
-    await screen.findByText("Choose how you’d like it");
+    await screen.findByRole("heading", { name: "The menu" });
     await screen.findByText("Zinger Burger");
     const text = container.textContent ?? "";
     const aboutAt = text.indexOf("About us");
@@ -343,6 +343,15 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.queryByText("Our branches")).toBeNull();
     expect(container.querySelector('[data-section="branches"]')).toBeNull();
     expect(screen.getByText("Pick your nearest branch")).toBeTruthy();
+  });
+
+  it("R-03: single branch + hours hidden still shows the table QR hint", async () => {
+    fixture.theme = { template: "modern", primaryColor: "green", accentColor: "saffron-dark", showCover: true, showHours: false, showAbout: true, showBranches: true, sectionOrder: ["menu", "about", "hours", "branches", "contact"] };
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.queryByText("Opening hours")).toBeNull();
+    // How ordering works carries the hint whenever dine-in is on.
+    expect(screen.getAllByText(/Scan the QR code on your table/).length).toBeGreaterThan(0);
   });
 
   it("showCover + toggles on renders cover and info sections in chosen order", async () => {
@@ -564,9 +573,9 @@ describe("sold-out cart line flagged before any order-type choice", () => {
     renderShop();
     await screen.findByText("Zinger Burger");
     // Flagged immediately — no delivery/pickup choice was made.
-    expect((await screen.findAllByText(/Sold out — please remove this item/)).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Remove the sold-out item from your order to continue/)).toBeTruthy();
-    const change = screen.getByRole("button", { name: /Change Zinger Burger — Sold out/ }) as HTMLButtonElement;
+    expect((await screen.findAllByText(/Finished — please remove this item/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Remove the finished item from your order to continue/)).toBeTruthy();
+    const change = screen.getByRole("button", { name: /Change Zinger Burger — Finished/ }) as HTMLButtonElement;
     expect(change.disabled).toBe(true);
     const checkout = screen.getByRole("button", { name: /Continue to checkout/ }) as HTMLButtonElement;
     expect(checkout.disabled).toBe(true);

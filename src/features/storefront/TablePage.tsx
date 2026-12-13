@@ -42,31 +42,18 @@ import {
   repriceLines,
   saveTableLines,
   setQty,
+  toPublicOrderLines,
   type CartLine,
 } from "./cart";
 import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
-import { isValidPkMobile } from "./orderType";
-import type { PublicMenuItem, PublicOrderLineRequest, TableBill } from "./types";
+import { isValidPkMobile, unavailableLines } from "./orderType";
+import type { PublicMenuItem, TableBill } from "./types";
 
 /* Same card language as checkout / order status (token utilities .sf-root
    remaps to the shop's colours) — the table guest is in the same
    restaurant experience as the storefront customer. */
 const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
 
-const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
-
-function toOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
-  return lines.map((line) => ({
-    menuItemId: EMPTY_GUID,
-    variantId: null,
-    modifierIds: [],
-    quantity: line.quantity,
-    notes: line.notes ?? null,
-    orderCode: line.orderCode,
-    variantOrderCode: line.variantOrderCode ?? null,
-    modifierOrderCodes: line.modifiers.map((m) => m.orderCode),
-  }));
-}
 
 function billOrderStatusText(name: string): string {
   switch (name) {
@@ -328,7 +315,7 @@ export default function TablePage() {
         taxRate != null || serviceRate != null
           ? estimateTotals(cartDisplayTotal(lines), 0, taxRate ?? 0, serviceRate ?? 0).total
           : null;
-      return placeTableOrder(token, toOrderLines(lines), {
+      return placeTableOrder(token, toPublicOrderLines(lines), {
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
         idempotencyKey: idemKey(),
@@ -450,6 +437,33 @@ export default function TablePage() {
       .filter((section) => section.items.length > 0);
   }, [menuQuery.data, search]);
 
+  // R-01: persisted lines (sessionStorage) are revalidated against the
+  // dine-in menu on every render — a dish finished or removed since the
+  // line was saved is flagged for the guest to remove, never sent.
+  // While the menu is absent (loading/error) sending fails closed.
+  const menuReady = menuQuery.data != null;
+  const unavailable = menuQuery.data ? unavailableLines(lines, menuQuery.data) : [];
+  const finishedCodes = new Set(
+    (menuQuery.data?.sections.flatMap((sec) => sec.items) ?? [])
+      .filter((i) => i.isAvailable === false)
+      .map((i) => i.orderCode),
+  );
+  const unavailableReasons = new Map(
+    unavailable.map((l) => [
+      l.key,
+      finishedCodes.has(l.orderCode)
+        ? "Finished — please remove this item"
+        : "Not on the menu — please remove this item",
+    ]),
+  );
+  const sendBlockedReason = !menuReady
+    ? "Checking the menu…"
+    : unavailable.length > 0
+      ? unavailable.some((l) => finishedCodes.has(l.orderCode))
+        ? `Finished — please remove ${unavailable.map((l) => l.name).join(", ")} from your order.`
+        : `Please remove ${unavailable.map((l) => l.name).join(", ")} — not on the menu now.`
+      : null;
+
   const preOpenForSend = () => {
     sendingRef.current = true;
     if (usableWhatsApp && !waWindowRef.current.attempted) {
@@ -459,6 +473,10 @@ export default function TablePage() {
 
   const startSend = () => {
     if (lines.length === 0 || billAsked || orderMutation.isPending || sendingRef.current) return;
+    if (sendBlockedReason) {
+      setSendError(sendBlockedReason);
+      return;
+    }
     setSendError(null);
     if (guestName.trim() && isValidPkMobile(guestPhone)) {
       preOpenForSend();
@@ -473,6 +491,11 @@ export default function TablePage() {
 
   const confirmGuestAndSend = () => {
     if (orderMutation.isPending || sendingRef.current) return;
+    if (sendBlockedReason) {
+      setGuestOpen(false);
+      setSendError(sendBlockedReason);
+      return;
+    }
     if (!guestName.trim() || guestName.trim().length > 160) {
       setGuestNameError("Please write your name.");
       document.getElementById("guestName")?.focus();
@@ -751,9 +774,9 @@ export default function TablePage() {
         ) : null}
 
         {/* Menu: the same item cards / sheet / cart as the storefront.
-            Sold-out food is simply absent from the published dine-in menu
-            (the public contract has no sold-out flag) — nothing here
-            invents a badge for it. */}
+            Finished food stays on the published dine-in menu greyed
+            (isAvailable=false) and cannot be added; saved lines are
+            revalidated above so a finished dish is never sent. */}
         <div className="flex items-end gap-2">
           <div className="flex-1">
             <Field label="Search food" htmlFor="table-search" optional>
@@ -889,6 +912,8 @@ export default function TablePage() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         lines={lines}
+        unavailableKeys={new Set(unavailable.map((l) => l.key))}
+        unavailableReasons={unavailableReasons}
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
         checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : usableWhatsApp ? "Send order & continue to WhatsApp" : "Send order"}
@@ -898,7 +923,7 @@ export default function TablePage() {
             ? "Your bill has been asked for. Please tell our staff if you want to order more."
             : !tableQuery.isLoading && !sessionOpen
               ? "Please ask our staff to open your table first, then you can send your order."
-              : null
+              : sendBlockedReason
         }
         onCheckout={startSend}
       />

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { PublicMenu, PublicMenuItem, PublicMenuVariant } from "./types";
+import type { PublicMenu, PublicMenuItem, PublicMenuVariant, PublicOrderLineRequest } from "./types";
 
 export interface CartModifierSelection {
   orderCode: string;
@@ -213,8 +213,40 @@ export function estimateTotals(
   return { tax: taxPaisa / 100, serviceCharge: servicePaisa / 100, total: totalPaisa / 100 };
 }
 
+/**
+ * The one per-shop storage key shape: dk.<kind>.<slug>.<branch>.
+ * Cart (sessionStorage) and remembered order type (localStorage)
+ * share it so the two can never drift into different key schemes.
+ */
+export function shopStorageKey(
+  kind: "cart" | "orderType",
+  slug: string,
+  branchCode?: string | null,
+): string {
+  return `dk.${kind}.${slug}.${branchCode || "default"}`;
+}
+
 function storageKey(slug: string, branchCode?: string | null): string {
-  return `dk.cart.${slug}.${branchCode || "default"}`;
+  return shopStorageKey("cart", slug, branchCode);
+}
+
+/** Public order lines carry no Guids: the backend contract fields are
+ *  always the empty Guid / null and identity is the orderCode. One
+ *  mapper for checkout and table ordering so the two placements can
+ *  never send different line shapes. */
+export const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+
+export function toPublicOrderLines(lines: CartLine[]): PublicOrderLineRequest[] {
+  return lines.map((line) => ({
+    menuItemId: EMPTY_GUID,
+    variantId: null,
+    modifierIds: [],
+    quantity: line.quantity,
+    notes: line.notes ?? null,
+    orderCode: line.orderCode,
+    variantOrderCode: line.variantOrderCode ?? null,
+    modifierOrderCodes: line.modifiers.map((m) => m.orderCode),
+  }));
 }
 
 function loadLines(slug: string, branchCode?: string | null): CartLine[] {

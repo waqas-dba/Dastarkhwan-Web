@@ -38,7 +38,7 @@ import {
 } from "./whatsappHandoff";
 import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 import type { CSSProperties } from "react";
-import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines } from "./cart";
+import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
 import {
   channelName,
   closedReason,
@@ -66,7 +66,6 @@ const INPUT = "min-h-touchlg rounded-xl text-base";
 const RADIO_CARD =
   "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
 
-const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 const ORDER_TYPE_TAKEAWAY = 0;
 const ORDER_TYPE_DELIVERY = 2;
 /** No fulfilment type chosen yet (both offered, none carried in from the
@@ -276,6 +275,14 @@ function CheckoutForm({
   const unavailable = channelMenuQuery.data
     ? unavailableLines(cart.lines, channelMenuQuery.data)
     : [];
+  // R-02 fail closed: until the chosen channel's menu has actually
+  // loaded, the cart is unchecked — a finished line must not slip
+  // through because unavailable[] is still empty. Only when the query
+  // is meant to run (choice made + channel offered); a channel the
+  // shop does not offer is blocked by its own reason below.
+  const menuCheckExpected = !!branch && hasChoice && (isDelivery ? canDelivery : canTakeaway);
+  const menuCheckPending = menuCheckExpected && !channelMenuQuery.data && !channelMenuQuery.isError;
+  const menuCheckFailed = menuCheckExpected && !channelMenuQuery.data && channelMenuQuery.isError;
   const soldOutCodes = new Set(
     (channelMenuQuery.data?.sections.flatMap((s) => s.items) ?? [])
       .filter((i) => i.isAvailable === false)
@@ -370,13 +377,17 @@ function CheckoutForm({
         ? "Please choose delivery or pickup above to place your order."
       : unavailable.length > 0
         ? soldOutUnavailable.length > 0
-          ? `Sold out: ${soldOutUnavailable.map((l) => l.name).join(", ")}. Please remove ${soldOutUnavailable.length === 1 ? "it" : "them"} below to place your order — nothing was removed for you.`
+          ? `Finished: ${soldOutUnavailable.map((l) => l.name).join(", ")}. Please remove ${soldOutUnavailable.length === 1 ? "it" : "them"} below to place your order — nothing was removed for you.`
           : `Some food in your order is not available for ${isDelivery ? "delivery" : "pickup"}. Please remove it or choose the other way.`
         : locationMissing
           ? "Add your location pin so the shop can check you are inside its delivery area."
           : outsideArea
             ? "This pin looks outside the shop's delivery area. Move the pin, or choose pickup instead."
-            : null;
+            : menuCheckPending
+              ? "Checking the menu…"
+              : menuCheckFailed
+                ? "We could not check the menu just now. Please try again — your order has not been placed."
+                : null;
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
@@ -583,6 +594,9 @@ function CheckoutForm({
 
   const onSubmit = (values: FormValues) => {
     if (cart.lines.length === 0 || mutation.isPending || submittingRef.current) return;
+    // Enter-key submit must honour the same blocks as the button
+    // (closed shop, unchecked menu, finished lines, location…).
+    if (disabledReason) return;
     submittingRef.current = true;
     // Same coerced number the UI used — never the raw radio string.
     const submitType = Number(values.orderType);
@@ -608,16 +622,7 @@ function CheckoutForm({
       idemRef.current = { key: newIdempotencyKey(), fingerprint };
     }
     const body: PublicOrderRequest = {
-      lines: cart.lines.map((line) => ({
-        menuItemId: EMPTY_GUID,
-        variantId: null,
-        modifierIds: [],
-        quantity: line.quantity,
-        notes: line.notes ?? null,
-        orderCode: line.orderCode,
-        variantOrderCode: line.variantOrderCode ?? null,
-        modifierOrderCodes: line.modifiers.map((m) => m.orderCode),
-      })),
+      lines: toPublicOrderLines(cart.lines),
       customerName: values.customerName.trim(),
       customerPhone: values.customerPhone.trim(),
       orderType: submitType,
@@ -1251,7 +1256,7 @@ function CheckoutForm({
         {unavailable.length > 0 ? (
           <p role="alert" className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
             {unavailable
-              .map((l) => `${l.name} (${soldOutCodes.has(l.orderCode) ? "sold out" : `not available for ${isDelivery ? "delivery" : "pickup"}`})`)
+              .map((l) => `${l.name} (${soldOutCodes.has(l.orderCode) ? "finished" : `not available for ${isDelivery ? "delivery" : "pickup"}`})`)
               .join(", ")}
             . Please remove {unavailable.length === 1 ? "it" : "them"} below
             {soldOutUnavailable.length === unavailable.length ? "" : ", or choose the other order type"}
@@ -1287,7 +1292,7 @@ function CheckoutForm({
                     {lineUnavailable ? (
                       <p className="mt-1 text-sm font-bold text-danger">
                         {soldOutCodes.has(line.orderCode)
-                          ? "Sold out — please remove this item"
+                          ? "Finished — please remove this item"
                           : `Not available for ${isDelivery ? "delivery" : "pickup"}`}
                       </p>
                     ) : null}
@@ -1415,6 +1420,18 @@ function CheckoutForm({
             <p role="alert" className="rounded-xl bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
               {disabledReason}
             </p>
+          ) : null}
+          {menuCheckFailed && !mutation.isPending ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              className="min-h-[52px] w-full rounded-full font-extrabold"
+              onClick={() => void channelMenuQuery.refetch()}
+              disabled={channelMenuQuery.isFetching}
+            >
+              {channelMenuQuery.isFetching ? "Checking…" : "Check the menu again"}
+            </Button>
           ) : null}
           <Button
             type="submit"
