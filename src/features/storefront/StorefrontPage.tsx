@@ -31,7 +31,6 @@ import {
   CartLinesList,
   ItemCard,
   ItemSheet,
-  OrderTypePill,
   OrderTypeSheet,
   WhatsAppFloatingButton,
 } from "./components";
@@ -514,15 +513,7 @@ function StorefrontInner({
 
       {renderInfo(infoKeysBefore)}
 
-      <div className="mx-auto w-full max-w-3xl px-4 pt-3">
-        {/* Order type pill in slim bar */}
-        <div className="sticky top-12 z-20 -mx-4 bg-white/80 backdrop-blur-sm px-4 py-1.5 lg:mx-0 lg:px-0 lg:top-0">
-          <div className="flex items-center gap-2">
-            <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
-          </div>
-        </div>
-
-        {closed ? (
+      {closed ? (
           <p
             role="status"
             className="mt-2 flex items-center gap-1 rounded-[14px] bg-ink px-2 py-1.5 text-xs font-bold text-white shadow-card ring-1 ring-line"
@@ -791,7 +782,6 @@ function StorefrontInner({
             )}
           </>
         ) : null}
-      </div>
 
       {renderInfo(infoKeysAfter)}
 
