@@ -8,6 +8,7 @@ import {
   Clock,
   MapPin,
   MessageCircle,
+  Phone,
   QrCode,
   Search,
   ShoppingBasket,
@@ -32,6 +33,7 @@ import {
   ItemSheet,
   OrderTypePill,
   OrderTypeSheet,
+  WhatsAppFloatingButton,
 } from "./components";
 import {
   channelName,
@@ -239,6 +241,7 @@ function StorefrontInner({
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState(0);
+  const [selectedCategoryIdx, setSelectedCategoryIdx] = useState<number | null>(null);
   const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
   const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
@@ -249,6 +252,7 @@ function StorefrontInner({
     setStoredChoice(loadChoice(slug, branch.code));
     setChoiceLoadedFor(branch.code);
     setSheetOpen(null);
+    setSelectedCategoryIdx(null);
     setDeliveryLocation(branch.name ?? null);
   }, [slug, branch?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -506,6 +510,33 @@ function StorefrontInner({
       />
       <ShopHero profile={profile} />
 
+      {/* Category selector pills below hero */}
+      {(menu?.sections ?? []).length > 1 ? (
+        <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-2">
+          <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1">
+            {(menu?.sections ?? []).map((section, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => {
+                  setSelectedCategoryIdx(idx);
+                  setActiveSection(idx);
+                  document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                }}
+                className={cn(
+                  "shrink-0 whitespace-nowrap px-3 py-2 text-[13px] leading-none capitalize transition-colors font-medium rounded-full border",
+                  selectedCategoryIdx === idx || activeSection === idx
+                    ? "bg-stone-100 text-stone-800 border-stone-300 font-bold"
+                    : "border-transparent text-[#6b7280] hover:bg-stone-50",
+                )}
+              >
+                {section.name ?? "Menu"}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {branchesBlock ? (
         <div className="mx-auto w-full max-w-3xl px-4 pt-2">{branchesBlock}</div>
       ) : null}
@@ -698,6 +729,7 @@ function StorefrontInner({
         onCheckout={goCheckout}
         checkoutLabel="Place order"
       />
+      <WhatsAppFloatingButton phone={phone} />
     </main>
   );
 }
