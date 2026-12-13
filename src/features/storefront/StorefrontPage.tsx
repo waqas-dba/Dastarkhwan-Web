@@ -134,35 +134,6 @@ function DastarkhwanBadge({ className }: { className?: string }) {
   );
 }
 
-/** One category tag button at the top of the menu. Tapping scrolls to that
- *  section. Hidden when there is only one category. */
-function CategoryTag({
-  idx,
-  name,
-  active,
-  onSelect,
-}: {
-  idx: number;
-  name: string;
-  active: boolean;
-  onSelect: (idx: number) => void;
-}) {
-  return (
-    <button
-      key={idx}
-      type="button"
-      onClick={() => onSelect(idx)}
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "min-h-touch shrink-0 rounded-full border-2 px-2.5 py-1 text-xs font-bold transition active:scale-95",
-        active ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-ink hover:border-brand",
-      )}
-    >
-      {name}
-    </button>
-  );
-}
-
 /** Group branches by city, show city as a header then branch names under it. */
 function BranchSelector({
   slug,
@@ -492,8 +463,8 @@ function StorefrontInner({
       </div>
     );
 
-  const tabs = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length }));
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
+  const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
 
   const deliveryFeeTxt = deliveryFeeText(branch, shopCurrency);
   const deliveryRadiusTxt = deliveryRadiusText(branch);
@@ -644,38 +615,175 @@ function StorefrontInner({
               </div>
             ) : (
               <>
-                {/* Category tag buttons at the top of the menu */}
-                {tabs.length > 1 ? (
-                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto mb-3 px-1">
-                    {tabs.map((t) => (
-                      <CategoryTag
-                        key={t.idx}
-                        idx={t.idx}
-                        name={t.name}
-                        active={activeSection === t.idx}
-                        onSelect={scrollToSection}
-                      />
-                    ))}
+                {/* View toggle: list / grid */}
+                <div className="flex items-center justify-between gap-2 mb-3 px-2">
+                  <div className="flex items-center gap-1 text-xs font-semibold text-stone-800">
+                    <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+                    <span className="ml-0.5 text-[10px] font-medium uppercase tracking-wide text-stone-400">Menu view</span>
                   </div>
-                ) : null}
+                  <div className="rounded-full border border-stone-200 bg-stone-50 p-1 flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setViewMode("grid")}
+                      aria-pressed={viewMode === "grid"}
+                      className={cn(
+                        "flex h-8 min-w-8 items-center justify-center rounded-md transition active:scale-95",
+                        viewMode === "grid"
+                          ? "bg-white text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5"
+                          : "bg-transparent text-stone-400",
+                      )}
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-4 w-4"
+                        aria-hidden
+                      >
+                        <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setViewMode("list")}
+                      aria-pressed={viewMode === "list"}
+                      className={cn(
+                        "flex h-8 min-w-8 items-center justify-center rounded-md transition active:scale-95",
+                        viewMode === "list"
+                          ? "bg-white text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5"
+                          : "bg-transparent text-stone-400",
+                      )}
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        width="24"
+                        height="24"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.25"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="h-4 w-4"
+                        aria-hidden
+                      >
+                        <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                        <line x1="3" y1="9" x2="21" y2="9" />
+                        <line x1="3" x2="21" y1="15" y2="15" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
                 {filteredSections.map(({ section, idx }) => (
-                  <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-24 pt-4">
-                    <h2 className="mb-2 flex items-center gap-1 text-lg font-extrabold tracking-tight text-ink">
-                      <span aria-hidden className="h-4 w-0.5 shrink-0 rounded-full bg-brand" />
-                      {section.name ?? "Menu"}
-                    </h2>
-                    <div className="space-y-1">
-                      {section.items.map((item) => (
-                        <ItemCard
-                          key={item.orderCode}
-                          item={item}
-                          plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
-                          disabledReason={addDisabledReason}
-                          onSelect={setSelectedItem}
-                          onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))}
-                          onPlainQty={setPlainQty}
-                        />
-                      ))}
+                  <section
+                    key={`${section.name ?? "menu"}-${idx}`}
+                    id={`menu-section-${idx}`}
+                    className="scroll-mt-[52px] mb-6"
+                  >
+                    <div className="pt-1">
+                      <h4 className="pb-1.5 pt-5 text-[16px] font-extrabold leading-tight tracking-tight text-stone-800">
+                        {section.name ?? "Menu"}
+                      </h4>
+                      <div className="-mx-4">
+                        <div className="overflow-x-auto pb-2 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                          <div className="flex w-max gap-2.5 pl-4 pr-4">
+                            {section.items.map((item) => (
+                              <div
+                                key={item.orderCode}
+                                className="w-[calc((100vw-2.5rem)/2.35)] max-w-[12rem] shrink-0 sm:w-[11.5rem] sm:max-w-none"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedItem(item)}
+                                  className={cn(
+                                    "group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white text-left ring-1 ring-stone-200/70 transition duration-200 hover:-translate-y-0.5 hover:ring-stone-300 hover:shadow-[0_10px_22px_-16px_rgba(15,23,42,0.35)] active:scale-[0.995]",
+                                    addDisabledReason && "opacity-70 cursor-not-allowed",
+                                  )}
+                                >
+                                  <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-stone-100">
+                                    {item.imageUrl ? (
+                                      <img
+                                        src={item.imageUrl}
+                                        alt=""
+                                        className="absolute inset-0 h-full w-full object-cover object-top transition duration-500 group-hover:scale-105"
+                                      />
+                                    ) : (
+                                      <div className="absolute inset-0 h-full w-full flex items-center justify-center bg-stone-200 text-stone-400">
+                                        <UtensilsCrossed className="h-6 w-6" aria-hidden />
+                                      </div>
+                                    )}
+                                    {item.isAvailable === false && (
+                                      <span className="pointer-events-none absolute left-1.5 top-1.5 z-[1] rounded-md px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-sm" style={{ backgroundColor: "#d93832" }}>
+                                        New
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex min-h-0 flex-1 flex-col justify-between gap-1 px-2.5 pb-2.5 pt-2">
+                                    <div className="min-w-0">
+                                      <h3 className="line-clamp-2 text-[12px] font-bold leading-snug tracking-tight text-stone-800">
+                                        {item.name}
+                                      </h3>
+                                    </div>
+                                    <div className="min-w-0">
+                                      {item.price != null ? (
+                                        <p className="truncate text-[13px] font-bold tabular-nums text-stone-800">
+                                          Rs {money(item.price, item.currency)}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                    {item.description && !addDisabledReason ? (
+                                      <p className="mt-[6px] line-clamp-2 text-[13px] font-normal leading-[1.4] text-[#6b7280]">
+                                        {item.description}
+                                      </p>
+                                    ) : null}
+                                    {!addDisabledReason ? (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          cart.add(buildCartLine(item, { quantity: 1 }));
+                                        }}
+                                        className={cn(
+                                          "absolute -bottom-1 -right-1 z-10 flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-1.5 text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5 transition active:scale-95",
+                                          addDisabledReason && "cursor-not-allowed opacity-50",
+                                        )}
+                                        aria-label={`Add ${item.name} to cart`}
+                                        disabled={!!addDisabledReason}
+                                      >
+                                        <svg
+                                          xmlns="http://www.w3.org/2000/svg"
+                                          width="24"
+                                          height="24"
+                                          viewBox="0 0 24 24"
+                                          fill="none"
+                                          stroke="currentColor"
+                                          strokeWidth="2.25"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                          className="lucide lucide-plus h-4 w-4"
+                                          aria-hidden
+                                        >
+                                          <path d="M5 12h14" />
+                                          <path d="M12 5v14" />
+                                        </svg>
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </section>
                 ))}
