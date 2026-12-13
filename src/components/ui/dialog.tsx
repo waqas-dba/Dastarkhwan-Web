@@ -90,7 +90,9 @@ export function Dialog({
 
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="presentation">
+    // z-[60]: above the phone bottom bar (z-50) — a bottom sheet whose
+    // footer buttons sit under that bar is untappable on mobile.
+    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="presentation">
       <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={ref}
@@ -99,7 +101,7 @@ export function Dialog({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface p-5 shadow-pop sm:rounded-[24px] sm:p-6",
+          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-[24px] sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
       >

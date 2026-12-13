@@ -416,6 +416,22 @@ export default function SubscriptionPage() {
       <h2 className="mb-2 flex items-center gap-2 font-semibold text-warning">
         <BellRing className="h-5 w-5" aria-hidden /> Important messages
       </h2>
+      {canView && unreadAlerts.length > 1 ? (
+        <div className="mb-3">
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            onClick={() =>
+              void run("read-all-alerts", async () => {
+                await subscriptionApi.markAllAlertsRead();
+                return "All messages marked as read.";
+              })
+            }
+          >
+            {busy === "read-all-alerts" ? "Please wait…" : "Mark all as read"}
+          </Button>
+        </div>
+      ) : null}
       {alerts.isLoading ? (
         <SectionSkeleton label="important messages" />
       ) : alerts.isError ? (

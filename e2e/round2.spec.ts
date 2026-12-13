@@ -36,7 +36,8 @@ test("login persistence: reload + new browser context stay signed in; logout sig
   if (await signOut.isVisible().catch(() => false)) {
     await signOut.click();
   } else {
-    await page.getByRole("button", { name: /menu/i }).first().click();
+    // Phone bottom bar: sign-out lives in the labelled More sheet.
+    await page.getByRole("button", { name: /^More/ }).first().click();
     await page.getByRole("button", { name: /Sign out/ }).first().click();
   }
   await expect(page).toHaveURL(/\/login/);

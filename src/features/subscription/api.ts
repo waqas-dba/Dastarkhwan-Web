@@ -199,6 +199,10 @@ export const subscriptionApi = {
     return typeof raw === "number" ? raw : Number(raw?.count ?? raw?.unreadCount ?? 0);
   },
   markAlertRead: (id: string) => apiRequest(`${base}/alerts/${id}/read`, { method: "POST", body: {} }),
+  /** POST /subscription/alerts/read-all (subscription.view): one call
+   *  marks every unread billing message read, returns how many this call
+   *  newly marked (bare int). Idempotent — a repeat returns 0. */
+  markAllAlertsRead: () => apiRequest<number>(`${base}/alerts/read-all`, { method: "POST" }),
   audit: (): Promise<TenantAuditEntry[]> => allPages<TenantAuditEntry>("audit"),
   /** GET /subscription/history returns subscription EPISODES
    *  (SubscriptionSummaryDto), not audit rows (S-5). */

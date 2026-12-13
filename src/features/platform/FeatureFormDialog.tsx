@@ -329,9 +329,11 @@ export function FeatureFormDialog({
               <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2">
                 <p role="alert" className="text-sm">
                   Existing custom key — display only. The system does not read “{editing.key}”, so
-                  this feature switches nothing on and limits nothing for shops; it can only be
-                  shown on pricing. New custom keys cannot be created. You can still fix its name
-                  and display settings, or delete it once no plan uses it.
+                  this feature switches nothing on, limits nothing for shops, is not shown on the
+                  pricing page, and cannot be required in plans. New custom keys cannot be
+                  created. You can fix its name and description, but saving is refused while
+                  “Show on the public pricing page” or “Required in every plan” is on — switch
+                  both off below to save, or delete it once no plan uses it.
                 </p>
               </div>
             ) : null}
@@ -415,9 +417,17 @@ export function FeatureFormDialog({
         <div className="mb-3 rounded-lg border border-line px-3 py-2">
           <Switch
             checked={form.publiclyDisplayed}
+            disabled={isCustomExisting && !form.publiclyDisplayed}
             onChange={(v) => set("publiclyDisplayed", v)}
             label="Show on the public pricing page"
           />
+          {isCustomExisting ? (
+            <span className="text-xs text-muted">
+              {form.publiclyDisplayed
+                ? "A display-only custom key cannot stay on pricing — switch this off to save, or delete the feature."
+                : "A display-only custom key cannot be shown on pricing — it grants shops nothing."}
+            </span>
+          ) : null}
         </div>
         <div className="mb-3 rounded-lg border border-line px-3 py-2">
           <Switch
@@ -427,8 +437,10 @@ export function FeatureFormDialog({
             label="Required in every plan"
           />
           <span className="text-xs text-muted">
-            {isCustomExisting && !form.mandatory
-              ? "A display-only custom key cannot be made required — it grants shops nothing. Pick a key the system reads for a real requirement."
+            {isCustomExisting
+              ? form.mandatory
+                ? "A display-only custom key cannot stay required — no plan can include it. Switch this off to save, or delete the feature."
+                : "A display-only custom key cannot be made required — it grants shops nothing. Pick a key the system reads for a real requirement."
               : "Every published or assigned plan must include this feature — the system refuses to publish or assign a plan without it (a number limit of 0 does not count)."}
           </span>
         </div>

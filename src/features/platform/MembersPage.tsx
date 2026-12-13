@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import {
   addMember,
+  createPlatformStaff,
   createRole,
   deleteRole,
   getMember,
   getUserRoles,
+  listPlatformMembers,
   listPlatformPermissions,
   listRoles,
   removeMember,
@@ -19,14 +21,39 @@ import {
 } from "./api";
 import { P, isGuid, roleDescriptionError, roleNameError, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
+
+/** Backend PasswordPolicy common-password denylist, copied verbatim
+ *  (CoreKit.Identity/Security/PasswordPolicy.cs) so this form refuses
+ *  exactly what the server refuses — same trimmed, lower-cased compare,
+ *  including its mixed-case entries. Keep in step with the backend. */
+const COMMON_PASSWORDS = new Set([
+  "password123", "password1234", "password12345", "1234567890", "12345678901",
+  "123456789012", "qwerty12345", "qwertyuiop", "letmein123", "welcome123",
+  "admin12345", "administrator", "iloveyou123", "football123", "baseball123",
+  "sunshine123", "princess123", "dragon1234", "monkey1234", "shadow1234",
+  "master1234", "superman123", "batman1234", "login12345", "passw0rd123",
+  "p@ssw0rd123", "changeme123", "secret1234", "pakistan123", "karachi123",
+  "lahore1234", "islamabad1", "dastarkhwan", "restaurant1", "business123",
+  "computer123", "internet123", "samsung123", "iphone1234", "mobile1234",
+  "cricket123", "allah12345", "muhammad123", "ahmed12345", "ali1234567",
+  "qwerty123456", "1q2w3e4r5t", "qazwsx1234", "zxcvbnm123", "abcd123456",
+  "aa12345678", "abc1234567", "1231231234", "1111111111", "0000000000",
+  "9876543210", "0123456789", "0987654321", "password1!", "Password123",
+  "P@ssword123", "starwars123", "pokemon123", "naruto1234", "lol1234567",
+]);
+
+const MEMBERS_PAGE_SIZE = 100; // matches listPlatformMembers pageSize
 
 function groupOf(permission: string): string {
   const head = permission.split(".").slice(0, 2).join(".");
   return head || "Other";
 }
 
-/** Platform access control: roles with a checkbox permission editor, plus
- *  platform membership (add / look up / remove by user id) and per-user roles. */
+/** Platform access control: staff list + one-step staff creation
+ *  (account + membership + roles), roles with a checkbox permission
+ *  editor, membership by user id (support fallback), per-user roles.
+ *  Every section is permission-true against its endpoint's exact gates. */
 export default function MembersPage() {
   const { can } = usePlatformAccess();
   const canRolesRead = can(P.rolesRead);
@@ -34,6 +61,13 @@ export default function MembersPage() {
   const canAssignmentsRead = can(P.assignmentsRead);
   const canAssignmentsManage = can(P.assignmentsManage);
   const canMembersManage = can(P.membersManage);
+  const canUsersRead = can(P.usersRead);
+  const canUsersCreate = can(P.usersCreate);
+  // GET /platform/access/members needs BOTH assignments.read and users.read.
+  const canListMembers = canAssignmentsRead && canUsersRead;
+  // POST /platform/staff needs users.create + members.manage +
+  // assignments.manage (and roles.read to offer role choices honestly).
+  const canCreateStaff = canUsersCreate && canMembersManage && canAssignmentsManage;
   const qc = useQueryClient();
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +75,18 @@ export default function MembersPage() {
 
   const roles = useQuery({ queryKey: ["platform", "access", "roles"], queryFn: listRoles, enabled: canRolesRead });
   const permissions = useQuery({ queryKey: ["platform", "access", "permissions"], queryFn: listPlatformPermissions, enabled: canRolesRead });
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberPage, setMemberPage] = useState(1);
+  const members = useQuery({
+    queryKey: ["platform", "access", "members", memberSearch.trim(), memberPage],
+    queryFn: () =>
+      listPlatformMembers({
+        search: memberSearch.trim() || undefined,
+        page: memberPage,
+        pageSize: MEMBERS_PAGE_SIZE,
+      }),
+    enabled: canListMembers,
+  });
 
   function done(msg: string) {
     setSuccess(msg);
@@ -113,6 +159,79 @@ export default function MembersPage() {
     onError: (e) => { failed(e); void qc.invalidateQueries({ queryKey: ["platform", "access", "roles"] }); },
   });
 
+  // --- Staff creation (one orchestrated call) ----------------------------------
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffMobile, setStaffMobile] = useState("");
+  const [staffName, setStaffName] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffRoleIds, setStaffRoleIds] = useState<Set<string>>(new Set());
+  const [staffNextSteps, setStaffNextSteps] = useState<string[] | null>(null);
+  const staffErrors: Record<string, string> = {};
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(staffEmail.trim()))
+    staffErrors.email = "Write a valid email address.";
+  // Mirror the backend exactly (CreateUserRequestValidator on the
+  // create leg + endpoint MobileValidator.Normalize): Pakistani mobile
+  // in 03…/923…/+923… spelling (normalizeWhatsAppDigits is the same
+  // rule), display name max 200 trimmed, PasswordPolicy length /
+  // not-the-email / common-password denylist.
+  if (!staffMobile.trim()) staffErrors.mobile = "A mobile number is required.";
+  else if (normalizeWhatsAppDigits(staffMobile) === null)
+    staffErrors.mobile =
+      "Enter a valid Pakistani mobile number, for example 0300 1234567.";
+  if (staffName.trim().length > 200)
+    staffErrors.name = "The display name is too long (max 200 characters).";
+  if (staffPassword.length < 10 || staffPassword.length > 256)
+    staffErrors.password = "The password must be 10 to 256 characters long.";
+  if (staffPassword && staffPassword.trim().toLowerCase() === staffEmail.trim().toLowerCase())
+    staffErrors.password = "The password must not be the same as the email address.";
+  else if (staffPassword && COMMON_PASSWORDS.has(staffPassword.trim().toLowerCase()))
+    staffErrors.password =
+      "That password is too common. Choose a less predictable password.";
+  if (staffRoleIds.size === 0) staffErrors.roles = "Choose at least one role for this staff member.";
+  // A role ticked, then made beyond-subset (or deleted) by a refetch,
+  // must not stay checked-and-submitted into a guaranteed 403: prune
+  // the selection whenever the role list changes (R2-FE-05).
+  useEffect(() => {
+    const items = roles.data?.items;
+    if (!items) return;
+    setStaffRoleIds((prev) => {
+      const next = new Set(
+        [...prev].filter((id) => {
+          const role = items.find((r) => r.id === id);
+          return !!role && !(role.permissions ?? []).some((perm) => !can(perm));
+        }),
+      );
+      return next.size === prev.size ? prev : next;
+    });
+    // can() identity changes per render; the prune is idempotent and
+    // only writes state when something was actually dropped.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roles.data]);
+  const createStaffMut = useMutation({
+    mutationFn: () =>
+      createPlatformStaff({
+        email: staffEmail.trim(),
+        mobile: staffMobile.trim(),
+        displayName: staffName.trim() || undefined,
+        password: staffPassword,
+        roleIds: [...staffRoleIds],
+      }),
+    onSuccess: (result) => {
+      setStaffNextSteps(result.nextSteps.messages);
+      setStaffPassword("");
+      setStaffEmail("");
+      setStaffMobile("");
+      setStaffName("");
+      setStaffRoleIds(new Set());
+      done(
+        result.createdAccount
+          ? "Staff member created."
+          : "Existing account added as staff.",
+      );
+    },
+    onError: failed,
+  });
+
   // --- Members ------------------------------------------------------------------
   const [memberUserId, setMemberUserId] = useState("");
   const [memberInfo, setMemberInfo] = useState<{ userId: string; isMember: boolean } | null>(null);
@@ -124,6 +243,11 @@ export default function MembersPage() {
   const lookupMut = useMutation({
     mutationFn: () => getMember(memberUserId.trim()),
     onSuccess: (data) => setMemberInfo(data),
+    onError: failed,
+  });
+  const removeMemberByIdMut = useMutation({
+    mutationFn: (userId: string) => removeMember(userId),
+    onSuccess: () => done("Platform member removed."),
     onError: failed,
   });
   const removeMemberMut = useMutation({
@@ -156,6 +280,181 @@ export default function MembersPage() {
     <div className="space-y-4">
       <PageHeader title="Members & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
       <Feedback success={success} error={error} />
+
+      {staffNextSteps ? (
+        <div className="rounded-xl border border-line bg-surface p-4" role="status">
+          <h2 className="mb-1 text-base font-semibold text-ink">Before they can sign in</h2>
+          <ul className="list-disc space-y-1 ps-5 text-sm text-ink">
+            {staffNextSteps.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {canListMembers ? (
+      <Card title="Platform staff">
+        <Field label="Search staff" htmlFor="mb-member-search" optional>
+          <Input id="mb-member-search" value={memberSearch} onChange={(e) => { setMemberSearch(e.target.value); setMemberPage(1); }} placeholder="Name, email or mobile" />
+        </Field>
+        {members.isLoading ? (
+          <Skeleton className="h-20 w-full" />
+        ) : members.isError ? (
+          <ErrorState message="Staff could not be loaded." onRetry={() => void members.refetch()} />
+        ) : (members.data?.items ?? []).length === 0 ? (
+          <EmptyState title="No platform staff found" />
+        ) : (
+          <TableShell>
+            <thead>
+              <tr className="border-b border-line">
+                <th className={thCls}>Person</th>
+                <th className={thCls}>Roles</th>
+                <th className={thCls}>Account</th>
+                <th className={thCls}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(members.data?.items ?? []).map((m) => (
+                <tr key={m.userId} className="border-b border-line/60 last:border-0">
+                  <td className={tdCls}>
+                    <span className="font-medium">{m.displayName || m.email || m.userId}</span>
+                    <span className="block text-xs text-muted">{[m.email, m.mobile].filter(Boolean).join(" · ")}</span>
+                  </td>
+                  <td className={tdCls}>{m.roles.length ? m.roles.map((r) => r.name).join(", ") : "No role yet"}</td>
+                  <td className={tdCls}>
+                    {[m.isActive ? "Active" : "Deactivated", m.emailConfirmed ? "Email verified" : "Email not verified", m.mfaEnrolled ? "Authenticator on" : "No authenticator", m.mustChangePassword ? "Must change password" : null].filter(Boolean).join(" · ")}
+                  </td>
+                  <td className={tdCls}>
+                    <div className="flex flex-wrap gap-2">
+                      {canAssignmentsRead ? (
+                        <Button size="sm" variant="outline" onClick={() => { setAssignUserId(m.userId); setLoadedFor(null); }}>
+                          Roles
+                        </Button>
+                      ) : null}
+                      {canMembersManage ? (
+                        <Button size="sm" variant="destructive" onClick={() => setConfirm({
+                          title: "Remove this platform member?",
+                          body: "They will immediately lose platform access. Their account itself is not deleted.",
+                          label: "Remove member",
+                          destructive: true,
+                          run: () => removeMemberByIdMut.mutate(m.userId),
+                        })}>
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </TableShell>
+        )}
+        {(members.data?.totalCount ?? 0) > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted" role="status">
+              Showing {(memberPage - 1) * MEMBERS_PAGE_SIZE + 1}–
+              {Math.min(memberPage * MEMBERS_PAGE_SIZE, members.data?.totalCount ?? 0)} of{" "}
+              {members.data?.totalCount} staff
+              {(members.data?.totalCount ?? 0) > MEMBERS_PAGE_SIZE
+                ? " — search to narrow the list, or use Next."
+                : ""}
+            </p>
+            {(members.data?.totalCount ?? 0) > MEMBERS_PAGE_SIZE ? (
+              <span className="flex gap-2">
+                <Button size="sm" variant="outline" disabled={memberPage <= 1} onClick={() => setMemberPage((p) => p - 1)}>
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={memberPage * MEMBERS_PAGE_SIZE >= (members.data?.totalCount ?? 0)}
+                  onClick={() => setMemberPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
+      ) : null}
+
+      {/* Permission-true: without roles.read the role choices cannot be
+          offered honestly, so the whole create card is hidden rather
+          than shown with a dead submit (R2-FE-05). */}
+      {canCreateStaff && canRolesRead ? (
+      <Card title="Add platform staff">
+        <p className="mb-3 text-sm text-muted">
+          One step creates the account, platform membership and roles, and sends the
+          verification email. If the email already has an account, the missing parts are
+          completed instead — roles are added, never removed.
+        </p>
+        <form
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (Object.keys(staffErrors).length === 0) createStaffMut.mutate();
+          }}
+        >
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Field label="Email" htmlFor="mb-staff-email" error={staffEmail ? staffErrors.email : undefined}>
+              <Input id="mb-staff-email" type="email" autoComplete="off" value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} required />
+            </Field>
+            <Field label="Mobile" htmlFor="mb-staff-mobile" error={staffMobile ? staffErrors.mobile : undefined}>
+              <Input id="mb-staff-mobile" type="tel" autoComplete="off" value={staffMobile} onChange={(e) => setStaffMobile(e.target.value)} required />
+            </Field>
+            <Field label="Name" htmlFor="mb-staff-name" optional error={staffName ? staffErrors.name : undefined}>
+              <Input id="mb-staff-name" autoComplete="off" value={staffName} onChange={(e) => setStaffName(e.target.value)} />
+            </Field>
+            <Field label="Password" htmlFor="mb-staff-password" error={staffPassword ? staffErrors.password : undefined} helper="10 to 256 characters. Share it safely; they must change it and verify their email before signing in.">
+              <Input id="mb-staff-password" type="password" autoComplete="new-password" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} required />
+            </Field>
+          </div>
+          <fieldset className="mt-2">
+            <legend className="mb-1 text-sm font-semibold text-ink">Roles</legend>
+            {roles.isLoading ? (
+              <p className="text-sm text-muted" role="status">Loading roles…</p>
+            ) : roles.isError ? (
+              <div role="alert" className="rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+                <p className="mb-2">Roles could not be loaded, so staff cannot be added yet.</p>
+                <Button type="button" size="sm" variant="outline" onClick={() => void roles.refetch()}>
+                  Try loading roles again
+                </Button>
+              </div>
+            ) : (roles.data?.items ?? []).length === 0 ? (
+              <p className="text-sm text-muted">No roles exist yet — create a role below first, then add staff.</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {(roles.data?.items ?? []).map((r) => {
+                  const beyondMine = (r.permissions ?? []).some((perm) => !can(perm));
+                  return (
+                    <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0"
+                        disabled={beyondMine}
+                        checked={staffRoleIds.has(r.id)}
+                        onChange={(e) => setStaffRoleIds((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(r.id); else next.delete(r.id);
+                          return next;
+                        })}
+                      />
+                      <span>{r.name}{beyondMine ? <span className="block text-xs text-muted">Holds permissions outside your own role — you cannot give it</span> : null}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {staffErrors.roles && staffRoleIds.size === 0 ? (
+              <p className="mt-1 text-sm text-muted">{staffErrors.roles}</p>
+            ) : null}
+          </fieldset>
+          <Button className="mt-3" type="submit" disabled={createStaffMut.isPending || Object.keys(staffErrors).length > 0}>
+            {createStaffMut.isPending ? "Adding…" : "Add staff member"}
+          </Button>
+        </form>
+      </Card>
+      ) : null}
 
       {canRolesRead ? (
       <Card title="Roles">
@@ -336,7 +635,7 @@ export default function MembersPage() {
       ) : null}
 
       {canMembersManage || canAssignmentsRead ? (
-      <Card title="Platform members">
+      <Card title="Member by user ID (support)">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
           <Field label="User ID" htmlFor="mb-user-id" helper="The account's user id from the Users page."
             error={memberUserId.trim() && !isGuid(memberUserId) ? "Enter the exact user id from the Users page." : undefined}>

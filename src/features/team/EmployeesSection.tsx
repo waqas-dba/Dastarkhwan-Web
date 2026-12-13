@@ -56,7 +56,7 @@ import {
  *   another branch they may only remove them from their own branch —
  *   Edit / Deactivate stay with the owner or store manager and the screen
  *   says so in plain words. Whole-business Remove employee is never shown
- *   to a branch manager (backend: tenant members.manage only).
+ *   to a branch manager (backend: tenant members+assignments pair only).
  * Action visibility comes from the permission matrix in model.ts
  * (employeeActionAccess); the backend enforces the same rules.
  */

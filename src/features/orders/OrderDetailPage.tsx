@@ -64,6 +64,17 @@ const STATUS_HINT: Record<string, string> = {
   Ready: "The food is ready.",
 };
 
+/** Cash-not-collected reasons a person can tap instead of typing. The
+ *  backend takes a free-text reason (required, ≤500 chars); the tapped
+ *  words are sent exactly as written, or their own under "Other". */
+const COD_FAIL_REASONS = [
+  "Customer had no cash",
+  "Customer refused to pay",
+  "Customer was not there",
+  "Customer asked to pay later",
+] as const;
+const COD_FAIL_OTHER = "Other — write the reason";
+
 /** A phone number safe to put in a tel: link, or null when it is too short to
  *  be a real number. */
 function dialablePhone(phone: string | null | undefined): string | null {
@@ -74,7 +85,7 @@ function dialablePhone(phone: string | null | undefined): string | null {
 export default function OrderDetailPage() {
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
   const order = useQuery({ queryKey: ["orders", id], queryFn: () => ordersApi.get(id) });
   // Cash state lives in Payments, not on the order DTO.
   const codQuery = useQuery({
@@ -88,6 +99,13 @@ export default function OrderDetailPage() {
   const [pendingAction, setPendingAction] = useState<NextAction | null>(null);
   const [reason, setReason] = useState("");
   const [waBusy, setWaBusy] = useState(false);
+  const [codFailOpen, setCodFailOpen] = useState(false);
+  const [codFailChoice, setCodFailChoice] = useState("");
+  const [codFailText, setCodFailText] = useState("");
+  const [codFailBusy, setCodFailBusy] = useState(false);
+  // The COD dialog owns its error: a stale page error must not appear
+  // inside it, and a COD error must not linger on the page (R2-FE-06).
+  const [codFailError, setCodFailError] = useState<string | null>(null);
   const paymentKey = useRef<string>(newIdempotencyKey());
   const refundKey = useRef<string>(newIdempotencyKey());
 
@@ -117,6 +135,10 @@ export default function OrderDetailPage() {
   const outstanding = Math.max(0, o.total - o.amountPaid + o.amountRefunded);
   const canUpdate = can(PERM.ordersUpdate);
   const canKitchen = can(PERM.kitchenUpdate);
+  // Money controls gate on THIS order's branch, not the selected one:
+  // a deep-linked order from another branch must not offer collect /
+  // fail / refund controls the backend branch-guard would refuse.
+  const canPay = canInBranch(PERM.paymentsConfirm, o.branchId);
   const fulfillmentName = enumName(o.fulfillmentStatus, FULFILLMENT_STATUS);
   // Kitchen moves (Preparing/Ready) are open to kitchen.update via the
   // kitchen route; every other transition needs orders.update (M15).
@@ -226,7 +248,7 @@ export default function OrderDetailPage() {
                 {refundable > 0 && !terminal ? (
                   <p className="text-sm text-muted">
                     Money was taken for this order ({pkr(refundable)}). Give a refund{" "}
-                    {can(PERM.paymentsConfirm) ? "below" : "(ask a team member who can take payments)"}{" "}
+                    {canPay ? "below" : "(ask a team member who can take payments)"}{" "}
                     before refusing or cancelling — the system will not cancel a paid order.
                   </p>
                 ) : null}
@@ -301,7 +323,8 @@ export default function OrderDetailPage() {
                     {cod.status === "cancelled" ? (
                       <p className="mb-3 text-sm font-medium text-ink">Cash on delivery cancelled — nothing to collect.</p>
                     ) : cod.due > 0 ? (
-                      can(PERM.paymentsConfirm) ? (
+                      canPay ? (
+                        <>
                         <Button
                           className="w-full"
                           onClick={() =>
@@ -324,6 +347,21 @@ export default function OrderDetailPage() {
                         >
                           Cash collected — {pkr(cod.due)}
                         </Button>
+                        {cod.status !== "failed" ? (
+                          <Button
+                            variant="outline"
+                            className="mt-2 w-full"
+                            onClick={() => {
+                              setCodFailChoice("");
+                              setCodFailText("");
+                              setCodFailError(null);
+                              setCodFailOpen(true);
+                            }}
+                          >
+                            Cash not collected
+                          </Button>
+                        ) : null}
+                        </>
                       ) : (
                         <p className="text-sm text-muted">You do not have permission to take payments. Ask a team member who can take payments to collect and record the cash.</p>
                       )
@@ -337,7 +375,7 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {typeName !== "Delivery" && can(PERM.paymentsConfirm) && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
+          {typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Take payment">
               <h2 className="mb-2 text-lg font-semibold">Take payment</h2>
               <p className="mb-3 text-sm text-muted">
@@ -355,7 +393,7 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {can(PERM.paymentsConfirm) && refundable > 0 ? (
+          {canPay && refundable > 0 ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Refund">
               <h2 className="mb-2 text-lg font-semibold">Give a refund</h2>
               <p className="mb-3 text-sm text-muted">
@@ -561,6 +599,107 @@ export default function OrderDetailPage() {
         </div>
       </Dialog>
 
+      <Dialog
+        open={codFailOpen}
+        onClose={() => {
+          if (!codFailBusy) setCodFailOpen(false);
+        }}
+        title={`Cash not collected — order ${o.orderNumber}?`}
+      >
+        <p className="mb-3 text-base">
+          The cash for this order was not collected. Please say why — a reason is
+          required. The order cannot be marked delivered or finished until the
+          cash is collected, and you can still collect it later when the
+          customer pays.
+        </p>
+        {codFailError ? (
+          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
+            {codFailError}
+          </p>
+        ) : null}
+        <div className="space-y-2" role="group" aria-label="Reason the cash was not collected">
+          {[...COD_FAIL_REASONS, COD_FAIL_OTHER].map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              aria-pressed={codFailChoice === reason}
+              onClick={() => setCodFailChoice(reason)}
+              className={`flex min-h-touchxl w-full items-center border px-4 text-left text-base font-medium rounded-control ${codFailChoice === reason ? "border-brand bg-brand-soft text-brand-deep" : "border-strong bg-surface text-ink"}`}
+            >
+              {reason}
+            </button>
+          ))}
+        </div>
+        {codFailChoice === COD_FAIL_OTHER ? (
+          <div className="mt-3">
+            <Field label="Write the reason" htmlFor="codFailReason">
+              <Input
+                id="codFailReason"
+                value={codFailText}
+                maxLength={500}
+                onChange={(e) => setCodFailText(e.target.value)}
+                placeholder="Write the reason"
+              />
+            </Field>
+          </div>
+        ) : null}
+        <div className="mt-4 flex gap-2">
+          <Button
+            variant="outline"
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={codFailBusy}
+            onClick={() => setCodFailOpen(false)}
+          >
+            Go back
+          </Button>
+          <Button
+            variant="destructive"
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={
+              codFailBusy ||
+              !(codFailChoice === COD_FAIL_OTHER ? codFailText.trim() : codFailChoice)
+            }
+            onClick={() => {
+              const reason =
+                codFailChoice === COD_FAIL_OTHER ? codFailText.trim() : codFailChoice;
+              if (!reason) return;
+              setCodFailBusy(true);
+              setCodFailError(null);
+              setMsg(null);
+              void (async () => {
+                try {
+                  // Fresh COD read for the stamp, like collect; a repeat
+                  // fail is idempotent on the server.
+                  const row = await ordersApi.getCod(o.id);
+                  if (codStatusName(row.status) !== "Failed") {
+                    await ordersApi.failCod(
+                      o.id,
+                      reason,
+                      row.isSynthetic ? null : row.concurrencyStamp,
+                    );
+                  }
+                  setMsg(
+                    "Marked as cash not collected. You can collect it later when the customer pays.",
+                  );
+                  setCodFailOpen(false);
+                  await refresh();
+                } catch (e) {
+                  // Stay in the dialog with the plain reason; nothing was
+                  // marked, and the cash is still to collect.
+                  setCodFailError(problemMessage(e));
+                  await refresh().catch(() => undefined);
+                } finally {
+                  setCodFailBusy(false);
+                }
+              })();
+            }}
+          >
+            {codFailBusy ? "Please wait…" : "Cash not collected"}
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

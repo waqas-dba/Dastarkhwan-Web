@@ -147,6 +147,8 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       return json({ isMember: true, isOwner: false, permissions: state.permissions, roles: ["Cashier"] });
     }
     if (path === "/orders/notifications/unread-count") return json(0);
+    if (path === "/orders/counts")
+      return json({ pendingConfirmation: 0, confirmed: 0, preparing: 0, ready: 1, completed: 0, rejected: 0, cancelled: 0 });
     if (path === "/subscription/current") {
       return problem(404, "subscription.not_found", "No current subscription was found.");
     }

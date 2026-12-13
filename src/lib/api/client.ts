@@ -1,6 +1,11 @@
 import { env } from "../env";
 import { networkFailureProblem, parseProblem } from "./problem";
-import { getPlatformToken, getTenantSession, setTenantSession } from "../auth/session";
+import {
+  getPlatformToken,
+  getTenantSession,
+  setPlatformToken,
+  setTenantSession,
+} from "../auth/session";
 import { getSelectedBranchId, notifyBranchForbidden } from "../branch/branchState";
 
 export type AuthKind = "none" | "tenant" | "platform";
@@ -59,6 +64,46 @@ export function refreshTenantSession(): Promise<boolean> {
     })();
   }
   return refreshInFlight;
+}
+
+let platformRefreshInFlight: Promise<boolean> | null = null;
+
+/** Platform silent refresh (T5 remember-me): the HttpOnly
+ *  `dk_platform_refresh` cookie (Path=/platform/auth) is the only
+ *  credential — NO body token, CSRF header required, server rotates the
+ *  cookie preserving the family's persistent/session mode. Single-flight.
+ *  An auth refusal (401/403) clears the in-memory platform token; a 429
+ *  or server error says nothing about the cookie, so the token stands. */
+export function refreshPlatformSession(): Promise<boolean> {
+  if (!platformRefreshInFlight) {
+    platformRefreshInFlight = (async () => {
+      try {
+        const res = await fetch(`${env.apiBaseUrl}/platform/auth/refresh`, {
+          method: "POST",
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+          credentials: "include", // sends the dk_platform_refresh cookie
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) setPlatformToken(null);
+          return false;
+        }
+        const data = (await res.json()) as {
+          accessToken?: string | null;
+          // A-01: cookie-only refresh — a body refresh token, if a
+          // server ever sent one, is deliberately never read or stored.
+          refreshToken?: unknown;
+        };
+        if (!data.accessToken) return false;
+        setPlatformToken(data.accessToken);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        platformRefreshInFlight = null;
+      }
+    })();
+  }
+  return platformRefreshInFlight;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -120,6 +165,18 @@ export async function apiRequestWithHeaders<T>(
     const refreshed = await refreshTenantSession();
     if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
   }
+  // Platform access tokens live 10 minutes; a remembered session renews
+  // through its cookie instead of bouncing staff to sign-in mid-work.
+  // Auth endpoints themselves never retry (login/MFA/logout/refresh).
+  if (
+    res.status === 401 &&
+    auth === "platform" &&
+    !noRefreshRetry &&
+    !path.startsWith("/platform/auth/")
+  ) {
+    const refreshed = await refreshPlatformSession();
+    if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
+  }
   if (!res.ok) {
     // A refusal while working in a branch may mean that branch access was
     // taken away: let the branch provider refresh access and drop a stale
@@ -159,6 +216,8 @@ export async function apiDownload(path: string, auth: AuthKind = "tenant"): Prom
   };
   let res = await attempt();
   if (res.status === 401 && auth === "tenant" && (await refreshTenantSession())) {
+    res = await attempt();
+  } else if (res.status === 401 && auth === "platform" && (await refreshPlatformSession())) {
     res = await attempt();
   }
   if (!res.ok) throw await parseProblem(res);

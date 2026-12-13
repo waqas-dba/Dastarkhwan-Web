@@ -726,6 +726,75 @@ export function setUserRoles(userId: string, roleIds: string[]) {
   });
 }
 
+export interface PlatformMemberListItem {
+  userId: string;
+  displayName?: string | null;
+  email?: string | null;
+  mobile?: string | null;
+  isActive: boolean;
+  emailConfirmed: boolean;
+  mfaEnrolled: boolean;
+  mustChangePassword: boolean;
+  joinedAt: string;
+  revokedAt?: string | null;
+  roles: { id: string; name: string }[];
+}
+
+/** Member list (GET /platform/access/members): paged/searchable, roles +
+ *  account flags composed server-side. Needs access.assignments.read AND
+ *  identity.users.read. */
+export async function listPlatformMembers(
+  params: { search?: string; page?: number; pageSize?: number } = {},
+): Promise<Page<PlatformMemberListItem>> {
+  return list<PlatformMemberListItem>(
+    await apiRequest<unknown>(
+      `/platform/access/members${qs({ search: params.search, page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE })}`,
+      { auth: "platform" },
+    ),
+  );
+}
+
+export interface CreatePlatformStaffResult {
+  user: {
+    userId: string;
+    displayName?: string | null;
+    email?: string | null;
+    mobile?: string | null;
+    isActive: boolean;
+    emailConfirmed: boolean;
+    mfaEnrolled: boolean;
+    mustChangePassword: boolean;
+    isPlatformMember: boolean;
+  };
+  roles: { id: string; name: string }[];
+  createdAccount: boolean;
+  nextSteps: {
+    emailVerificationRequired: boolean;
+    verificationEmailSent: boolean;
+    mustChangePassword: boolean;
+    mfaEnrolled: boolean;
+    messages: string[];
+  };
+}
+
+/** One orchestrated staff create (POST /platform/staff): account +
+ *  membership + roles + verification mail. Needs identity.users.create
+ *  AND platform.members.manage AND access.assignments.manage; at least
+ *  one role, subset of the caller's own permissions. Re-sending the
+ *  same email rolls a partial setup forward instead of failing. */
+export function createPlatformStaff(body: {
+  email: string;
+  mobile: string;
+  displayName?: string;
+  password: string;
+  roleIds: string[];
+}) {
+  return apiRequest<CreatePlatformStaffResult>("/platform/staff", {
+    auth: "platform",
+    body,
+  });
+}
+
 export function addMember(userId: string) {
   return apiRequest<unknown>("/platform/access/members", { auth: "platform", body: { userId } });
 }

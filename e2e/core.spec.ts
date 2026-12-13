@@ -17,7 +17,8 @@ test("login guard: deep link signed out lands on sign-in with returnTo", async (
 test("marketing honesty: no free-start promise, plan step is named", async ({ page }) => {
   await mockApi(page, state());
   await page.goto("/");
-  await expect(page.getByRole("button", { name: /Choose your plan and start/ })).toBeVisible();
+  // Redesign home CTA: setup + plans are named, no free-start promise.
+  await expect(page.getByRole("button", { name: /See plans and prices/ })).toBeVisible();
   await expect(page.getByText(/Start free/)).toHaveCount(0);
   await page.goto("/how-it-works");
   await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
@@ -44,17 +45,13 @@ test("storefront + checkout smoke: menu, add, place pickup order", async ({ page
   await mockApi(page, s);
   await page.goto("/s/shop");
   await expect(page.getByText("How do you want your food?").first()).toBeVisible();
+  // Choosing in the order-type sheet applies immediately (no Continue).
   await page.getByRole("dialog").getByRole("button", { name: /Pickup/ }).click();
-  await page.getByRole("dialog").getByRole("button", { name: /Continue/ }).click();
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await page.getByRole("button", { name: "Add Zinger Burger" }).click();
-  // Desktop shows the order panel; mobile opens it via View order.
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    await page.getByRole("button", { name: /item View order/ }).click();
-    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
-  } else {
-    await page.getByRole("complementary", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
-  }
+  // Redesign: View order (both widths) opens the order sheet.
+  await page.getByRole("button", { name: /View order/ }).first().click();
+  await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Continue to checkout" }).click();
   await expect(page.getByRole("button", { name: /Place order/ })).toBeVisible();
   await page.locator("#co-name").fill("Guest One");
   await page.locator("#co-phone").fill("03217778888");

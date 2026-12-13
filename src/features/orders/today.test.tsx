@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   transition: vi.fn(async () => ({})),
   summary: vi.fn(async (..._args: unknown[]) => ({ salesTotal: 8200, totalOrders: 9, outstandingAmount: 0 })),
   listCalls: [] as { status?: string; branchId?: string }[],
+  countsCalls: [] as (string | undefined)[],
   planBlocked: false,
   detailFails: false,
 }));
@@ -87,6 +88,10 @@ vi.mock("./api", () => ({
       };
     }),
     transition: (...args: unknown[]) => state.transition(...(args as [])),
+    counts: vi.fn(async (branchId?: string) => {
+      state.countsCalls.push(branchId);
+      return { pendingConfirmation: 1, confirmed: 4, preparing: 5, ready: 6, completed: 7, rejected: 0, cancelled: 0 };
+    }),
     unreadCount: vi.fn(async () => 1),
     summary: (...args: unknown[]) => state.summary(...(args as [])),
   },
@@ -137,6 +142,7 @@ beforeEach(() => {
   state.transition.mockClear();
   state.summary.mockClear();
   state.listCalls = [];
+  state.countsCalls = [];
   state.planBlocked = false;
   state.detailFails = false;
 });
@@ -235,6 +241,16 @@ describe("Today home", () => {
     renderToday();
     expect(await screen.findByText(/Menu changes are paused by your plan/)).toBeInTheDocument();
     expect(screen.queryByText(/Mark it sold out so customers stop ordering it/)).not.toBeInTheDocument();
+  });
+
+  it("tiles come from the one counts query, not three filtered lists (PERF-04)", async () => {
+    renderToday();
+    expect(await screen.findByRole("link", { name: "Accepted: 4 orders" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Preparing: 5 orders" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ready: 6 orders" })).toBeInTheDocument();
+    expect(state.countsCalls).toEqual(["b1"]);
+    // Only the new-orders list (status 0) is fetched; 1/2/3 lists are gone.
+    expect(state.listCalls.every((f) => f.status === "0")).toBe(true);
   });
 
   it("hides Accept/Refuse without orders.update", async () => {

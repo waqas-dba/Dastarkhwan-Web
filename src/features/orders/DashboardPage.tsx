@@ -148,15 +148,14 @@ export default function DashboardPage() {
       enabled: can(PERM.ordersView),
     })),
   });
-  // Being worked on = Accepted (1) + Preparing (2) + Ready (3), each from
-  // its own filtered list's totalCount — never counted from one page (M13).
-  const activeCounts = useQueries({
-    queries: [1, 2, 3].map((status) => ({
-      queryKey: ["orders", "list", "dashboard-active", status, scopeBranchId ?? "all"],
-      queryFn: () => ordersApi.list({ status: String(status), page: 1, branchId: scopeBranchId }),
-      enabled: can(PERM.ordersView),
-      refetchInterval: visibleRefetchInterval(30_000),
-    })),
+  // Being worked on = Accepted + Preparing + Ready, from the one grouped
+  // counts query (GET /orders/counts, PERF-04) — never counted from a
+  // page, and no longer three filtered lists polled for their totals.
+  const counts = useQuery({
+    queryKey: ["orders", "counts", scopeBranchId ?? "all"],
+    queryFn: () => ordersApi.counts(scopeBranchId),
+    enabled: can(PERM.ordersView),
+    refetchInterval: visibleRefetchInterval(30_000),
   });
   const summary = useQuery({
     queryKey: ["orders", "reports", "summary", "today", from, to, scopeBranchId ?? "all"],
@@ -185,6 +184,7 @@ export default function DashboardPage() {
 
   const refreshAfterAnswer = async (orderId: string) => {
     await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+    await queryClient.invalidateQueries({ queryKey: ["orders", "counts"] });
     await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
     await queryClient.invalidateQueries({ queryKey: ["orders", orderId] });
     await queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] });
@@ -245,10 +245,10 @@ export default function DashboardPage() {
 
   if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
-  const countTile = (index: number) => ({
-    loading: activeCounts[index]?.isLoading ?? false,
-    failed: activeCounts[index]?.isError ?? false,
-    value: activeCounts[index]?.data?.totalCount,
+  const countTile = (value: number | undefined) => ({
+    loading: counts.isLoading,
+    failed: counts.isError,
+    value,
   });
   const newCount = newOrders.data?.totalCount;
   const s = (summary.data ?? {}) as Record<string, unknown>;
@@ -464,12 +464,12 @@ export default function DashboardPage() {
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { label: "Accepted", index: 0, to: `/app/orders?status=1${branchParam}` },
-                    { label: "Preparing", index: 1, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
-                    { label: "Ready", index: 2, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
+                    { label: "Accepted", value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
+                    { label: "Preparing", value: counts.data?.preparing, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
+                    { label: "Ready", value: counts.data?.ready, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
                   ] as const
                 ).map((tile) => {
-                  const c = countTile(tile.index);
+                  const c = countTile(tile.value);
                   return (
                     <Link
                       key={tile.label}
@@ -485,13 +485,13 @@ export default function DashboardPage() {
                   );
                 })}
               </div>
-              {activeCounts.some((q) => q.isError) ? (
+              {counts.isError ? (
                 <p className="mt-2 text-base text-muted" role="note">
                   Some counts could not be loaded.{" "}
                   <button
                     type="button"
                     className="font-semibold text-brand underline min-h-touchlg"
-                    onClick={() => activeCounts.forEach((q) => void q.refetch())}
+                    onClick={() => void counts.refetch()}
                   >
                     Try again
                   </button>

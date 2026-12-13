@@ -176,7 +176,21 @@ export interface OrderFilters {
   page?: number;
 }
 
+/** GET /orders/counts (PERF-04): live counts by status in one grouped
+ *  query — the Today tiles read this instead of three filtered lists. */
+export interface OrderStatusCounts {
+  pendingConfirmation: number;
+  confirmed: number;
+  preparing: number;
+  ready: number;
+  completed: number;
+  rejected: number;
+  cancelled: number;
+}
+
 export const ordersApi = {
+  counts: (branchId?: string) =>
+    apiRequest<OrderStatusCounts>(`${base}/counts${branchId ? `?branchId=${branchId}` : ""}`),
   list: (f: OrderFilters): Promise<Page<OrderSummary>> => {
     const qs = new URLSearchParams();
     qs.set("page", String(f.page ?? 1));
@@ -249,6 +263,19 @@ export const ordersApi = {
         ...(expectedConcurrencyStamp ? { expectedConcurrencyStamp } : {}),
       },
     }),
+  /** POST /payments/cod/orders/{orderId}/fail — cash was not collected
+   *  (customer had no cash, refused, was not there). payments.confirm is
+   *  checked fresh; reason required (≤500). Idempotent: a repeat returns
+   *  the existing Failed row. The cash can still be collected later, and
+   *  Delivered/Complete stay refused until it is (D-149). */
+  failCod: (orderId: string, reason: string, expectedConcurrencyStamp?: string | null) =>
+    apiRequest<CodPaymentDto>(`/payments/cod/orders/${orderId}/fail`, {
+      method: "POST",
+      body: {
+        reason,
+        ...(expectedConcurrencyStamp ? { expectedConcurrencyStamp } : {}),
+      },
+    }),
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
   kitchenQueue: (branchId: string) => apiRequest<KitchenQueue>(`${base}/kitchen/queue?branchId=${branchId}`),
@@ -260,6 +287,10 @@ export const ordersApi = {
     return Number(raw?.count ?? raw?.unreadCount ?? 0);
   },
   markRead: (id: string) => apiRequest(`${base}/notifications/${id}/read`, { method: "POST", body: {} }),
+  /** Set-based mark-all (POST /orders/notifications/read-all): one call
+   *  marks every currently-visible unread alert read for the caller and
+   *  returns how many this call newly marked. Idempotent. */
+  markAllRead: () => apiRequest<number>(`${base}/notifications/read-all`, { method: "POST" }),
   summary: (fromUtc: string, toUtc: string, branchId?: string) =>
     apiRequest<Record<string, unknown>>(
       `${base}/summary?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,

@@ -91,6 +91,12 @@ vi.mock("@/lib/api/client", () => ({
       if (state.instructionsError) throw state.instructionsError;
       return state.instructions;
     }
+    if (path === "/subscription/alerts/read-all" && method === "POST") {
+      const items = state.alerts.items as Record<string, unknown>[];
+      const newly = items.filter((a) => !a.isRead).length;
+      state.alerts = page(items.map((a) => ({ ...a, isRead: true })));
+      return newly;
+    }
     if (path.startsWith("/subscription/alerts") && method === "GET") return paged(state.alerts);
     if (path.includes("/alerts/") && path.endsWith("/read")) return {};
     if (path.startsWith("/subscription/history")) return paged(state.history);
@@ -310,5 +316,25 @@ describe("lists never masquerade loading as empty (G2/G5)", () => {
     expect(state.calls.some((c) => c.path.includes("/subscription/invoices?page=2"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Show more bills" }));
     expect(await screen.findByText("DK-24")).toBeInTheDocument();
+  });
+});
+
+describe("billing messages read-all", () => {
+  it("Mark all as read uses the one read-all call, not per-message reads", async () => {
+    state.current = activeSub();
+    const alert = (id: string) => ({
+      id, kind: 1, planName: "Growth", invoiceNumber: "INV-1", amountDue: 2999,
+      currency: "PKR", periodStartUtc: iso(-20), periodEndUtc: iso(10),
+      graceEndsAtUtc: iso(5), daysRemaining: 5, createdAtUtc: iso(-1), isRead: false,
+    });
+    state.alerts = page([alert("a1"), alert("a2")]);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Mark all as read" }));
+    expect(await screen.findByText("All messages marked as read.")).toBeInTheDocument();
+    const posts = state.calls.filter((c) => c.method === "POST" && c.path.includes("/alerts"));
+    expect(posts).toEqual([{ path: "/subscription/alerts/read-all", method: "POST" }]);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Mark all as read" })).not.toBeInTheDocument(),
+    );
   });
 });

@@ -8,12 +8,11 @@ import {
  * The feature keys the backend actually reads.
  *
  * Source of truth: GET /platform/subscriptions/known-entitlement-keys
- * (key, type, purpose, group) — the picker consumes that endpoint, so the
- * two sides cannot drift. The bundled list below is ONLY a labelled
- * fallback for when that endpoint cannot be loaded, plus plain-English
- * display names / unit suggestions for keys it knows (the endpoint sends
- * no display name). It never overrides the endpoint's key, kind, purpose
- * or group. Creating a feature with any other (custom/invented) key is
+ * (key, type, purpose, group, plain name, unit, unlimited suggestion) —
+ * the picker consumes that endpoint, so the two sides cannot drift. The
+ * bundled list below is ONLY a labelled fallback for when that endpoint
+ * cannot be loaded, plus display suggestions for older servers that do
+ * not send name/unit yet. It never overrides the endpoint's values. Creating a feature with any other (custom/invented) key is
  * not offered at all (owner directive 2026-12-13): nothing in the system
  * reads such a key, so it would enforce nothing. Existing custom-key
  * features stay visible, labelled display-only. The create payload
@@ -132,21 +131,23 @@ function humanizeKey(key: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
 
-/** Endpoint rows → picker keys. Key/kind/purpose/group come from the
- *  server verbatim; only the display name and unit suggestion may come
- *  from the bundled copy. */
+/** Endpoint rows → picker keys. Key/kind/purpose/group/name/unit/
+ *  unlimited come from the server verbatim; the bundled copy only fills
+ *  a name/unit an older server did not send. */
 export function knownKeysFromDto(rows: KnownEntitlementKeyDto[]): KnownFeatureKey[] {
   return rows.map((row) => {
     const key = row.key.trim().toLowerCase();
     const suggestion = BUNDLED_KNOWN_FEATURE_KEYS.find((k) => k.key === key);
     return {
       key,
-      name: suggestion?.name ?? humanizeKey(key),
+      name: row.name?.trim() || suggestion?.name || humanizeKey(key),
       purpose: row.purpose,
       type: featureTypeName(row.type),
       group: row.group || "Other",
-      unit: suggestion?.unit,
-      unlimitedAllowed: suggestion?.unlimitedAllowed,
+      // Server wins, including an explicit null ("no unit"): only an
+      // absent field (older server) falls back to the bundled unit.
+      unit: row.unit !== undefined ? (row.unit ?? undefined) : suggestion?.unit,
+      unlimitedAllowed: row.unlimitedAllowed ?? suggestion?.unlimitedAllowed,
     };
   });
 }

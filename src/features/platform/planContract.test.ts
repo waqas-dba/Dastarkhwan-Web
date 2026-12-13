@@ -5,14 +5,13 @@ import {
   deactivatedMandatoryFeatures,
   createFeatureBody,
   createPlanBody,
-  derivePlanCode,
   emptyPlanForm,
   entitlementsToChoices,
   featureInUse,
   featureUsageText,
+  mandatoryCustomFeatures,
   mandatoryFeatures,
   missingMandatoryKeys,
-  suggestCode,
   updateFeatureBody,
   updateDraftBody,
   validateFeatureForm,
@@ -86,8 +85,8 @@ describe("plan contract validation mirrors backend", () => {
 describe("plan payloads match backend shape", () => {
   it("create body carries every required field with numeric enums", () => {
     const body = createPlanBody(validForm(), features);
+    expect(body).not.toHaveProperty("code");
     expect(body).toMatchObject({
-      code: "GROWTH",
       name: "Growth",
       visibility: 0,
       monthlyPrice: 2999,
@@ -137,27 +136,46 @@ describe("plan payloads match backend shape", () => {
     expect(choices["store.max_branches"]?.limit).toBe("5");
   });
 
-  it("suggests an upper-case code from the name", () => {
-    expect(suggestCode("Growth Plus!")).toBe("GROWTH_PLUS");
-  });
-
-  it("create body derives the code from the name and ignores any form code (interim, backend gap)", () => {
+  it("create body sends no code — the server generates it from the name", () => {
     const form = { ...validForm(), name: "Growth Plus!", code: "TYPED_BY_HAND" };
-    expect(createPlanBody(form, features).code).toBe("GROWTH_PLUS");
-    expect(derivePlanCode("!!!")).toBe("PLAN");
-    expect(createPlanBody({ ...validForm(), name: "!!!" }, features).code).toBe("PLAN");
+    expect(createPlanBody(form, features)).not.toHaveProperty("code");
+    expect(createPlanBody({ ...validForm(), name: "!!!" }, features)).not.toHaveProperty("code");
   });
 
-  it("an existing custom-key entitlement already on a draft is preserved, not dropped", () => {
+  it("a fractional numeric limit is refused (counts are whole numbers)", () => {
+    const form = validForm();
+    form.choices["store.max_branches"] = { included: false, limit: "2.5", unlimited: false };
+    expect(validatePlanChoices(form, features).choices?.["store.max_branches"]).toMatch(
+      /whole number/,
+    );
+  });
+
+  it("an existing custom-key entitlement is never sent — the backend refuses it on a plan", () => {
     const custom: FeatureDto = {
       key: "loyalty.points", name: "Points", type: 0, publiclyDisplayed: true,
       unlimitedAllowed: false, active: true, isKnownKey: false,
     };
     const form = validForm();
     form.choices["loyalty.points"] = { included: true, limit: "", unlimited: false };
-    expect(choicesToEntitlements(form, [...features, custom])).toContainEqual({
-      featureKey: "loyalty.points", booleanValue: true, unlimited: false,
-    });
+    expect(choicesToEntitlements(form, [...features, custom])).not.toContainEqual(
+      expect.objectContaining({ featureKey: "loyalty.points" }),
+    );
+    // A mandatory custom key blocks with the fix named, not a demand to
+    // include what the server rejects.
+    const mandatoryCustom = { ...custom, mandatory: true };
+    expect(
+      validatePlanChoices(form, [...features, mandatoryCustom]).choices?.["loyalty.points"],
+    ).toMatch(/Switch off/);
+    // R2-FE-01: it never joins the "include these" set or the required
+    // count (unattainable), active or deactivated; it is reported on
+    // its own with the switch-off-Required fix.
+    const withCustom = [...features, mandatoryCustom];
+    expect(mandatoryFeatures(withCustom).map((f) => f.key)).not.toContain("loyalty.points");
+    expect(missingMandatoryKeys(emptyPlanForm(), withCustom)).not.toContain("loyalty.points");
+    expect(mandatoryCustomFeatures(withCustom).map((f) => f.key)).toEqual(["loyalty.points"]);
+    const deactivatedCustom = { ...mandatoryCustom, active: false };
+    expect(deactivatedMandatoryFeatures([deactivatedCustom])).toEqual([]);
+    expect(mandatoryCustomFeatures([deactivatedCustom]).map((f) => f.key)).toEqual(["loyalty.points"]);
   });
 });
 

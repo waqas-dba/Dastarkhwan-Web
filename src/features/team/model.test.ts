@@ -387,19 +387,23 @@ describe("permission matrix: whole-business remove is never a branch manager's",
 });
 
 describe("permission matrix: Edit gate is members + assignments at tenant level", () => {
-  it("members-only custom role: remove/reactivate yes, Edit/Deactivate no (pair-or-branch-sole)", () => {
+  it("members-only custom role: no lifecycle at all (F-01 pair rule)", () => {
     const access = employeeActionAccess(membersOnly, employeeAt(["b1"]), false);
     expect(access).toMatchObject({
       canEdit: false,
-      // Backend deactivate needs the tenant pair or branch-sole;
+      // Every lifecycle endpoint resolves tenant level as the pair;
       // members.manage alone was a guaranteed 403 button.
       canDeactivate: false,
-      canRemoveEmployee: true,
+      canRemoveEmployee: false,
     });
     expect(
       employeeActionAccess(membersOnly, employeeAt([], { status: "suspended" }), false)
         .canReactivate,
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      employeeActionAccess(membersOnly, employeeAt(["b1"], { status: "pending" }), false)
+        .canReissueActivationLink,
+    ).toBe(false);
     expect(canAddEmployeeAtBranch(membersOnly, "b1")).toBe(false);
   });
   it("assignments-only tenant role: change branch jobs yes, Edit/Add/remove no", () => {
@@ -547,26 +551,26 @@ describe("permission matrix: peer managers (backend actor-relative flags)", () =
     expect(canChangeEmployeeBranchJob(businessManager, branchPeer, "b1")).toBe(true);
   });
 
-  it("members-only delegate vs branch manager: remove/reactivate/reissue yes, deactivate no", () => {
+  it("single-permission delegates vs branch manager: no lifecycle (F-01)", () => {
     const access = employeeActionAccess(membersOnly, branchPeer, false);
     expect(access).toMatchObject({
       canEdit: false,
       canDeactivate: false,
-      canRemoveEmployee: true,
-      showPeerManagerNote: false,
+      canRemoveEmployee: false,
     });
     expect(
       employeeActionAccess(membersOnly, { ...branchPeer, status: "pending" }, false)
         .canReissueActivationLink,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       employeeActionAccess(membersOnly, { ...branchPeer, status: "suspended" }, false)
         .canReactivate,
-    ).toBe(true);
-    // No whole-business assignments.manage: remove-from-branch denied.
+    ).toBe(false);
     expect(canRemoveFromBranch(membersOnly, branchPeer, "b1")).toBe(false);
-    // Assignments-only tenant role may remove a branch peer from a branch.
-    expect(canRemoveFromBranch(assignmentsOnly, branchPeer, "b1")).toBe(true);
+    // Assignments-only tenant role is not tenant level for
+    // remove-from-branch either (pair-or-branch-scope only).
+    expect(canRemoveFromBranch(assignmentsOnly, branchPeer, "b1")).toBe(false);
+    expect(canRemoveFromBranch(assignmentsOnly, employeeAt(["b1"]), "b1")).toBe(false);
     expect(canRemoveFromBranch(assignmentsOnly, tenantPeer, "b1")).toBe(false);
   });
 

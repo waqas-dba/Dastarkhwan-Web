@@ -317,18 +317,19 @@ export function activationShareText(name: string, link: string, expiresAt?: stri
 // visibility is decided, mirroring the backend gates exactly so no button
 // is shown that the server would refuse. Components render from this and
 // never re-derive levels from a single permission.
-//   - Tenant level (create / edit / deactivate): tenants.members.manage
-//     AND access.assignments.manage, whole-business scope. Deactivate
-//     is pair-or-branch-sole — members.manage alone is a 403 there.
-//   - Whole-business remove / reactivate / activation-link reissue:
-//     tenant tenants.members.manage (reissue also branch level, below).
+//   - Tenant level (EVERY lifecycle action — create / edit / deactivate /
+//     whole-business remove / reactivate / activation-link reissue /
+//     remove-from-branch): tenants.members.manage AND
+//     access.assignments.manage, whole-business scope (audit F-01:
+//     never one permission alone). Deactivate/reissue/remove-from-branch
+//     also pass at branch level (below); remove/reactivate are
+//     tenant-pair only.
 //   - Peer managers (backend actor-relative flags): a tenant peer
 //     (store-manager level) is denied to every non-owner actor; a
 //     branch peer (job that can give jobs, any branch) is denied to
-//     branch-level actors only — a store manager may still manage a
-//     branch manager, and a members-only delegate may still remove /
-//     reactivate / reissue a branch manager (those gates pass
-//     tenant-level to the backend target guard).
+//     branch-level actors only — a tenant-pair store manager may still
+//     manage a branch manager. A members-only or assignments-only
+//     delegate gets no lifecycle actions at all.
 //   - Branch level (Branch Manager): access.assignments.manage in branch
 //     scope. Lifecycle actions only for an employee who works solely at
 //     branches the caller manages; remove is remove-from-own-branch only,
@@ -378,7 +379,8 @@ function hasInBranchScope(
   return (actor.branchPermissions[branchId] ?? []).includes(permission);
 }
 
-/** Tenant tenants.members.manage: whole-business remove/reactivate gate. */
+/** Tenant tenants.members.manage alone (owner-powers gate in the UI;
+ *  employee lifecycle needs the pair — isTenantEmployeeManager). */
 export function canManageMembers(actor: EmployeeActorAccess): boolean {
   return hasTenant(actor, PERM.tenantsMembersManage);
 }
@@ -495,7 +497,6 @@ export function employeeActionAccess(
   const worksAtMyBranch = branchIds.some((id) => mine.has(id));
   const worksElsewhere = branchIds.some((id) => !mine.has(id));
   const solelyMine = branchIds.length > 0 && !worksElsewhere;
-  const members = canManageMembers(actor);
   const tenantLevel = isTenantEmployeeManager(actor);
   const ownerTargetBlocked = employee.isOwner && !actor.isOwner;
   const actionable = !isMe && !ownerTargetBlocked;
@@ -504,12 +505,10 @@ export function employeeActionAccess(
   // hand-built row from hiding the owner's actions.
   const tenantPeer = !!employee.isTenantPeerManager && !actor.isOwner;
   const branchPeer = !!employee.isBranchPeerManager && !actor.isOwner;
-  // Edit/deactivate pass tenantLevel = the pair to the backend guard;
-  // remove/reactivate/reissue pass members.manage alone as tenant
-  // level. A branch peer is therefore blocked only where the caller
-  // is acting at branch level for that gate.
+  // Every lifecycle gate passes tenantLevel = the pair to the backend
+  // target guard (F-01). A branch peer is therefore blocked only where
+  // the caller is acting at branch level.
   const peerBlockedPairGate = tenantPeer || (branchPeer && !tenantLevel);
-  const peerBlockedMembersGate = tenantPeer || (branchPeer && !members);
   return {
     worksAtMyBranch,
     worksElsewhere,
@@ -521,26 +520,28 @@ export function employeeActionAccess(
       employee.status !== "suspended" &&
       (tenantLevel || solelyMine) &&
       !peerBlockedPairGate,
-    canRemoveEmployee: actionable && !employee.isOwner && members && !tenantPeer,
-    canReactivate: actionable && employee.status === "suspended" && members && !tenantPeer,
+    canRemoveEmployee: actionable && !employee.isOwner && tenantLevel && !tenantPeer,
+    canReactivate: actionable && employee.status === "suspended" && tenantLevel && !tenantPeer,
     canReissueActivationLink:
       actionable &&
       employee.status === "pending" &&
-      (members || solelyMine) &&
-      !peerBlockedMembersGate,
-    showMultiBranchNote: !members && worksAtMyBranch && worksElsewhere,
+      (tenantLevel || solelyMine) &&
+      !peerBlockedPairGate,
+    showMultiBranchNote: !tenantLevel && worksAtMyBranch && worksElsewhere,
     showPeerManagerNote:
       actionable &&
       (tenantPeer
-        ? members || tenantLevel || solelyMine || hasTenant(actor, PERM.accessAssignmentsManage)
-        : branchPeer && !tenantLevel && !members && worksAtMyBranch),
+        ? tenantLevel || solelyMine || hasTenant(actor, PERM.tenantsMembersManage) ||
+          hasTenant(actor, PERM.accessAssignmentsManage)
+        : branchPeer && !tenantLevel && worksAtMyBranch),
   };
 }
 
 /** Remove-from-this-branch visibility (the branch manager's only
- *  removal). Backend: tenant peer denied to every non-owner; branch
- *  peer denied unless the caller holds whole-business
- *  assignments.manage. */
+ *  removal). Backend (F-01): tenant pair, or branch-scope
+ *  assignments.manage for this branch — a tenant assignments-only role
+ *  is NOT tenant level here. Tenant peer denied to every non-owner;
+ *  branch peer denied unless the caller is tenant-pair level. */
 export function canRemoveFromBranch(
   actor: EmployeeActorAccess,
   employee: EmployeePeerLike,
@@ -550,10 +551,11 @@ export function canRemoveFromBranch(
     !employee.isOwner &&
     employee.status !== "suspended" &&
     employee.branches.some((b) => b.branchId === branchId) &&
-    canChangeBranchJob(actor, branchId) &&
+    (isTenantEmployeeManager(actor) ||
+      hasInBranchScope(actor, PERM.accessAssignmentsManage, branchId)) &&
     (actor.isOwner ||
       (!employee.isTenantPeerManager &&
-        (hasTenant(actor, PERM.accessAssignmentsManage) || !employee.isBranchPeerManager)))
+        (isTenantEmployeeManager(actor) || !employee.isBranchPeerManager)))
   );
 }
 

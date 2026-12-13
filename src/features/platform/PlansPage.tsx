@@ -43,6 +43,7 @@ import {
   featureTypeName,
   formFromPlan,
   hasErrors,
+  mandatoryCustomFeatures,
   mandatoryFeatures,
   missingMandatoryKeys,
   planStatusName,
@@ -560,6 +561,15 @@ export function PlanWizard({
     () => deactivatedMandatoryFeatures(features),
     [features],
   );
+  // Legacy custom keys flagged Required: no plan can include them, so
+  // they never join missingMandatory (that banner tells the admin to
+  // include them — impossible here). They get their own banner naming
+  // the actual fix, and Next stays tappable so validation can say the
+  // same at the row instead of a disabled-button dead end (R2-FE-01).
+  const mandatoryCustom = useMemo(
+    () => mandatoryCustomFeatures(features),
+    [features],
+  );
   const missingMandatory = useMemo(
     () => missingMandatoryKeys(form, activeFeatures),
     [form, activeFeatures],
@@ -696,7 +706,9 @@ export function PlanWizard({
     onError: (err) => setDialogError(errText(err)),
   });
 
-  const includedCount = activeFeatures.filter((f) => choiceIncludes(f, form.choices[f.key])).length;
+  const includedCount = activeFeatures.filter(
+    (f) => f.isKnownKey !== false && choiceIncludes(f, form.choices[f.key]),
+  ).length;
 
   return (
     <Dialog
@@ -902,6 +914,19 @@ export function PlanWizard({
               is switched back on on the Features page.
             </p>
           ) : null}
+          {mandatoryCustom.length > 0 ? (
+            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              Custom feature(s) still marked Required:{" "}
+              {mandatoryCustom.map((f) => f.name || f.key).join(", ")}. The system does not read
+              custom keys, so they cannot be put on this plan or any plan — entering a limit here
+              cannot fix it. Switch off “Required in every plan” for{" "}
+              {mandatoryCustom.length === 1 ? "it" : "them"} on the{" "}
+              <Link to="/platform/features" className="font-medium text-brand underline">
+                Features page
+              </Link>{" "}
+              (or delete the feature), then come back. Until then this plan cannot be saved.
+            </p>
+          ) : null}
           {featuresLoading ? (
             <>
               <Skeleton className="h-20 w-full" />
@@ -947,14 +972,15 @@ export function PlanWizard({
                   const isBoolean = featureTypeName(f.type) === "Boolean";
                   const isMandatory = f.mandatory === true;
                   // Existing custom key: display-only (system does not read
-                  // it). Its current inclusion is preserved read-only; it
-                  // cannot be newly added/changed here. A mandatory custom
-                  // key stays includable only because the backend refuses
-                  // to publish/assign a plan missing a mandatory feature.
+                  // it) and cannot be put on a plan at all — the backend
+                  // refuses the whole save (T6-02). Always read-only here;
+                  // a mandatory custom key must have "Required" switched
+                  // off in Features before this plan can publish.
                   const isCustom = f.isKnownKey === false;
-                  const customReadOnly = isCustom && !isMandatory;
+                  const customReadOnly = isCustom;
                   const mandatoryZero =
                     isMandatory &&
+                    !isCustom &&
                     !isBoolean &&
                     !choice.unlimited &&
                     choice.limit.trim() !== "" &&
@@ -979,18 +1005,25 @@ export function PlanWizard({
                           </span>
                           <span className="block break-all font-mono text-xs text-muted">{f.key}</span>
                           <span className="block text-xs text-muted">
-                            {f.publiclyDisplayed ? "Shown on pricing page" : "Not shown on pricing page"}
-                            {f.description ? ` · ${f.description}` : ""}
-                            {isMandatory && isBoolean ? " · Required — always included" : ""}
-                            {isMandatory && !isBoolean ? " · Required — enter a limit of 1 or more, or unlimited" : ""}
                             {isCustom
-                              ? " · The system does not read this key, so it switches nothing on and limits nothing for shops — shown for pricing display only."
+                              ? "Not shown on pricing page (custom key)"
+                              : f.publiclyDisplayed
+                                ? "Shown on pricing page"
+                                : "Not shown on pricing page"}
+                            {f.description ? ` · ${f.description}` : ""}
+                            {isMandatory && !isCustom && isBoolean ? " · Required — always included" : ""}
+                            {isMandatory && !isCustom && !isBoolean ? " · Required — enter a limit of 1 or more, or unlimited" : ""}
+                            {isCustom
+                              ? " · The system does not read this key, so it cannot be put on a plan — it switches nothing on and limits nothing for shops."
+                              : ""}
+                            {isCustom && isMandatory
+                              ? " It is still marked Required, which no plan can satisfy: switch off “Required in every plan” for it on the Features page (or delete it) before saving this plan."
                               : ""}
                           </span>
                         </span>
                         {isBoolean ? (
                           <Switch
-                            checked={choice.included}
+                            checked={!isCustom && choice.included}
                             disabled={customReadOnly || (isMandatory && choice.included)}
                             onChange={(v) => {
                               // Required features can always be switched ON;
@@ -998,13 +1031,13 @@ export function PlanWizard({
                               if (isMandatory && !v) return;
                               setChoice(f.key, { included: v });
                             }}
-                            label={choice.included ? "Included" : "Not included"}
+                            label={!isCustom && choice.included ? "Included" : "Not included"}
                           />
                         ) : (
                           <span className="flex items-center gap-2">
                             {f.unlimitedAllowed ? (
                               <Switch
-                                checked={choice.unlimited}
+                                checked={!isCustom && choice.unlimited}
                                 disabled={customReadOnly}
                                 onChange={(v) => setChoice(f.key, { unlimited: v })}
                                 label="Unlimited"
@@ -1018,7 +1051,7 @@ export function PlanWizard({
                               inputMode="decimal"
                               placeholder={f.unit ? `Max ${f.unit}` : "Max"}
                               disabled={choice.unlimited || customReadOnly}
-                              value={choice.limit}
+                              value={isCustom ? "" : choice.limit}
                               onChange={(e) => setChoice(f.key, { limit: e.target.value })}
                             />
                           </span>
@@ -1057,7 +1090,7 @@ export function PlanWizard({
               ["Price", `${money(Number(form.monthlyPrice) || 0, form.currency)} / month (30 days) · ${money(Number(form.annualPrice) || 0, form.currency)} / year (365 days)`],
               ["Free trial", `${form.trialDays || 0} days`],
               ["Grace period", `${form.gracePeriodDays || 0} days`],
-              ["Features included", `${includedCount} of ${activeFeatures.length}`],
+              ["Features included", `${includedCount} of ${activeFeatures.filter((f) => f.isKnownKey !== false).length}`],
               ["Required features included", `${mandatoryFeatures(activeFeatures).filter((f) => choiceIncludes(f, form.choices[f.key])).length} of ${mandatoryFeatures(activeFeatures).length}`],
               ["Recommended", form.recommended ? "Yes" : "No"],
             ].map(([k, v]) => (

@@ -48,6 +48,22 @@ describe("known feature key catalogue", () => {
     });
     expect(keys[1]).toMatchObject({ type: "Boolean", name: "Delivery ordering" });
     expect(keys[2]).toMatchObject({ type: "Numeric", group: "Loyalty", name: "Points" });
+    // Server-sent plain name/unit/unlimited win over the bundled copy.
+    const [serverNamed] = knownKeysFromDto([
+      {
+        key: "store.max_branches", type: 1, purpose: "P.", group: "Store",
+        name: "Shop locations", unit: "locations", unlimitedAllowed: false,
+      },
+    ]);
+    expect(serverNamed).toMatchObject({
+      name: "Shop locations", unit: "locations", unlimitedAllowed: false,
+    });
+    // An explicit server unit: null means "no unit" and wins over the
+    // bundled suggestion; only an absent field falls back (R2-FE-09).
+    const [nullUnit] = knownKeysFromDto([
+      { key: "store.max_branches", type: 1, purpose: "P.", group: "Store", unit: null },
+    ]);
+    expect(nullUnit?.unit).toBeUndefined();
   });
 
   it("groups by server group in server order and searches by plain words", () => {

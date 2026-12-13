@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { getPlatformToken, setPlatformToken, subscribeSession } from "@/lib/auth/session";
+import { refreshPlatformSession } from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
@@ -64,7 +65,9 @@ function navClsDark({ isActive }: { isActive: boolean }): string {
 }
 
 /**
- * Platform staff shell. Guard: no in-memory platform token → login.
+ * Platform staff shell. Guard: no in-memory platform token → one silent
+ * cookie refresh (T5 remember-me: reload / browser restart must not ask
+ * for credentials while dk_platform_refresh is valid), then login.
  * Permission-true (owner directive 2026-12-10): nav is grouped by admin
  * job (Today / Businesses / Setup / Control / Danger) and shows only the
  * screens the signed-in member's backend permissions open; a direct URL
@@ -82,6 +85,28 @@ export default function PlatformShell() {
   const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
   const hadToken = useRef(!!platformToken);
   if (platformToken) hadToken.current = true;
+  // Boot refresh: only when this page load started tokenless (reload /
+  // deep link). A token lost mid-work already went through the API
+  // client's 401 → refresh → retry, so it must not loop here.
+  const [bootRefreshDone, setBootRefreshDone] = useState(!!platformToken);
+  useEffect(() => {
+    if (bootRefreshDone) return;
+    let live = true;
+    void refreshPlatformSession().finally(() => {
+      if (live) setBootRefreshDone(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [bootRefreshDone]);
+
+  if (!platformToken && !bootRefreshDone) {
+    return (
+      <div className="platform-shell min-h-screen bg-page p-4" aria-busy="true">
+        <Skeleton className="h-20 w-full" />
+      </div>
+    );
+  }
 
   if (!platformToken) {
     const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);

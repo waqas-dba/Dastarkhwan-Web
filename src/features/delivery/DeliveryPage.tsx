@@ -419,6 +419,12 @@ function DeliveryCard({
         const cod = codState(item, codRow);
         return cod.due > 0 ? (
           <p className="mt-1 text-base font-semibold text-ink">
+            {cod.status === "failed" ? (
+              <span className="block font-medium text-warning">
+                Cash was not collected{cod.failureReason ? `: ${cod.failureReason}` : ""}. It can
+                still be collected when the customer pays.
+              </span>
+            ) : null}
             Cash to collect: <bdi>{pkr(cod.due)}</bdi>
             {item.deliveryCharge > 0 ? <span className="font-normal text-muted"> (includes delivery fee {pkr(item.deliveryCharge)})</span> : null}
           </p>

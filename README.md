@@ -96,6 +96,10 @@ npm run build      # all of typecheck + production build
 - **Money is display-only in the browser.** Cart totals are estimates; the
   server is the pricing authority and the UI handles its `price_changed`
   answer gracefully.
-- **Tokens:** the access token lives in memory only, never in web storage.
-  The refresh token is kept in `sessionStorage` as an interim measure until
-  the API offers an HttpOnly refresh cookie (recommended backend follow-up).
+- **Tokens:** access tokens live in memory only, never in web storage.
+  Refresh tokens live only in HttpOnly cookies the client never sees
+  (`dk_refresh` for tenant sign-in, `dk_platform_refresh` for platform
+  staff; "Remember me on this device", ticked by default, chooses a
+  persistent cookie over a session-only one). Silent refresh is
+  cookie-only with the `X-Requested-With` CSRF header; logout revokes
+  the family server-side either way.

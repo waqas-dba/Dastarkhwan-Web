@@ -226,6 +226,36 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             <dt className="text-lg font-extrabold text-ink">Total</dt>
             <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">{money(receipt.total, receipt.currency)}</dd>
           </div>
+          {receipt.customerName ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Name</dt>
+              <dd className="text-right font-semibold text-ink">{receipt.customerName}</dd>
+            </div>
+          ) : null}
+          {receipt.deliveryAddress ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Deliver to</dt>
+              <dd className="text-right font-semibold text-ink">
+                {receipt.deliveryAddress}
+                {receipt.deliveryInstructions ? (
+                  <span className="block font-medium text-muted">{receipt.deliveryInstructions}</span>
+                ) : null}
+              </dd>
+            </div>
+          ) : receipt.deliveryInstructions ? (
+            // Instructions can exist without an address (independent
+            // backend fields) — never hide them (R2-FE-08).
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Delivery instructions</dt>
+              <dd className="text-right font-semibold text-ink">{receipt.deliveryInstructions}</dd>
+            </div>
+          ) : null}
+          {receipt.notes ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Your note</dt>
+              <dd className="text-right font-semibold text-ink">{receipt.notes}</dd>
+            </div>
+          ) : null}
           {receipt.status != null ? (
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Order status</dt>

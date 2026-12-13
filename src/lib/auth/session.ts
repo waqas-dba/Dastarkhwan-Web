@@ -7,7 +7,11 @@ import { clearPersistedBranches } from "../branch/branchState";
  *   a body — `POST /identity/auth/refresh` and logout rely on the cookie alone
  *   (credentials: include) and are CSRF-guarded by the X-Requested-With header.
  *   A page reload silently refreshes through the cookie.
- * - Platform session: memory only (10-minute PlatformBearer tokens, no "remember me").
+ * - Platform session: access token memory only (10 minutes); when the
+ *   sign-in asked to be remembered, an HttpOnly `dk_platform_refresh`
+ *   cookie (Path=/platform/auth, persistent or session-only per the
+ *   checkbox) renews it via POST /platform/auth/refresh. The client
+ *   never sees or stores that refresh token either.
  */
 export interface SessionUser {
   id: string;

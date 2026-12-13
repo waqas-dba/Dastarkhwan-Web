@@ -216,6 +216,12 @@ export interface PublicReceipt {
   currency?: string | null;
   createdAtUtc?: string | null;
   customerName?: string | null;
+  /** Appended by the backend (Phase 2): the customer's own delivery
+   *  details on their phone-verified receipt — the same facts the
+   *  WhatsApp message carries. */
+  deliveryAddress?: string | null;
+  deliveryInstructions?: string | null;
+  notes?: string | null;
   orderType?: number | string | null;
   paymentStatus?: number | string | null;
   status?: number | string | null;

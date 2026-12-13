@@ -18,9 +18,12 @@
  *   platform.subscriptions.audit   GET /platform/subscriptions/audit
  *   access.roles.read           GET /platform/access/roles + /permissions
  *   access.roles.manage         role create/update/permissions/delete
- *   access.assignments.read     GET user roles, member lookup
+ *   access.assignments.read     GET user roles, member lookup;
+ *                               + identity.users.read = GET member list
  *   access.assignments.manage   PUT user roles
- *   platform.members.manage     add/remove platform member
+ *   platform.members.manage     add/remove platform member;
+ *                               + identity.users.create +
+ *                               access.assignments.manage = POST /platform/staff
  *   access.audit.read           GET /platform/access/audit
  *   identity.users.read         GET /platform/users (+ deletion requests)
  *   identity.users.update       PUT user, MFA reset/enrollment token
@@ -69,8 +72,9 @@ export function usePlatformAccess() {
     queryKey: ["platform", "access", "me"],
     queryFn: () => apiRequest<PlatformMe>("/platform/access/me", { auth: "platform" }),
     // The platform token is memory-only by design (session.ts §17.1), so a
-    // reload/direct URL has none: don't fire a tokenless call that can only
-    // 401 — the shell guard sends the user to login instead.
+    // reload/direct URL starts with none: don't fire a tokenless call —
+    // the shell first tries the remember-me cookie refresh, and this
+    // query enables once a token exists.
     enabled: !!getPlatformToken(),
     staleTime: 30_000,
   });

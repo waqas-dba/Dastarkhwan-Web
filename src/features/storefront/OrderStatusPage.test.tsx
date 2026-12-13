@@ -15,6 +15,7 @@ const fx = vi.hoisted(() => ({
   fulfillmentCode: 0,
   branches: [] as { name: string; code: string; whatsAppNumber: string | null }[],
   receiptBranchCode: "main" as string | null,
+  receiptAddress: "House 4, Main Road" as string | null,
   statusErrors: [] as string[],
 }));
 
@@ -60,6 +61,8 @@ vi.mock("@/lib/api/client", () => ({
       return {
         orderNumber: "DK-main-1", branchCode: fx.receiptBranchCode, branchName: "Main",
         storeName: "Shop", items: [], subtotal: 250, total: 250, currency: "PKR",
+        customerName: "Ali Raza", deliveryAddress: fx.receiptAddress,
+        deliveryInstructions: "Ring twice", notes: "Less spicy",
       };
     }
     if (path.endsWith("/whatsapp-link")) {
@@ -112,6 +115,7 @@ beforeEach(() => {
   fx.fulfillmentCode = 0;
   fx.branches = [];
   fx.receiptBranchCode = "main";
+  fx.receiptAddress = "House 4, Main Road";
   fx.statusErrors = [];
   sessionStorage.clear();
   fakeWindow = {
@@ -134,6 +138,26 @@ describe("order status page", () => {
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
     expect(fx.statusCalls).toBe(1);
+  });
+
+  it("receipt shows the customer's own name, address, instructions and note", async () => {
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+    expect(await screen.findByText("Ali Raza")).toBeInTheDocument();
+    expect(screen.getByText(/House 4, Main Road/)).toBeInTheDocument();
+    expect(screen.getByText("Ring twice")).toBeInTheDocument();
+    expect(screen.getByText("Less spicy")).toBeInTheDocument();
+  });
+
+  it("receipt shows delivery instructions even without an address", async () => {
+    fx.receiptAddress = null;
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+    expect(await screen.findByText("Delivery instructions")).toBeInTheDocument();
+    expect(screen.getByText("Ring twice")).toBeInTheDocument();
+    expect(screen.queryByText("Deliver to")).toBeNull();
   });
 
   it("WhatsApp handoff pre-opens, navigates, then offers Open WhatsApp again", async () => {

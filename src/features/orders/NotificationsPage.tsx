@@ -14,12 +14,14 @@ const PAGE_SIZE = 50;
 
 /** Order-alert inbox (new orders + cancellations). The backend stores facts
  *  (kind, order, total) — the words are rendered here. Read state is
- *  per-user on the server. Paged: older alerts stay reachable, and
- *  "Mark all as seen" walks every page, not just the first (M13). */
+ *  per-user on the server. Paged: older alerts stay reachable.
+ *  "Mark all as seen" is the set-based POST /orders/notifications/read-all
+ *  (one call, idempotent) — never a page walk of single mark-reads. */
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [marking, setMarking] = useState(false);
+  const [markError, setMarkError] = useState<string | null>(null);
   const list = useQuery({
     queryKey: ["orders", "notifications", page],
     queryFn: () => ordersApi.notifications(page),
@@ -27,16 +29,15 @@ export default function NotificationsPage() {
 
   const markAll = async () => {
     setMarking(true);
+    setMarkError(null);
     try {
-      let p = 1;
-      for (;;) {
-        const data = await ordersApi.notifications(p);
-        const unread = data.items.filter((n) => !n.isRead);
-        await Promise.all(unread.map((n) => ordersApi.markRead(n.id).catch(() => undefined)));
-        if (p * PAGE_SIZE >= data.totalCount || data.items.length === 0) break;
-        p += 1;
-      }
+      await ordersApi.markAllRead();
       await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+    } catch (e) {
+      // Say so plainly: silently re-enabling the button looks exactly
+      // like success to someone who cannot re-read the list (R2-FE-07).
+      // The unread styling stays truthful either way.
+      setMarkError(`Could not mark as seen. Please try again. (${problemMessage(e)})`);
     } finally {
       setMarking(false);
     }
@@ -58,6 +59,11 @@ export default function NotificationsPage() {
           </Button>
         }
       />
+      {markError ? (
+        <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
+          {markError}
+        </p>
+      ) : null}
       {items.length === 0 ? (
         <EmptyState title="Nothing new" body="When a new order arrives, it will show here." />
       ) : (
