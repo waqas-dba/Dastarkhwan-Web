@@ -1,7 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
-import { networkFailureProblem, parseProblem } from "@/lib/api/problem";
-import { env } from "@/lib/env";
-import { getTenantSession } from "@/lib/auth/session";
+import { apiDownload, apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 
 export interface StoreDto {
@@ -191,32 +188,27 @@ export const storeApi = {
     apiRequest(`${base}/branches/${branchId}/qr/revoke`, { method: "POST", body: { reason: null } }),
 };
 
-/** QR PNG download: POST issue-or-rotate that returns a PNG file. WARNING —
- *  downloading ROTATES the code: previously printed codes stop working. */
-export async function downloadQrPng(kind: "store" | "branch", branchId?: string): Promise<void> {
-  const path = kind === "store" ? `${base}/qr/image` : `${base}/branches/${branchId}/qr/image`;
-  const token = getTenantSession()?.accessToken;
-  let res: Response;
-  try {
-    res = await fetch(`${env.apiBaseUrl}${path}`, {
-    method: "POST",
-    headers: {
-      "X-Requested-With": "DastarkhwanWeb",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    credentials: "include",
-    });
-  } catch {
-    throw networkFailureProblem();
-  }
-  if (!res.ok) throw new Error("Could not download the QR picture.");
-  const blob = await res.blob();
+/** Save a downloaded blob as a file (shared by QR/CSV downloads). */
+function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = kind === "store" ? "dastarkhwan-store-qr.png" : "dastarkhwan-branch-qr.png";
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** QR PNG download: POST issue-or-rotate that returns a PNG file. WARNING —
+ *  downloading ROTATES the code: previously printed codes stop working.
+ *  Through apiDownload (AUTH-FE-06) so an expired access token refreshes
+ *  and retries instead of failing the download, with the correct
+ *  X-Requested-With: XMLHttpRequest header. Note the retry replays the
+ *  POST only after a 401 (the first attempt was refused before any
+ *  rotation could happen), so it cannot rotate twice. */
+export async function downloadQrPng(kind: "store" | "branch", branchId?: string): Promise<void> {
+  const path = kind === "store" ? `${base}/qr/image` : `${base}/branches/${branchId}/qr/image`;
+  const blob = await apiDownload(path, "tenant", { method: "POST" });
+  saveBlob(blob, kind === "store" ? "dastarkhwan-store-qr.png" : "dastarkhwan-branch-qr.png");
 }
 
 export type { Page };
@@ -275,28 +267,10 @@ export const tenantApi = {
 };
 
 /** Authenticated CSV download (GET /catalog/export.csv needs catalog.manage;
- *  GET /orders/export.csv needs orders.view). Same fetch-blob pattern as the
- *  QR PNG download — a plain link could not carry the bearer token. */
+ *  GET /orders/export.csv needs orders.view). Through apiDownload
+ *  (AUTH-FE-06): refresh-retry, X-Branch-Id and the correct CSRF header —
+ *  a plain link could not carry the bearer token at all. */
 export async function downloadCsv(path: string, filename: string): Promise<void> {
-  const token = getTenantSession()?.accessToken;
-  let res: Response;
-  try {
-    res = await fetch(`${env.apiBaseUrl}${path}`, {
-    headers: {
-      "X-Requested-With": "DastarkhwanWeb",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    credentials: "include",
-    });
-  } catch {
-    throw networkFailureProblem();
-  }
-  if (!res.ok) throw await parseProblem(res);
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  const blob = await apiDownload(path);
+  saveBlob(blob, filename);
 }

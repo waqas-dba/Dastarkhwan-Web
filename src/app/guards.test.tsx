@@ -1,23 +1,35 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RequireTenant, TenantShell } from "./shells";
 import { setTenantSession } from "@/lib/auth/session";
 
+const mockState = vi.hoisted(() => ({ tenantsMeFails: false }));
+
 // The API client is mocked: the guard/nav tests never touch the network.
-vi.mock("@/lib/api/client", () => ({
+vi.mock("@/lib/api/client", async () => {
+  const { ApiProblem } = await import("@/lib/api/problem");
+  return {
+  probeTenantSession: vi.fn(async () => "rejected"),
   apiRequest: vi.fn(async (path: string) => {
     if (path === "/tenants/me") {
-      return [{ tenantId: "t1", name: "Test Foods", isOwner: false, isDefault: true, status: "Active" }];
+      if (mockState.tenantsMeFails)
+        throw new ApiProblem(503, "server.busy", "Your businesses could not be loaded.");
+      return [{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true, status: "Active" }];
     }
     if (path === "/access/me") {
       return { isMember: true, isOwner: false, permissions: ["orders.view"], roles: ["Cashier"] };
     }
+    if (path === "/access/my-branches") return [];
+    if (path === "/identity/auth/switch-tenant") {
+      return { accessToken: "scoped-token", user: { id: "u1", email: "a@b.c" } };
+    }
     if (path === "/orders/notifications/unread-count") return 0;
     throw new Error(`unexpected ${path}`);
   }),
-}));
+  };
+});
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -36,6 +48,7 @@ function renderAt(path: string) {
             }
           >
             <Route index element={<div>Dashboard body</div>} />
+            <Route path="orders" element={<div>Orders body</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -45,13 +58,15 @@ function renderAt(path: string) {
 
 describe("tenant auth guard", () => {
   beforeEach(() => {
+    mockState.tenantsMeFails = false;
     setTenantSession(null);
     sessionStorage.clear();
   });
 
-  it("sends a signed-out visitor to the login screen", () => {
+  it("sends a signed-out visitor to the login screen", async () => {
     renderAt("/app");
-    expect(screen.getByText("Login screen")).toBeInTheDocument();
+    // Guard-miss cookie probe first, then the redirect.
+    expect(await screen.findByText("Login screen")).toBeInTheDocument();
   });
 
   it("mustChangePassword routes to change-password only", () => {
@@ -69,10 +84,24 @@ describe("tenant auth guard", () => {
     renderAt("/app");
     expect(screen.getByText("Dashboard body")).toBeInTheDocument();
   });
+
+  it("O-02: myTenants error on a gated route shows error + retry, not a skeleton hang", async () => {
+    mockState.tenantsMeFails = true;
+    setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
+    renderAt("/app/orders");
+    // /access/me cannot run until /tenants/me answers: the guard must
+    // surface the tenants error with a retry instead of loading forever.
+    expect(await screen.findByText("Your businesses could not be loaded.")).toBeInTheDocument();
+    expect(screen.queryByText("Orders body")).not.toBeInTheDocument();
+    mockState.tenantsMeFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Orders body")).toBeInTheDocument();
+  });
 });
 
 describe("permission-aware navigation", () => {
   beforeEach(() => {
+    mockState.tenantsMeFails = false;
     setTenantSession(null);
     sessionStorage.clear();
     setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });

@@ -21,7 +21,7 @@ import { onboardingApi } from "./api";
 import { deliveryApi } from "@/features/delivery/api";
 import { qk } from "@/lib/api/queryKeys";
 import { firstIncompleteBranchStep } from "./resume";
-import { useHasTenantScope } from "@/lib/auth/useSession";
+import { useHasTenantScope, useTenantSession } from "@/lib/auth/useSession";
 import {
   firstItemPriceError,
   isPlausiblePhone,
@@ -287,19 +287,24 @@ export default function OnboardingPage() {
   // tokens, so a returning owner landing directly on /onboarding would
   // otherwise read every store call as "no store yet" and be sent to
   // re-create one. Enter the preferred (else first owned) business first.
+  const { accessToken, user: sessionUser } = useTenantSession();
   const needsBootstrap =
-    !!getTenantSession() && !getSessionTenantId() && !!existingBusiness && step === null;
+    !!accessToken && !getSessionTenantId() && !!existingBusiness && step === null;
   useEffect(() => {
     if (!needsBootstrap || !existingBusiness) return;
-    if (bootstrapAttemptedFor.current === existingBusiness.id) return;
-    bootstrapAttemptedFor.current = existingBusiness.id;
+    // Same re-keying as TenantShell (AUTH-FE-02): a refresh that
+    // un-scopes the token must be allowed to re-scope; keying only by
+    // business id blocked it until reload.
+    const attemptKey = `${sessionUser?.id ?? ""}:${existingBusiness.id}:${accessToken ?? ""}`;
+    if (bootstrapAttemptedFor.current === attemptKey) return;
+    bootstrapAttemptedFor.current = attemptKey;
     void switchTenant(existingBusiness.id)
       .then(() => queryClient.invalidateQueries())
       .catch((e) => {
-        bootstrapAttemptedFor.current = null;
+        if (bootstrapAttemptedFor.current === attemptKey) bootstrapAttemptedFor.current = null;
         setBootstrapError(problemMessage(e));
       });
-  }, [needsBootstrap, existingBusiness, queryClient]);
+  }, [needsBootstrap, existingBusiness, accessToken, sessionUser?.id, queryClient]);
 
   useEffect(() => {
     if (step !== null) return;
@@ -538,7 +543,7 @@ export default function OnboardingPage() {
                       user: current.user,
                     });
                   }
-                  queryClient.clear();
+                  void queryClient.resetQueries(); // scope changed: refetch active, clear() strands observers (REV-E-01)
                 }
                 await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
               }, 2);

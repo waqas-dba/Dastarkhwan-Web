@@ -29,6 +29,8 @@ import {
 } from "./schemas";
 import { CaptchaWidget, useCaptcha } from "./captcha";
 import { useTenantSession } from "@/lib/auth/useSession";
+import { safeTenantReturnTo } from "@/lib/auth/session";
+import { probeTenantSession } from "@/lib/api/client";
 
 /** forwardRef is load-bearing: react-hook-form's register() hands the field
  *  a ref, and without forwarding it the form never sees the typed value —
@@ -315,6 +317,18 @@ export function LoginPage() {
     defaultValues: { identifier: "", password: "", rememberMe: true },
   });
 
+  // Hint absent but a cookie may still exist (AUTH-FE-03): probe once
+  // on login mount — never on anonymous public pages. Suppressed
+  // after a deliberate sign-out in this load, and a pending logout is
+  // retried instead of refreshing, so this cannot resurrect a
+  // session the person just ended. Success flips isSignedIn and the
+  // effect below navigates away without a credential ask.
+  useEffect(() => {
+    if (!isSignedIn) void probeTenantSession();
+    // Mount-only probe; the client dedupes/once-gates it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Already signed in (persistent cookie refreshed on load): never ask
   // for credentials again — go straight to the destination.
   useEffect(() => {
@@ -323,22 +337,22 @@ export function LoginPage() {
       navigate("/change-password", { replace: true });
       return;
     }
-    const returnTo = params.get("returnTo");
-    navigate(
-      returnTo && (returnTo.startsWith("/app") || returnTo.startsWith("/onboarding")) ? returnTo : "/app",
-      { replace: true },
-    );
+    navigate(safeTenantReturnTo(params.get("returnTo")), { replace: true });
   }, [isSignedIn, user?.mustChangePassword, navigate, params]);
 
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
     setNeedsVerification(null);
     try {
-      await login(values.identifier, values.password, captcha.token ?? undefined, values.rememberMe);
-      const returnTo = params.get("returnTo");
-      const expired = params.get("expired");
-      void expired;
-      navigate(returnTo && (returnTo.startsWith("/app") || returnTo.startsWith("/onboarding")) ? returnTo : "/app", { replace: true });
+      const res = await login(values.identifier, values.password, captcha.token ?? undefined, values.rememberMe);
+      // One-time password: straight to choosing a new one (the guard
+      // would send us there anyway; do not bounce through /app).
+      navigate(
+        res.user?.mustChangePassword
+          ? "/change-password"
+          : safeTenantReturnTo(params.get("returnTo")),
+        { replace: true },
+      );
     } catch (e) {
       if (e instanceof ApiProblem && e.code.includes("email_not_confirmed")) {
         setNeedsVerification(values.identifier);
@@ -370,6 +384,24 @@ export function LoginPage() {
       {params.get("expired") ? (
         <div className="mb-4">
           <SuccessNote>Your session ended. Please sign in again.</SuccessNote>
+        </div>
+      ) : null}
+      {params.get("logoutFailed") ? (
+        <div className="mb-4">
+          <SuccessNote>
+            You are signed out on this device, but we could not confirm the sign-out with the
+            server. We will keep retrying it. On a shared device, please close the browser too.
+          </SuccessNote>
+        </div>
+      ) : null}
+      {params.get("mustChange") ? (
+        <div className="mb-4">
+          <SuccessNote>
+            First, choose your own password: sign in here with the same email and the one-time
+            password you were given, and you will go straight to the change-password screen.
+            After that, sign in again with your new password — including on the platform
+            sign-in, if you are staff.
+          </SuccessNote>
         </div>
       ) : null}
       {params.get("changed") ? (
@@ -664,8 +696,8 @@ export function ChangePasswordPage() {
     setBusy(true);
     try {
       await changePassword(currentPw, newPw);
-      await logout();
-      navigate("/login?changed=1", { replace: true });
+      const confirmed = await logout();
+      navigate(confirmed ? "/login?changed=1" : "/login?changed=1&logoutFailed=1", { replace: true });
     } catch (e) {
       setServerError(
         e instanceof ApiProblem && e.code.startsWith("network.")
@@ -709,7 +741,11 @@ export function ChangePasswordPage() {
         variant="ghost"
         className="mt-3 w-full"
         disabled={busy}
-        onClick={() => void logout().then(() => navigate("/login", { replace: true }))}
+        onClick={() =>
+          void logout().then((confirmed) =>
+            navigate(confirmed ? "/login" : "/login?logoutFailed=1", { replace: true }),
+          )
+        }
       >
         Sign out instead
       </Button>

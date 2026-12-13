@@ -1,10 +1,25 @@
 import { env } from "../env";
 import { networkFailureProblem, parseProblem } from "./problem";
 import {
+  beginLogout,
+  endPlatformSession,
+  endTenantSession,
+  finishLogout,
   getPlatformToken,
+  getSessionGeneration,
   getTenantSession,
+  hasPendingLogout,
+  invalidateSessionGeneration,
+  isLoggingOut,
+  mergeSessionUser,
+  onSessionStartedObserved,
+  setPendingLogout,
+  setPlatformMustChangePassword,
   setPlatformToken,
   setTenantSession,
+  wasSessionExplicitlyEnded,
+  type SessionKind,
+  type SessionUser,
 } from "../auth/session";
 import { getSelectedBranchId, notifyBranchForbidden } from "../branch/branchState";
 
@@ -17,93 +32,432 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   noRefreshRetry?: boolean;
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+/** Refresh outcome, distinguished because callers must react differently:
+ *  - "ok": a fresh access token was adopted (or a newer session already
+ *    replaced the one being refreshed — retry with the current token).
+ *  - "rejected": the server definitively refused the cookie (401/403).
+ *    The session has been ended locally; sign-in is required.
+ *  - "transient": network failure, 429, 5xx, a repeated 409 concurrent
+ *    rotation, or a malformed success body. Says nothing about the
+ *    cookie — the session and its hint are kept and a later call (or a
+ *    backoff retry) may succeed. NEVER clears the session. */
+export type RefreshOutcome = "ok" | "rejected" | "transient";
 
-/** Silent refresh: the HttpOnly `dk_refresh` cookie is the only credential —
- *  the request carries NO body token. The server rotates the cookie on success.
- *  Cookie-based refresh requires the X-Requested-With header (CSRF guard).
- *  Single-flight — concurrent 401s share one refresh. Returns false when the
- *  cookie is absent/expired and the refresh was rejected (session expired). */
-export function refreshTenantSession(): Promise<boolean> {
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${env.apiBaseUrl}/identity/auth/refresh`, {
-          method: "POST",
-          headers: { "X-Requested-With": "XMLHttpRequest" },
-          credentials: "include", // sends the dk_refresh cookie
-        });
-        if (!res.ok) {
-          // Only an auth refusal (401/403: cookie absent, expired, revoked,
-          // CSRF check failed) ends the session. A 429 or a server error
-          // says nothing about the cookie — it may still be valid, so keep
-          // the session and its hint and let a later call retry.
-          if (res.status === 401 || res.status === 403) setTenantSession(null);
-          return false;
-        }
-        const data = (await res.json()) as {
-          accessToken: string;
-          accessTokenExpiresAt?: string;
-          user: never;
-          // A-01: cookie-only refresh. A legacy body token, if a server
-          // still sends one, is deliberately never read or stored.
-          refreshToken?: unknown;
-        };
-        const previous = getTenantSession();
-        setTenantSession({
-          accessToken: data.accessToken,
-          accessTokenExpiresAt: data.accessTokenExpiresAt,
-          user: data.user ?? previous?.user ?? { id: "", email: "" },
-        });
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-  return refreshInFlight;
+const REFRESH_PATHS: Record<SessionKind, string> = {
+  tenant: "/identity/auth/refresh",
+  platform: "/platform/auth/refresh",
+};
+const LOGOUT_PATHS: Record<SessionKind, string> = {
+  tenant: "/identity/auth/logout",
+  platform: "/platform/auth/logout",
+};
+/** Brief wait before the single 409-concurrent retry: the winning tab's
+ *  rotation has landed by then and our cookie jar holds the new cookie. */
+const CONCURRENT_RETRY_DELAY_MS = 250;
+/** Bounded wait for cookie-auth fetches (REV-B-02): a hung refresh /
+ *  logout / pending-logout retry must settle as transient within
+ *  10s, never hold boot, a guard, or local sign-out hostage. */
+export const AUTH_FETCH_TIMEOUT_MS = 10_000;
+function authTimeoutSignal(): AbortSignal {
+  return AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS);
 }
 
-let platformRefreshInFlight: Promise<boolean> | null = null;
+const refreshInFlight: Partial<Record<SessionKind, Promise<RefreshOutcome>>> = {};
 
-/** Platform silent refresh (T5 remember-me): the HttpOnly
- *  `dk_platform_refresh` cookie (Path=/platform/auth) is the only
- *  credential — NO body token, CSRF header required, server rotates the
- *  cookie preserving the family's persistent/session mode. Single-flight.
- *  An auth refusal (401/403) clears the in-memory platform token; a 429
- *  or server error says nothing about the cookie, so the token stands. */
-export function refreshPlatformSession(): Promise<boolean> {
-  if (!platformRefreshInFlight) {
-    platformRefreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${env.apiBaseUrl}/platform/auth/refresh`, {
-          method: "POST",
-          headers: { "X-Requested-With": "XMLHttpRequest" },
-          credentials: "include", // sends the dk_platform_refresh cookie
-        });
-        if (!res.ok) {
-          if (res.status === 401 || res.status === 403) setPlatformToken(null);
-          return false;
-        }
-        const data = (await res.json()) as {
-          accessToken?: string | null;
-          // A-01: cookie-only refresh — a body refresh token, if a
-          // server ever sent one, is deliberately never read or stored.
-          refreshToken?: unknown;
-        };
-        if (!data.accessToken) return false;
-        setPlatformToken(data.accessToken);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        platformRefreshInFlight = null;
-      }
-    })();
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Serialize refresh (and logout) across tabs with the Web Locks API
+ *  where available (AUTH-FE-04): two tabs rotating the same refresh
+ *  cookie at once is exactly what produces concurrent-rotation
+ *  conflicts. Falls back to running directly where unsupported
+ *  (older browsers, jsdom) — the 409 retry below covers that case. */
+export async function withSessionLock<T>(kind: SessionKind, fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks && typeof locks.request === "function") {
+    return locks.request(`dk-session-${kind}`, fn);
   }
-  return platformRefreshInFlight;
+  return fn();
+}
+
+interface RefreshPayload {
+  accessToken?: string;
+  /** Platform refresh/login may flag a one-time password instead of
+   *  issuing a usable session (REV-C-06). */
+  mustChangePassword?: boolean;
+  accessTokenExpiresAt?: string;
+  /** Platform login/refresh shape names the expiry `expiresAt`. */
+  expiresAt?: string;
+  user?: SessionUser | null;
+  // Cookie-only refresh: a legacy body token, if a server still sends
+  // one, is deliberately never read or stored.
+  refreshToken?: unknown;
+}
+
+async function problemCode(res: Response): Promise<string> {
+  try {
+    const body = (await res.clone().json()) as Record<string, unknown>;
+    const ext = (body.errorCode ?? body.code) as string | undefined;
+    if (ext) return ext;
+    const type = typeof body.type === "string" ? body.type : "";
+    return type.includes("/") ? (type.split("/").pop() ?? "") : type;
+  } catch {
+    return "";
+  }
+}
+
+function endSession(kind: SessionKind): void {
+  if (kind === "tenant") endTenantSession();
+  else endPlatformSession();
+}
+
+function hasCurrentSession(kind: SessionKind): boolean {
+  return kind === "tenant" ? !!getTenantSession()?.accessToken : !!getPlatformToken();
+}
+
+/** One refresh attempt against the cookie endpoint. The generation
+ *  captured by the caller guards adoption (AUTH-FE-07). */
+async function refreshAttempt(
+  kind: SessionKind,
+  generation: number,
+): Promise<RefreshOutcome | "concurrent"> {
+  let res: Response;
+  try {
+    res = await fetch(`${env.apiBaseUrl}${REFRESH_PATHS[kind]}`, {
+      method: "POST",
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+      credentials: "include", // sends the HttpOnly refresh cookie
+      signal: authTimeoutSignal(),
+    });
+  } catch {
+    return "transient";
+  }
+  if (!res.ok) {
+    // Concurrent rotation (AUTH-BE-01): another tab/request rotated the
+    // cookie first. The family is alive — never clear the session; the
+    // caller waits briefly and retries once with the current cookie.
+    const code = await problemCode(res);
+    if (res.status === 409 && code.includes("auth.refresh_concurrent")) {
+      return "concurrent";
+    }
+    if (code.includes("auth.must_change_password")) {
+      // One-time password (REV-C-06): no usable session until it is
+      // changed via the tenant flow. End locally and flag it so the
+      // platform shell/login route there — never a stranded shell.
+      if (kind === "platform") setPlatformMustChangePassword(true);
+      if (getSessionGeneration(kind) === generation) endSession(kind);
+      return "rejected";
+    }
+    // Only a definitive auth refusal (401/403: cookie absent, expired,
+    // revoked, CSRF check failed) ends the session. A 429 or a server
+    // error says nothing about the cookie — keep session and hint.
+    if (res.status === 401 || res.status === 403) {
+      if (getSessionGeneration(kind) === generation) endSession(kind);
+      return "rejected";
+    }
+    return "transient";
+  }
+  let data: RefreshPayload;
+  try {
+    data = (await res.json()) as RefreshPayload;
+  } catch {
+    return "transient";
+  }
+  if (data.mustChangePassword) {
+    if (kind === "platform") setPlatformMustChangePassword(true);
+    if (getSessionGeneration(kind) === generation) endSession(kind);
+    return "rejected";
+  }
+  if (!data.accessToken) return "transient";
+  const expiresAt = data.accessTokenExpiresAt ?? data.expiresAt;
+
+  if (kind === "platform") {
+    if (getSessionGeneration(kind) !== generation || isLoggingOut(kind) || hasPendingLogout(kind)) {
+      // Logout (or a fresh login) happened while refreshing: never
+      // resurrect/overwrite. A live current token means retry is fine.
+      return hasCurrentSession(kind) ? "ok" : "rejected";
+    }
+    setPlatformToken(data.accessToken, { accessTokenExpiresAt: expiresAt });
+    return "ok";
+  }
+
+  // Tenant: adopt only with a real user — never fabricate a blank
+  // identity. Refresh normally carries the user; if it does not, the
+  // previous user is kept (mustChangePassword preserved), and at boot
+  // (no previous user) the user is read from /identity/auth/me with
+  // the fresh token instead of guessing.
+  const previous = getTenantSession();
+  let user = mergeSessionUser(data.user, previous?.user);
+  if (!user) {
+    user = await fetchMeWithToken(data.accessToken);
+    if (!user) return "transient";
+  }
+  if (getSessionGeneration(kind) !== generation || isLoggingOut(kind) || hasPendingLogout(kind)) {
+    return hasCurrentSession(kind) ? "ok" : "rejected";
+  }
+  setTenantSession({
+    accessToken: data.accessToken,
+    accessTokenExpiresAt: expiresAt,
+    user,
+  });
+  return "ok";
+}
+
+async function fetchMeWithToken(accessToken: string): Promise<SessionUser | null> {
+  try {
+    const res = await fetch(`${env.apiBaseUrl}/identity/auth/me`, {
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      credentials: "include",
+      signal: authTimeoutSignal(),
+    });
+    if (!res.ok) return null;
+    const user = (await res.json()) as SessionUser;
+    return user && typeof user.id === "string" && user.id ? user : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Silent refresh for either session: the HttpOnly refresh cookie is
+ *  the only credential — the request carries NO body token. The server
+ *  rotates the cookie on success. Single-flight per kind (concurrent
+ *  401s share one refresh) and serialized across tabs via Web Locks.
+ *  A 409 auth.refresh_concurrent waits briefly and retries once with
+ *  the current cookie; it never clears the session. */
+export function refreshSession(kind: SessionKind): Promise<RefreshOutcome> {
+  const existing = refreshInFlight[kind];
+  if (existing) return existing;
+  // Logging-out barrier / pending-logout marker (REV-B-03): a refresh
+  // starting now would spend the still-live cookie and resurrect the
+  // signed-out session — and clear a marker it did not create. The
+  // pending logout is retried by probeSession instead; a fresh
+  // credential sign-in is the only way back in.
+  if (isLoggingOut(kind) || hasPendingLogout(kind)) return Promise.resolve("rejected");
+  const generation = getSessionGeneration(kind);
+  const holder: { run?: Promise<RefreshOutcome> } = {};
+  const run: Promise<RefreshOutcome> = (async (): Promise<RefreshOutcome> => {
+    try {
+      return await withSessionLock(kind, async () => {
+        const first = await refreshAttempt(kind, generation);
+        if (first !== "concurrent") return first;
+        await sleep(CONCURRENT_RETRY_DELAY_MS);
+        // Generation may have moved during the wait (logout): do not
+        // spend the cookie again for a session that has ended.
+        if (getSessionGeneration(kind) !== generation) {
+          return hasCurrentSession(kind) ? "ok" : "rejected";
+        }
+        const second = await refreshAttempt(kind, generation);
+        // A second concurrent answer is still not a refusal: keep the
+        // session and let the caller's backoff retry later.
+        return second === "concurrent" ? "transient" : second;
+      });
+    } catch {
+      return "transient";
+    } finally {
+      if (refreshInFlight[kind] === holder.run) delete refreshInFlight[kind];
+    }
+  })();
+  holder.run = run;
+  refreshInFlight[kind] = run;
+  return run;
+}
+
+/** Tenant silent refresh (boolean convenience over refreshSession). */
+export async function refreshTenantSession(): Promise<boolean> {
+  return (await refreshSession("tenant")) === "ok";
+}
+
+/** Platform silent refresh (boolean convenience over refreshSession). */
+export async function refreshPlatformSession(): Promise<boolean> {
+  return (await refreshSession("platform")) === "ok";
+}
+
+// ---------------------------------------------------------------------------
+// Boot / login-mount / guard-miss probe (AUTH-FE-03): when the hint is
+// absent but a cookie may still exist, probe ONCE per page load (the
+// refresh itself is single-flight, so concurrent probes share it).
+// Transient failure retries with backoff before the caller treats the
+// visitor as signed out; a definitive answer is remembered for the
+// load. A pending (unconfirmed) logout is retried INSTEAD of
+// refreshing, so a reload can never resurrect a signed-out session.
+// Callers gate WHERE this runs: session paths, the login screens and
+// guard misses — never anonymous public pages.
+// ---------------------------------------------------------------------------
+const probeDefinitive: Record<SessionKind, boolean> = { tenant: false, platform: false };
+// REV-B-07: a session starting (this tab's credential sign-in, or
+// another tab's seen via broadcast/hint appearance) invalidates a
+// definitive probe answer from before it — the cookie changed.
+onSessionStartedObserved((kind) => {
+  probeDefinitive[kind] = false;
+});
+const PROBE_BACKOFF_MS = [500, 1500];
+
+async function retryPendingLogout(kind: SessionKind): Promise<RefreshOutcome> {
+  const generation = getSessionGeneration(kind);
+  beginLogout(kind);
+  // Returns "rejected" when the server confirms the logout (or refuses
+  // the cookie — either way there is no live session to resurrect),
+  // "transient" when it still cannot be confirmed.
+  try {
+    const res = await withSessionLock(kind, () =>
+      fetch(`${env.apiBaseUrl}${LOGOUT_PATHS[kind]}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: "{}",
+        credentials: "include",
+        signal: authTimeoutSignal(),
+      }),
+    );
+    if (res.ok || res.status === 401 || res.status === 403) {
+      // Only clear the marker if no credential sign-in superseded
+      // this logout meanwhile (it owns the cookie/marker now).
+      if (getSessionGeneration(kind) === generation) setPendingLogout(kind, false);
+      return "rejected";
+    }
+    return "transient";
+  } catch {
+    return "transient";
+  } finally {
+    finishLogout(kind);
+  }
+}
+
+export async function probeSession(
+  kind: SessionKind,
+  opts: { backoff?: boolean } = {},
+): Promise<RefreshOutcome> {
+  if (hasCurrentSession(kind)) return "ok";
+  if (!hasPendingLogout(kind) && (probeDefinitive[kind] || wasSessionExplicitlyEnded(kind)))
+    return "rejected";
+  const attempts = opts.backoff === false ? 1 : PROBE_BACKOFF_MS.length + 1;
+  let outcome: RefreshOutcome = "transient";
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await sleep(PROBE_BACKOFF_MS[attempt - 1] ?? 1500);
+    outcome = hasPendingLogout(kind)
+      ? await retryPendingLogout(kind)
+      : await refreshSession(kind);
+    if (outcome !== "transient") break;
+    if (hasCurrentSession(kind)) return "ok";
+  }
+  if (outcome !== "transient") probeDefinitive[kind] = true;
+  return outcome;
+}
+
+export function probeTenantSession(opts?: { backoff?: boolean }): Promise<RefreshOutcome> {
+  return probeSession("tenant", opts);
+}
+
+export function probePlatformSession(opts?: { backoff?: boolean }): Promise<RefreshOutcome> {
+  return probeSession("platform", opts);
+}
+
+/** Sign out one session (AUTH-FE-07). The generation is invalidated
+ *  FIRST so an in-flight refresh cannot adopt afterwards, and the
+ *  pending-logout marker is set before the server call so closing the
+ *  tab mid-logout still retries the logout (never a refresh) on the
+ *  next load. The server call is serialized with refresh via the
+ *  session lock — a rotating refresh finishes first, then logout
+ *  clears the newest cookie. Transient failure (network/429/5xx) is
+ *  retried once; 401/403 means the server holds no live session and
+ *  counts as confirmed. Local sign-out always happens (token, hint,
+ *  scratch data, other tabs notified). Returns whether the SERVER
+ *  confirmed — false must be surfaced to the person, and the marker
+ *  stays set so a reload retries the logout instead of resurrecting
+ *  the session through the still-live cookie. Local sign-out happens
+ *  immediately, before the (10s-bounded) server call settles. */
+export async function logoutSession(kind: SessionKind): Promise<boolean> {
+  beginLogout(kind);
+  invalidateSessionGeneration(kind);
+  setPendingLogout(kind, true);
+  const token = kind === "tenant" ? getTenantSession()?.accessToken : getPlatformToken();
+  // Local sign-out FIRST (REV-B-02): token, hint, scratch data and
+  // other tabs end now — a hung server call (bounded at 10s per
+  // attempt) must not hold the person in a signed-in shell. The
+  // pending marker, set above, preserves the retry semantics if the
+  // server never confirms.
+  endSession(kind);
+  // Generation AFTER the local end: a credential sign-in during the
+  // server call bumps it again and takes over marker/cookie ownership.
+  const generation = getSessionGeneration(kind);
+  const attempt = async (): Promise<"confirmed" | "transient"> => {
+    // O-01: check the generation BEFORE sending — above all on
+    // attempt 2, after the retry sleep. A credential sign-in (this
+    // tab, or another tab seen via remote session-start, which now
+    // bumps the generation) during the wait owns the cookie now;
+    // sending this logout would revoke the NEW session. Superseded
+    // is not server-confirmed, so it reports transient/false and
+    // leaves marker ownership to the new epoch.
+    if (getSessionGeneration(kind) !== generation) return "transient";
+    try {
+      const res = await fetch(`${env.apiBaseUrl}${LOGOUT_PATHS[kind]}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: "{}",
+        credentials: "include",
+        signal: authTimeoutSignal(),
+      });
+      return res.ok || res.status === 401 || res.status === 403 ? "confirmed" : "transient";
+    } catch {
+      return "transient";
+    }
+  };
+  let result: "confirmed" | "transient" = "transient";
+  try {
+    result = await withSessionLock(kind, async () => {
+      const first = await attempt();
+      if (first === "confirmed") return first;
+      await sleep(500);
+      return attempt();
+    });
+  } catch {
+    result = "transient";
+  } finally {
+    finishLogout(kind);
+  }
+  // A credential sign-in during the server call owns the marker and
+  // cookie now; this logout must not clear its marker.
+  if (result === "confirmed" && getSessionGeneration(kind) === generation)
+    setPendingLogout(kind, false);
+  return result === "confirmed";
+}
+
+// ---------------------------------------------------------------------------
+// API requests
+// ---------------------------------------------------------------------------
+
+/** Credential endpoints must never trigger refresh-retry: a 401 there is
+ *  the answer (bad password/code), and replaying it would double-count
+ *  the attempt and re-spend captcha/one-time codes. /me and
+ *  change-password are NOT in this set — a 401 there is an expired
+ *  access token and refresh-retry is exactly right. */
+function isCredentialPath(path: string): boolean {
+  const clean = path.split("?")[0] ?? path;
+  return (
+    clean === "/identity/auth/login" ||
+    clean === "/identity/auth/register" ||
+    clean === "/identity/auth/refresh" ||
+    clean === "/identity/auth/logout" ||
+    clean === "/identity/auth/forgot-password" ||
+    clean === "/identity/auth/reset-password" ||
+    clean === "/identity/auth/verify-email" ||
+    clean === "/identity/auth/resend-verification" ||
+    clean === "/identity/auth/activate-employee" ||
+    clean === "/platform/auth/login" ||
+    clean === "/platform/auth/refresh" ||
+    clean === "/platform/auth/logout" ||
+    clean.startsWith("/platform/auth/mfa/")
+  );
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -161,21 +515,19 @@ export async function apiRequestWithHeaders<T>(
     throw networkFailureProblem();
   }
 
-  if (res.status === 401 && auth === "tenant" && !noRefreshRetry) {
-    const refreshed = await refreshTenantSession();
-    if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
-  }
-  // Platform access tokens live 10 minutes; a remembered session renews
-  // through its cookie instead of bouncing staff to sign-in mid-work.
-  // Auth endpoints themselves never retry (login/MFA/logout/refresh).
   if (
     res.status === 401 &&
-    auth === "platform" &&
+    (auth === "tenant" || auth === "platform") &&
     !noRefreshRetry &&
-    !path.startsWith("/platform/auth/")
+    !isCredentialPath(path)
   ) {
-    const refreshed = await refreshPlatformSession();
-    if (refreshed) return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
+    // One refresh, one retry — for the platform session exactly as for
+    // the tenant session (AUTH-FE-01). On definitive refusal the
+    // refresh has already ended the session, so the guard redirects
+    // with its expired note + returnTo; on transient failure the
+    // original 401 surfaces and the session is kept.
+    const refreshed = await refreshSession(auth);
+    if (refreshed === "ok") return apiRequestWithHeaders<T>(path, { ...options, noRefreshRetry: true });
   }
   if (!res.ok) {
     // A refusal while working in a branch may mean that branch access was
@@ -195,29 +547,49 @@ export async function apiRequestWithHeaders<T>(
   }
 }
 
-/** Download a file (e.g. menu CSV export) through the same auth path as
- *  apiRequest: bearer token, one 401 -> refresh -> retry, and the server's
- *  problem detail on failure instead of a bare status. */
-export async function apiDownload(path: string, auth: AuthKind = "tenant"): Promise<Blob> {
+/** Download a file (e.g. menu CSV export, orders export, QR PNG)
+ *  through the same auth path as apiRequest (AUTH-FE-06): bearer token,
+ *  X-Requested-With: XMLHttpRequest, X-Branch-Id where applicable, one
+ *  401 -> refresh -> retry for tenant AND platform, and the server's
+ *  problem detail on failure instead of a bare status. Raw fetch
+ *  downloads must not bypass this — they would skip the refresh and
+ *  send the wrong CSRF header value. */
+export async function apiDownload(
+  path: string,
+  auth: AuthKind = "tenant",
+  options: { method?: string; headers?: HeadersInit } = {},
+): Promise<Blob> {
   const attempt = async (): Promise<Response> => {
-    const headers = new Headers({ "X-Requested-With": "XMLHttpRequest" });
+    const headers = new Headers(options.headers);
+    headers.set("X-Requested-With", "XMLHttpRequest");
     if (auth === "tenant") {
       const s = getTenantSession();
       if (s?.accessToken) headers.set("Authorization", `Bearer ${s.accessToken}`);
+      const branchId = getSelectedBranchId();
+      if (branchId && !headers.has("X-Branch-Id") && !isBranchHeaderExempt(path)) {
+        headers.set("X-Branch-Id", branchId);
+      }
     } else if (auth === "platform") {
       const t = getPlatformToken();
       if (t) headers.set("Authorization", `Bearer ${t}`);
     }
     try {
-      return await fetch(`${env.apiBaseUrl}${path}`, { headers, credentials: "include" });
+      return await fetch(`${env.apiBaseUrl}${path}`, {
+        method: options.method ?? "GET",
+        headers,
+        credentials: "include",
+      });
     } catch {
       throw networkFailureProblem();
     }
   };
   let res = await attempt();
-  if (res.status === 401 && auth === "tenant" && (await refreshTenantSession())) {
-    res = await attempt();
-  } else if (res.status === 401 && auth === "platform" && (await refreshPlatformSession())) {
+  if (
+    res.status === 401 &&
+    (auth === "tenant" || auth === "platform") &&
+    !isCredentialPath(path) &&
+    (await refreshSession(auth)) === "ok"
+  ) {
     res = await attempt();
   }
   if (!res.ok) throw await parseProblem(res);

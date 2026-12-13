@@ -6,10 +6,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, LogOut, Menu, Plus, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
+import { probeTenantSession } from "@/lib/api/client";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
-import { clearAllCachedData } from "./providers";
+import { clearAllCachedData, resetAllCachedData } from "./providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { isMobileBarTabActive, mobileBarTabs, mobileMoreNav, requirementMet, routeRequirement, visibleNav } from "./nav";
@@ -163,9 +164,13 @@ export function StorefrontShell() {
   );
 }
 
-/** Tenant guard: no session → /login. While the silent refresh on load is
- *  still running the providers hold rendering, so a missing session here is
- *  final. */
+/** Tenant guard: no session → /login, but only after one cookie probe
+ *  on a guard miss (AUTH-FE-03): arriving here by in-app navigation
+ *  from a public page skips the boot probe, and a still-valid refresh
+ *  cookie (hint missing) must not bounce the owner to a credential
+ *  ask. The probe is once-per-load/single-flight inside the client
+ *  and is suppressed after a deliberate/definitive session end, so a
+ *  mid-work expiry still redirects at once. */
 export function RequireTenant({ children }: { children: React.ReactNode }) {
   // Reactive (G-02): subscribe to the session store so a mid-work session
   // expiry (refresh 401/403 nulls the session) leaves the broken workspace
@@ -175,6 +180,20 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
   const { isSignedIn, user } = useTenantSession();
   const location = useLocation();
   const hadSession = useRef(isSignedIn);
+  const [probeDone, setProbeDone] = useState(isSignedIn);
+  useEffect(() => {
+    if (isSignedIn) {
+      setProbeDone(true);
+      return;
+    }
+    let cancelled = false;
+    void probeTenantSession().finally(() => {
+      if (!cancelled) setProbeDone(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isSignedIn]);
   // One-time admin-set password: the server admits only
   // change-password/me until it is changed, so every workspace route
   // goes to the change-password screen first — plainly, not as a
@@ -183,6 +202,13 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
     return <Navigate to="/change-password" replace />;
   }
   if (isSignedIn) hadSession.current = true;
+  if (!isSignedIn && !probeDone) {
+    return (
+      <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+        <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+      </div>
+    );
+  }
   if (!isSignedIn) {
     const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
     const expired = hadSession.current ? "&expired=1" : "";
@@ -216,7 +242,7 @@ function TenantShellInner() {
   // say "no shop yet" and a navigation with no permissions, even though they
   // have a business. Enter the default (else first) business automatically;
   // the Settings "Switch business" action remains for changing it later.
-  const { isSignedIn } = useTenantSession();
+  const { isSignedIn, accessToken, user } = useTenantSession();
   const myTenants = useMyTenants();
   const switchAttemptedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -224,14 +250,21 @@ function TenantShellInner() {
     const tenants = myTenants.data;
     if (!tenants || tenants.length === 0) return;
     const target = tenants.find((x) => x.isDefault) ?? tenants[0];
-    if (!target?.tenantId || switchAttemptedFor.current === target.tenantId) return;
-    switchAttemptedFor.current = target.tenantId;
+    if (!target?.tenantId) return;
+    // Re-key the attempt guard by the CURRENT token (AUTH-FE-02): a
+    // silent refresh un-scopes the token, and the guard that only
+    // remembered the tenant id blocked re-scoping forever — the
+    // workspace stayed unscoped until reload/re-login. A fresh
+    // unscoped token is a fresh attempt; the same token never loops.
+    const attemptKey = `${user?.id ?? ""}:${target.tenantId}:${accessToken ?? ""}`;
+    if (switchAttemptedFor.current === attemptKey) return;
+    switchAttemptedFor.current = attemptKey;
     void switchTenant(target.tenantId)
-      .then(() => clearAllCachedData(queryClient))
+      .then(() => resetAllCachedData(queryClient))
       .catch(() => {
-        switchAttemptedFor.current = null;
+        if (switchAttemptedFor.current === attemptKey) switchAttemptedFor.current = null;
       });
-  }, [isSignedIn, myTenants.data, queryClient]);
+  }, [isSignedIn, accessToken, user?.id, myTenants.data, queryClient]);
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
     queryFn: ordersApi.unreadCount,
@@ -251,7 +284,7 @@ function TenantShellInner() {
   const switchBusiness = async (tenantId: string) => {
     if (!tenantId || tenantId === currentBusiness?.tenantId) return;
     await switchTenant(tenantId);
-    clearAllCachedData(queryClient);
+    resetAllCachedData(queryClient);
     navigate("/app", { replace: true });
   };
   const [menuOpen, setMenuOpen] = useState(false);
@@ -270,10 +303,32 @@ function TenantShellInner() {
   // answered — pre-setup owners (no tenant yet) are not locked out.
   const requirement = routeRequirement(location.pathname);
   const refused = !!access && !!requirement && !requirementMet(can, canTenant, requirement);
-  // D-10: a gated direct URL waits for /access/me instead of mounting the
-  // page and firing queries that can only refuse.
-  const guardLoading = !!requirement && !access && isLoading;
-  const guardError = !!requirement && !access && accessError;
+  // D-10 + REV-E-01: a gated direct URL waits for /access/me instead
+  // of mounting the page and firing queries that can only refuse.
+  // "Access not answered yet" is loading even when the query is
+  // disabled (pre-scope bootstrap) or was cache-cleared by the
+  // re-scope — isLoading alone is false in both, which mounted the
+  // page (manager saw "no store yet", never the refusal). Only a
+  // signed-in person with NO business at all is exempt (pre-setup).
+  // O-02: /access/me only runs once /tenants/me has answered (the
+  // permissions query is keyed/enabled by the current tenant), so a
+  // myTenants failure with no data leaves access forever unanswered
+  // and accessError forever false — guardLoading hung on the
+  // skeleton. A blocking myTenants error is a guard error with its
+  // own retry, exactly like an access error. (Cached tenants data
+  // does not block: access can still answer from it.)
+  const myTenantsBlockingError = myTenants.isError && !myTenants.data;
+  const guardLoading =
+    !!requirement &&
+    !access &&
+    !accessError &&
+    !myTenantsBlockingError &&
+    !(myTenants.data && myTenants.data.length === 0);
+  const guardError = !!requirement && !access && (accessError || myTenantsBlockingError);
+  const retryGuard = async () => {
+    if (myTenantsBlockingError) await myTenants.refetch();
+    else await refetchAccess();
+  };
   // No branch and no whole-business job: say so plainly instead of empty
   // screens. Settings stays reachable so the person can sign out.
   const noBranchAccess =
@@ -301,11 +356,13 @@ function TenantShellInner() {
   const unreadCount = unread.data ?? 0;
 
   const signOut = async () => {
-    await logout();
+    const confirmed = await logout();
     // G-01: no cached orders/customers/billing may survive sign-out on a
     // shared device (the providers subscription is the safety net).
     clearAllCachedData(queryClient);
-    navigate("/login", { replace: true });
+    // An unconfirmed server logout is surfaced on the login screen;
+    // the pending-logout marker retries it instead of resurrecting.
+    navigate(confirmed ? "/login" : "/login?logoutFailed=1", { replace: true });
   };
 
   return (
@@ -432,7 +489,10 @@ function TenantShellInner() {
           {guardLoading ? (
             <SkeletonPage />
           ) : guardError ? (
-            <ErrorState message={problemMessage(accessErr)} onRetry={() => void refetchAccess()} />
+            <ErrorState
+              message={problemMessage(myTenantsBlockingError ? myTenants.error : accessErr)}
+              onRetry={() => void retryGuard()}
+            />
           ) : refused ? (
             <>
               <AccessDeniedState />

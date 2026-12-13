@@ -9,15 +9,13 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
-import { env } from "@/lib/env";
-import { networkFailureProblem } from "@/lib/api/problem";
-import { getTenantSession } from "@/lib/auth/session";
+import { ApiProblem } from "@/lib/api/problem";
+import { apiDownload } from "@/lib/api/client";
 import { formatDateTime, pkr } from "@/lib/format";
 import { cn, enumName } from "@/lib/utils";
 import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
-import { getSelectedBranchId } from "@/lib/branch/branchState";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
@@ -103,45 +101,32 @@ export default function OrdersPage() {
 
   const exportCsv = async () => {
     setExportErr(null);
-    const token = getTenantSession()?.accessToken;
-    let res: Response;
+    // Export exactly what is on screen: same filters, same date range.
+    // Through apiDownload (AUTH-FE-06): bearer + X-Branch-Id +
+    // X-Requested-With: XMLHttpRequest, one 401 -> refresh -> retry,
+    // and the server's problem detail on failure.
+    const qs = new URLSearchParams();
+    if (filters.status) qs.set("status", filters.status);
+    if (filters.channel) qs.set("channel", filters.channel);
+    if (filters.orderType) qs.set("orderType", filters.orderType);
+    if (filters.paymentStatus) qs.set("paymentStatus", filters.paymentStatus);
+    if (filters.branchId) qs.set("branchId", filters.branchId);
+    if (filters.search) qs.set("search", filters.search);
+    if (filters.fromUtc) qs.set("fromUtc", filters.fromUtc);
+    if (filters.toUtc) qs.set("toUtc", filters.toUtc);
+    let blob: Blob;
     try {
-      // Export exactly what is on screen: same filters, same date range.
-      const qs = new URLSearchParams();
-      if (filters.status) qs.set("status", filters.status);
-      if (filters.channel) qs.set("channel", filters.channel);
-      if (filters.orderType) qs.set("orderType", filters.orderType);
-      if (filters.paymentStatus) qs.set("paymentStatus", filters.paymentStatus);
-      if (filters.branchId) qs.set("branchId", filters.branchId);
-      if (filters.search) qs.set("search", filters.search);
-      if (filters.fromUtc) qs.set("fromUtc", filters.fromUtc);
-      if (filters.toUtc) qs.set("toUtc", filters.toUtc);
-      res = await fetch(`${env.apiBaseUrl}/orders/export.csv${qs.toString() ? `?${qs.toString()}` : ""}`, {
-        headers: {
-          "X-Requested-With": "DastarkhwanWeb",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...(getSelectedBranchId() ? { "X-Branch-Id": getSelectedBranchId() as string } : {}),
-        },
-        credentials: "include",
-      });
-    } catch {
-      setExportErr(problemMessage(networkFailureProblem()));
-      return;
-    }
-    if (!res.ok) {
+      blob = await apiDownload(`/orders/export.csv${qs.toString() ? `?${qs.toString()}` : ""}`);
+    } catch (e) {
       // Surface the backend's own problem (e.g. the 10,000-row cap,
-      // orders.export_limit_exceeded) instead of guessing from the status.
-      const problem = (await res.json().catch(() => null)) as
-        | { code?: string; detail?: string; title?: string }
-        | null;
+      // orders.export_limit_exceeded) instead of guessing.
       setExportErr(
-        problem?.code === "orders.export_limit_exceeded"
+        e instanceof ApiProblem && e.code === "orders.export_limit_exceeded"
           ? "Too many orders to download at once (over 10,000). Choose a smaller time period or tighter filters, then try again."
-          : problem?.detail || problem?.title || "Could not download the file.",
+          : problemMessage(e),
       );
       return;
     }
-    const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

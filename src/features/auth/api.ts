@@ -1,6 +1,7 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, logoutSession } from "@/lib/api/client";
+import { ApiProblem } from "@/lib/api/problem";
 import { setSelectedBranchId } from "@/lib/branch/branchState";
-import { clearClientSessionData, getTenantSession, setTenantSession, type SessionUser } from "@/lib/auth/session";
+import { getTenantSession, mergeSessionUser, setPlatformMustChangePassword, setTenantSession, type SessionUser } from "@/lib/auth/session";
 
 export interface LoginResponse {
   accessToken: string;
@@ -10,17 +11,31 @@ export interface LoginResponse {
   user: SessionUser;
 }
 
-function adoptSession(res: LoginResponse): LoginResponse {
+function adoptSession(res: LoginResponse, rememberMe?: boolean, credentialSignIn = false): LoginResponse {
   // switch-tenant answers with a bare token (no user object): keep the
-  // signed-in user rather than wiping the session's identity.
-  const user = res.user ?? getTenantSession()?.user;
-  if (user) {
-    setTenantSession({
+  // signed-in user rather than wiping the session's identity (and keep
+  // a known mustChangePassword when the payload omits it).
+  const user = mergeSessionUser(res.user, getTenantSession()?.user);
+  if (!user || !res.accessToken) {
+    // Never fabricate a blank identity and never pretend sign-in
+    // completed: without a user the guards, mustChangePassword routing
+    // and account screens would all lie. The refresh cookie the server
+    // set can still be probed on the next load, where refresh carries
+    // the user (or /me supplies it).
+    throw new ApiProblem(
+      502,
+      "auth.missing_user",
+      "Sign-in did not complete. Please try again.",
+    );
+  }
+  setTenantSession(
+    {
       accessToken: res.accessToken,
       accessTokenExpiresAt: res.accessTokenExpiresAt,
       user,
-    });
-  }
+    },
+    { rememberMe, credentialSignIn },
+  );
   return res;
 }
 
@@ -44,7 +59,7 @@ export async function login(
       ? { email: identifier, password, captchaToken, rememberMe }
       : { email: identifier, password, rememberMe },
   });
-  return adoptSession(res);
+  return adoptSession(res, rememberMe, true);
 }
 
 /** GET /identity/auth/me — the signed-in user's current record. The session
@@ -108,21 +123,21 @@ export async function activateEmployee(token: string, newPassword: string): Prom
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   await apiRequest("/identity/auth/change-password", { body: { currentPassword, newPassword } });
+  // N-01: the one-time password is changed — clear the platform
+  // must-change flag on success (only on success) so the platform
+  // login/shell stop routing back to the tenant change-password
+  // flow. Without this the platform-first recovery journey loops.
+  setPlatformMustChangePassword(false);
 }
 
 /** Logout relies on the `dk_refresh` cookie (sent automatically with
- *  credentials: include) — the server clears the cookie. No body token. */
-export async function logout(): Promise<void> {
-  try {
-    await apiRequest("/identity/auth/logout", {
-      noRefreshRetry: true,
-      body: {},
-    });
-  } catch {
-    /* signing out locally must always succeed */
-  }
-  setTenantSession(null);
-  clearClientSessionData();
+ *  credentials: include) — the server clears the cookie. No body token.
+ *  Local sign-out always succeeds; the return value says whether the
+ *  SERVER confirmed it. False must be surfaced: the cookie may still
+ *  be live, and the pending-logout marker makes the next load retry
+ *  the logout instead of silently resurrecting the session. */
+export async function logout(): Promise<boolean> {
+  return logoutSession("tenant");
 }
 
 /** POST /identity/auth/switch-tenant — the server re-issues tokens for the

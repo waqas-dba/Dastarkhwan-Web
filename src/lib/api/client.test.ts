@@ -1,0 +1,773 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Auth client contract (AUTH-FE-01..07, AUTH-BE-01 FE half): 401 ->
+ * refresh -> retry once for tenant AND platform, single-flight,
+ * 409-concurrent retry, transient retention, probe gating/backoff,
+ * logout generation + pending-logout, Web Locks, BroadcastChannel,
+ * and downloads through the same path. Each test gets fresh modules
+ * so once-per-load probe/generation state cannot leak between tests.
+ */
+
+type Client = typeof import("./client");
+type Session = typeof import("../auth/session");
+type Branch = typeof import("../branch/branchState");
+
+let client: Client;
+let session: Session;
+let branch: Branch;
+
+const user = { id: "u1", email: "owner@example.com" };
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+function problem(status: number, code: string): Response {
+  return jsonResponse(status, { status, code, title: code, detail: code });
+}
+function refreshOk(token = "fresh-token", extra: Record<string, unknown> = {}): Response {
+  return jsonResponse(200, {
+    accessToken: token,
+    accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString(),
+    user,
+    ...extra,
+  });
+}
+
+type FetchHandler = (url: string, init: RequestInit) => Promise<Response> | Response;
+let fetchMock: ReturnType<typeof vi.fn>;
+
+function stubFetch(handler: FetchHandler): void {
+  fetchMock = vi.fn(async (input: unknown, init: RequestInit = {}) =>
+    handler(String(input), init),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+}
+function blobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+function callsTo(path: string): [string, RequestInit][] {
+  return (fetchMock.mock.calls as [string, RequestInit][]).filter(([url]) =>
+    url.includes(path),
+  );
+}
+
+beforeEach(async () => {
+  vi.resetModules();
+  localStorage.clear();
+  sessionStorage.clear();
+  client = await import("./client");
+  session = await import("../auth/session");
+  branch = await import("../branch/branchState");
+  branch.setSelectedBranchId(null);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("401 -> refresh -> retry once", () => {
+  it("tenant: refreshes and retries with the fresh token", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    let apiCalls = 0;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh")) return refreshOk();
+      apiCalls += 1;
+      return apiCalls === 1 ? problem(401, "auth.expired") : jsonResponse(200, { ok: true });
+    });
+    await expect(client.apiRequest("/orders")).resolves.toEqual({ ok: true });
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
+    const retryInit = callsTo("/orders")[1]?.[1];
+    expect(new Headers(retryInit?.headers).get("Authorization")).toBe("Bearer fresh-token");
+    expect(session.getTenantSession()?.accessToken).toBe("fresh-token");
+  });
+
+  it("retries only once: a second 401 surfaces", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    stubFetch((url) =>
+      url.includes("/identity/auth/refresh") ? refreshOk() : problem(401, "auth.expired"),
+    );
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({ status: 401 });
+    expect(callsTo("/orders")).toHaveLength(2);
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
+  });
+
+  it("403 never triggers refresh", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    stubFetch(() => problem(403, "access.forbidden"));
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({ status: 403 });
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(0);
+    expect(session.getTenantSession()?.accessToken).toBe("tok");
+  });
+
+  it("platform: 401 refreshes via POST /platform/auth/refresh (cookie-only) and retries", async () => {
+    session.setPlatformToken("stale-platform", { rememberMe: true });
+    let apiCalls = 0;
+    stubFetch((url) => {
+      if (url.includes("/platform/auth/refresh"))
+        return jsonResponse(200, {
+          accessToken: "fresh-platform",
+          expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        });
+      apiCalls += 1;
+      return apiCalls === 1 ? problem(401, "auth.expired") : jsonResponse(200, { ok: true });
+    });
+    await expect(
+      client.apiRequest("/platform/tenants", { auth: "platform" }),
+    ).resolves.toEqual({ ok: true });
+    const refreshInit = callsTo("/platform/auth/refresh")[0]?.[1];
+    expect(refreshInit?.method).toBe("POST");
+    expect(refreshInit?.credentials).toBe("include");
+    expect(refreshInit?.body).toBeUndefined();
+    expect((refreshInit?.headers as Record<string, string>)["X-Requested-With"]).toBe(
+      "XMLHttpRequest",
+    );
+    const retryInit = callsTo("/platform/tenants")[1]?.[1];
+    expect(new Headers(retryInit?.headers).get("Authorization")).toBe("Bearer fresh-platform");
+    expect(session.getPlatformToken()).toBe("fresh-platform");
+    // Remembered hint survives the refresh adoption.
+    expect(localStorage.getItem("dk_platform_signed_in")).toBe("1");
+  });
+
+  it("platform refresh refusal ends the session and clears the hint", async () => {
+    session.setPlatformToken("stale-platform", { rememberMe: true });
+    stubFetch((url) =>
+      url.includes("/platform/auth/refresh")
+        ? problem(401, "auth.session_expired")
+        : problem(401, "auth.expired"),
+    );
+    await expect(
+      client.apiRequest("/platform/tenants", { auth: "platform" }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(session.getPlatformToken()).toBeNull();
+    expect(session.hasPlatformSessionHint()).toBe(false);
+  });
+
+  it("credential endpoints never refresh-retry (bad password is the answer)", async () => {
+    stubFetch(() => problem(401, "auth.invalid_credentials"));
+    await expect(
+      client.apiRequest("/platform/auth/login", {
+        auth: "platform",
+        body: { email: "a@b.c", password: "wrong-password", rememberMe: true },
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(callsTo("/platform/auth/refresh")).toHaveLength(0);
+    expect(callsTo("/platform/auth/login")).toHaveLength(1);
+  });
+
+  it("concurrent 401s share one refresh (single-flight)", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const seenAuth: string[] = [];
+    stubFetch(async (url, init) => {
+      if (url.includes("/identity/auth/refresh")) {
+        await refreshGate;
+        return refreshOk();
+      }
+      const auth = new Headers(init.headers).get("Authorization") ?? "";
+      seenAuth.push(auth);
+      return auth === "Bearer fresh-token"
+        ? jsonResponse(200, { ok: true })
+        : problem(401, "auth.expired");
+    });
+    const a = client.apiRequest("/orders");
+    const b = client.apiRequest("/catalog/products");
+    // Let both 401s land and join the single refresh.
+    await vi.waitFor(() => expect(callsTo("/identity/auth/refresh")).toHaveLength(1));
+    releaseRefresh();
+    await expect(a).resolves.toEqual({ ok: true });
+    await expect(b).resolves.toEqual({ ok: true });
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
+  });
+});
+
+describe("409 concurrent rotation + transient retention", () => {
+  it("409 auth.refresh_concurrent waits, retries refresh once, keeps the session", async () => {
+    session.setTenantSession({ accessToken: "stale", user }, { rememberMe: true });
+    let refreshCalls = 0;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh")) {
+        refreshCalls += 1;
+        return refreshCalls === 1
+          ? problem(409, "auth.refresh_concurrent")
+          : refreshOk("rotated-token");
+      }
+      return problem(401, "auth.expired");
+    });
+    await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+    expect(refreshCalls).toBe(2);
+    expect(session.getTenantSession()?.accessToken).toBe("rotated-token");
+    expect(session.hasSessionHint()).toBe(true);
+  });
+
+  it("a second 409 is transient: session and hint retained, never cleared", async () => {
+    session.setTenantSession({ accessToken: "stale", user }, { rememberMe: true });
+    stubFetch(() => problem(409, "auth.refresh_concurrent"));
+    await expect(client.refreshSession("tenant")).resolves.toBe("transient");
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(2);
+    expect(session.getTenantSession()?.accessToken).toBe("stale");
+    expect(session.hasSessionHint()).toBe(true);
+  });
+
+  it.each([429, 500, 503])("refresh %s retains session and hint", async (status) => {
+    session.setTenantSession({ accessToken: "stale", user }, { rememberMe: true });
+    stubFetch(() => problem(status, "server.busy"));
+    await expect(client.refreshSession("tenant")).resolves.toBe("transient");
+    expect(session.getTenantSession()?.accessToken).toBe("stale");
+    expect(session.hasSessionHint()).toBe(true);
+  });
+
+  it("network failure on refresh retains the session", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    stubFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(client.refreshSession("tenant")).resolves.toBe("transient");
+    expect(session.getTenantSession()?.accessToken).toBe("stale");
+  });
+
+  it("refresh without a user preserves mustChangePassword", async () => {
+    session.setTenantSession({
+      accessToken: "stale",
+      user: { ...user, mustChangePassword: true },
+    });
+    stubFetch(() =>
+      jsonResponse(200, {
+        accessToken: "fresh-token",
+        accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString(),
+      }),
+    );
+    await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+    expect(session.getTenantSession()?.user.mustChangePassword).toBe(true);
+  });
+
+  it("boot refresh without a user reads /me instead of fabricating identity", async () => {
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh"))
+        return jsonResponse(200, { accessToken: "fresh-token" });
+      if (url.includes("/identity/auth/me")) return jsonResponse(200, user);
+      return problem(404, "not_found");
+    });
+    await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+    expect(session.getTenantSession()?.user).toEqual(user);
+  });
+});
+
+describe("probe (boot / login mount / guard miss)", () => {
+  it("probes once per load after a definitive refusal", async () => {
+    stubFetch(() => problem(401, "auth.session_expired"));
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(1);
+  });
+
+  it("transient boot failure retries with backoff before signed-out", async () => {
+    let refreshCalls = 0;
+    stubFetch(() => {
+      refreshCalls += 1;
+      return refreshCalls === 1 ? problem(503, "server.busy") : refreshOk();
+    });
+    await expect(client.probeTenantSession()).resolves.toBe("ok");
+    expect(refreshCalls).toBe(2);
+    expect(session.getTenantSession()?.accessToken).toBe("fresh-token");
+  });
+
+  it("does not probe after a deliberate sign-out in this load", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    session.endTenantSession();
+    stubFetch(() => refreshOk());
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("logout generation + pending logout", () => {
+  it("an in-flight refresh cannot resurrect a logged-out session", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    let releaseRefresh!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    stubFetch(async (url) => {
+      if (url.includes("/identity/auth/refresh")) {
+        await gate;
+        return refreshOk("zombie-token");
+      }
+      if (url.includes("/identity/auth/logout")) return jsonResponse(200, {});
+      return problem(404, "not_found");
+    });
+    const refreshing = client.refreshSession("tenant");
+    const loggingOut = client.logoutSession("tenant");
+    releaseRefresh();
+    await expect(refreshing).resolves.toBe("rejected");
+    await expect(loggingOut).resolves.toBe(true);
+    expect(session.getTenantSession()).toBeNull();
+    expect(session.hasSessionHint()).toBe(false);
+    expect(session.hasPendingLogout("tenant")).toBe(false);
+  });
+
+  it("failed server logout: retried, surfaced false, marker set; probe retries logout not refresh", async () => {
+    session.setTenantSession({ accessToken: "tok", user });
+    let logoutCalls = 0;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/logout")) {
+        logoutCalls += 1;
+        return logoutCalls <= 2 ? problem(500, "server.error") : jsonResponse(200, {});
+      }
+      return refreshOk("zombie-token");
+    });
+    await expect(client.logoutSession("tenant")).resolves.toBe(false);
+    expect(logoutCalls).toBe(2); // one retry
+    expect(session.getTenantSession()).toBeNull();
+    expect(session.hasPendingLogout("tenant")).toBe(true);
+    // Next-load probe (same module here): must retry the LOGOUT and
+    // never refresh the still-live cookie back into a session.
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(logoutCalls).toBe(3);
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(0);
+    expect(session.hasPendingLogout("tenant")).toBe(false);
+    expect(session.getTenantSession()).toBeNull();
+  });
+});
+
+describe("multi-tab", () => {
+  it("refresh runs under a Web Lock when available", async () => {
+    const lockNames: string[] = [];
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: async (name: string, fn: () => Promise<unknown>) => {
+          lockNames.push(name);
+          return fn();
+        },
+      },
+    });
+    try {
+      stubFetch(() => refreshOk());
+      await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+      expect(lockNames).toEqual(["dk-session-tenant"]);
+    } finally {
+      Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    }
+  });
+
+  it("BroadcastChannel session-ended signs this tab out and drops the hint", async () => {
+    session.setTenantSession({ accessToken: "tok", user }, { rememberMe: true });
+    expect(session.hasSessionHint()).toBe(true);
+    const otherTab = new BroadcastChannel("dk-session");
+    otherTab.postMessage({ type: "dk-session-ended", kind: "tenant" });
+    await vi.waitFor(() => expect(session.getTenantSession()).toBeNull());
+    expect(session.hasSessionHint()).toBe(false);
+    otherTab.close();
+  });
+});
+
+describe("apiDownload", () => {
+  it("401 -> refresh -> retry with correct CSRF + branch headers", async () => {
+    session.setTenantSession({ accessToken: "stale", user });
+    branch.setSelectedBranchId("b1");
+    let downloads = 0;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh")) return refreshOk();
+      downloads += 1;
+      return downloads === 1
+        ? problem(401, "auth.expired")
+        : new Response("a,b\n1,2", { status: 200, headers: { "Content-Type": "text/csv" } });
+    });
+    const blob = await client.apiDownload("/orders/export.csv");
+    await expect(blobText(blob)).resolves.toContain("a,b");
+    const retryInit = callsTo("/orders/export.csv")[1]?.[1];
+    const headers = new Headers(retryInit?.headers);
+    expect(headers.get("X-Requested-With")).toBe("XMLHttpRequest");
+    expect(headers.get("X-Branch-Id")).toBe("b1");
+    expect(headers.get("Authorization")).toBe("Bearer fresh-token");
+  });
+
+  it("platform download refreshes on 401 too", async () => {
+    session.setPlatformToken("stale-platform");
+    let downloads = 0;
+    stubFetch((url) => {
+      if (url.includes("/platform/auth/refresh"))
+        return jsonResponse(200, { accessToken: "fresh-platform" });
+      downloads += 1;
+      return downloads === 1
+        ? problem(401, "auth.expired")
+        : new Response("pdf", { status: 200 });
+    });
+    const blob = await client.apiDownload("/platform/report", "platform");
+    await expect(blobText(blob)).resolves.toBe("pdf");
+    expect(callsTo("/platform/auth/refresh")).toHaveLength(1);
+  });
+});
+
+describe("cycle-2 review fixes (REV-B-01..07, REV-C-06)", () => {
+  const userB = { id: "u2", email: "second@example.com" };
+
+  function gatedRefresh() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { gate, release };
+  }
+
+  it("REV-B-01 tenant: gated refresh cannot overwrite credential login as user B", async () => {
+    const authApi = await import("../../features/auth/api");
+    session.setTenantSession({ accessToken: "a-stale", user }, { rememberMe: true });
+    const { gate, release } = gatedRefresh();
+    stubFetch(async (url) => {
+      if (url.includes("/identity/auth/refresh")) {
+        await gate;
+        return refreshOk("a-zombie-token");
+      }
+      if (url.includes("/identity/auth/login"))
+        return jsonResponse(200, { accessToken: "b-token", user: userB });
+      return problem(404, "not_found");
+    });
+    const refreshing = client.refreshSession("tenant");
+    await vi.waitFor(() => expect(callsTo("/identity/auth/refresh")).toHaveLength(1));
+    await authApi.login("second@example.com", "correct-horse-10", undefined, true);
+    expect(session.getTenantSession()?.user.id).toBe("u2");
+    release();
+    await expect(refreshing).resolves.toBe("ok"); // live session B: retry-safe
+    expect(session.getTenantSession()?.accessToken).toBe("b-token");
+    expect(session.getTenantSession()?.user.id).toBe("u2");
+  });
+
+  it("REV-B-01 platform: gated refresh cannot overwrite credential login (MFA confirm adoption)", async () => {
+    const platformApi = await import("../../features/platform/api");
+    session.setPlatformToken("a-platform", { rememberMe: true });
+    const { gate, release } = gatedRefresh();
+    stubFetch(async (url) => {
+      if (url.includes("/platform/auth/refresh")) {
+        await gate;
+        return jsonResponse(200, { accessToken: "a-zombie-platform" });
+      }
+      return problem(404, "not_found");
+    });
+    const refreshing = client.refreshSession("platform");
+    await vi.waitFor(() => expect(callsTo("/platform/auth/refresh")).toHaveLength(1));
+    expect(platformApi.adoptPlatformSession({ accessToken: "b-platform" }, true)).toBe(true);
+    release();
+    await expect(refreshing).resolves.toBe("ok");
+    expect(session.getPlatformToken()).toBe("b-platform");
+  });
+
+  it("REV-B-01: refresh and switch adoption do NOT bump the generation", async () => {
+    const authApi = await import("../../features/auth/api");
+    session.setTenantSession({ accessToken: "tok", user }, { rememberMe: true });
+    const before = session.getSessionGeneration("tenant");
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/refresh")) return refreshOk();
+      if (url.includes("/identity/auth/switch-tenant"))
+        return jsonResponse(200, { accessToken: "scoped-token" });
+      return problem(404, "not_found");
+    });
+    await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+    expect(session.getSessionGeneration("tenant")).toBe(before);
+    await authApi.switchTenant("t1");
+    expect(session.getSessionGeneration("tenant")).toBe(before);
+    expect(session.getTenantSession()?.accessToken).toBe("scoped-token");
+  });
+
+  /** AbortSignal.timeout driven by fake timers so the 10s bound is
+   *  testable; records the requested bound. */
+  function fakeTimeoutSignal(): { requested: number[]; restore: () => void } {
+    const requested: number[] = [];
+    const original = AbortSignal.timeout;
+    (AbortSignal as { timeout: (ms: number) => AbortSignal }).timeout = (ms: number) => {
+      requested.push(ms);
+      const controller = new AbortController();
+      setTimeout(
+        () => controller.abort(new DOMException("timed out", "TimeoutError")),
+        ms,
+      );
+      return controller.signal;
+    };
+    return {
+      requested,
+      restore: () => {
+        (AbortSignal as { timeout: typeof original }).timeout = original;
+      },
+    };
+  }
+  function neverResolving(init: RequestInit): Promise<Response> {
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () =>
+        reject(new DOMException("aborted", "AbortError")),
+      );
+    });
+  }
+
+  it("REV-B-02: never-resolving refresh times out at 10s as transient, session kept", async () => {
+    vi.useFakeTimers();
+    const fake = fakeTimeoutSignal();
+    try {
+      session.setTenantSession({ accessToken: "stale", user }, { rememberMe: true });
+      stubFetch((_url, init) => neverResolving(init));
+      const refreshing = client.refreshSession("tenant");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(refreshing).resolves.toBe("transient");
+      expect(fake.requested).toEqual([10_000]);
+      expect(session.getTenantSession()?.accessToken).toBe("stale");
+      expect(session.hasSessionHint()).toBe(true);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("REV-B-02: logout ends locally at once; hung server call times out, marker stays", async () => {
+    vi.useFakeTimers();
+    const fake = fakeTimeoutSignal();
+    try {
+      session.setTenantSession({ accessToken: "tok", user }, { rememberMe: true });
+      stubFetch((_url, init) => neverResolving(init));
+      const loggingOut = client.logoutSession("tenant");
+      // Local end is not held hostage by the hung fetch.
+      expect(session.getTenantSession()).toBeNull();
+      expect(session.hasPendingLogout("tenant")).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000 + 500 + 10_000);
+      await expect(loggingOut).resolves.toBe(false);
+      expect(fake.requested).toEqual([10_000, 10_000]);
+      expect(session.hasPendingLogout("tenant")).toBe(true);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("REV-B-02: pending-logout retry times out as transient, marker preserved", async () => {
+    vi.useFakeTimers();
+    const fake = fakeTimeoutSignal();
+    try {
+      session.setPendingLogout("platform", true);
+      stubFetch((_url, init) => neverResolving(init));
+      const probing = client.probePlatformSession({ backoff: false });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(probing).resolves.toBe("transient");
+      expect(fake.requested).toEqual([10_000]);
+      expect(session.hasPendingLogout("platform")).toBe(true);
+      expect(session.getPlatformToken()).toBeNull();
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("REV-B-03 no Web Locks: refresh during/after failed logout cannot resurrect or clear the marker", async () => {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    session.setTenantSession({ accessToken: "tok", user }, { rememberMe: true });
+    const { gate, release } = gatedRefresh();
+    let logoutCalls = 0;
+    stubFetch(async (url) => {
+      if (url.includes("/identity/auth/logout")) {
+        logoutCalls += 1;
+        if (logoutCalls === 1) await gate;
+        return problem(500, "server.error");
+      }
+      if (url.includes("/identity/auth/refresh")) return refreshOk("zombie-token");
+      return problem(404, "not_found");
+    });
+    const loggingOut = client.logoutSession("tenant");
+    expect(session.getTenantSession()).toBeNull();
+    // Refresh starting mid-logout: refused without spending the cookie.
+    await expect(client.refreshSession("tenant")).resolves.toBe("rejected");
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(0);
+    release();
+    await expect(loggingOut).resolves.toBe(false);
+    expect(session.hasPendingLogout("tenant")).toBe(true);
+    // Refresh after the failed logout: still refused, marker intact.
+    await expect(client.refreshSession("tenant")).resolves.toBe("rejected");
+    expect(callsTo("/identity/auth/refresh")).toHaveLength(0);
+    expect(session.hasPendingLogout("tenant")).toBe(true);
+    expect(session.getTenantSession()).toBeNull();
+  });
+
+  it("REV-B-03/05: refresh adoption neither clears a marker it did not create nor invents a hint", async () => {
+    // Boot refresh with no hint anywhere: no persistent hint invented.
+    stubFetch(() => refreshOk());
+    await expect(client.refreshSession("tenant")).resolves.toBe("ok");
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_signed_in")).toBeNull();
+    // Non-credential adoption leaves a pending-logout marker alone;
+    // only credential sign-in clears it.
+    session.setPendingLogout("tenant", true);
+    session.setTenantSession({ accessToken: "tok2", user });
+    expect(session.hasPendingLogout("tenant")).toBe(true);
+    session.setTenantSession(
+      { accessToken: "tok3", user },
+      { rememberMe: true, credentialSignIn: true },
+    );
+    expect(session.hasPendingLogout("tenant")).toBe(false);
+  });
+
+  it("REV-B-07: session-started broadcast resets the definitive probe gate", async () => {
+    let refreshCalls = 0;
+    stubFetch(() => {
+      refreshCalls += 1;
+      return refreshCalls === 1
+        ? problem(401, "auth.session_expired")
+        : refreshOk();
+    });
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    await expect(client.probeTenantSession()).resolves.toBe("rejected");
+    expect(refreshCalls).toBe(1);
+    const otherTab = new BroadcastChannel("dk-session");
+    otherTab.postMessage({ type: "dk-session-started", kind: "tenant" });
+    // Let the broadcast land, then the probe may run again.
+    await vi.waitFor(async () => {
+      await expect(client.probeTenantSession()).resolves.toBe("ok");
+    });
+    expect(refreshCalls).toBe(2);
+    otherTab.close();
+  });
+
+  it("REV-C-06: platform refresh auth.must_change_password ends session and flags routing", async () => {
+    session.setPlatformToken("stale-platform", { rememberMe: true });
+    stubFetch(() => problem(403, "auth.must_change_password"));
+    await expect(client.refreshSession("platform")).resolves.toBe("rejected");
+    expect(session.getPlatformToken()).toBeNull();
+    expect(session.getPlatformMustChangePassword()).toBe(true);
+  });
+
+  it("REV-C-06: platform refresh success payload flagging mustChangePassword adopts nothing", async () => {
+    stubFetch(() =>
+      jsonResponse(200, { accessToken: "unusable", mustChangePassword: true }),
+    );
+    await expect(client.refreshSession("platform")).resolves.toBe("rejected");
+    expect(session.getPlatformToken()).toBeNull();
+    expect(session.getPlatformMustChangePassword()).toBe(true);
+  });
+});
+
+describe("cycle-2 recheck residuals (N-01, REV-B-04, O-01)", () => {
+  it("N-01: successful changePassword clears the platform must-change flag; failure keeps it", async () => {
+    const authApi = await import("../../features/auth/api");
+    session.setTenantSession({
+      accessToken: "tok",
+      user: { ...user, mustChangePassword: true },
+    });
+    session.setPlatformMustChangePassword(true);
+    let fail = false;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/change-password"))
+        return fail
+          ? problem(400, "auth.invalid_credentials")
+          : jsonResponse(200, {});
+      return problem(404, "not_found");
+    });
+    fail = true;
+    await expect(authApi.changePassword("one-time-pw", "brand-new-pw-10")).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(session.getPlatformMustChangePassword()).toBe(true);
+    fail = false;
+    await authApi.changePassword("one-time-pw", "brand-new-pw-10");
+    expect(session.getPlatformMustChangePassword()).toBe(false);
+  });
+
+  it("N-01: tenant credential sign-in with mustChangePassword falsy clears the flag; must-change sign-in and switch do not", async () => {
+    const authApi = await import("../../features/auth/api");
+    let mustChange = false;
+    stubFetch((url) => {
+      if (url.includes("/identity/auth/login"))
+        return jsonResponse(200, {
+          accessToken: "login-token",
+          user: { ...user, mustChangePassword: mustChange },
+        });
+      if (url.includes("/identity/auth/switch-tenant"))
+        return jsonResponse(200, { accessToken: "scoped-token" });
+      return problem(404, "not_found");
+    });
+    session.setPlatformMustChangePassword(true);
+    await authApi.login("owner@example.com", "correct-horse-10", undefined, true);
+    expect(session.getPlatformMustChangePassword()).toBe(false);
+    // Switch-tenant adoption is not a credential sign-in: no clear.
+    session.setPlatformMustChangePassword(true);
+    await authApi.switchTenant("t1");
+    expect(session.getPlatformMustChangePassword()).toBe(true);
+    // A must-change credential sign-in keeps the flag (recovery pending).
+    mustChange = true;
+    await authApi.login("owner@example.com", "one-time-pw", undefined, true);
+    expect(session.getPlatformMustChangePassword()).toBe(true);
+    expect(session.getTenantSession()?.user.mustChangePassword).toBe(true);
+  });
+
+  it("REV-B-04: storage fallback registers and works when BroadcastChannel is undefined", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    vi.resetModules();
+    try {
+      const fresh = await import("../auth/session");
+      fresh.setTenantSession(
+        { accessToken: "tok", user },
+        { rememberMe: true },
+      );
+      expect(fresh.hasSessionHint()).toBe(true);
+      const generationBeforeEnd = fresh.getSessionGeneration("tenant");
+      // Another tab ends the session: only the storage fallback can
+      // deliver this where BroadcastChannel does not exist.
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "dk_session_ended",
+          oldValue: null,
+          newValue: "123-abc",
+        }),
+      );
+      expect(fresh.getTenantSession()).toBeNull();
+      expect(fresh.hasSessionHint()).toBe(false);
+      expect(fresh.wasSessionExplicitlyEnded("tenant")).toBe(true);
+      // Another tab signs in remembered: hint appearance resets the
+      // explicitly-ended gate and bumps the generation (O-01).
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "dk_signed_in",
+          oldValue: null,
+          newValue: "1",
+        }),
+      );
+      expect(fresh.wasSessionExplicitlyEnded("tenant")).toBe(false);
+      expect(fresh.getSessionGeneration("tenant")).toBeGreaterThan(generationBeforeEnd);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
+  it("O-01: remote session-start bumps the generation and logout attempt 2 does not send", async () => {
+    session.setTenantSession({ accessToken: "tok", user }, { rememberMe: true });
+    stubFetch((url) =>
+      url.includes("/identity/auth/logout")
+        ? problem(500, "server.error")
+        : problem(404, "not_found"),
+    );
+    const loggingOut = client.logoutSession("tenant");
+    // Attempt 1 has been sent (and will answer transient 500); the
+    // logout is now in its retry sleep.
+    await vi.waitFor(() => expect(callsTo("/identity/auth/logout")).toHaveLength(1));
+    const generationAfterLocalEnd = session.getSessionGeneration("tenant");
+    // Another tab signs in: it clears the shared pending-logout
+    // marker (shared localStorage) and broadcasts session-started.
+    localStorage.removeItem("dk_logout_pending");
+    const otherTab = new BroadcastChannel("dk-session");
+    otherTab.postMessage({ type: "dk-session-started", kind: "tenant" });
+    await vi.waitFor(() =>
+      expect(session.getSessionGeneration("tenant")).toBeGreaterThan(generationAfterLocalEnd),
+    );
+    // Attempt 2 must check the generation and NOT send: the cookie
+    // belongs to the new session now. Not server-confirmed => false.
+    await expect(loggingOut).resolves.toBe(false);
+    expect(callsTo("/identity/auth/logout")).toHaveLength(1);
+    expect(session.hasPendingLogout("tenant")).toBe(false);
+    otherTab.close();
+  });
+});

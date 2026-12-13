@@ -30,11 +30,16 @@ vi.mock("../platform/api", () => ({
   platformLogin: vi.fn(async () => ({ accessToken: "platform-token" })),
   platformMfaSetup: vi.fn(async () => ({})),
   platformMfaConfirm: vi.fn(async () => ({ accessToken: "platform-token" })),
+  adoptPlatformSession: vi.fn((result: { accessToken?: string } | null | undefined) =>
+    Boolean(result?.accessToken),
+  ),
 }));
 
 // Captcha config (and any other direct call) fails closed in tests: no
 // widget renders, exactly like an unreadable config in the browser.
 vi.mock("@/lib/api/client", () => ({
+  probeTenantSession: vi.fn(async () => "rejected"),
+  probePlatformSession: vi.fn(async () => "rejected"),
   apiRequest: vi.fn(async () => {
     throw new Error("no network in test");
   }),

@@ -7,15 +7,50 @@ import type { Page, Route } from "@playwright/test";
 const b64url = (o: unknown) =>
   Buffer.from(JSON.stringify(o)).toString("base64url");
 
-/** Fake JWT: the client only reads the tenant_id claim for scope checks. */
-export const scopedToken = `${b64url({ alg: "none" })}.${b64url({ tenant_id: "t1", sub: "u1" })}.sig`;
-export const unscopedToken = `${b64url({ alg: "none" })}.${b64url({ sub: "u1" })}.sig`;
+/** Fake JWTs mirroring the real contract: sign-in and silent refresh
+ *  issue UNSCOPED tokens (no tenant_id); only switch-tenant scopes.
+ *  `exp` is present like the real tokens so proactive-refresh timing
+ *  derives the same way. */
+const exp = Math.floor(Date.now() / 1000) + 15 * 60;
+export const scopedToken = `${b64url({ alg: "none" })}.${b64url({ tenant_id: "t1", sub: "u1", exp })}.sig`;
+export const unscopedToken = `${b64url({ alg: "none" })}.${b64url({ sub: "u1", exp })}.sig`;
+export const platformToken = `${b64url({ alg: "none" })}.${b64url({ sub: "admin1", exp })}.sig`;
+const accessTokenExpiresAt = () => new Date(Date.now() + 15 * 60 * 1000).toISOString();
+const mockUser = (state: MockState) => ({
+  id: "u1",
+  email: "owner@example.com",
+  displayName: "Owner",
+  emailConfirmed: true,
+  mustChangePassword: !!state.mustChangePassword,
+});
+/** rememberMe=true → persistent cookie (Max-Age 14 days, the real
+ *  refresh-family lifetime); false → session cookie (no Max-Age,
+ *  dropped when the browser closes). */
+export const REFRESH_COOKIE_MAX_AGE = 14 * 24 * 60 * 60;
+const refreshCookie = (name: string, path: string, rememberMe: boolean, value = "test-refresh") =>
+  `${name}=${value}; Path=${path};${rememberMe ? ` Max-Age=${REFRESH_COOKIE_MAX_AGE};` : ""} HttpOnly; SameSite=Lax`;
 
 export interface MockState {
   permissions: string[];
   placedOrders: Record<string, unknown>[];
   /** Session persistence journey: refresh cookie accepted when true. */
   cookieSession?: boolean;
+  /** rememberMe choice of the live tenant cookie (rotation keeps it). */
+  cookieRememberMe?: boolean;
+  platformCookieSession?: boolean;
+  platformCookieRememberMe?: boolean;
+  /** Current refresh-cookie VALUES (REV-B-08): rotation replaces the
+   *  value; presenting a rotated-out value answers 409
+   *  auth.refresh_concurrent, like the real backend's grace window. */
+  tenantCookieValue?: string;
+  platformCookieValue?: string;
+  cookieSeq?: number;
+  /** Next refresh (per kind) answers 409 auth.refresh_concurrent
+   *  once, then behaves normally — the concurrent-rotation journey. */
+  tenantRefreshConcurrentOnce?: boolean;
+  platformRefreshConcurrentOnce?: boolean;
+  /** Platform login/refresh answers auth.must_change_password. */
+  platformMustChangePassword?: boolean;
   codCollected?: boolean;
   delivered?: boolean;
   codCalls?: string[];
@@ -123,37 +158,108 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    // RFC 9457 shape like the real backend (D-059): the code rides in
+    // `type`, there is no `code` field — the FE must parse type.
     const problem = (status: number, code: string, detail: string) =>
-      json({ status, code, title: code, detail }, status);
+      json(
+        {
+          type: `https://dastarkhwan.example/problems/${code}`,
+          title: code,
+          status,
+          detail,
+        },
+        status,
+      );
+    // Cookie-auth endpoints are CSRF-guarded by the exact header; a
+    // missing/wrong value is a definitive 403, like the backend.
+    const csrfOk = () => req.headers()["x-requested-with"] === "XMLHttpRequest";
+    const cookieValue = (name: string): string | null => {
+      const header = req.headers()["cookie"] ?? "";
+      const match = new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(header);
+      return match?.[1] ? decodeURIComponent(match[1]) : null;
+    };
+    const nextCookieValue = (prefix: string) =>
+      `${prefix}-${(state.cookieSeq = (state.cookieSeq ?? 0) + 1)}`;
 
-    if (path === "/identity/auth/login" || path === "/identity/auth/switch-tenant") {
+    const requestBody = (): Record<string, unknown> => {
+      try {
+        return (req.postDataJSON() ?? {}) as Record<string, unknown>;
+      } catch {
+        return {};
+      }
+    };
+    if (path === "/identity/auth/login") {
+      const rememberMe = requestBody().rememberMe !== false;
       state.cookieSession = true;
+      state.cookieRememberMe = rememberMe;
+      state.tenantCookieValue = nextCookieValue("tenant-refresh");
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        headers: { "set-cookie": "dk_refresh=test-refresh; Path=/identity/auth; Max-Age=2592000; HttpOnly; SameSite=Lax" },
+        headers: {
+          "set-cookie": refreshCookie("dk_refresh", "/identity/auth", rememberMe, state.tenantCookieValue),
+        },
         body: JSON.stringify({
-          accessToken: scopedToken,
-          user: { id: "u1", email: "owner@example.com", displayName: "Owner", emailConfirmed: true, mustChangePassword: !!state.mustChangePassword },
+          // Real contract: UNSCOPED token; the shell bootstrap must
+          // switch-tenant before workspace calls work.
+          accessToken: unscopedToken,
+          accessTokenExpiresAt: accessTokenExpiresAt(),
+          user: mockUser(state),
         }),
       });
     }
+    if (path === "/identity/auth/switch-tenant") {
+      // Real contract: bare scoped token, NO user object.
+      return json({ accessToken: scopedToken, accessTokenExpiresAt: accessTokenExpiresAt() });
+    }
+    if (path === "/identity/auth/me") {
+      return json(mockUser(state));
+    }
     if (path === "/identity/auth/change-password") {
+      // One account, one one-time-password flag: changing it clears
+      // the tenant and platform views of it together.
       state.mustChangePassword = false;
+      state.platformMustChangePassword = false;
       return json({});
     }
     if (path === "/identity/auth/refresh") {
-      const cookie = req.headers()["cookie"] ?? "";
-      if (state.cookieSession && cookie.includes("dk_refresh=")) {
-        return json({
-          accessToken: scopedToken,
-          user: { id: "u1", email: "owner@example.com", displayName: "Owner", emailConfirmed: true, mustChangePassword: !!state.mustChangePassword },
+      if (!csrfOk()) return problem(403, "auth.csrf_check_failed", "Missing CSRF header.");
+      if (state.tenantRefreshConcurrentOnce) {
+        state.tenantRefreshConcurrentOnce = false;
+        return problem(409, "auth.refresh_concurrent", "Refresh already in progress.");
+      }
+      const presented = cookieValue("dk_refresh");
+      if (state.cookieSession && presented && presented === state.tenantCookieValue) {
+        state.tenantCookieValue = nextCookieValue("tenant-refresh");
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          // Rotation keeps the remember-me persistence of the family.
+          headers: {
+            "set-cookie": refreshCookie(
+              "dk_refresh",
+              "/identity/auth",
+              state.cookieRememberMe !== false,
+              state.tenantCookieValue,
+            ),
+          },
+          body: JSON.stringify({
+            accessToken: unscopedToken,
+            accessTokenExpiresAt: accessTokenExpiresAt(),
+            user: mockUser(state),
+          }),
         });
       }
-      return problem(401, "auth.session_expired", "Session expired.");
+      if (state.cookieSession && presented) {
+        // Rotated-out value presented again: concurrent rotation.
+        return problem(409, "auth.refresh_concurrent", "Refresh already in progress.");
+      }
+      return problem(401, "auth.invalid_refresh_token", "Refresh token is missing or invalid.");
     }
     if (path === "/identity/auth/logout") {
+      if (!csrfOk()) return problem(403, "auth.csrf_check_failed", "Missing CSRF header.");
       state.cookieSession = false;
+      state.tenantCookieValue = undefined;
       return route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -161,11 +267,103 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         body: "{}",
       });
     }
+    if (path === "/platform/auth/login" || path === "/platform/auth/mfa/confirm") {
+      if (state.platformMustChangePassword)
+        return problem(403, "auth.must_change_password", "Change your one-time password first.");
+      const rememberMe = requestBody().rememberMe !== false;
+      state.platformCookieSession = true;
+      state.platformCookieRememberMe = rememberMe;
+      state.platformCookieValue = nextCookieValue("platform-refresh");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          "set-cookie": refreshCookie(
+            "dk_platform_refresh",
+            "/platform/auth",
+            rememberMe,
+            state.platformCookieValue,
+          ),
+        },
+        body: JSON.stringify({ accessToken: platformToken, expiresAt: accessTokenExpiresAt() }),
+      });
+    }
+    if (path === "/platform/auth/refresh") {
+      if (!csrfOk()) return problem(403, "auth.csrf_check_failed", "Missing CSRF header.");
+      const presented = cookieValue("dk_platform_refresh");
+      // Backend truth: must-change is only knowable from a presented,
+      // valid refresh cookie. No cookie (or an unknown one) answers
+      // auth.invalid_refresh_token below — it must not route a
+      // signed-out visitor to change-password.
+      if (
+        state.platformMustChangePassword &&
+        state.platformCookieSession &&
+        presented &&
+        presented === state.platformCookieValue
+      )
+        return problem(403, "auth.must_change_password", "Change your one-time password first.");
+      if (state.platformRefreshConcurrentOnce) {
+        state.platformRefreshConcurrentOnce = false;
+        return problem(409, "auth.refresh_concurrent", "Refresh already in progress.");
+      }
+      if (state.platformCookieSession && presented && presented === state.platformCookieValue) {
+        state.platformCookieValue = nextCookieValue("platform-refresh");
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          headers: {
+            "set-cookie": refreshCookie(
+              "dk_platform_refresh",
+              "/platform/auth",
+              state.platformCookieRememberMe !== false,
+              state.platformCookieValue,
+            ),
+          },
+          body: JSON.stringify({ accessToken: platformToken, expiresAt: accessTokenExpiresAt() }),
+        });
+      }
+      if (state.platformCookieSession && presented)
+        return problem(409, "auth.refresh_concurrent", "Refresh already in progress.");
+      return problem(401, "auth.invalid_refresh_token", "Refresh token is missing or invalid.");
+    }
+    if (path === "/platform/auth/logout") {
+      if (!csrfOk()) return problem(403, "auth.csrf_check_failed", "Missing CSRF header.");
+      state.platformCookieSession = false;
+      state.platformCookieValue = undefined;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: { "set-cookie": "dk_platform_refresh=; Path=/platform/auth; Max-Age=0; HttpOnly; SameSite=Lax" },
+        body: "{}",
+      });
+    }
+    if (path === "/platform/access/me") {
+      return json({ isMember: true, isOwner: false, permissions: [], roles: ["Administrator"] });
+    }
     if (path === "/tenants/me") {
       return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true }]);
     }
     if (path === "/access/me") {
-      return json({ isMember: true, isOwner: false, permissions: state.permissions, roles: ["Cashier"] });
+      return json({
+        isMember: true,
+        isOwner: false,
+        permissions: state.permissions,
+        roles: ["Cashier"],
+        branches: [],
+      });
+    }
+    if (path === "/access/my-branches") {
+      return json([
+        {
+          branchId: "b1",
+          name: "Main",
+          status: "Open",
+          isMain: true,
+          accessLevel: "tenant",
+          roles: ["Cashier"],
+          permissions: state.permissions,
+        },
+      ]);
     }
     if (path === "/orders/notifications/unread-count") return json(0);
     if (path === "/orders/counts")
@@ -240,7 +438,11 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         { id: "d3", host: "menu.myrestaurant.pk", status: 0, isPrimary: false, createdAtUtc: "2026-12-10T08:00:00Z", verifiedAtUtc: null, pendingExpiresAtUtc: "2026-12-17T08:00:00Z" },
       ]);
     }
-    if (path === "/store/branches") return json({ items: [], totalCount: 0 });
+    if (path === "/store/branches")
+      return json({
+        items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
+        totalCount: 1,
+      });
     // Anything else the shell probes: honest empty/404, never a hang.
     return problem(404, "not_found", "Not found in mock API.");
   });

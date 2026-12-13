@@ -6,7 +6,8 @@
  * Enums arrive as numbers (no global string-enum converter); TenantDto.Status
  * is the exception and arrives as a string.
  */
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, logoutSession } from "@/lib/api/client";
+import { setPlatformMustChangePassword, setPlatformToken } from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
 import {
   createFeatureBody,
@@ -27,7 +28,11 @@ export type { OperationsHealth } from "./contract";
 
 export interface PlatformLoginResult {
   accessToken?: string;
+  /** One-time password still set: no platform session until changed
+   *  through the tenant change-password flow (REV-C-06). */
+  mustChangePassword?: boolean;
   expiresAt?: string;
+  accessTokenExpiresAt?: string;
   enrollmentUri?: string;
   [key: string]: unknown;
 }
@@ -289,8 +294,38 @@ export function platformMfaConfirm(body: { email: string; password: string; code
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/confirm", { auth: "platform", body });
 }
 
-export function platformLogout() {
-  return apiRequest<void>("/platform/auth/logout", { auth: "platform", body: {} });
+/** Adopt a platform sign-in result (login / MFA confirm / setup):
+ *  memory-only token + expiry for proactive refresh, and the
+ *  non-sensitive hint stored to match the remember-me choice
+ *  (persistent vs session-only) so a remembered login survives
+ *  reload/restart through POST /platform/auth/refresh while a
+ *  session-only one does not resurrect beyond its cookie.
+ *  Returns false when the result carries no token (enrollment step). */
+export function adoptPlatformSession(
+  result: PlatformLoginResult | null | undefined,
+  rememberMe: boolean,
+): boolean {
+  if (result?.mustChangePassword) {
+    setPlatformMustChangePassword(true);
+    return false;
+  }
+  if (!result?.accessToken) return false;
+  setPlatformToken(result.accessToken, {
+    accessTokenExpiresAt: result.accessTokenExpiresAt ?? result.expiresAt,
+    rememberMe,
+    // Login / MFA confirm / setup completion are credential sign-ins:
+    // new identity epoch, pending-logout marker cleared (REV-B-01/03).
+    credentialSignIn: true,
+  });
+  return true;
+}
+
+/** Platform logout: cookie-based, generation-invalidating, retried
+ *  once on transient failure, local sign-out always. Returns whether
+ *  the server confirmed — false must be surfaced and leaves the
+ *  pending-logout marker so a reload retries instead of resurrecting. */
+export function platformLogout(): Promise<boolean> {
+  return logoutSession("platform");
 }
 
 // ---------------------------------------------------------------------------

@@ -1,16 +1,22 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { Field } from "@/components/shared";
-import { getPlatformToken, setPlatformToken } from "@/lib/auth/session";
-import { apiRequest } from "@/lib/api/client";
+import {
+  getPlatformMustChangePassword,
+  getPlatformToken,
+  safePlatformReturnTo,
+  setPlatformMustChangePassword,
+  subscribeSession,
+} from "@/lib/auth/session";
+import { apiRequest, probePlatformSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { PasswordInput, RememberMeField } from "@/features/auth/pages";
 import { CaptchaWidget, useCaptcha } from "@/features/auth/captcha";
-import { platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
+import { adoptPlatformSession, platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
 import { Feedback } from "./shared";
 import { qrSvgPath } from "@/features/tables/qr";
 
@@ -29,12 +35,43 @@ export default function PlatformLoginPage() {
   const [params] = useSearchParams();
   // G-02: return to the platform screen the guard sent us from (same-app
   // platform paths only — never an open redirect).
-  const returnToParam = params.get("returnTo");
-  const returnTo =
-    returnToParam && returnToParam.startsWith("/platform") && !returnToParam.startsWith("/platform/login")
-      ? returnToParam
-      : "/platform";
-  const [view, setView] = useState<View>("login");
+  const returnTo = safePlatformReturnTo(params.get("returnTo"));
+  // Remembered platform login survives reload/restart: probe the
+  // refresh cookie once on mount (boot already did on this path; the
+  // client once-gates it) and go straight in when it answers. A
+  // session-only cookie that died with the browser simply refuses —
+  // nothing resurrects beyond the cookie. Suppressed after a
+  // deliberate sign-out in this load; a pending logout retries
+  // instead of refreshing.
+  const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
+  // One-time password (REV-C-01/C-06): the server will not issue a
+  // platform session until it is changed through the tenant flow.
+  // Route there first — sign in with the same email/password and the
+  // tenant guard goes straight to "Choose your own password" — then
+  // come back here. Never strand the person on this form or in a
+  // shell of refused calls.
+  const mustChangePassword = useSyncExternalStore(
+    subscribeSession,
+    getPlatformMustChangePassword,
+  );
+  useEffect(() => {
+    if (mustChangePassword && !platformToken)
+      navigate("/login?mustChange=1", { replace: true });
+  }, [mustChangePassword, platformToken, navigate]);
+  const probedRef = useRef(false);
+  useEffect(() => {
+    if (probedRef.current) return;
+    probedRef.current = true;
+    if (!getPlatformToken()) void probePlatformSession();
+  }, []);
+  // ?setup=1 is the deliberate already-signed-in authenticator setup
+  // entry (linked from the platform shell): stay on this page for it
+  // instead of bouncing into the workspace.
+  const setupIntent = params.get("setup") === "1";
+  useEffect(() => {
+    if (platformToken && !setupIntent) navigate(returnTo, { replace: true });
+  }, [platformToken, navigate, returnTo, setupIntent]);
+  const [view, setView] = useState<View>(params.get("setup") === "1" ? "enroll" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   // "Remember me on this device", ticked by default (owner directive
@@ -89,9 +126,23 @@ export default function PlatformLoginPage() {
   }
 
   function finish(result: PlatformLoginResult | null | undefined): boolean {
-    if (result?.accessToken) {
-      setPlatformToken(result.accessToken);
+    if (adoptPlatformSession(result, rememberMe)) {
       navigate(returnTo, { replace: true });
+      return true;
+    }
+    if (getPlatformMustChangePassword()) {
+      navigate("/login?mustChange=1", { replace: true });
+      return true;
+    }
+    return false;
+  }
+
+  /** auth.must_change_password from login/confirm/setup: flag it and
+   *  route to the tenant change-password flow first. */
+  function handleMustChange(err: unknown): boolean {
+    if (err instanceof ApiProblem && err.code.includes("auth.must_change_password")) {
+      setPlatformMustChangePassword(true);
+      navigate("/login?mustChange=1", { replace: true });
       return true;
     }
     return false;
@@ -104,8 +155,11 @@ export default function PlatformLoginPage() {
     setError(null);
     try {
       const result = await platformLogin({ email: email.trim(), password, code: code.trim() || undefined, captchaToken, rememberMe });
-      if (result?.accessToken) {
-        setPlatformToken(result.accessToken);
+      if (result?.mustChangePassword) {
+        adoptPlatformSession(result, rememberMe); // flags must-change, adopts nothing
+        navigate("/login?mustChange=1", { replace: true });
+      } else if (result?.accessToken) {
+        adoptPlatformSession(result, rememberMe);
         navigate(returnTo, { replace: true });
       } else if (result?.enrollmentUri) {
         // MFA setup is pending but optional during sign-in — let the user
@@ -117,7 +171,9 @@ export default function PlatformLoginPage() {
         setError(genericError);
       }
     } catch (err) {
-      if (err instanceof ApiProblem && err.code === "auth.mfa_enrollment_required") {
+      if (handleMustChange(err)) {
+        // routed to tenant change-password first
+      } else if (err instanceof ApiProblem && err.code === "auth.mfa_enrollment_required") {
         // Password + platform membership already proven, and this server
         // requires an authenticator. A password alone can no longer
         // START setup (that would let a stolen password attach an
@@ -125,7 +181,7 @@ export default function PlatformLoginPage() {
         // from another admin, or an already signed-in platform session.
         setView("token");
         setError(
-          "Your password is correct. This server requires an authenticator app for platform sign-in. For safety, a password alone cannot start setting one up — ask another platform admin for an enrollment token and enter it below, then you will be signed in.",
+          "Your password is correct. This server requires an authenticator app for platform sign-in. For safety, a password alone cannot start setting one up. If another platform admin can give you an enrollment token, enter it below and you will be signed in. If you are the only admin, first make sure you are not still on a one-time password: use \"Change password first\" below, sign in there with the same email and password, choose your own password, then come back and sign in here again — setup can only start after that. If it still asks for a token and there is no other admin, the server owner must issue one from the server side; there is no safe way around it from this screen.",
         );
       } else {
         setError(failureMessage(err));
@@ -150,6 +206,7 @@ export default function PlatformLoginPage() {
         setError(genericError);
       }
     } catch (err) {
+      if (handleMustChange(err)) return;
       setError(
         err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited && !err.code.startsWith("network.")
           ? "Setup could not start. A password alone is not enough to set up an authenticator — sign in first where this server allows it, or use an enrollment token from another admin."
@@ -186,6 +243,7 @@ export default function PlatformLoginPage() {
         setError(genericError);
       }
     } catch (err) {
+      if (handleMustChange(err)) return;
       setError(
         err instanceof ApiProblem && !err.code.includes("captcha") && !err.isRateLimited
           ? "That did not work. Check your email, password and the enrollment token — the token may have expired. Ask the admin for a new one if needed."
@@ -208,7 +266,7 @@ export default function PlatformLoginPage() {
       const result = await platformMfaConfirm({ email: email.trim(), password, code: code.trim(), captchaToken, rememberMe });
       if (!finish(result)) setError(genericError);
     } catch (err) {
-      setError(failureMessage(err));
+      if (!handleMustChange(err)) setError(failureMessage(err));
     } finally {
       setBusy(false);
     }
@@ -230,6 +288,12 @@ export default function PlatformLoginPage() {
           <ThemeToggle className="shrink-0 px-2 text-xs" />
         </div>
 
+        {params.get("logoutFailed") ? (
+          <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
+            You are signed out on this device, but we could not confirm the sign-out with the
+            server. We will keep retrying it. On a shared device, please close the browser too.
+          </p>
+        ) : null}
         {params.get("expired") ? (
           <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
             Your session ended. Please sign in again.
@@ -375,6 +439,16 @@ export default function PlatformLoginPage() {
                   Enter your staff email, password and the token. We will show a QR code and setup key for your
                   authenticator app; after you confirm the code it shows, you are signed in.
                 </p>
+                <p className="mb-3 text-sm text-muted">
+                  Still on a one-time password you were given — or the only admin, with nobody to
+                  give you a token? Change the password first, then come back and sign in here:
+                </p>
+                <Link
+                  to="/login?mustChange=1"
+                  className="mb-3 inline-flex min-h-touchlg items-center rounded-control border border-line px-4 font-semibold text-brand"
+                >
+                  Change password first
+                </Link>
               </>
             ) : null}
             {view === "enroll" ? (
@@ -420,6 +494,12 @@ export default function PlatformLoginPage() {
                   <Button type="button" variant="outline" className="mt-2 min-h-touchlg w-full" onClick={() => setView("token")}>
                     I have an enrollment token
                   </Button>
+                  <Link
+                    to="/login?mustChange=1"
+                    className="mt-2 inline-flex min-h-touchlg w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
+                  >
+                    Given a one-time password? Change password first
+                  </Link>
                 </div>
                 <p className="mt-3 text-center text-sm">
                   <Link

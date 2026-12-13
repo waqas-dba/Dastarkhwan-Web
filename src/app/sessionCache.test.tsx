@@ -20,6 +20,14 @@ vi.mock("@/lib/api/client", () => ({
     throw new Error(`unexpected ${path}`);
   }),
   refreshTenantSession: vi.fn(async () => false),
+  refreshSession: vi.fn(async () => "rejected"),
+  probeTenantSession: vi.fn(async () => "rejected"),
+  probePlatformSession: vi.fn(async () => "rejected"),
+  logoutSession: vi.fn(async () => {
+    const { endTenantSession } = await import("@/lib/auth/session");
+    endTenantSession();
+    return true;
+  }),
 }));
 
 function LoginProbe() {
@@ -59,9 +67,9 @@ beforeEach(() => {
 });
 
 describe("session guard returnTo + expiry (G-02)", () => {
-  it("deep link while signed out keeps the destination, no expired note", () => {
+  it("deep link while signed out keeps the destination, no expired note", async () => {
     renderApp("/app/orders");
-    expect(screen.getByText(/Login screen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Login screen/)).toBeInTheDocument();
     expect(screen.getByText(/returnTo=%2Fapp%2Forders/)).toBeInTheDocument();
     expect(screen.queryByText(/expired=1/)).not.toBeInTheDocument();
   });
@@ -115,6 +123,9 @@ describe("cache clear on sign-out / identity change (G-01)", () => {
 
     client!.setQueryData(["orders"], ["stale"]);
     act(() => setTenantSession({ accessToken: "tok2", user: { id: "u2", email: "x@y.z" } }));
-    expect(client!.getQueryCache().getAll()).toHaveLength(0);
+    // Signed-in identity change resets (REV-E-01): the previous user's
+    // data is gone, but the query entry survives so mounted observers
+    // refetch under the new identity instead of stranding dataless.
+    expect(client!.getQueryData(["orders"])).toBeUndefined();
   });
 });

@@ -22,6 +22,7 @@ test("marketing honesty: no free-start promise, plan step is named", async ({ pa
   await expect(page.getByText(/Start free/)).toHaveCount(0);
   await page.goto("/how-it-works");
   await expect(page.getByRole("heading", { name: "Choose your plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Choose your plan and start/ })).toBeVisible();
   await expect(page.getByText(/Some plans start with a free trial/)).toBeVisible();
 });
 
@@ -48,6 +49,8 @@ test("storefront + checkout smoke: browse-first menu, add, place pickup order", 
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Pickup — You come and take it" }).click();
+  // Tapping Pickup completes the choice immediately — no Continue step (auth mission).
+  await expect(page.getByRole("group", { name: "Order type" }).getByRole("button", { name: /Pickup/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Add Zinger Burger" }).click();
   const width = page.viewportSize()?.width ?? 0;
   if (width >= 1024) {

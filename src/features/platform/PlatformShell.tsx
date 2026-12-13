@@ -19,8 +19,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
-import { getPlatformToken, setPlatformToken, subscribeSession } from "@/lib/auth/session";
-import { refreshPlatformSession } from "@/lib/api/client";
+import {
+  getPlatformMustChangePassword,
+  getPlatformToken,
+  subscribeSession,
+} from "@/lib/auth/session";
+import { probePlatformSession } from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
@@ -83,31 +87,44 @@ export default function PlatformShell() {
   // Reactive guard (G-02): token expiry mid-work returns to platform
   // sign-in with the destination preserved, instead of a shell of errors.
   const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
+  const mustChangePassword = useSyncExternalStore(
+    subscribeSession,
+    getPlatformMustChangePassword,
+  );
   const hadToken = useRef(!!platformToken);
   if (platformToken) hadToken.current = true;
-  // Boot refresh: only when this page load started tokenless (reload /
-  // deep link). A token lost mid-work already went through the API
-  // client's 401 → refresh → retry, so it must not loop here.
-  const [bootRefreshDone, setBootRefreshDone] = useState(!!platformToken);
+  // Guard-miss probe (AUTH-FE-01/03): in-app arrival here without a
+  // token may still hold a valid platform refresh cookie (boot probe
+  // only runs on load). Once-per-load/single-flight in the client,
+  // suppressed after a deliberate/definitive end so mid-work expiry
+  // redirects at once with its expired note.
+  const [probeDone, setProbeDone] = useState(!!platformToken);
   useEffect(() => {
-    if (bootRefreshDone) return;
-    let live = true;
-    void refreshPlatformSession().finally(() => {
-      if (live) setBootRefreshDone(true);
+    if (platformToken) {
+      setProbeDone(true);
+      return;
+    }
+    let cancelled = false;
+    void probePlatformSession().finally(() => {
+      if (!cancelled) setProbeDone(true);
     });
     return () => {
-      live = false;
+      cancelled = true;
     };
-  }, [bootRefreshDone]);
+  }, [platformToken]);
 
-  if (!platformToken && !bootRefreshDone) {
+  if (!platformToken && !probeDone) {
     return (
       <div className="platform-shell min-h-screen bg-page p-4" aria-busy="true">
         <Skeleton className="h-20 w-full" />
       </div>
     );
   }
-
+  // One-time password (REV-C-06): no platform shell until it is
+  // changed through the tenant flow.
+  if (!platformToken && mustChangePassword) {
+    return <Navigate to="/login?mustChange=1" replace />;
+  }
   if (!platformToken) {
     const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
     const expired = hadToken.current ? "&expired=1" : "";
@@ -116,16 +133,14 @@ export default function PlatformShell() {
 
   async function signOut() {
     setSigningOut(true);
-    try {
-      await platformLogout();
-    } catch {
-      /* token is cleared locally regardless — the session must not survive */
-    } finally {
-      setPlatformToken(null);
-      // G-01: platform cached data must not survive sign-out.
-      clearAllCachedData(queryClient);
-      navigate("/platform/login", { replace: true });
-    }
+    // Local sign-out always happens inside platformLogout (token,
+    // hint, other tabs); the boolean says whether the server
+    // confirmed, and an unconfirmed logout is surfaced on the login
+    // screen while the pending marker retries it.
+    const confirmed = await platformLogout().catch(() => false);
+    // G-01: platform cached data must not survive sign-out.
+    clearAllCachedData(queryClient);
+    navigate(confirmed ? "/platform/login" : "/platform/login?logoutFailed=1", { replace: true });
   }
 
   const groups = access.isSuccess ? visiblePlatformNav(access.can) : [];
@@ -157,7 +172,12 @@ export default function PlatformShell() {
             </div>
           ))}
         </nav>
-        <div className="platform-rail-footer px-5 py-4 text-xs">Dastarkhwan · Internal administration</div>
+        <div className="platform-rail-footer px-5 py-4 text-xs">
+          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touchlg items-center font-semibold underline">
+            Set up my authenticator
+          </Link>
+          Dastarkhwan · Internal administration
+        </div>
       </aside>
 
       <div className="platform-main min-w-0 flex-1">

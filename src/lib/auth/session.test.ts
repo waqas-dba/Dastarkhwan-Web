@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  endPlatformSession,
+  endTenantSession,
   getPlatformToken,
   getTenantSession,
+  wasSessionExplicitlyEnded,
+  hasPlatformSessionHint,
+  hasSessionHint,
+  msUntilProactiveRefresh,
+  pathNeedsPlatformSession,
+  pathNeedsSession,
+  safePlatformReturnTo,
+  safeTenantReturnTo,
   setPlatformToken,
   setTenantSession,
 } from "./session";
@@ -130,5 +140,209 @@ describe("cookie session", () => {
     expect((retryInit.headers as Headers).get("Authorization")).toBe(
       "Bearer renewed-platform",
     );
+  });
+});
+
+describe("boot probe gating + returnTo boundaries (AUTH-FE-01/03/09)", () => {
+  it("tenant session paths are exact-prefix only", () => {
+    expect(pathNeedsSession("/app")).toBe(true);
+    expect(pathNeedsSession("/app/orders")).toBe(true);
+    expect(pathNeedsSession("/onboarding")).toBe(true);
+    expect(pathNeedsSession("/change-password")).toBe(true);
+    expect(pathNeedsSession("/apple")).toBe(false);
+    expect(pathNeedsSession("/")).toBe(false);
+    expect(pathNeedsSession("/s/shop")).toBe(false);
+    expect(pathNeedsSession("/login")).toBe(false);
+  });
+
+  it("platform probe is gated to /platform* paths", () => {
+    expect(pathNeedsPlatformSession("/platform")).toBe(true);
+    expect(pathNeedsPlatformSession("/platform/tenants")).toBe(true);
+    expect(pathNeedsPlatformSession("/platform/login")).toBe(true);
+    expect(pathNeedsPlatformSession("/platformx")).toBe(false);
+    expect(pathNeedsPlatformSession("/")).toBe(false);
+    expect(pathNeedsPlatformSession("/app")).toBe(false);
+  });
+
+  it("returnTo accepts only exact-boundary app paths", () => {
+    expect(safeTenantReturnTo("/app/orders")).toBe("/app/orders");
+    expect(safeTenantReturnTo("/app")).toBe("/app");
+    expect(safeTenantReturnTo("/onboarding?step=2")).toBe("/onboarding?step=2");
+    expect(safeTenantReturnTo("/change-password")).toBe("/change-password");
+    expect(safeTenantReturnTo("/apple")).toBe("/app");
+    expect(safeTenantReturnTo("/app-evil")).toBe("/app");
+    expect(safeTenantReturnTo("//evil.example/app")).toBe("/app");
+    expect(safeTenantReturnTo("https://evil.example/app")).toBe("/app");
+    expect(safeTenantReturnTo(null)).toBe("/app");
+    expect(safePlatformReturnTo("/platform/tenants")).toBe("/platform/tenants");
+    expect(safePlatformReturnTo("/platformx")).toBe("/platform");
+    expect(safePlatformReturnTo("/platform/login")).toBe("/platform");
+    expect(safePlatformReturnTo("/platform/login?returnTo=/platform")).toBe("/platform");
+    expect(safePlatformReturnTo("/app")).toBe("/platform");
+  });
+});
+
+describe("proactive refresh timing (AUTH-FE-05)", () => {
+  const b64url = (o: unknown) =>
+    btoa(JSON.stringify(o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const jwt = (claims: Record<string, unknown>) => `${b64url({ alg: "none" })}.${b64url(claims)}.sig`;
+
+  afterEach(() => {
+    setTenantSession(null);
+    setPlatformToken(null);
+  });
+
+  it("floors the timer at 15s inside the lead window", () => {
+    const now = Date.now();
+    setTenantSession({
+      accessToken: "tok",
+      accessTokenExpiresAt: new Date(now + 30_000).toISOString(),
+      user: { id: "u1", email: "a@b.c" },
+    });
+    expect(msUntilProactiveRefresh("tenant", now)).toBe(15_000);
+  });
+
+  it("derives expiry from the JWT exp claim when expiresAt is absent", () => {
+    const now = Date.now();
+    const exp = Math.floor(now / 1000) + 900;
+    setTenantSession({ accessToken: jwt({ sub: "u1", exp }), user: { id: "u1", email: "a@b.c" } });
+    const ms = msUntilProactiveRefresh("tenant", now);
+    expect(ms).not.toBeNull();
+    // 900s life - 60s lead = ~840s (whole-second exp truncation aside).
+    expect(ms!).toBeGreaterThan(830_000);
+    expect(ms!).toBeLessThanOrEqual(840_000);
+  });
+
+  it("platform timing works the same way", () => {
+    const now = Date.now();
+    setPlatformToken(jwt({ sub: "admin", exp: Math.floor(now / 1000) + 600 }));
+    const ms = msUntilProactiveRefresh("platform", now);
+    expect(ms!).toBeGreaterThan(530_000);
+    expect(ms!).toBeLessThanOrEqual(540_000);
+    expect(getPlatformToken()).not.toBeNull();
+  });
+
+  it("unknown expiry means no proactive timer", () => {
+    setTenantSession({ accessToken: "not-a-jwt", user: { id: "u1", email: "a@b.c" } });
+    expect(msUntilProactiveRefresh("tenant")).toBeNull();
+  });
+});
+
+describe("remember-me hint storage", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  afterEach(() => {
+    setTenantSession(null);
+    setPlatformToken(null);
+  });
+
+  it("session-only tenant hint lives in sessionStorage only and is not promoted by refresh adoption", () => {
+    setTenantSession(
+      { accessToken: "tok", user: { id: "u1", email: "a@b.c" } },
+      { rememberMe: false },
+    );
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_signed_in")).toBe("1");
+    expect(hasSessionHint()).toBe(true);
+    // Refresh adoption (no remember-me choice) must not promote it.
+    setTenantSession({ accessToken: "tok2", user: { id: "u1", email: "a@b.c" } });
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_signed_in")).toBe("1");
+  });
+
+  it("remembered platform hint is persistent; session-only is not", () => {
+    setPlatformToken("ptok", { rememberMe: true });
+    expect(localStorage.getItem("dk_platform_signed_in")).toBe("1");
+    expect(hasPlatformSessionHint()).toBe(true);
+    setPlatformToken("ptok2", { rememberMe: false });
+    expect(localStorage.getItem("dk_platform_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_platform_signed_in")).toBe("1");
+    setPlatformToken(null);
+    expect(hasPlatformSessionHint()).toBe(false);
+  });
+});
+
+describe("cycle-2: returnTo dot segments (REV-B-06)", () => {
+  it("rejects raw and encoded dot segments in both kinds", () => {
+    for (const bad of [
+      "/app/../platform",
+      "/app/./orders",
+      "/app/%2e%2e/platform",
+      "/app/%2E/orders",
+      "/app/.%2e/platform",
+      "/app/%2e./platform",
+      "/app/%252e%252e/platform",
+      "/app/..%2fplatform",
+      "/app/%2e%2e%2fplatform",
+      "/onboarding/../app",
+    ]) {
+      expect(safeTenantReturnTo(bad), bad).toBe("/app");
+    }
+    for (const bad of ["/platform/../app", "/platform/%2e%2e/app", "/platform/./tenants"]) {
+      expect(safePlatformReturnTo(bad), bad).toBe("/platform");
+    }
+    // Legitimate dotted names are not dot segments.
+    expect(safeTenantReturnTo("/app/orders/1.5")).toBe("/app/orders/1.5");
+    expect(safeTenantReturnTo("/app/menu/items/...special")).toBe("/app/menu/items/...special");
+  });
+});
+
+describe("cycle-2: storage fallback + hint appearance (REV-B-04/07)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  afterEach(() => {
+    setTenantSession(null);
+    setPlatformToken(null);
+  });
+
+  it("hint removal does NOT end the session; dedicated ended key does", () => {
+    setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } }, { rememberMe: true });
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "dk_signed_in", oldValue: "1", newValue: null }),
+    );
+    expect(getTenantSession()?.accessToken).toBe("tok");
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "dk_session_ended", oldValue: null, newValue: "123-abc" }),
+    );
+    expect(getTenantSession()).toBeNull();
+    expect(hasSessionHint()).toBe(false);
+  });
+
+  it("ended key is written only on session end, with a fresh nonce each time", () => {
+    setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } }, { rememberMe: false });
+    expect(localStorage.getItem("dk_session_ended")).toBeNull();
+    setTenantSession(null);
+    expect(localStorage.getItem("dk_session_ended")).toBeNull();
+    endTenantSession();
+    const first = localStorage.getItem("dk_session_ended");
+    expect(first).toBeTruthy();
+    endTenantSession();
+    const second = localStorage.getItem("dk_session_ended");
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    endPlatformSession();
+    expect(localStorage.getItem("dk_platform_session_ended")).toBeTruthy();
+  });
+
+  it("persistent hint appearance resets the explicitly-ended gate", () => {
+    endTenantSession();
+    expect(wasSessionExplicitlyEnded("tenant")).toBe(true);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "dk_signed_in", oldValue: null, newValue: "1" }),
+    );
+    expect(wasSessionExplicitlyEnded("tenant")).toBe(false);
+  });
+
+  it("unknown remember-me creates no hint where none exists (REV-B-05)", () => {
+    setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
+    expect(localStorage.getItem("dk_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_signed_in")).toBeNull();
+    setPlatformToken("ptok");
+    expect(localStorage.getItem("dk_platform_signed_in")).toBeNull();
+    expect(sessionStorage.getItem("dk_platform_signed_in")).toBeNull();
   });
 });

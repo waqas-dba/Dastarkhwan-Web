@@ -32,17 +32,18 @@ test("login persistence: reload + new browser context stay signed in; logout sig
   await expect(page2.getByLabel(/^Password/)).toHaveCount(0);
   await ctx2.close();
   // Logout: signed out, hint + cache cleared, guard returns to login.
-  const signOut = page.getByRole("button", { name: /Sign out/ }).first();
-  if (await signOut.isVisible().catch(() => false)) {
-    await signOut.click();
+  // Desktop: sidebar Sign out. Mobile: Sign out lives under More.
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("navigation", { name: "More" }).getByRole("button", { name: /Sign out/ }).click();
   } else {
-    // Phone bottom bar: sign-out lives in the labelled More sheet.
-    await page.getByRole("button", { name: /^More/ }).first().click();
     await page.getByRole("button", { name: /Sign out/ }).first().click();
   }
   await expect(page).toHaveURL(/\/login/);
   expect(await page.evaluate(() => localStorage.getItem("dk_signed_in"))).toBeNull();
-  await page.goto("/app/delivery");
+  // Client-side guard redirect interrupts a plain goto (ERR_ABORTED);
+  // navigate in-page and assert the landing URL instead.
+  await page.evaluate(() => window.location.assign("/app/delivery"));
   await expect(page).toHaveURL(/\/login\?returnTo=/);
 });
 
@@ -78,6 +79,7 @@ test("custom domains: only main address is live, verified shows exact reason, pe
   await mockApi(page, state(OWNER));
   await page.goto("/login?returnTo=%2Fapp%2Fstore%2Fdomains");
   await signIn(page);
+  await expect(page).toHaveURL(/\/app\/store\/domains/);
   await expect(page.getByText(/Customers can open your shop at/)).toBeVisible();
   await expect(page.getByText(/Not opening your shop yet:/)).toBeVisible();
   await expect(page.getByText(/not your main address yet/)).toBeVisible();

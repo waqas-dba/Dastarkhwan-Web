@@ -29,7 +29,12 @@ export default defineConfig({
     { name: "mobile-360", use: { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true } },
   ],
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+    // Production build + preview, not the dev server: journeys then
+    // run against what ships, and first-hit route compilation under
+    // parallel workers no longer eats the per-test timeout
+    // (REV-E-01: most baseline failures were dev-compile timeouts).
+    command:
+      "npm run build && npm run preview -- --host 127.0.0.1 --port 5173 --strictPort",
     url: "http://127.0.0.1:5173",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

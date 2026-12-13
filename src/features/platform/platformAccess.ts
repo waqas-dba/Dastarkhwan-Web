@@ -71,10 +71,10 @@ export function usePlatformAccess() {
   const query = useQuery({
     queryKey: ["platform", "access", "me"],
     queryFn: () => apiRequest<PlatformMe>("/platform/access/me", { auth: "platform" }),
-    // The platform token is memory-only by design (session.ts §17.1), so a
-    // reload/direct URL starts with none: don't fire a tokenless call —
-    // the shell first tries the remember-me cookie refresh, and this
-    // query enables once a token exists.
+    // The platform token is memory-only by design (session.ts §17.1);
+    // a reload/direct URL starts with none: don't fire a tokenless call —
+    // the shell first probes the remember-me cookie refresh (gated to
+    // /platform* paths), and this query enables once a token exists.
     enabled: !!getPlatformToken(),
     staleTime: 30_000,
   });

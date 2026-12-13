@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
-import { getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
+import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
 import { PasswordInput } from "@/features/auth/pages";
@@ -95,7 +95,11 @@ export default function SettingsPage() {
     setPwBusy(true);
     try {
       await changePassword(currentPw, newPw);
-      setTenantSession(null);
+      // Full local clear (AUTH-FE-07): generation bump so an in-flight
+      // refresh cannot resurrect, hint + branch/cart scratch dropped,
+      // other tabs signed out — not just the in-memory token.
+      endTenantSession();
+      clearClientSessionData();
       queryClient.clear();
       navigate("/login?changed=1", { replace: true });
     } catch (e) {
@@ -126,9 +130,9 @@ export default function SettingsPage() {
   };
 
   const doLogout = async () => {
-    await logout();
+    const confirmed = await logout();
     queryClient.clear();
-    navigate("/login", { replace: true });
+    navigate(confirmed ? "/login" : "/login?logoutFailed=1", { replace: true });
   };
 
   const doSwitch = async (tenantId: string) => {
@@ -295,8 +299,10 @@ export default function SettingsPage() {
                 try {
                   await requestAccountDeletion(deletePw);
                   // The account is deactivated and every session revoked
-                  // in the same operation — clear locally and leave.
-                  setTenantSession(null);
+                  // in the same operation — clear locally (full clear:
+                  // generation, hint, scratch, other tabs) and leave.
+                  endTenantSession();
+                  clearClientSessionData();
                   queryClient.clear();
                   navigate("/login?deleted=1", { replace: true });
                 } catch (e) {
