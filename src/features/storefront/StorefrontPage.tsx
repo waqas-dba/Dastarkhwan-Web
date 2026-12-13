@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Banknote,
+  ArrowRight,
   Bike,
   Check,
   Clock,
@@ -11,6 +11,8 @@ import {
   QrCode,
   Search,
   ShoppingBag,
+  ShoppingBasket,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/misc";
@@ -22,17 +24,17 @@ import { money } from "@/lib/format";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile, whatsAppLink } from "./api";
-import { buildCartLine, CartProvider, replaceCartLine, useCart, type CartLine } from "./cart";
+import { buildCartLine, CartProvider, useCart } from "./cart";
 import {
   CartBar,
   CartDrawer,
-  CartRail,
+  CartLinesList,
   ItemCard,
   ItemSheet,
-  OrderTypeSegmented,
+  OrderTypePill,
   OrderTypeSheet,
-  itemSoldOut,
 } from "./components";
+import { CategoryTabs } from "./CategoryTabs";
 import {
   channelName,
   choiceLabel,
@@ -44,12 +46,8 @@ import {
   resolveBranch,
   saveChoice,
   unavailableLines,
-  weeklyHoursOf,
   type OrderChoice,
 } from "./orderType";
-import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
-import { hasOrderWhatsApp, orderWhatsAppNumber } from "./whatsappHandoff";
-import { CategoryTabs } from "./CategoryTabs";
 import { ShopBar, ShopHero } from "./ShopHeader";
 import {
   CallLink,
@@ -60,21 +58,21 @@ import {
   fullAddress,
   statusLineOf,
 } from "./shopInfo";
+import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 import { orderedSections, sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 
-/* ── Loading skeletons (mirror real layout so data causes ~zero CLS) ─────── */
+/* ── Loading skeletons (mirror the real layout so data causes ~zero shift) ── */
 
 function ItemRowSkeleton() {
-  // Mirrors ItemCard: copy first, fixed-width photo tile on the end side.
   return (
-    <div aria-hidden className="flex min-h-[128px] overflow-hidden rounded-[20px] border border-line bg-surface shadow-card sm:min-h-[142px]">
-      <div className="min-w-0 flex-1 p-3.5 sm:p-4">
+    <div aria-hidden className="flex gap-3 rounded-[20px] bg-surface p-3 shadow-card sm:flex-col sm:p-0">
+      <div className="min-w-0 flex-1 sm:order-2 sm:p-4">
         <Skeleton className="h-6 w-3/5" />
         <Skeleton className="mt-1 h-5 w-full" />
         <Skeleton className="mt-1 h-5 w-4/5" />
-        <Skeleton className="mt-3 h-12 w-40 rounded-full" />
+        <Skeleton className="mt-3 h-8 w-40" />
       </div>
-      <Skeleton className="w-[104px] shrink-0 self-stretch rounded-none" />
+      <Skeleton className="aspect-square w-[116px] shrink-0 rounded-2xl sm:order-1 sm:aspect-[16/10] sm:w-full sm:rounded-none" />
     </div>
   );
 }
@@ -91,7 +89,7 @@ function MenuSkeleton() {
       {[0, 1].map((section) => (
         <div key={section} className="pt-6">
           <Skeleton className="mb-3 h-8 w-40" />
-          <div className="sf-menu-list">
+          <div className="grid gap-3 sm:grid-cols-2">
             {[0, 1, 2, 3].map((item) => (
               <ItemRowSkeleton key={item} />
             ))}
@@ -104,31 +102,46 @@ function MenuSkeleton() {
 
 function StorefrontSkeleton() {
   return (
-    <main className="sf-root w-full" role="status" aria-label="Loading menu">
-      <Skeleton className="h-[68px] w-full rounded-none" />
-      <Skeleton className="h-[300px] w-full rounded-none sm:h-[460px]" />
-      <div className="sf-content">
-        <Skeleton className="h-20 w-full rounded-2xl" />
-        <Skeleton className="mt-6 h-12 w-full rounded-full" />
-        <MenuSkeleton />
+    <main className="w-full pb-28 lg:pb-16" role="status" aria-label="Loading">
+      <Skeleton className="h-14 w-full rounded-none" />
+      <Skeleton className="h-[264px] w-full rounded-none sm:h-[320px]" />
+      <div className="mx-auto w-full max-w-6xl px-4">
+        <div className="relative z-10 mx-auto -mt-10 h-[104px] w-full max-w-3xl rounded-[24px] bg-surface shadow-pop ring-1 ring-line">
+          <Skeleton className="h-10 w-32 rounded-full" />
+          <Skeleton className="mt-3 h-8 w-1/2" />
+        </div>
+        <div className="pt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+          <MenuSkeleton />
+          <div aria-hidden className="hidden lg:block">
+            <Skeleton className="h-64 w-full rounded-[24px]" />
+          </div>
+        </div>
       </div>
     </main>
   );
 }
 
-/** Inner component: needs CartProvider ancestor (useCart) and does menu + choice logic. */
+/** A white information card used by the hours / contact / about / branches
+ *  sections. */
+function InfoCard({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn("rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line", className)}>
+      <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">{title}</h2>
+      {children}
+    </div>
+  );
+}
+
+/** Inner component: needs a CartProvider ancestor (useCart) and does the menu
+ *  and order-type logic. */
 function StorefrontInner({
   slug,
-  _branchCode,
   profile,
   branch,
-  _unknownBranch,
 }: {
   slug: string;
-  _branchCode: string | undefined;
   profile: StoreProfile;
   branch?: PublicBranch;
-  _unknownBranch: boolean;
 }) {
   const cart = useCart();
   const theme = useMemo(() => sanitizeConfig(profile.theme), [profile.theme]);
@@ -139,23 +152,22 @@ function StorefrontInner({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState(0);
   const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  // Browse-first: no order-type sheet interrupts first paint. The sheet
-  // is only a prompt when the customer heads to checkout with no valid
-  // choice yet (pendingCheckout), or asks to change type.
-  const [pendingCheckout, setPendingCheckout] = useState(false);
-  const [editingLine, setEditingLine] = useState<CartLine | null>(null);
+  const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!branch) return;
     setStoredChoice(loadChoice(slug, branch.code));
-    setSheetOpen(false);
-    setPendingCheckout(false);
+    setChoiceLoadedFor(branch.code);
+    setSheetOpen(null);
   }, [slug, branch?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choice = choiceStillValid(storedChoice, branch) ? storedChoice : null;
   const options = useMemo(() => orderOptions(branch), [branch]);
   const closed = isBranchClosed(branch);
+  const choiceReady = !!branch && choiceLoadedFor === branch.code;
+  const autoOpenSheet = choiceReady && !!profile.digitalMenuEnabled && !choice && options.length > 0;
+  const showSheet = sheetOpen ?? autoOpenSheet;
 
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
   const menuQuery = useQuery({
@@ -179,116 +191,76 @@ function StorefrontInner({
     if (!menu) return [];
     const q = search.trim().toLowerCase();
     return menu.sections
-      .map((section, idx) => ({ idx, section: q ? { ...section, items: section.items.filter((item) => item.name.toLowerCase().includes(q) || (item.description ?? "").toLowerCase().includes(q) || item.variants.some((v) => v.name.toLowerCase().includes(q))) } : section }))
+      .map((section, idx) => ({
+        idx,
+        section: q
+          ? {
+              ...section,
+              items: section.items.filter(
+                (item) =>
+                  item.name.toLowerCase().includes(q) || (item.description ?? "").toLowerCase().includes(q),
+              ),
+            }
+          : section,
+      }))
       .filter(({ section }) => section.items.length > 0);
   }, [menu, search]);
 
+  // The tab for the section being read follows the scroll position.
   const sectionIds = filteredSections.map(({ idx }) => idx).join(",");
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined" || !sectionIds) return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) if (entry.isIntersecting) setActiveSection(Number(entry.target.id.replace("menu-section-", "")));
-    }, { rootMargin: "-96px 0px -65% 0px" });
-    for (const id of sectionIds.split(",")) { const el = document.getElementById(`menu-section-${id}`); if (el) observer.observe(el); }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) setActiveSection(Number(entry.target.id.replace("menu-section-", "")));
+        }
+      },
+      { rootMargin: "-120px 0px -65% 0px" },
+    );
+    for (const id of sectionIds.split(",")) {
+      const el = document.getElementById(`menu-section-${id}`);
+      if (el) observer.observe(el);
+    }
     return () => observer.disconnect();
   }, [sectionIds]);
-
-  const navigateCheckout = (type: OrderChoice | null) => {
-    const params = new URLSearchParams();
-    if (branch?.code) params.set("branch", branch.code);
-    if (type) params.set("type", type);
-    const qs = params.toString();
-    navigate(`/s/${slug}/checkout${qs ? `?${qs}` : ""}`);
-  };
 
   const choose = (next: OrderChoice) => {
     setStoredChoice(next);
     if (branch) saveChoice(slug, branch.code, next);
     setSheetOpen(false);
-    if (pendingCheckout) {
-      setPendingCheckout(false);
-      navigateCheckout(next);
-    }
   };
 
   const goCheckout = () => {
     setDrawerOpen(false);
-    // Prompt for the choice only now, if it is unset/invalid and a real
-    // choice exists. Closed/no-ordering states are already explained by
-    // the blocked reason, so they never prompt.
-    if (!choice && options.some((o) => o.available)) {
-      setPendingCheckout(true);
-      setSheetOpen(true);
-      return;
-    }
-    navigateCheckout(choice);
-  };
-
-  const editLine = (line: CartLine) => {
-    const item = menu?.sections.flatMap((s) => s.items).find((i) => i.orderCode === line.orderCode);
-    if (!item || itemSoldOut(item)) return;
-    setDrawerOpen(false);
-    setEditingLine(line);
-    setSelectedItem(item);
+    const params = new URLSearchParams();
+    if (branch?.code) params.set("branch", branch.code);
+    if (choice) params.set("type", choice);
+    const qs = params.toString();
+    navigate(`/s/${slug}/checkout${qs ? `?${qs}` : ""}`);
   };
 
   const scrollToSection = (idx: number) => {
     setActiveSection(idx);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
   const availability = branch?.availability;
-  // Footer contact link only ("Message the shop") — never an ordering
-  // path. Orders are placed on this page first; WhatsApp then carries
-  // the placed order's message. Hidden when no usable number.
-  // PS-06: same branch-then-store rule as the order handoff — a shop
-  // whose number lives only on the store still shows contact WhatsApp.
-  const whatsAppHref = whatsAppLink(
-    orderWhatsAppNumber(branch?.whatsAppNumber, profile.whatsAppNumber),
-  );
-  // PS-02: showHours=false hides clock times everywhere, including the
-  // closed banner, cart-drawer reason and order-type sheet. Functional
-  // "Closed now" stays; the opening time does not.
-  const closedText = theme.showHours ? closedReason(branch) : "Closed now";
-  const displayOptions = theme.showHours
-    ? options
-    : options.map((o) => (o.reason ? { ...o, reason: "Closed now" } : o));
+  // "Message the shop" is a contact link only — never an ordering path.
+  // Orders are placed on this page first; WhatsApp then carries the placed
+  // order's message. Hidden when there is no usable number.
+  const whatsAppHref = whatsAppLink(branch?.whatsAppNumber ?? null);
   const noOnlineOrdering = !closed && options.length === 0;
   const phone = branch?.phone ?? null;
-  const area = areaOf(branch);
+  const statusLine = statusLineOf(branch);
 
-  const soldOutKeys = new Set(
-    (menu?.sections.flatMap((s) => s.items) ?? [])
-      .filter((i) => itemSoldOut(i))
-      .map((i) => i.orderCode),
-  );
-  // Sold-out lines are flagged immediately, choice or no choice
-  // (browse-first makes no-choice a normal state; a returning cart must
-  // not hide a sold-out line until checkout). Channel-specific
-  // unavailability still needs a chosen type's menu.
-  const unavailable =
-    menu && !menuLoading
-      ? choice
-        ? unavailableLines(cart.lines, menu)
-        : cart.lines.filter((l) => soldOutKeys.has(l.orderCode))
-      : [];
-  const unavailableReasons = new Map(
-    unavailable.map((l) => [
-      l.key,
-      soldOutKeys.has(l.orderCode)
-        ? "Finished — please remove this item"
-        : `Not available for ${choice ? choiceLabel(choice) : "this order type"}`,
-    ]),
-  );
+  const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
   const checkoutBlockedReason = closed
-    ? `${closedText}. You cannot place an order yet.`
+    ? `${closedReason(branch)}. You cannot place an order yet.`
     : noOnlineOrdering
       ? "This shop does not take online orders for delivery or pickup. Please call the shop."
       : unavailable.length > 0
-        ? unavailable.some((l) => soldOutKeys.has(l.orderCode))
-          ? `Remove the finished ${unavailable.length === 1 ? "item" : "items"} from your order to continue.`
-          : `Remove the ${unavailable.length === 1 ? "item" : "items"} not available for ${choice ? choiceLabel(choice) : "this order type"}, or switch the order type.`
+        ? `Remove the ${unavailable.length === 1 ? "item" : "items"} not available for ${choice ? choiceLabel(choice) : "this order type"}, or switch the order type.`
         : null;
   const addDisabledReason = closed
     ? "Closed now"
@@ -309,322 +281,472 @@ function StorefrontInner({
     if (line) cart.setQty(line.key, qty);
   };
 
-  // One open/closed sentence (shopInfo) for the ordering strip and the
-  // hours card; clock times drop out when the owner hid hours (PS-02).
-  const statusLine = statusLineOf(branch, theme.showHours);
+  // Delivery facts come from the branch, once, and are reused by the order
+  // choice and the "Find us" card.
+  const deliveryOn = !!branch?.channels?.delivery;
+  const deliveryFee =
+    deliveryOn && branch?.deliveryFeeAmount != null
+      ? branch.deliveryFeeAmount === 0
+        ? "Free delivery"
+        : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
+      : null;
+  const deliveryRadius =
+    deliveryOn && branch?.deliveryRadiusKm != null ? `We deliver within ${branch.deliveryRadiusKm} km` : null;
 
-  const deliveryFact = branch?.channels?.delivery && branch.deliveryFeeAmount != null
-    ? branch.deliveryFeeAmount === 0
-      ? "Free delivery"
-      : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
-    : null;
-
-  const branchesBlock = profile.branches.length > 1 ? (
-    <nav aria-label="Branches" className="mt-3 border-t border-line pt-3">
-      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
-        <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
-      </p>
-      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-        {profile.branches.map((b) => (
-          <Link key={b.code} to={`/s/${slug}/b/${b.code}`} className={cn(
-            "flex min-h-touchlg shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold transition active:scale-95",
-            b.code === branch?.code ? "border-brand bg-brand-soft text-brand" : "border-line bg-warm text-ink hover:border-strong",
-          )}>
-            {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
-            <OpenDot availability={b.availability} />
-            {branchLabel(b)}
-            {b.availability ? <span className="sr-only">{b.availability.isOpen ? "(open now)" : "(closed now)"}</span> : null}
-          </Link>
-        ))}
-      </div>
-    </nav>
-  ) : null;
-
-  const infoCards: Record<string, React.ReactNode> = {
-    branches: theme.showBranches && profile.branches.length > 1 ? (
-      <div data-section="branches" className="sf-info-card rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line">
-        <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Our branches</h2>
-        <ul className="space-y-2">
+  const branchesBlock =
+    profile.branches.length > 1 ? (
+      <nav aria-label="Branches" className="mt-3 border-t border-line pt-3">
+        <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
+          <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
+        </p>
+        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
           {profile.branches.map((b) => (
-            <li key={b.code}>
-              <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touchlg items-start gap-2 py-1 font-semibold text-brand">
-                <OpenDot availability={b.availability} className="mt-2" />
-                <span>
-                  {branchLabel(b)}
-                  {b.availability ? <span className="ms-2 text-sm font-medium text-muted">{b.availability.isOpen ? "Open now" : "Closed now"}</span> : null}
-                  {fullAddress(b) ? <span className="block text-sm font-medium text-muted">{fullAddress(b)}</span> : null}
-                </span>
-              </Link>
-            </li>
+            <Link
+              key={b.code}
+              to={`/s/${slug}/b/${b.code}`}
+              className={cn(
+                "flex min-h-touch shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold transition active:scale-95",
+                b.code === branch?.code
+                  ? "border-brand bg-brand-soft text-brand"
+                  : "border-line bg-warm text-ink hover:border-strong",
+              )}
+            >
+              {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
+              <OpenDot open={!!b.availability?.isOpen} />
+              {branchLabel(b)}
+              <span className="sr-only">{b.availability?.isOpen ? "(open now)" : "(closed now)"}</span>
+            </Link>
           ))}
-        </ul>
-      </div>
-    ) : null,
-    hours: theme.showHours && branch ? (
-        <div id="hours" data-section="hours" className="sf-info-card scroll-mt-[9.5rem] rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line">
-          <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Opening hours</h2>
-          {statusLine ? <p className="flex items-center gap-2 text-base text-ink"><Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}</p> : null}
+        </div>
+      </nav>
+    ) : null;
+
+  const infoCards: Record<string, ReactNode> = {
+    branches:
+      theme.showBranches && profile.branches.length > 1 ? (
+        <InfoCard title="Our branches">
+          <ul className="space-y-3">
+            {profile.branches.map((b) => (
+              <li key={b.code}>
+                <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touch items-center gap-2 font-semibold text-brand">
+                  <OpenDot open={!!b.availability?.isOpen} />
+                  {b.name}
+                  <span className="text-sm font-medium text-muted">
+                    {b.availability?.isOpen ? "Open now" : "Closed now"}
+                  </span>
+                </Link>
+                {fullAddress(b) ? <p className="ps-4 text-sm text-muted">{fullAddress(b)}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </InfoCard>
+      ) : null,
+    hours:
+      theme.showHours && branch ? (
+        <InfoCard title="Opening hours">
+          {statusLine ? (
+            <p className="flex items-center gap-2 text-base text-ink">
+              <Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}
+            </p>
+          ) : null}
           {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
-            <p className="mt-1 text-base text-muted">Today: {availability.todayIntervals.map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`).join(", ")}</p>
+            <p className="mt-1 text-base text-muted">
+              Today:{" "}
+              {availability.todayIntervals
+                .map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`)
+                .join(", ")}
+            </p>
           ) : null}
-          {(() => {
-            const weekly = weeklyHoursOf(branch, formatIntervalTime);
-            return weekly ? (
-              <table className="mt-3 w-full text-base">
-                <caption className="sr-only">Opening hours for the whole week</caption>
-                <tbody>
-                  {weekly.map((row) => (
-                    <tr key={row.dayLabel} className={row.isToday ? "font-extrabold text-ink" : "text-muted"}>
-                      <th scope="row" className="py-1 pe-3 text-start font-semibold">
-                        {row.dayLabel}{row.isToday ? " (today)" : ""}
-                      </th>
-                      <td className="py-1 text-end">{row.hoursLabel}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null;
-          })()}
           {branch.channels?.dineIn ? (
-            <p className="mt-2 flex items-center gap-2 text-base text-ink"><QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Eating here? Scan the QR code on your table to order.</p>
+            <p className="mt-2 flex items-center gap-2 text-base text-ink">
+              <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Eating here? Scan the QR code on your table to order.
+            </p>
           ) : null}
-        </div>
-    ) : null,
+        </InfoCard>
+      ) : null,
     contact: (
-      <div id="visit" data-section="contact" className="sf-info-card scroll-mt-[9.5rem] rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line sm:col-span-2">
-        <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">Find us</h2>
+      <InfoCard title="Find us" className="sm:col-span-2">
         {fullAddress(branch) ? (
-          <p className="flex items-start gap-2 text-base text-ink"><MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden /><span>{fullAddress(branch)}{branch?.address?.landmark ? <span className="block text-sm text-muted">Near {branch.address.landmark}</span> : null}</span></p>
+          <p className="flex items-start gap-2 text-base text-ink">
+            <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
+            <span>
+              {fullAddress(branch)}
+              {branch?.address?.landmark ? (
+                <span className="block text-sm text-muted">Near {branch.address.landmark}</span>
+              ) : null}
+            </span>
+          </p>
         ) : null}
-        {branch?.channels?.delivery ? (
-          <p className="mt-2 text-base text-muted">{branch.deliveryFeeAmount != null ? (branch.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}.`) : null}{branch.deliveryRadiusKm != null ? ` We deliver within ${branch.deliveryRadiusKm} km.` : null}</p>
+        {deliveryFee || deliveryRadius ? (
+          <p className="mt-2 text-base text-muted">{[deliveryFee, deliveryRadius].filter(Boolean).join(" · ")}</p>
         ) : null}
-        <div className="mt-5 flex flex-wrap gap-2">
-          <CallLink phone={phone} iconClassName="h-5 w-5" className="flex-1 flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95" />
-          {whatsAppHref ? (
-            <a href={whatsAppHref} target="_blank" rel="noreferrer" className="flex-1 flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-white px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
-              <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp us
-            </a>
-          ) : null}
-        </div>
-        {whatsAppHref ? <p className="mt-2 text-sm text-muted">WhatsApp is for questions — orders are placed here on this page.</p> : null}
+        {phone || whatsAppHref ? (
+          <div className="mt-5 flex flex-wrap gap-2">
+            {phone ? <CallLink phone={phone} className="flex-1" /> : null}
+            {whatsAppHref ? (
+              <a
+                href={whatsAppHref}
+                target="_blank"
+                rel="noreferrer"
+                className="flex min-h-touch flex-1 items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition active:scale-95"
+              >
+                <MessageCircle className="h-5 w-5" aria-hidden /> Message the shop
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         {profile.websiteUrl && /^https?:\/\//i.test(profile.websiteUrl) ? (
           <p className="mt-3 text-base">
-            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-touchlg items-center font-extrabold text-brand underline">
+            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-extrabold text-brand underline">
               Visit our website
             </a>
           </p>
         ) : null}
-      </div>
+      </InfoCard>
     ),
-    about: theme.showAbout && (profile.descriptionFull || profile.descriptionShort) ? (
-        <div id="about" data-section="about" className="sf-info-card scroll-mt-[9.5rem] rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line sm:col-span-3">
-          <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">About us</h2>
-          <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull || profile.descriptionShort}</p>
-        </div>
-    ) : null,
+    about:
+      theme.showAbout && profile.descriptionFull ? (
+        <InfoCard title="About us" className="sm:col-span-3">
+          <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
+        </InfoCard>
+      ) : null,
   };
-  // H4: true section order — cards before "menu" in the chosen order render
-  // before the menu, cards after it render after, each group in order.
+  // True section order: cards before "menu" in the chosen order render before
+  // the menu, cards after it render after, each group in order.
   const menuIndex = sectionOrder.indexOf("menu");
-  const infoKeysBefore = sectionOrder.filter((k, i) => k !== "menu" && (menuIndex === -1 || i < menuIndex) && infoCards[k]);
-  const infoKeysAfter = sectionOrder.filter((k, i) => k !== "menu" && menuIndex !== -1 && i > menuIndex && infoCards[k]);
-  // Gloria order tail: delivery facts + how ordering works sit directly
-  // before Contact/footer, whatever order the owner chose for the rest.
-  // The explainer tells the truth for the shop's CURRENT state: channel
-  // booleans are entitled + configured + open-now composed server-side,
-  // so a closed shop cannot be told apart from "not offered" — closed
-  // wording stays state-neutral and promises no channel. The WhatsApp
-  // sentence appears only when WhatsApp ordering is actually available
-  // (channel on AND a usable number); otherwise the order simply goes
-  // to the shop from this page, and the copy says exactly that.
-  const canOrderDelivery = !closed && !!branch?.channels?.delivery;
-  const canOrderPickup = !closed && !!branch?.channels?.takeaway;
-  const whatsAppOrderingAvailable =
-    !!branch?.channels?.whatsAppOrdering &&
-    hasOrderWhatsApp(branch?.whatsAppNumber, profile.whatsAppNumber);
-  const whatsAppStep = whatsAppOrderingAvailable
-    ? ", then WhatsApp opens with your order message — press Send there so the shop also gets it on WhatsApp. Nothing is sent until you press Send."
-    : ". Your order goes straight to the shop from this page.";
-  const howStep = (n: number, body: React.ReactNode) => (
-    <li className="flex gap-2.5">
-      <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-soft text-sm font-extrabold text-brand-deep">{n}</span>
-      <span>{body}</span>
-    </li>
+  const infoKeysBefore = sectionOrder.filter(
+    (k, i) => k !== "menu" && (menuIndex === -1 || i < menuIndex) && infoCards[k],
   );
-  const howOrderingWorks = profile.digitalMenuEnabled ? (
-    <div data-section="how" className="sf-info-card rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line sm:col-span-2 lg:col-span-3">
-      <h2 className="mb-3 text-lg font-extrabold tracking-tight text-ink">How ordering works</h2>
-      {closed ? (
-        <>
-          <p className="mb-3 text-base font-semibold text-ink">
-            {closedText}. You can look at the menu now and order here when we open.
-          </p>
-          <ol className="grid gap-3 text-base text-ink sm:grid-cols-3">
-            {howStep(1, <>Look at the menu and pick the food you like.</>)}
-            {howStep(2, <>When we open, write your name and mobile number and place the order here on this page.</>)}
-            {howStep(3, <>Pay cash — to the rider if we bring your order, or at the counter if you collect it. No online payment.</>)}
-          </ol>
-        </>
-      ) : !canOrderDelivery && !canOrderPickup ? (
-        <p className="text-base text-ink">
-          This shop does not take online orders for delivery or pickup. Please call the shop to order.
-        </p>
-      ) : (
-        <>
-          <ol className="grid gap-3 text-base text-ink sm:grid-cols-3">
-            {howStep(1, <>Pick your food from the menu and tap <strong>Add</strong>.</>)}
-            {howStep(
-              2,
-              canOrderDelivery && canOrderPickup ? (
-                <>Choose <strong>Delivery</strong> or <strong>Pickup</strong>, write your name and mobile number, and place the order here.</>
-              ) : canOrderDelivery ? (
-                <>Write your name, mobile number and address, and place the order here. We deliver to you — there is no pickup from this shop.</>
-              ) : (
-                <>Write your name and mobile number, and place the order here. You collect it from the shop — we do not deliver.</>
-              ),
-            )}
-            {howStep(
-              3,
-              <>
-                {canOrderDelivery && !canOrderPickup
-                  ? "Pay cash when your order arrives"
-                  : canOrderPickup && !canOrderDelivery
-                    ? "Pay cash at the counter when you collect"
-                    : "Pay cash — to the rider on delivery, or at the counter on pickup"}
-                {whatsAppStep}
-              </>,
-            )}
-          </ol>
-          {canOrderDelivery ? (
-            <p className="mt-4 flex items-start gap-2 text-base text-muted">
-              <Bike className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
-              <span>
-                {branch!.deliveryFeeAmount != null ? (branch!.deliveryFeeAmount === 0 ? "Delivery is free." : `Delivery fee ${money(branch!.deliveryFeeAmount, shopCurrency)}.`) : "Delivery is available."}
-                {branch!.deliveryRadiusKm != null ? ` We deliver within ${branch!.deliveryRadiusKm} km of ${branch!.name}.` : ""}
-                {" "}<Banknote className="inline h-4 w-4" aria-hidden /> Cash on delivery — no online payment.
-              </span>
-            </p>
-          ) : (
-            <p className="mt-4 flex items-start gap-2 text-base text-muted">
-              <ShoppingBag className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
-              <span>Pickup from {branch!.name}{area ? `, ${area}` : ""}. Pay cash at the counter.</span>
-            </p>
-          )}
-        </>
-      )}
-      {/* R-03: the table-QR hint lives here whenever dine-in is on, so
-          single-branch + hours-hidden shops still tell seated guests
-          how to order (the strip/hours copies are conditional). */}
-      {branch?.channels?.dineIn ? (
-        <p className="mt-4 flex items-center gap-2 text-base text-muted">
-          <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden />
-          Eating here? Scan the QR code on your table to order.
-        </p>
-      ) : null}
-    </div>
-  ) : null;
-  const renderInfo = (keys: string[]) => {
-    const withHow = keys.includes("contact") && howOrderingWorks
-      ? [...keys.slice(0, keys.indexOf("contact")), "how", ...keys.slice(keys.indexOf("contact"))]
-      : keys;
-    return withHow.length === 0 ? null : (
-      <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
-        {withHow.map((k) => (
-          <div key={k} className="contents">{k === "how" ? howOrderingWorks : infoCards[k]}</div>
-        ))}
-      </section>
+  const infoKeysAfter = sectionOrder.filter(
+    (k, i) => k !== "menu" && menuIndex !== -1 && i > menuIndex && infoCards[k],
+  );
+  const renderInfo = (keys: string[]) =>
+    keys.length === 0 ? null : (
+      <div className="mx-auto w-full max-w-6xl px-4">
+        <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
+          {keys.map((k) => (
+            <div key={k} className="contents">
+              {infoCards[k]}
+            </div>
+          ))}
+        </section>
+      </div>
     );
-  };
 
-  const groupNav = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length }));
+  const tabs = (menu?.sections ?? []).map((s, idx) => ({ idx, name: s.name ?? "Menu", count: s.items.length }));
+  const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
   return (
-    <main id="top" className="sf-root w-full" data-template={theme.template} style={themeCssVars(theme) as CSSProperties}>
-      <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} showAbout={!!infoCards.about} showMenu={profile.digitalMenuEnabled} />
-      <ShopHero profile={profile} branch={branch} showCover={theme.showCover} showHours={theme.showHours} template={theme.template} phone={phone} />
-      <div className="sf-content lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6">
-       <div className="min-w-0">
-        {/* Slim ordering strip: branch + open state + delivery facts.
-            The order-type choice itself lives ONCE, in the sticky
-            Delivery|Pickup control at the menu top (browse-first: no
-            popup blocks the menu; the sheet prompts only at checkout
-            when no choice exists). Branch picker and delivery facts
-            stay reachable here, so removing the duplicate card loses
-            nothing. Single-branch shops skip the strip entirely: the
-            hero already carries branch + status, and delivery facts
-            live in How ordering works / the cart rail / checkout. */}
-        {branchesBlock ? (
-          <section aria-label="Ordering and location" className="sf-info-panel mb-5">
-            {branch ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-bold text-ink">
-                <OpenDot availability={availability} />
-                {branch.name}{area ? ` · ${area}` : ""}
-                {statusLine ? <span className="font-semibold text-muted">· {statusLine}</span> : null}
-              </p>
+    <main className="sf-root w-full pb-28 lg:pb-0" style={themeCssVars(theme) as CSSProperties}>
+      <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} />
+      <ShopHero profile={profile} branch={branch} showCover={theme.showCover} modern={theme.template === "modern"} />
+
+      <div className="mx-auto w-full max-w-6xl px-4">
+        {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
+          <section
+            aria-label="How to order"
+            className="relative z-10 mx-auto -mt-10 w-full max-w-3xl rounded-[28px] bg-surface p-5 shadow-pop ring-1 ring-line"
+          >
+            {options.length > 0 && profile.digitalMenuEnabled ? (
+              <>
+                <p className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-muted">
+                  How do you want your food?
+                </p>
+                <div className="grid grid-cols-2 gap-3" role="group" aria-label="Order type">
+                  {options.map((opt) => {
+                    const selected = choice === opt.choice;
+                    const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
+                    return (
+                      <button
+                        key={opt.choice}
+                        type="button"
+                        disabled={!opt.available}
+                        aria-pressed={selected}
+                        onClick={() => choose(opt.choice)}
+                        className={cn(
+                          "flex min-h-[100px] flex-col items-center justify-center gap-2 rounded-[22px] border-2 px-3 py-3.5 text-start transition active:scale-[0.98]",
+                          selected
+                            ? "border-brand bg-brand-soft text-brand shadow-card"
+                            : "border-line bg-white text-ink hover:border-strong",
+                          !opt.available && "cursor-not-allowed opacity-50",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "flex h-14 w-14 shrink-0 items-center justify-center rounded-full",
+                            selected ? "bg-white text-brand" : "bg-brand-soft text-brand-deep",
+                          )}
+                        >
+                          <Icon className="h-7 w-7" aria-hidden />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1.5 text-lg font-extrabold leading-tight">
+                            {choiceLabel(opt.choice)}
+                            {selected ? <Check className="h-5 w-5" aria-hidden /> : null}
+                          </span>
+                          <span className="block text-[13px] font-semibold leading-tight">
+                            {!opt.available
+                              ? (opt.reason ?? "Not available now")
+                              : opt.choice === "delivery"
+                                ? (deliveryFee ?? "To your home")
+                                : "Come and take it"}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
             ) : null}
-            {deliveryFact && choice === "delivery" ? <p className="mt-1 text-sm text-muted">{deliveryFact}</p> : null}
-            {branch?.channels?.dineIn ? <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><QrCode className="h-4 w-4 shrink-0" aria-hidden /> Eating here? Scan the QR code on your table to order.</p> : null}
             {branchesBlock}
           </section>
         ) : null}
-
-        {infoKeysBefore.length ? renderInfo(infoKeysBefore) : null}
-        <section id="menu" aria-labelledby="menu-title" className="sf-menu-section">
-          <div className="mb-4">
-            <p className="section-kicker">Made here, ordered here</p><h2 id="menu-title" className="sf-section-title">The menu</h2>
-          </div>
-          {/* Browse-first: order type is a sticky segmented control at
-              the menu top, synced with checkout.
-              Nothing blocks browsing before a choice exists. */}
-          <div className="sf-menu-sticky">
-            {options.length > 0 && profile.digitalMenuEnabled ? (
-              <OrderTypeSegmented options={displayOptions} current={choice} onChoose={choose} />
-            ) : null}
-            <CategoryTabs tabs={groupNav} activeSection={activeSection} onSelect={scrollToSection} />
-          </div>
-          {closed ? <p role="status" className="sf-info-panel mb-4 flex items-center gap-2"><Clock className="h-5 w-5 text-warning" aria-hidden />{closedText}. Browse now and order when we open.</p> : null}
-          {noOnlineOrdering && profile.digitalMenuEnabled ? <p role="status" className="sf-info-panel mb-4">This shop does not take online orders for delivery or pickup. Please call the shop to order.</p> : null}
-          {unavailable.length > 0 ? <div role="alert" className="sf-info-panel mb-4 border-danger/40"><p className="font-bold">{unavailable.map((l) => `${l.name} (${soldOutKeys.has(l.orderCode) ? "finished" : `not available for ${choice ? choiceLabel(choice) : "this order type"}`})`).join(", ")}. Please remove {unavailable.length === 1 ? "it" : "them"}{choice && unavailable.some((l) => !soldOutKeys.has(l.orderCode)) ? " or switch the order type" : ""} — nothing was removed for you.</p><div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" className="min-h-touchlg" onClick={() => setDrawerOpen(true)}>Review your order</Button>{choice ? <Button variant="outline" className="min-h-touchlg" onClick={() => setSheetOpen(true)}>Change order type</Button> : null}</div></div> : null}
-          {(menuLoading || menuUpdating) && choice ? <p role="status" className="mb-3 text-sm font-semibold text-muted">Updating menu for {choiceLabel(choice)}…</p> : null}
-          {profile.digitalMenuEnabled && totalItems > 8 ? <div className="relative my-4"><Search className="pointer-events-none absolute start-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" aria-hidden /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search the menu" className="min-h-12 rounded-full ps-12 pe-12 text-base" aria-label="Search the menu" />{search ? <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="absolute end-1 top-1/2 flex min-h-touchlg min-w-touchlg -translate-y-1/2 items-center justify-center rounded-full text-muted"><X className="h-5 w-5" aria-hidden /></button> : null}</div> : null}
-          {search.trim() ? <p role="status" className="mb-3 text-sm text-muted">{filteredSections.reduce((n, f) => n + f.section.items.length, 0)} foods found for “{search.trim()}”</p> : null}
-          {!profile.digitalMenuEnabled ? <div className="sf-info-panel my-5"><p>This shop takes orders by phone.</p><CallLink phone={phone} className="sf-add-button mt-4">Call the shop</CallLink></div> : menuLoading && !menu ? <div role="status" aria-label="Loading menu"><MenuSkeleton /></div> : menuMissing || (menuError && !menu) ? <div className="sf-info-panel my-5"><p>The menu is not ready yet. Please call the restaurant.</p><CallLink phone={phone} className="sf-add-button mt-4">Call the shop</CallLink></div> : menu ? filteredSections.length === 0 ? <div className="py-10 text-center"><p className="text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>{search ? <Button variant="outline" className="mt-4 min-h-touchlg" onClick={() => setSearch("")}>See all food</Button> : null}</div> : filteredSections.map(({ section, idx }) => <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="sf-menu-section"><h3 className="sf-section-title">{section.name ?? "Menu"}</h3><div className="sf-menu-list">{section.items.map((item) => <ItemCard key={item.orderCode} item={item} plainQty={plainQtyByCode.get(item.orderCode) ?? 0} disabledReason={addDisabledReason} onSelect={setSelectedItem} onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))} onPlainQty={setPlainQty} />)}</div></section>) : null}
-        </section>
-        {infoKeysAfter.length ? renderInfo(infoKeysAfter) : null}
-       </div>
-       {/* Desktop cart rail (>=lg): persistent, same cart state. Mobile
-           keeps the sticky cart bar + drawer below. */}
-       <aside className="sticky top-[84px] mt-6 hidden max-h-[calc(100dvh-100px)] overflow-y-auto pb-2 lg:mt-0 lg:block" aria-label="Order summary">
-         <CartRail
-           lines={cart.lines}
-           choice={choice}
-           deliveryFee={branch?.deliveryFeeAmount ?? null}
-           taxRatePercent={profile.taxRatePercent ?? 0}
-           serviceChargeRatePercent={profile.serviceChargeRatePercent ?? 0}
-           currency={shopCurrency}
-           unavailableKeys={new Set(unavailable.map((l) => l.key))}
-           unavailableReasons={unavailableReasons}
-           checkoutBlockedReason={checkoutBlockedReason}
-           onSetQty={cart.setQty}
-           onRemove={cart.remove}
-           onEdit={editLine}
-           onCheckout={goCheckout}
-         />
-       </aside>
       </div>
-      {/* Footer carries identity only — address, hours and phone live
-          once, in the Find us / Opening hours cards above. */}
-      <footer className="sf-site-footer mt-10 border-t border-line px-4 py-7 text-center text-sm text-muted">
-        <p className="text-base font-extrabold text-ink">{profile.name}</p>
-        <p className="mt-1">Order directly from the restaurant · Powered by Dastarkhwan</p>
+
+      {renderInfo(infoKeysBefore)}
+
+      <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
+        <div className="min-w-0">
+          <div className="sticky top-14 z-30 -mx-4 bg-warm/80 px-4 py-2.5 backdrop-blur lg:mx-0 lg:px-0">
+            <div className="flex items-center gap-2">
+              <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
+              <CategoryTabs tabs={tabs} active={activeSection} onSelect={scrollToSection} />
+            </div>
+          </div>
+
+          {closed ? (
+            <p
+              role="status"
+              className="mt-3 flex items-center gap-2.5 rounded-[20px] bg-ink px-4 py-3.5 text-base font-bold text-white shadow-card ring-1 ring-line"
+            >
+              <Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. You can see the menu now and order when we open.
+            </p>
+          ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
+            <p
+              role="status"
+              className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-line"
+            >
+              This shop does not take online orders for delivery or pickup. Please call the shop to order.
+            </p>
+          ) : null}
+
+          {unavailable.length > 0 && choice ? (
+            <div role="alert" className="mt-3 rounded-[20px] border-2 border-danger/30 bg-danger/5 px-4 py-3.5">
+              <p className="text-base font-bold text-ink">
+                {unavailable.length === 1 ? "1 item" : `${unavailable.length} items`} in your order{" "}
+                {unavailable.length === 1 ? "is" : "are"} not available for {choiceLabel(choice)}:{" "}
+                {unavailable.map((l) => l.name).join(", ")}.
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <Button variant="outline" className="rounded-full font-extrabold" onClick={() => setDrawerOpen(true)}>
+                  View order
+                </Button>
+                <Button variant="outline" className="rounded-full font-extrabold" onClick={() => setSheetOpen(true)}>
+                  Switch order type
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {(menuLoading || menuUpdating) && choice ? (
+            <p role="status" className="mt-2 text-sm font-semibold text-muted">
+              Updating menu for {choiceLabel(choice)}…
+            </p>
+          ) : null}
+
+          <div className="pt-3">
+            {!profile.digitalMenuEnabled ? (
+              <div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
+                <p className="text-base text-ink">This shop takes orders by phone. Please call us to order.</p>
+                {phone ? (
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <CallLink phone={phone} className="flex-1" />
+                  </div>
+                ) : null}
+              </div>
+            ) : menuLoading && !menu ? (
+              <div role="status" aria-label="Loading…">
+                <MenuSkeleton />
+              </div>
+            ) : menuMissing || (menuError && !menu) ? (
+              <div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
+                <p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p>
+                {phone ? (
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <CallLink phone={phone} className="flex-1" />
+                  </div>
+                ) : null}
+              </div>
+            ) : menu ? (
+              <>
+                {totalItems > 8 ? (
+                  <div className="relative mb-3">
+                    <Search
+                      className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
+                      aria-hidden
+                    />
+                    <Input
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search food…"
+                      className="min-h-[56px] rounded-full border-line bg-surface ps-12 pe-11 text-base shadow-card"
+                      aria-label="Search food…"
+                    />
+                    {search ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearch("")}
+                        aria-label="Clear search"
+                        className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"
+                      >
+                        <X className="h-5 w-5" aria-hidden />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {search.trim() ? (
+                  <p role="status" className="py-1 text-sm text-muted">
+                    {filteredSections.reduce((n, f) => n + f.section.items.length, 0)} food found for “{search.trim()}”
+                  </p>
+                ) : null}
+                {filteredSections.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <p className="text-base text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>
+                    {search ? (
+                      <Button variant="outline" className="mt-4" onClick={() => setSearch("")}>
+                        See all food
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  filteredSections.map(({ section, idx }) => (
+                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-32 pt-8">
+                      <h2 className="mb-4 flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-ink">
+                        <span aria-hidden className="h-7 w-1.5 shrink-0 rounded-full bg-brand" />
+                        {section.name ?? "Menu"}
+                      </h2>
+                      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+                        {section.items.map((item) => (
+                          <ItemCard
+                            key={item.orderCode}
+                            item={item}
+                            plainQty={plainQtyByCode.get(item.orderCode) ?? 0}
+                            disabledReason={addDisabledReason}
+                            onSelect={setSelectedItem}
+                            onQuickAdd={(it) => cart.add(buildCartLine(it, { quantity: 1 }))}
+                            onPlainQty={setPlainQty}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        <aside
+          aria-label="Your order"
+          className="sticky top-32 hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-line lg:block"
+        >
+          <div className="bg-brand px-5 py-4 text-white">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+              <ShoppingBasket className="h-5 w-5" aria-hidden /> Your order
+            </h2>
+            <p className="mt-0.5 text-sm font-medium text-white/85">
+              {choice
+                ? choice === "delivery"
+                  ? "Delivery — we bring it to your home"
+                  : "Pickup — you come and take it"
+                : "Choose delivery or pickup to order"}
+            </p>
+          </div>
+          <div className="p-5 pt-2">
+            {cart.lines.length === 0 ? (
+              <div className="py-8 text-center">
+                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-brand-soft text-brand">
+                  <UtensilsCrossed className="h-8 w-8" aria-hidden />
+                </span>
+                <p className="mt-3 text-base font-semibold text-muted">Your order is empty. Tap Add on any food you like.</p>
+              </div>
+            ) : (
+              <>
+                <CartLinesList
+                  lines={cart.lines}
+                  unavailableKeys={unavailableKeys}
+                  onSetQty={cart.setQty}
+                  onRemove={cart.remove}
+                />
+                <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
+                  <span className="text-base font-bold text-ink">Food total</span>
+                  <span className="text-2xl font-extrabold tracking-tight text-brand">
+                    {money(cart.displayTotal, shopCurrency)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-muted">The shop checks the prices and confirms your final total.</p>
+                {checkoutBlockedReason ? (
+                  <p role="alert" className="mt-2 text-sm font-bold text-danger">
+                    {checkoutBlockedReason}
+                  </p>
+                ) : null}
+                <Button
+                  size="lg"
+                  className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-card"
+                  disabled={!!checkoutBlockedReason}
+                  onClick={goCheckout}
+                >
+                  Place order <ArrowRight className="h-5 w-5" aria-hidden />
+                </Button>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {renderInfo(infoKeysAfter)}
+
+      <footer className="mt-12 bg-brand text-white">
+        <div className="mx-auto w-full max-w-6xl px-4 py-8">
+          <p className="text-2xl font-extrabold tracking-tight">{profile.name}</p>
+          <p className="mt-6 border-t border-white/15 pt-4 text-sm font-medium text-white/70">
+            Order directly from {profile.name} — powered by Dastarkhwan
+          </p>
+        </div>
       </footer>
-      <OrderTypeSheet open={sheetOpen} shopName={profile.name} options={displayOptions} current={choice} dineInHint={!!branch?.channels?.dineIn} onChoose={choose} onJustBrowse={() => { setSheetOpen(false); setPendingCheckout(false); }} onClose={() => { setSheetOpen(false); setPendingCheckout(false); }} />
-      <ItemSheet item={selectedItem} open={selectedItem !== null} onClose={() => { setSelectedItem(null); setEditingLine(null); }} disabledReason={addDisabledReason} initialLine={editingLine} onAdd={(line) => { if (editingLine) cart.replace(replaceCartLine(cart.lines, editingLine.key, line)); else cart.add(line); setEditingLine(null); }} />
+
+      <OrderTypeSheet
+        open={showSheet}
+        shopName={profile.name}
+        options={options}
+        current={choice}
+        deliveryFee={branch?.deliveryFeeAmount ?? undefined}
+        dineInHint={!!branch?.channels?.dineIn}
+        onChoose={choose}
+        onJustBrowse={() => setSheetOpen(false)}
+        onClose={() => setSheetOpen(false)}
+      />
+      <ItemSheet
+        item={selectedItem}
+        open={selectedItem !== null}
+        onClose={() => setSelectedItem(null)}
+        disabledReason={addDisabledReason}
+        onAdd={(line) => cart.add(line)}
+      />
       <div className="lg:hidden">
         <CartBar count={cart.count} total={cart.displayTotal} currency={shopCurrency} onView={() => setDrawerOpen(true)} />
       </div>
-      <CartDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} lines={cart.lines} unavailableKeys={new Set(unavailable.map((l) => l.key))} unavailableReasons={unavailableReasons} onSetQty={cart.setQty} onRemove={cart.remove} onEdit={editLine} checkoutBlockedReason={checkoutBlockedReason} onCheckout={goCheckout} checkoutLabel="Continue to checkout" />
+      <CartDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        lines={cart.lines}
+        unavailableKeys={unavailableKeys}
+        onSetQty={cart.setQty}
+        onRemove={cart.remove}
+        checkoutBlockedReason={checkoutBlockedReason}
+        onCheckout={goCheckout}
+        checkoutLabel="Place order"
+      />
     </main>
   );
 }
@@ -638,24 +760,41 @@ export default function StorefrontPage() {
     if (!profile) return;
     return applyShareMeta({
       title: `${profile.name} — order online`,
-      description: profile.descriptionShort?.trim() || profile.descriptionFull?.trim() || `See the menu and order from ${profile.name}.`,
+      description:
+        profile.descriptionShort?.trim() ||
+        profile.descriptionFull?.trim() ||
+        `See the menu and order from ${profile.name}.`,
       imageUrl: profile.coverUrl || profile.logoUrl,
     });
   }, [profile]);
 
-  const { branch, unknownBranch } = useMemo(() => (profile ? resolveBranch(profile.branches, branchCode) : { branch: undefined, unknownBranch: false }), [profile, branchCode]);
+  const { branch, unknownBranch } = useMemo(
+    () =>
+      profile
+        ? resolveBranch(profile.branches, branchCode)
+        : { branch: undefined, unknownBranch: false },
+    [profile, branchCode],
+  );
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
-    return <main className="mx-auto max-w-3xl p-4"><ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} /></main>;
+    return (
+      <main className="mx-auto max-w-3xl p-4">
+        <ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} />
+      </main>
+    );
   }
   if (unknownBranch) {
     return (
-      <main className="sf-root sf-journey mx-auto max-w-3xl p-4" style={themeCssVars(sanitizeConfig(profile.theme)) as CSSProperties}>
-        <div role="alert" className="sf-info-panel text-center">
+      <main className="mx-auto max-w-3xl p-4">
+        <div role="alert" className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
           <h1 className="mb-2 text-xl font-bold text-ink">{profile.name}</h1>
-          <p className="text-base text-ink">We could not find this branch. The link may be old — please pick a branch from the shop page.</p>
-          <Link to={`/s/${slug}`} className="mt-4 inline-block"><Button className="min-h-touchlg">Go to the shop page</Button></Link>
+          <p className="text-base text-ink">
+            We could not find this branch. The link may be old — please pick a branch from the shop page.
+          </p>
+          <Link to={`/s/${slug}`} className="mt-4 inline-block">
+            <Button>Go to the shop page</Button>
+          </Link>
         </div>
       </main>
     );
@@ -663,7 +802,7 @@ export default function StorefrontPage() {
 
   return (
     <CartProvider slug={slug} branchCode={effectiveBranchCode(profile, branchCode)}>
-      <StorefrontInner slug={slug} _branchCode={branchCode} profile={profile} branch={branch} _unknownBranch={unknownBranch} />
+      <StorefrontInner slug={slug} profile={profile} branch={branch} />
     </CartProvider>
   );
 }
