@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   publishMenu: vi.fn(),
   getImportSession: vi.fn(),
   discardImport: vi.fn(),
+  updateImportRow: vi.fn(),
   listMenusContainingProduct: vi.fn(),
   addItem: vi.fn(),
   reorderMenu: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("./api", async (importOriginal) => {
       publishMenu: state.publishMenu,
       getImportSession: state.getImportSession,
       discardImport: state.discardImport,
+      updateImportRow: state.updateImportRow,
       listMenusContainingProduct: state.listMenusContainingProduct,
       addItem: state.addItem,
       reorderMenu: state.reorderMenu,
@@ -294,5 +296,58 @@ describe("reorder full permutation (C-1)", () => {
       ],
       concurrencyStamp: "stamp",
     });
+  });
+});
+
+describe("import bulk-apply busy state (no lost edits / half-applied confirm)", () => {
+  it("during bulk apply row edits, bulk controls, confirm and discard are all disabled", async () => {
+    sessionStorage.setItem("catalog-import-session", "sess1");
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    const row = (id: string, productName: string) => ({
+      id, sectionName: "Burgers", productName, description: null, price: 450,
+      resolution: 0, acceptVariants: false, imageUrl: null, modifierGroups: null,
+      prepNotes: null, error: null, warnings: [], variantCandidates: [],
+      matchedProductId: null, priceIsFormula: false,
+    });
+    state.getImportSession.mockResolvedValue({
+      session: { id: "sess1", fileName: "menu.csv", status: 0, rowCount: 2, appliedCount: 0 },
+      rows: [row("r1", "Burger"), row("r2", "Zinger")],
+    });
+    // Bulk PUTs hang until released, so the busy state is observable.
+    const releases: (() => void)[] = [];
+    state.updateImportRow.mockImplementation(
+      (_sessionId: string, rowId: string, body: { resolution: number }) =>
+        new Promise((resolve) => {
+          releases.push(() =>
+            resolve({ ...row(rowId, rowId === "r1" ? "Burger" : "Zinger"), resolution: body.resolution }),
+          );
+        }),
+    );
+    renderPage(<ImportPage />);
+    const apply = await screen.findByRole("button", { name: "Apply to all rows" });
+    fireEvent.click(apply);
+
+    // Plain-words busy state with progress.
+    expect(await screen.findByText(/Saving every row \(0 of 2 done\) — please wait/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saving — please wait/ })).toBeDisabled();
+    // Row edits disabled (name/price/group/description + resolution).
+    for (const el of screen.getAllByLabelText(/Food name|Price|Group|Description|What to do with this row/)) {
+      expect(el).toBeDisabled();
+    }
+    expect(screen.getByLabelText("Set every row to")).toBeDisabled();
+    // Confirm and discard cannot race the half-applied bulk.
+    expect(screen.getByRole("button", { name: "Add these to my menu" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Throw this list away" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Delete Burger/ })).toBeDisabled();
+
+    // Release both PUTs; controls come back and the result is reported.
+    await act(async () => { releases[0]!(); });
+    await waitFor(() => expect(releases).toHaveLength(2));
+    await act(async () => { releases[1]!(); });
+    expect(await screen.findByText(/Set 2 rows to/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add these to my menu" })).not.toBeDisabled();
+    for (const el of screen.getAllByLabelText("Food name")) {
+      expect(el).not.toBeDisabled();
+    }
   });
 });

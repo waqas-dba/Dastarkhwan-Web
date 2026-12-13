@@ -630,7 +630,7 @@ export function SessionDetailPage() {
                   <ul className="list-disc ps-5">
                     {blockers.map((b) => <li key={b}>{b}</li>)}
                   </ul>
-                  <p>Payments are taken per order (cash or bank transfer with the waiter, or at the counter).</p>
+                  <p>Payments are taken per order in cash — with the waiter, or at the counter.</p>
                 </div>
               ) : null}
             </div>

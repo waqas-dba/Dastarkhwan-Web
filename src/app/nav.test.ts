@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, mobileMenuNav, mobileNav, requirementMet, routeRequirement, visibleNav } from "./nav";
+import { meetsRequirement, mobileBarTabs, mobileMoreNav, requirementMet, routeRequirement, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -57,12 +57,12 @@ describe("permission-true nav", () => {
     expect(labels([])).toEqual(["Home", "Settings", "Guide"]);
   });
 
-  it("mobile quick menu stays within what the role may open", () => {
-    expect(mobileNav(canFor(WAITER)).map((i) => i.label)).toEqual([
-      "Home", "Orders", "New order", "Tables", "Delivery",
+  it("mobile bottom bar stays within what the role may open", () => {
+    expect(mobileBarTabs(canFor(WAITER)).map((i) => i.label)).toEqual([
+      "Home", "Orders", "Menu", "New order",
     ]);
-    expect(mobileNav(canFor(KITCHEN)).map((i) => i.label)).toEqual([
-      "Home", "Orders", "Kitchen", "Delivery", "Settings",
+    expect(mobileBarTabs(canFor(KITCHEN)).map((i) => i.label)).toEqual([
+      "Home", "Orders", "Kitchen", "Delivery",
     ]);
   });
 });
@@ -121,28 +121,32 @@ describe("route guards", () => {
 });
 
 
-describe("mobile header menu (G1 — Plan & bills reachable on a phone)", () => {
-  it("owner: bottom bar stays five daily items, menu carries Plan & bills and the rest", () => {
-    const quick = mobileNav(() => true).map((i) => i.label);
-    expect(quick).toHaveLength(5);
-    const menu = mobileMenuNav(() => true).map((i) => i.label);
+describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
+  it("owner: bottom bar is four daily tabs, More carries Plan & bills and the rest", () => {
+    const bar = mobileBarTabs(() => true);
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "Team"]);
+    const more = mobileMoreNav(() => true);
+    const menu = more.map((i) => i.label);
     expect(menu).toContain("Plan & bills");
     expect(menu).toContain("Overview");
     expect(menu).toContain("Your online shop");
-    expect(menu).toContain("Manage employees");
-    // No destination is in both, and together they cover the whole nav.
-    expect(menu.filter((l) => quick.includes(l))).toEqual([]);
-    expect([...quick, ...menu].sort()).toEqual(visibleNav(() => true).map((i) => i.label).sort());
+    // No destination is in both, and together they cover the whole nav
+    // (bar tabs clone nav items, two with short bar labels).
+    const barTos = bar.map((i) => i.to);
+    expect(more.filter((i) => barTos.includes(i.to))).toEqual([]);
+    expect([...barTos, ...more.map((i) => i.to)].sort()).toEqual(
+      visibleNav(() => true).map((i) => i.to).sort(),
+    );
   });
 
   it("subscription.view alone is enough to reach Plan & bills on mobile", () => {
     const can = canFor(["subscription.view"]);
-    expect(mobileMenuNav(can).map((i) => i.label)).toContain("Plan & bills");
+    expect(mobileMoreNav(can).map((i) => i.label)).toContain("Plan & bills");
   });
 
   it("staff without subscription.view never see Plan & bills anywhere on mobile", () => {
     for (const perms of [MANAGER, CASHIER, WAITER, KITCHEN, []]) {
-      const labels = [...mobileNav(canFor(perms)), ...mobileMenuNav(canFor(perms))].map((i) => i.label);
+      const labels = [...mobileBarTabs(canFor(perms)), ...mobileMoreNav(canFor(perms))].map((i) => i.label);
       expect(labels).not.toContain("Plan & bills");
     }
   });

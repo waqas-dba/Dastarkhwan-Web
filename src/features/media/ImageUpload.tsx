@@ -116,6 +116,7 @@ export function ImageUpload({
               width={96}
               height={96}
               loading="lazy"
+              decoding="async"
               onError={() => setImgBroken(true)}
               className={previewClassName ?? "h-24 w-24 rounded-lg object-cover"}
             />

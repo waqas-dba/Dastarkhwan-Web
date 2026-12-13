@@ -254,7 +254,7 @@ export default function ProductsPage() {
         {(products.data?.items ?? []).map((p) => (
           <li key={p.id} className={`flex gap-3 rounded-2xl border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
             {p.imageUrl ? (
-              <img src={p.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" width={64} height={64} />
+              <img src={p.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={64} height={64} />
             ) : (
               <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
                 {p.name.trim().charAt(0).toUpperCase() || "?"}

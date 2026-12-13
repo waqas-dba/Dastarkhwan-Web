@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CartBar, CartDrawer, ItemCard, ItemSheet, OrderTypeSheet, itemNeedsChoices, itemSoldOut } from "./components";
+import { CartBar, CartDrawer, CartRail, ItemCard, ItemSheet, OrderTypeSegmented, OrderTypeSheet, itemNeedsChoices, itemSoldOut } from "./components";
+import { estimateTotals, type CartLine } from "./cart";
 import type { PublicMenuItem } from "./types";
 import { Switch } from "@/components/ui/misc";
 
@@ -167,14 +168,16 @@ describe("sold-out honesty", () => {
     expect(itemSoldOut(plain)).toBe(false);
     render(<ItemCard item={plain} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Add Karahi" })).toBeTruthy();
-    expect(screen.queryByText(/Finished for today/)).toBeNull();
+    expect(screen.queryByText(/Sold out/)).toBeNull();
   });
   it("if the backend projects isAvailable=false, card and sheet refuse plainly", () => {
     const soldOut = { ...plain, isAvailable: false } as PublicMenuItem;
     expect(itemSoldOut(soldOut)).toBe(true);
     const { unmount } = render(<ItemCard item={soldOut} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Add Karahi" })).toBeNull();
-    expect(screen.getAllByText(/Finished for today/).length).toBeGreaterThan(0);
+    const soldOutBtn = screen.getByRole("button", { name: "Karahi is sold out" }) as HTMLButtonElement;
+    expect(soldOutBtn.disabled).toBe(true);
+    expect(screen.getAllByText(/Sold out/).length).toBeGreaterThan(0);
     expect(screen.getByText(/1,?200/)).toBeTruthy(); // price still shown
     unmount();
     const onAdd = vi.fn();
@@ -275,7 +278,7 @@ describe("dialog initial focus (PS-08) + close target (PS-11)", () => {
     );
   });
 
-  it("order-type sheet lands on Close, not a choice (auto-open safety)", () => {
+  it("order-type sheet lands on Close, not a choice (checkout-prompt safety)", () => {
     render(
       <OrderTypeSheet
         open
@@ -329,5 +332,186 @@ describe("touch targets (PS-11)", () => {
     const row = screen.getByRole("switch", { name: "Show opening hours" });
     expect(row.className).toContain("min-h-touchlg");
     expect(row.className).toContain("w-full");
+  });
+});
+
+describe("GloriaFood browse-first + desktop rail", () => {
+  const line: CartLine = {
+    key: "k1", orderCode: "ZINGER", name: "Zinger Burger", imageUrl: null,
+    unitPrice: 450, quantity: 2, variantOrderCode: null, variantName: null,
+    modifiers: [], currency: "PKR",
+  };
+
+  it("segmented control offers only eligible channels, plain captions, no dine-in", () => {
+    const onChoose = vi.fn();
+    render(
+      <OrderTypeSegmented
+        options={[{ choice: "delivery", available: true }]}
+        current={null}
+        onChoose={onChoose}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Delivery — We bring it to your home" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Pickup|Dine-in|Eat here/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
+    expect(onChoose).toHaveBeenCalledWith("delivery");
+  });
+
+  it("segmented control greys both types with the closed reason", () => {
+    render(
+      <OrderTypeSegmented
+        options={[
+          { choice: "delivery", available: false, reason: "Closed now · Opens 5:00 pm" },
+          { choice: "pickup", available: false, reason: "Closed now · Opens 5:00 pm" },
+        ]}
+        current={null}
+        onChoose={vi.fn()}
+      />,
+    );
+    const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
+  });
+
+  it("cart rail totals reuse the checkout estimate (subtotal/fee/tax/service)", () => {
+    render(
+      <CartRail
+        lines={[line]}
+        choice="delivery"
+        deliveryFee={150}
+        taxRatePercent={10}
+        serviceChargeRatePercent={5}
+        currency="PKR"
+        onSetQty={vi.fn()}
+        onRemove={vi.fn()}
+        onCheckout={vi.fn()}
+      />,
+    );
+    const estimate = estimateTotals(900, 150, 10, 5);
+    expect(screen.getByText("Food total")).toBeTruthy();
+    expect(screen.getByText("Delivery fee")).toBeTruthy();
+    expect(screen.getByText(/Tax \(10%\)/)).toBeTruthy();
+    expect(screen.getByText(/Service charge \(5%\)/)).toBeTruthy();
+    expect(screen.getByText("Total (estimate)")).toBeTruthy();
+    expect(screen.getByText(new RegExp(estimate.total.toLocaleString("en-PK")))).toBeTruthy();
+    expect(screen.getByText(/Cash on delivery/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Continue to checkout/ })).toBeTruthy();
+  });
+
+  it("cart rail empty state + sold-out line flagged, never silently removed", () => {
+    const { unmount } = render(
+      <CartRail lines={[]} choice={null} deliveryFee={150} taxRatePercent={0} serviceChargeRatePercent={0} onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
+    );
+    expect(screen.getByText("Your order is empty.")).toBeTruthy();
+    unmount();
+    render(
+      <CartRail
+        lines={[line]}
+        choice="pickup"
+        deliveryFee={150}
+        taxRatePercent={0}
+        serviceChargeRatePercent={0}
+        unavailableKeys={new Set(["k1"])}
+        unavailableReasons={new Map([["k1", "Sold out — please remove this item"]])}
+        checkoutBlockedReason="Remove the sold-out item from your order to continue."
+        onSetQty={vi.fn()}
+        onRemove={vi.fn()}
+        onCheckout={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Zinger Burger")).toBeTruthy(); // still there
+    expect(screen.getByText(/Sold out — please remove/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Continue to checkout/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("item sheet edit mode prefills the line and says Update order", () => {
+    const item: PublicMenuItem = {
+      name: "Burger", price: 300, currency: "PKR", orderCode: "BURGER",
+      variants: [
+        { name: "Regular", price: 500, orderCode: "BURGER-R" },
+        { name: "Large", price: 700, orderCode: "BURGER-L" },
+      ],
+      modifierGroups: [{
+        name: "Sauce", isRequired: true, minSelections: 1, maxSelections: 1,
+        modifiers: [
+          { name: "Garlic", priceDelta: 50, orderCode: "GARLIC" },
+          { name: "Plain", priceDelta: 0, orderCode: "PLAIN" },
+        ],
+      }],
+    };
+    const existing: CartLine = {
+      key: "BURGER|BURGER-L|GARLIC|", orderCode: "BURGER", name: "Burger",
+      unitPrice: 700, quantity: 2, variantOrderCode: "BURGER-L", variantName: "Large",
+      modifiers: [{ orderCode: "GARLIC", name: "Garlic", priceDelta: 50 }],
+      currency: "PKR",
+    };
+    const onAdd = vi.fn();
+    render(<ItemSheet item={item} open onClose={vi.fn()} onAdd={onAdd} initialLine={existing} />);
+    expect(screen.getByLabelText(/Large/)).toBeChecked();
+    expect(screen.getByLabelText(/Garlic/)).toBeChecked();
+    const update = screen.getByRole("button", { name: /Update order/ });
+    expect(update).toHaveTextContent(/1,?500/); // (700+50) x2 live total
+    fireEvent.click(update);
+    expect(onAdd.mock.calls[0]?.[0].quantity).toBe(2);
+  });
+});
+
+describe("review fix cycle 1 lows", () => {
+  const line: CartLine = {
+    key: "k1", orderCode: "ZINGER", name: "Zinger Burger", imageUrl: null,
+    unitPrice: 450, quantity: 1, variantOrderCode: null, variantName: null,
+    modifiers: [], currency: "PKR",
+  };
+
+  it("rail: unknown delivery fee is never Free; empty state has See menu", () => {
+    const { unmount } = render(
+      <CartRail lines={[line]} choice="delivery" deliveryFee={null} taxRatePercent={0} serviceChargeRatePercent={0} currency="PKR" onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
+    );
+    expect(screen.getByText("Delivery fee shown at checkout")).toBeTruthy();
+    expect(screen.queryByText("Free")).toBeNull();
+    unmount();
+    render(
+      <CartRail lines={[]} choice={null} deliveryFee={null} taxRatePercent={0} serviceChargeRatePercent={0} onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
+    );
+    const seeMenu = screen.getByRole("link", { name: "See menu" });
+    expect(seeMenu.getAttribute("href")).toBe("#menu");
+  });
+
+  it("segmented captions wrap at 13px instead of truncating", () => {
+    render(
+      <OrderTypeSegmented
+        options={[
+          { choice: "delivery", available: true },
+          { choice: "pickup", available: true },
+        ]}
+        current={null}
+        onChoose={vi.fn()}
+      />,
+    );
+    for (const caption of ["We bring it to your home", "You come and take it"]) {
+      const el = screen.getByText(caption);
+      expect(el.className).not.toContain("truncate");
+      expect(el.className).toContain("text-[13px]");
+    }
+  });
+
+  it("sold-out line: Change disabled with the plain reason, never a dead tap", () => {
+    const onEdit = vi.fn();
+    render(
+      <CartRail
+        lines={[line]} choice={null} deliveryFee={150} taxRatePercent={0}
+        serviceChargeRatePercent={0} currency="PKR"
+        unavailableKeys={new Set(["k1"])}
+        unavailableReasons={new Map([["k1", "Sold out — please remove this item"]])}
+        onSetQty={vi.fn()} onRemove={vi.fn()} onEdit={onEdit} onCheckout={vi.fn()}
+      />,
+    );
+    const change = screen.getByRole("button", {
+      name: /Change Zinger Burger — Sold out — please remove this item/,
+    }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true);
+    fireEvent.click(change);
+    expect(onEdit).not.toHaveBeenCalled();
   });
 });

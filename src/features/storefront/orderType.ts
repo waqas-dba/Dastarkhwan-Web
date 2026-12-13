@@ -162,6 +162,9 @@ export function unavailableLines(lines: CartLine[], menu: PublicMenu): CartLine[
   return lines.filter((line) => {
     const item = items.get(line.orderCode);
     if (!item) return true;
+    // Sold out since the line was added (isAvailable === false): flag it
+    // for the customer to remove — never silently drop or keep selling it.
+    if (item.isAvailable === false) return true;
     if (line.variantOrderCode && !item.variants.some((v) => v.orderCode === line.variantOrderCode))
       return true;
     const modifierCodes = new Set(
@@ -182,4 +185,73 @@ export function resolveBranch(
     return { branch: found, unknownBranch: !found };
   }
   return { branch: branches.find((b) => b.isMain) ?? branches[0], unknownBranch: false };
+}
+
+/* ---- Weekly opening hours (exact BE contract, branch-level) ------------ */
+
+export interface WeeklyHoursRow {
+  dayLabel: string;
+  /** "9:00 am – 11:00 pm" or "Closed". */
+  hoursLabel: string;
+  isClosed: boolean;
+  isToday: boolean;
+}
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** Weekday number (0=Sunday) of `now` in the branch's timezone, so the
+ *  "(today)" marker matches the shop's day, not the visitor's. Falls back
+ *  to the visitor's local day when the zone is missing/invalid. The zone
+ *  name itself is never shown to customers. */
+function branchToday(timezone: string | null | undefined, now: Date): number {
+  if (timezone) {
+    try {
+      const name = new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        timeZone: timezone,
+      }).format(now);
+      const idx = DAY_NAMES.indexOf(name);
+      if (idx >= 0) return idx;
+    } catch {
+      /* unknown zone — local day below */
+    }
+  }
+  return now.getDay();
+}
+
+/** Monday-first weekly table from `branch.weeklyHours` ({timezone, days},
+ *  exactly 7 days, 1=Mon … 6=Sat, 0=Sun, closed days explicit), or null
+ *  when an older backend does not project it (caller shows today only).
+ *  Intervals are branch-local wall times as stored; overnight intervals
+ *  (closesAt < opensAt) display as stored, e.g. "6:00 pm – 2:00 am". */
+export function weeklyHoursOf(
+  branch: PublicBranch | undefined,
+  formatInterval: (raw: string | null | undefined) => string,
+  today: Date = new Date(),
+): WeeklyHoursRow[] | null {
+  const weekly = branch?.weeklyHours;
+  if (!weekly || !Array.isArray(weekly.days) || weekly.days.length === 0) return null;
+  const byDay = new Map<number, { isClosed: boolean; intervals: { opensAt?: string | null; closesAt?: string | null }[] }>();
+  for (const entry of weekly.days) {
+    if (!entry || typeof entry.day !== "number" || entry.day < 0 || entry.day > 6) continue;
+    byDay.set(entry.day, {
+      isClosed: entry.isClosed === true,
+      intervals: Array.isArray(entry.intervals) ? entry.intervals : [],
+    });
+  }
+  if (byDay.size === 0) return null;
+  const todayDay = branchToday(weekly.timezone, today);
+  return [1, 2, 3, 4, 5, 6, 0].map((day) => {
+    const entry = byDay.get(day);
+    const intervals = entry?.intervals ?? [];
+    const isClosed = !entry || entry.isClosed || intervals.length === 0;
+    return {
+      dayLabel: DAY_NAMES[day] as string,
+      hoursLabel: isClosed
+        ? "Closed"
+        : intervals.map((i) => `${formatInterval(i.opensAt)} – ${formatInterval(i.closesAt)}`).join(", "),
+      isClosed,
+      isToday: todayDay === day,
+    };
+  });
 }

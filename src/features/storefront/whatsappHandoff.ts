@@ -1,5 +1,16 @@
 import { ApiProblem } from "@/lib/api/problem";
-import { hasUsableWhatsAppNumber } from "@/lib/whatsapp";
+import {
+  closeWhatsAppWindow,
+  hasUsableWhatsAppNumber,
+  navigateWhatsAppWindow,
+} from "@/lib/whatsapp";
+
+/* Window mechanics live in ONE helper (src/lib/whatsapp.ts), shared with
+ * staff WhatsApp actions; re-exported here so checkout/status/table keep
+ * one import site. Behaviour is unchanged: pre-open in the tap gesture,
+ * navigate only after the order is saved, close on failure — the
+ * customer presses Send in WhatsApp; a link is never "sent". */
+export { closeWhatsAppWindow, navigateWhatsAppWindow, preOpenWhatsAppWindow } from "@/lib/whatsapp";
 import { getOrderWhatsAppLink } from "./api";
 
 /**
@@ -49,47 +60,6 @@ export function hasOrderWhatsApp(
  */
 export type WhatsAppHandoffState =
   "idle" | "preparing" | "opened" | "blocked" | "failed" | "no-number";
-
-/** Synchronously pre-open the WhatsApp window inside a tap handler.
- *  Returns null when the browser blocked it — the caller keeps the
- *  placed order and offers "Try WhatsApp again" instead. */
-export function preOpenWhatsAppWindow(): Window | null {
-  try {
-    const win = window.open("", "_blank");
-    if (win) {
-      try {
-        win.opener = null;
-        win.document.title = "WhatsApp";
-      } catch {
-        /* placeholder title is cosmetic only */
-      }
-    }
-    return win;
-  } catch {
-    return null;
-  }
-}
-
-export function closeWhatsAppWindow(win: Window | null | undefined): void {
-  try {
-    if (win && !win.closed) win.close();
-  } catch {
-    /* already gone */
-  }
-}
-
-/** Navigate a pre-opened window to the composed wa.me URL. False when
- *  there is no live window to navigate (blocked or closed by the
- *  customer while the order was being placed). */
-export function navigateWhatsAppWindow(win: Window | null | undefined, url: string): boolean {
-  if (!win || win.closed) return false;
-  try {
-    win.location.href = url;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Fetch the phone-verified link for an ALREADY PLACED order and open it

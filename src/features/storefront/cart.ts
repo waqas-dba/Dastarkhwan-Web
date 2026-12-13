@@ -162,6 +162,14 @@ export function removeLine(lines: CartLine[], key: string): CartLine[] {
   return lines.filter((l) => l.key !== key);
 }
 
+/** Replace one line with an edited version (cart "Change" flow). If the
+ *  edited line now matches another line exactly, quantities merge into
+ *  that line instead of duplicating it. */
+export function replaceCartLine(lines: CartLine[], oldKey: string, next: CartLine): CartLine[] {
+  const withoutOld = lines.filter((l) => l.key !== oldKey);
+  return addLine(withoutOld, next);
+}
+
 export function cartCount(lines: CartLine[]): number {
   return lines.reduce((sum, l) => sum + l.quantity, 0);
 }

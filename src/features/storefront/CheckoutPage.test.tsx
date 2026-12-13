@@ -20,6 +20,7 @@ const fx = vi.hoisted(() => ({
   taxRatePercent: 0,
   serviceChargeRatePercent: 0,
   itemPrice: 100,
+  deliveryFeeAmount: 150 as number | null,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -34,7 +35,7 @@ vi.mock("@/lib/api/client", () => ({
           latitude: 33.7, longitude: 73.0, phone: "+923001234567", whatsAppNumber: fx.branchWhatsAppNumber,
           availability: { isOpen: true, todayIntervals: [], nextOpeningUtc: null, nextClosingUtc: null },
           channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true },
-          deliveryFeeAmount: 150, deliveryRadiusKm: fx.deliveryRadiusKm,
+          deliveryFeeAmount: fx.deliveryFeeAmount, deliveryRadiusKm: fx.deliveryRadiusKm,
           deliveryAreaType: fx.deliveryAreaType, deliveryPolygon: fx.deliveryPolygon,
           paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
         }],
@@ -94,7 +95,7 @@ interface FakeWindow {
 let fakeWindows: FakeWindow[] = [];
 let openBlocked = false;
 
-function renderCheckout(entry = "/s/shop/checkout?branch=main") {
+function renderCheckout(entry = "/s/shop/checkout?branch=main&type=pickup") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -134,6 +135,7 @@ beforeEach(() => {
   fx.taxRatePercent = 0;
   fx.serviceChargeRatePercent = 0;
   fx.itemPrice = 100;
+  fx.deliveryFeeAmount = 150;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -155,9 +157,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("checkout order-type switch (root-cause regression)", () => {
-  it("Pickup preselected → tap Delivery: address, fee and COD appear; placed body is delivery", async () => {
-    renderCheckout();
+  it("no choice carried in → nothing preselected, place waits; tap Delivery: address, fee and COD appear; placed body is delivery", async () => {
+    renderCheckout("/s/shop/checkout?branch=main");
     await fillContact();
+    // Browse-first consistency: "please choose" with NOTHING preselected
+    // (pickup used to be silently selected under that prompt).
+    expect(screen.getByText("Please choose delivery or pickup.")).toBeTruthy();
+    const radios = [...document.querySelectorAll('input[name="orderType"]')] as HTMLInputElement[];
+    expect(radios.every((r) => !r.checked)).toBe(true);
+    expect(placeButton()).toBeDisabled();
+    expect(screen.getByText(/Please choose delivery or pickup above/)).toBeTruthy();
     expect(document.querySelector("#co-address")).toBeNull();
     tapType("2");
     // The bug: string "2" vs strict === 2 hid all of this.
@@ -580,5 +589,110 @@ describe("reduced motion (PS-12)", () => {
     expect(scrollIntoView).not.toHaveBeenCalledWith(
       expect.objectContaining({ behavior: "smooth" }),
     );
+  });
+});
+
+describe("remembered guest details (saved on this phone)", () => {
+  it("prefills name/phone/address, clear wipes them, placed order re-saves only with the tick", async () => {
+    localStorage.setItem(
+      "dk.guest.shop",
+      JSON.stringify({ name: "Guest One", phone: "03217778888", address: "House 1, Cantt" }),
+    );
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await screen.findByRole("button", { name: /Place order/i });
+    expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("Guest One");
+    expect((document.querySelector("#co-phone") as HTMLInputElement).value).toBe("03217778888");
+    expect((document.querySelector("#co-address") as HTMLTextAreaElement).value).toBe("House 1, Cantt");
+    expect(screen.getByText(/Saved on this phone/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved details" }));
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
+    expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText(/Saved on this phone/)).toBeNull();
+
+    // Placing an order remembers the (validated) details again ONLY with
+    // the explicit opt-in tick (clearing unticked the box).
+    const remember = screen.getByRole("checkbox", { name: /Save my name and phone on this phone/ }) as HTMLInputElement;
+    expect(remember.checked).toBe(false);
+    fireEvent.click(remember);
+    fireEvent.change(document.querySelector("#co-name") as Element, { target: { value: "Guest Two" } });
+    fireEvent.change(document.querySelector("#co-phone") as Element, { target: { value: "03219998888" } });
+    fireEvent.change(document.querySelector("#co-address") as Element, { target: { value: "House 2" } });
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(JSON.parse(localStorage.getItem("dk.guest.shop") ?? "{}")).toEqual({
+      name: "Guest Two",
+      phone: "03219998888",
+      address: "House 2",
+    });
+  });
+});
+
+describe("guest details opt-in (privacy, shared phones)", () => {
+  it("unchecked by default: placed order saves nothing", async () => {
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await fillContact();
+    const remember = screen.getByRole("checkbox", {
+      name: /Save my name and phone on this phone for next time/,
+    }) as HTMLInputElement;
+    expect(remember.checked).toBe(false);
+    fireEvent.change(document.querySelector("#co-address") as Element, {
+      target: { value: "House 1, Cantt" },
+    });
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(fx.placed).toHaveLength(1);
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
+  });
+
+  it("ticked: name, phone and address saved under the same opt-in", async () => {
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await fillContact();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Save my name and phone on this phone/ }),
+    );
+    fireEvent.change(document.querySelector("#co-address") as Element, {
+      target: { value: "House 1, Cantt" },
+    });
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(JSON.parse(localStorage.getItem("dk.guest.shop") ?? "{}")).toEqual({
+      name: "Guest One",
+      phone: "03217778888",
+      address: "House 1, Cantt",
+    });
+  });
+
+  it("saved details prefill ticked; unticking removes them at once and placing saves nothing", async () => {
+    localStorage.setItem(
+      "dk.guest.shop",
+      JSON.stringify({ name: "Guest One", phone: "03217778888", address: "House 1, Cantt" }),
+    );
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await screen.findByRole("button", { name: /Place order/i });
+    expect(screen.getByText(/Saved on this phone/)).toBeTruthy();
+    const remember = screen.getByRole("checkbox", {
+      name: /Save my name and phone on this phone/,
+    }) as HTMLInputElement;
+    expect(remember.checked).toBe(true);
+    fireEvent.click(remember);
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
+    expect(screen.queryByText(/Saved on this phone/)).toBeNull();
+    // Typed/prefilled fields stay for this order; placing saves nothing.
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(fx.placed).toHaveLength(1);
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
+  });
+});
+
+describe("unknown delivery fee", () => {
+  it("null fee never renders Free at checkout", async () => {
+    fx.deliveryFeeAmount = null;
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    const summary = await screen.findByLabelText("Your order");
+    expect(summary.textContent).toContain("Delivery fee");
+    expect(summary.textContent).toContain("The shop will confirm the fee");
+    expect(summary.textContent).not.toContain("Free");
   });
 });

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Banknote,
   Bike,
+  CircleSlash,
   Minus,
   Plus,
   QrCode,
@@ -17,6 +19,8 @@ import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   buildCartLine,
+  cartDisplayTotal,
+  estimateTotals,
   mandatoryModifierMinimum,
   publicItemDisplayPrice,
   lineDisplayPrice,
@@ -99,15 +103,14 @@ export function FoodFallback({ large = false }: { large?: boolean }) {
 }
 
 /**
- * Sold-out truth: the public menu contract (CatalogPublicMenuItemDto)
- * OMITS unavailable items server-side and projects no availability
- * field, so a rendered item is orderable. This defensive read only
- * lights up if the backend later projects `isAvailable` (the staff
- * menu DTO already carries it) — then the card/sheet say so honestly
- * instead of letting the customer add a finished dish.
+ * Sold-out truth: the backend projects `isAvailable` on the public menu
+ * item (additive field). `=== false` is sold out — shown greyed with a
+ * "Sold out" chip and never addable. Absent/null (older payloads) means
+ * orderable, exactly as before. Channel/branch-off/no-price items are
+ * still omitted server-side and never render at all.
  */
 export function itemSoldOut(item: PublicMenuItem): boolean {
-  return (item as PublicMenuItem & { isAvailable?: boolean }).isAvailable === false;
+  return item.isAvailable === false;
 }
 
 export function ItemCard({
@@ -146,7 +149,7 @@ export function ItemCard({
     <article
       className={cn(
         "sf-item-card group flex min-h-[128px] overflow-hidden rounded-[20px] border border-line bg-surface shadow-card transition hover:border-brand sm:min-h-[142px]",
-        soldOut && "opacity-60",
+        soldOut && "opacity-70 saturate-50",
       )}
     >
       <div className="sf-item-copy flex min-w-0 flex-1 flex-col p-3.5 sm:p-4">
@@ -181,7 +184,9 @@ export function ItemCard({
           </p>
         ) : null}
         {soldOut ? (
-          <p className="mt-2 text-sm font-bold text-muted">Finished for today — please pick another dish.</p>
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-ink/85 px-2.5 py-1 text-[13px] font-extrabold text-white">
+            <CircleSlash className="h-4 w-4" aria-hidden /> Sold out
+          </p>
         ) : null}
         {disabledReason && !soldOut ? (
           <p className="mt-2 text-sm font-semibold text-muted">{disabledReason}</p>
@@ -197,7 +202,16 @@ export function ItemCard({
               {money(fromPrice(item), item.currency)}
             </span>
           </p>
-          {soldOut ? null : plainQty > 0 && !needsChoices ? (
+          {soldOut ? (
+            <button
+              type="button"
+              disabled
+              aria-label={`${item.name} is sold out`}
+              className="inline-flex min-h-touchlg shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-5 text-[15px] font-extrabold text-muted"
+            >
+              <CircleSlash className="h-5 w-5" aria-hidden /> Sold out
+            </button>
+          ) : plainQty > 0 && !needsChoices ? (
             <QtyStepper
               quantity={plainQty}
               onChange={(q) => onPlainQty?.(item, q)}
@@ -228,14 +242,15 @@ export function ItemCard({
             width={480}
             height={300}
             loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover"
+            decoding="async"
+            className={cn("absolute inset-0 h-full w-full object-cover", soldOut && "grayscale")}
           />
         ) : (
           <FoodFallback />
         )}
         {soldOut ? (
-          <span className="absolute start-2 top-2 rounded-full bg-ink/85 px-2.5 py-1 text-xs font-bold text-white">
-            Finished for today
+          <span className="absolute start-2 top-2 inline-flex items-center gap-1 rounded-full bg-ink/85 px-2.5 py-1 text-[13px] font-bold text-white">
+            <CircleSlash className="h-3.5 w-3.5" aria-hidden /> Sold out
           </span>
         ) : null}
       </div>
@@ -249,6 +264,20 @@ interface SheetSelection {
   groups: Record<number, string[]>;
   quantity: number;
   notes: string;
+}
+
+function selectionFromLine(item: PublicMenuItem, line: CartLine): SheetSelection {
+  const groups: Record<number, string[]> = {};
+  item.modifierGroups.forEach((g, gi) => {
+    const codes = new Set(g.modifiers.map((m) => m.orderCode));
+    groups[gi] = line.modifiers.filter((m) => codes.has(m.orderCode)).map((m) => m.orderCode);
+  });
+  return {
+    variantOrderCode: line.variantOrderCode ?? initialSelection(item).variantOrderCode,
+    groups,
+    quantity: line.quantity,
+    notes: line.notes ?? "",
+  };
 }
 
 function initialSelection(item: PublicMenuItem): SheetSelection {
@@ -279,11 +308,14 @@ export function ItemSheet({
   onClose,
   onAdd,
   disabledReason,
+  initialLine,
 }: {
   item: PublicMenuItem | null;
   open: boolean;
   onClose: () => void;
   onAdd: (line: CartLine) => void;
+  /** Cart "Change" flow: prefill from this line; button says Update. */
+  initialLine?: CartLine | null;
   /** When set (shop closed, bill asked for), the sheet is browse-only:
    *  Add is disabled and the reason is shown in plain words. */
   disabledReason?: string | null;
@@ -293,10 +325,11 @@ export function ItemSheet({
 
   useEffect(() => {
     if (open && item) {
-      setSel(initialSelection(item));
+      setSel(initialLine ? selectionFromLine(item, initialLine) : initialSelection(item));
       setShowError(false);
     }
-  }, [open, item]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, item, initialLine?.key]);
 
   const draft = useMemo<CartLine | null>(() => {
     if (!item || !sel) return null;
@@ -350,7 +383,7 @@ export function ItemSheet({
 
   const soldOut = itemSoldOut(item);
   const effectiveDisabledReason = soldOut
-    ? "Finished for today — please pick another dish."
+    ? "Sold out — this dish is finished. Please pick another dish."
     : disabledReason;
 
   const handleAdd = () => {
@@ -372,6 +405,7 @@ export function ItemSheet({
             width={640}
             height={360}
             loading="lazy"
+            decoding="async"
             className="aspect-video w-full rounded-[20px] object-cover shadow-card"
           />
         ) : (
@@ -520,7 +554,7 @@ export function ItemSheet({
             </p>
           ) : null}
           <Button size="lg" data-dialog-initial className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
-            <Plus className="h-5 w-5" aria-hidden /> Add · {money(lineDisplayPrice(draft), draft.currency)}
+            <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
       </div>
@@ -570,13 +604,19 @@ export function CartBar({
 export function CartLinesList({
   lines,
   unavailableKeys,
+  unavailableReasons,
   onSetQty,
   onRemove,
+  onEdit,
 }: {
   lines: CartLine[];
   unavailableKeys?: ReadonlySet<string>;
+  /** Plain per-line reason (e.g. "Sold out") overriding the generic text. */
+  unavailableReasons?: ReadonlyMap<string, string>;
   onSetQty: (key: string, qty: number) => void;
   onRemove: (key: string) => void;
+  /** Reopen the item sheet prefilled ("Change"). Absent = no edit path. */
+  onEdit?: (line: CartLine) => void;
 }) {
   return (
     <ul className="divide-y divide-line">
@@ -595,8 +635,9 @@ export function CartLinesList({
                 ) : null}
                 {line.notes ? <p className="text-sm text-muted">“{line.notes}”</p> : null}
                 {unavailable ? (
-                  <p className="mt-1 text-sm font-semibold text-danger">
-                    Not available for this order type
+                  <p className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-danger">
+                    <CircleSlash className="h-4 w-4 shrink-0" aria-hidden />
+                    {unavailableReasons?.get(line.key) ?? "Not available for this order type"}
                   </p>
                 ) : null}
                 <p className="mt-1 text-sm font-semibold text-brand-deep">
@@ -613,7 +654,31 @@ export function CartLinesList({
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
             </div>
-            <div className="mt-2 flex justify-end">
+            <div className="mt-2 flex items-center justify-between gap-2">
+              {onEdit && !unavailable ? (
+                <button
+                  type="button"
+                  onClick={() => onEdit(line)}
+                  aria-label={`Change ${line.name}`}
+                  className="min-h-touchlg px-2 text-sm font-bold text-brand-deep underline"
+                >
+                  Change
+                </button>
+              ) : onEdit ? (
+                /* Unavailable (e.g. sold out): Change stays visible but
+                   disabled with the plain reason shown on the line above
+                   — never a dead tap that silently does nothing. */
+                <button
+                  type="button"
+                  disabled
+                  aria-label={`Change ${line.name} — ${unavailableReasons?.get(line.key) ?? "not available"}`}
+                  className="min-h-touchlg cursor-not-allowed px-2 text-sm font-bold text-muted underline opacity-60"
+                >
+                  Change
+                </button>
+              ) : (
+                <span />
+              )}
               <QtyStepper
                 quantity={line.quantity}
                 onChange={(q) => onSetQty(line.key, q)}
@@ -632,9 +697,11 @@ export function CartDrawer({
   onClose,
   lines,
   unavailableKeys,
+  unavailableReasons,
   checkoutBlockedReason,
   onSetQty,
   onRemove,
+  onEdit,
   onCheckout,
   checkoutLabel,
   totalNote,
@@ -643,9 +710,11 @@ export function CartDrawer({
   onClose: () => void;
   lines: CartLine[];
   unavailableKeys?: ReadonlySet<string>;
+  unavailableReasons?: ReadonlyMap<string, string>;
   checkoutBlockedReason?: string | null;
   onSetQty: (key: string, qty: number) => void;
   onRemove: (key: string) => void;
+  onEdit?: (line: CartLine) => void;
   onCheckout: () => void;
   checkoutLabel: string;
   /** e.g. table flow: tax/service are added on the bill (S-9). */
@@ -664,8 +733,10 @@ export function CartDrawer({
           <CartLinesList
             lines={lines}
             unavailableKeys={unavailableKeys}
+            unavailableReasons={unavailableReasons}
             onSetQty={onSetQty}
             onRemove={onRemove}
+            onEdit={onEdit}
           />
           <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
             <span className="text-base font-bold text-ink">Total</span>
@@ -839,5 +910,238 @@ export function OrderTypeSheet({
         )}
       </div>
     </Dialog>
+  );
+}
+
+/* ---- Browse-first order-type segmented control ---------------------------
+ * Sticky at the top of the menu: Delivery | Pickup, only the channels
+ * this branch actually offers (closed = both, disabled, with the closed
+ * reason). One source of truth — the same choice state drives the
+ * ordering card above the menu and checkout. Dine-in is never a segment:
+ * it exists only through the table QR (hint text lives in the ordering
+ * card / hours section). No sheet interrupts browsing; the sheet is
+ * only a prompt at cart/checkout when no valid choice exists yet. */
+export function OrderTypeSegmented({
+  options,
+  current,
+  onChoose,
+}: {
+  options: OrderOption[];
+  current: OrderChoice | null;
+  onChoose: (choice: OrderChoice) => void;
+}) {
+  if (options.length === 0) return null;
+  return (
+    <div
+      role="group"
+      aria-label="Delivery or pickup"
+      className="grid gap-1 rounded-full border border-line bg-warm p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map((opt) => {
+        const selected = current === opt.choice;
+        const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
+        return (
+          <button
+            key={opt.choice}
+            type="button"
+            disabled={!opt.available}
+            aria-pressed={selected}
+            aria-label={
+              opt.available
+                ? `${CHOICE_META[opt.choice].title} — ${CHOICE_META[opt.choice].line}`
+                : `${CHOICE_META[opt.choice].title}${opt.reason ? ` — ${opt.reason}` : ""}`
+            }
+            onClick={() => onChoose(opt.choice)}
+            className={cn(
+              "flex min-h-[52px] items-center justify-center gap-2 rounded-full px-3 py-1.5 text-start transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 active:scale-[0.98]",
+              selected ? "bg-brand text-white shadow-card" : "text-ink hover:bg-brand-soft",
+              !opt.available && "cursor-not-allowed opacity-55",
+            )}
+          >
+            <Icon className="h-6 w-6 shrink-0" aria-hidden />
+            <span className="min-w-0">
+              <span className="block text-base font-extrabold leading-tight">
+                {CHOICE_META[opt.choice].title}
+              </span>
+              <span
+                className={cn(
+                  // Plain-language caption wraps instead of truncating:
+                  // at 360px "We bring it to y…" helped nobody, least of
+                  // all low-literacy customers. 13px floor, never cut.
+                  "block text-[13px] font-semibold leading-tight",
+                  selected ? "text-white/85" : "text-muted",
+                )}
+              >
+                {opt.available ? CHOICE_META[opt.choice].line : (opt.reason ?? "Not available")}
+              </span>
+            </span>
+            {selected ? (
+              <span aria-hidden className="ms-auto hidden h-2.5 w-2.5 shrink-0 rounded-full bg-white sm:block" />
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---- Desktop cart rail ---------------------------------------------------
+ * Persistent order panel at >=lg beside the menu (GloriaFood desktop
+ * pattern). Same cart state and same integer-paisa estimateTotals as
+ * checkout — no duplicate cart logic. Totals are an ESTIMATE: the
+ * backend total is authoritative (expectedTotal guards placement).
+ * Discount is staff-only, so no discount row can appear here; tax /
+ * service / delivery rows show only as the shop actually configures
+ * them. Mobile keeps the sticky cart bar + drawer, unchanged. */
+export function CartRail({
+  lines,
+  choice,
+  deliveryFee,
+  taxRatePercent,
+  serviceChargeRatePercent,
+  currency,
+  unavailableKeys,
+  unavailableReasons,
+  checkoutBlockedReason,
+  onSetQty,
+  onRemove,
+  onEdit,
+  onCheckout,
+}: {
+  lines: CartLine[];
+  choice: OrderChoice | null;
+  deliveryFee: number | null;
+  taxRatePercent: number;
+  serviceChargeRatePercent: number;
+  currency?: string | null;
+  unavailableKeys?: ReadonlySet<string>;
+  unavailableReasons?: ReadonlyMap<string, string>;
+  checkoutBlockedReason?: string | null;
+  onSetQty: (key: string, qty: number) => void;
+  onRemove: (key: string) => void;
+  onEdit?: (line: CartLine) => void;
+  onCheckout: () => void;
+}) {
+  const subtotal = cartDisplayTotal(lines);
+  const fee = choice === "delivery" ? (deliveryFee ?? 0) : 0;
+  const estimate = estimateTotals(subtotal, fee, taxRatePercent, serviceChargeRatePercent);
+  const count = lines.reduce((sum, l) => sum + l.quantity, 0);
+  return (
+    <section
+      aria-label="Your order"
+      className="rounded-[24px] border border-line bg-surface p-5 shadow-card"
+    >
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <h2 className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
+        {count > 0 ? (
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
+            {count} {count === 1 ? "item" : "items"}
+          </span>
+        ) : null}
+      </div>
+      {choice ? (
+        <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-brand-deep">
+          {choice === "delivery" ? (
+            <Bike className="h-4 w-4" aria-hidden />
+          ) : (
+            <ShoppingBag className="h-4 w-4" aria-hidden />
+          )}
+          {CHOICE_META[choice].title} — {CHOICE_META[choice].line}
+        </p>
+      ) : (
+        <p className="mb-2 text-sm font-semibold text-muted">
+          Pick Delivery or Pickup above the menu when you are ready — you can
+          look at the food first.
+        </p>
+      )}
+      {lines.length === 0 ? (
+        <div className="py-6 text-center">
+          <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-brand-soft text-brand-deep">
+            <ShoppingBasket className="h-7 w-7" aria-hidden />
+          </span>
+          <p className="text-base font-bold text-ink">Your order is empty.</p>
+          <p className="mt-1 text-sm text-muted">Tap Add on any food you like.</p>
+          <a
+            href="#menu"
+            className="mt-4 inline-flex min-h-touchlg items-center justify-center rounded-full bg-brand px-6 text-base font-extrabold text-white transition hover:bg-brand-deep active:scale-95"
+          >
+            See menu
+          </a>
+        </div>
+      ) : (
+        <>
+          <CartLinesList
+            lines={lines}
+            unavailableKeys={unavailableKeys}
+            unavailableReasons={unavailableReasons}
+            onSetQty={onSetQty}
+            onRemove={onRemove}
+            onEdit={onEdit}
+          />
+          <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
+            <div className="flex justify-between">
+              <dt className="text-muted">Food total</dt>
+              <dd className="font-semibold text-ink">{money(subtotal, currency)}</dd>
+            </div>
+            {choice === "delivery" ? (
+              <div className="flex justify-between">
+                <dt className="text-muted">Delivery fee</dt>
+                <dd className="font-semibold text-ink">
+                  {/* Unknown (null) fee is never "Free" — say where the
+                      customer will see it instead of inventing zero. */}
+                  {deliveryFee == null
+                    ? "Delivery fee shown at checkout"
+                    : fee === 0
+                      ? "Free"
+                      : money(fee, currency)}
+                </dd>
+              </div>
+            ) : null}
+            {serviceChargeRatePercent > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-muted">Service charge ({serviceChargeRatePercent}%)</dt>
+                <dd className="font-semibold text-ink">{money(estimate.serviceCharge, currency)}</dd>
+              </div>
+            ) : null}
+            {taxRatePercent > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-muted">Tax ({taxRatePercent}%)</dt>
+                <dd className="font-semibold text-ink">{money(estimate.tax, currency)}</dd>
+              </div>
+            ) : null}
+            <div className="flex items-baseline justify-between border-t-2 border-dashed border-line pt-3">
+              <dt className="text-lg font-extrabold text-ink">Total (estimate)</dt>
+              <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
+                {money(estimate.total, currency)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-sm text-muted">
+            This is an estimate — the shop checks the prices and confirms your
+            final total.
+          </p>
+          {choice === "delivery" ? (
+            <p className="mt-2 flex items-center gap-2 text-base font-semibold text-ink">
+              <Banknote className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
+              Cash on delivery — pay the rider when your order arrives.
+            </p>
+          ) : null}
+          {checkoutBlockedReason ? (
+            <p role="alert" className="mt-3 text-sm font-medium text-danger">
+              {checkoutBlockedReason}
+            </p>
+          ) : null}
+          <Button
+            size="lg"
+            className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
+            onClick={onCheckout}
+            disabled={!!checkoutBlockedReason}
+          >
+            Continue to checkout <ArrowRight className="h-5 w-5" aria-hidden />
+          </Button>
+        </>
+      )}
+    </section>
   );
 }

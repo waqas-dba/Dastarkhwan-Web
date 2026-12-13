@@ -52,6 +52,7 @@ import {
   type OrderChoice,
 } from "./orderType";
 import type { PublicBranch, PublicOrderRequest, StoreProfile } from "./types";
+import { clearGuestDetails, loadGuestDetails, saveGuestDetails } from "./guestDetails";
 
 const MapPicker = lazy(() =>
   import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
@@ -68,6 +69,9 @@ const RADIO_CARD =
 const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
 const ORDER_TYPE_TAKEAWAY = 0;
 const ORDER_TYPE_DELIVERY = 2;
+/** No fulfilment type chosen yet (both offered, none carried in from the
+ *  storefront): nothing is preselected, so "please choose" is true. */
+const ORDER_TYPE_UNCHOSEN = -1;
 
 interface FormValues {
   customerName: string;
@@ -131,14 +135,20 @@ function CheckoutForm({
   // The type chosen on the storefront (popup/pill) carries through; the
   // customer can still change it here, and the change is remembered.
   const preferredType = initialChoice ? orderTypeNumber(initialChoice) : null;
+  // Browse-first consistency: when both types are offered and no valid
+  // choice was carried in, preselect NOTHING — the customer chooses, and
+  // the place-order button says why it waits until they do. A single
+  // offered type needs no choice and is selected for them.
   const defaultType =
     preferredType === ORDER_TYPE_DELIVERY && canDelivery
       ? ORDER_TYPE_DELIVERY
       : preferredType === ORDER_TYPE_TAKEAWAY && canTakeaway
         ? ORDER_TYPE_TAKEAWAY
-        : canTakeaway
-          ? ORDER_TYPE_TAKEAWAY
-          : ORDER_TYPE_DELIVERY;
+        : canDelivery && canTakeaway
+          ? ORDER_TYPE_UNCHOSEN
+          : canTakeaway
+            ? ORDER_TYPE_TAKEAWAY
+            : ORDER_TYPE_DELIVERY;
 
   const schema = useMemo(
     () =>
@@ -177,21 +187,38 @@ function CheckoutForm({
     [],
   );
 
+  // Returning guest: name/phone/address remembered on this device only
+  // (per store slug), prefilled and editable; same validation as typed.
+  const [savedGuest, setSavedGuest] = useState(() => loadGuestDetails(slug));
+  // Privacy opt-in (shared phones): details are saved ONLY when this box
+  // is ticked. Unchecked by default; ticked on load only when details
+  // are already saved on this phone, so unticking visibly removes them.
+  const [rememberDetails, setRememberDetails] = useState(() => savedGuest !== null);
   const {
     register,
     handleSubmit,
     watch,
     getValues,
     setFocus,
+    setValue,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      customerName: "",
-      customerPhone: "",
+      customerName: savedGuest?.name ?? "",
+      customerPhone: savedGuest?.phone ?? "",
+      deliveryAddress: savedGuest?.address ?? "",
       orderType: defaultType,
     },
   });
+  const forgetGuest = () => {
+    clearGuestDetails(slug);
+    setSavedGuest(null);
+    setRememberDetails(false);
+    setValue("customerName", "");
+    setValue("customerPhone", "");
+    setValue("deliveryAddress", "");
+  };
 
   // ROOT CAUSE FIX (2026-12-11): RHF stores the tapped radio's value as
   // the STRING "2"/"0" (valueAsNumber is not applied to radios). The old
@@ -203,6 +230,7 @@ function CheckoutForm({
   // payment options, channel menu, fee, location rules) and the submit
   // body read this same number.
   const orderType = Number(watch("orderType"));
+  const hasChoice = orderType === ORDER_TYPE_TAKEAWAY || orderType === ORDER_TYPE_DELIVERY;
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
   // WhatsApp gating = the server rule (PS-06): this branch's number,
   // else the store number — one shared helper for every page.
@@ -217,7 +245,7 @@ function CheckoutForm({
   // an absent intent is never refused.
   const paymentMethods = branch?.paymentMethods ?? null;
   const paymentOptions: { value: number; label: string; hint?: string }[] = [];
-  if (paymentMethods) {
+  if (paymentMethods && hasChoice) {
     if (!isDelivery && paymentMethods.cashAtCounter)
       paymentOptions.push({ value: 0, label: "Cash at the counter", hint: "Pay when you collect your order" });
     if (isDelivery && paymentMethods.cashOnDelivery)
@@ -243,11 +271,17 @@ function CheckoutForm({
   const channelMenuQuery = useQuery({
     queryKey: ["public", "menu", slug, branch?.code ?? null, channelName(currentChoice)],
     queryFn: () => getMenu(slug, branch?.code ?? null, channelName(currentChoice)),
-    enabled: !!branch && (isDelivery ? canDelivery : canTakeaway),
+    enabled: !!branch && hasChoice && (isDelivery ? canDelivery : canTakeaway),
   });
   const unavailable = channelMenuQuery.data
     ? unavailableLines(cart.lines, channelMenuQuery.data)
     : [];
+  const soldOutCodes = new Set(
+    (channelMenuQuery.data?.sections.flatMap((s) => s.items) ?? [])
+      .filter((i) => i.isAvailable === false)
+      .map((i) => i.orderCode),
+  );
+  const soldOutUnavailable = unavailable.filter((l) => soldOutCodes.has(l.orderCode));
 
   // S-3: whenever a fresh channel menu arrives (checkout mount, type switch,
   // price_changed invalidation), reprice the cart from it instead of
@@ -315,7 +349,7 @@ function CheckoutForm({
           ? branch.deliveryFeeAmount === 0
             ? "Free delivery"
             : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
-          : undefined,
+          : "Delivery fee shown at checkout",
     });
   if (canTakeaway)
     fulfilmentOptions.push({
@@ -332,8 +366,12 @@ function CheckoutForm({
     ? `${closedReason(branch)}. You cannot place an order yet — please come back when we open, or call the shop.`
     : fulfilmentOptions.length === 0
       ? "This shop does not take online orders for delivery or pickup. Please call the shop."
+      : !hasChoice
+        ? "Please choose delivery or pickup above to place your order."
       : unavailable.length > 0
-        ? `Some food in your order is not available for ${isDelivery ? "delivery" : "pickup"}. Please remove it or choose the other way.`
+        ? soldOutUnavailable.length > 0
+          ? `Sold out: ${soldOutUnavailable.map((l) => l.name).join(", ")}. Please remove ${soldOutUnavailable.length === 1 ? "it" : "them"} below to place your order — nothing was removed for you.`
+          : `Some food in your order is not available for ${isDelivery ? "delivery" : "pickup"}. Please remove it or choose the other way.`
         : locationMissing
           ? "Add your location pin so the shop can check you are inside its delivery area."
           : outsideArea
@@ -350,6 +388,20 @@ function CheckoutForm({
         sessionStorage.setItem(`dk.orderPhone.${slug}.${res.orderNumber}`, body.customerPhone);
       } catch { /* storage blocked — status page will ask again */ }
       cart.clear();
+      // Remember for next time on this phone ONLY with the customer's
+      // explicit tick (never payment — none exists; COD/cash only).
+      // Pickup keeps any saved delivery address under the same tick.
+      // Unticked = nothing saved, and anything saved before is removed.
+      if (rememberDetails) {
+        saveGuestDetails(slug, {
+          name: body.customerName,
+          phone: body.customerPhone,
+          address: body.deliveryAddress ?? savedGuest?.address ?? "",
+        });
+      } else {
+        clearGuestDetails(slug);
+        setSavedGuest(null);
+      }
       setServerError(null);
       // Keep the phone the customer already typed so the WhatsApp handoff
       // can use it — never ask for it again.
@@ -734,7 +786,11 @@ function CheckoutForm({
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
   const payLine =
     paymentOptions.find((o) => o.value === paymentIntent)?.label ??
-    (isDelivery ? "Pay the shop when your order arrives" : "Pay the shop at the counter");
+    (!hasChoice
+      ? "Cash — pay the shop when you get your order"
+      : isDelivery
+        ? "Pay the shop when your order arrives"
+        : "Pay the shop at the counter");
 
   return (
     <form
@@ -767,6 +823,11 @@ function CheckoutForm({
           <legend className="float-left mb-3 w-full text-lg font-extrabold tracking-tight text-ink">
             How will you get your order?
           </legend>
+          {!initialChoice && fulfilmentOptions.length > 1 ? (
+            <p className="clear-both mb-3 text-base font-semibold text-ink" role="status">
+              Please choose delivery or pickup.
+            </p>
+          ) : null}
           {closed ? (
             // The full "cannot place an order" sentence is the alert right
             // above the button (disabledReason); saying it here too made
@@ -850,6 +911,14 @@ function CheckoutForm({
           <p className="mb-4 text-sm text-muted">
             The shop uses these to confirm your order. No account, no password.
           </p>
+          {savedGuest ? (
+            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
+              <span>Saved on this phone from your last order — check them before you place this order.</span>
+              <button type="button" onClick={forgetGuest} className="min-h-touchlg px-1 font-extrabold text-brand-deep underline">
+                Clear saved details
+              </button>
+            </p>
+          ) : null}
           <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
             <Input
               id="co-name"
@@ -878,6 +947,32 @@ function CheckoutForm({
               {...register("customerPhone")}
             />
           </Field>
+          {/* Explicit opt-in only: nothing is saved on this phone unless
+              the customer ticks this. Unticking removes saved details
+              straight away; the typed fields stay for this order. */}
+          <label htmlFor="co-remember" className="flex min-h-touchlg cursor-pointer items-start gap-3 rounded-xl bg-warm px-3 py-3">
+            <input
+              id="co-remember"
+              type="checkbox"
+              className="mt-0.5 h-6 w-6 shrink-0 accent-[var(--sf-primary,#145A46)]"
+              checked={rememberDetails}
+              onChange={(e) => {
+                setRememberDetails(e.target.checked);
+                if (!e.target.checked) {
+                  clearGuestDetails(slug);
+                  setSavedGuest(null);
+                }
+              }}
+            />
+            <span className="text-base font-bold text-ink">
+              Save my name and phone on this phone for next time
+              <span className="mt-0.5 block text-sm font-normal text-muted">
+                Only on this phone — your delivery address is saved too, so
+                you do not type it again. Anyone who uses this phone can see
+                them. Leave this unticked and nothing is saved.
+              </span>
+            </span>
+          </label>
         </section>
 
         {/* Delivery details — absent for takeaway */}
@@ -1048,8 +1143,10 @@ function CheckoutForm({
           </legend>
           {paymentOptions.length === 0 ? (
             <p className="clear-both rounded-2xl bg-warm px-4 py-3 text-base text-ink">
-              Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
-              will confirm how to pay.
+              {!hasChoice
+                ? "Pay the shop in cash when you get your order. Choose delivery or pickup above and we will show how to pay."
+                : <>Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
+                    will confirm how to pay.</>}
             </p>
           ) : (
             <div className="clear-both space-y-2">
@@ -1136,10 +1233,12 @@ function CheckoutForm({
             <ShoppingBag className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           )}
           <span>
-            {isDelivery
-              ? `Delivery from ${profile.name}${branch ? ` (${branch.name})` : ""} to your address`
-              : `Pickup from ${profile.name}${branch ? ` (${branch.name})` : ""}`}
-            {!isDelivery && (branch?.address?.locality || branch?.address?.city) ? (
+            {!hasChoice
+              ? `From ${profile.name}${branch ? ` (${branch.name})` : ""} — choose delivery or pickup above`
+              : isDelivery
+                ? `Delivery from ${profile.name}${branch ? ` (${branch.name})` : ""} to your address`
+                : `Pickup from ${profile.name}${branch ? ` (${branch.name})` : ""}`}
+            {hasChoice && !isDelivery && (branch?.address?.locality || branch?.address?.city) ? (
               <span className="block text-sm font-medium text-muted">
                 {[branch?.address?.locality, branch?.address?.city].filter(Boolean).join(", ")}
               </span>
@@ -1151,9 +1250,12 @@ function CheckoutForm({
         ) : null}
         {unavailable.length > 0 ? (
           <p role="alert" className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
-            Not available for {isDelivery ? "delivery" : "pickup"}:{" "}
-            {unavailable.map((l) => l.name).join(", ")}. Please remove
-            {unavailable.length === 1 ? " it" : " them"} below, or choose the other order type.
+            {unavailable
+              .map((l) => `${l.name} (${soldOutCodes.has(l.orderCode) ? "sold out" : `not available for ${isDelivery ? "delivery" : "pickup"}`})`)
+              .join(", ")}
+            . Please remove {unavailable.length === 1 ? "it" : "them"} below
+            {soldOutUnavailable.length === unavailable.length ? "" : ", or choose the other order type"}
+            {" "}— nothing was removed for you.
           </p>
         ) : null}
         <ul className="divide-y divide-line">
@@ -1184,7 +1286,9 @@ function CheckoutForm({
                     {line.notes ? <p className="mt-1 text-sm text-muted">Note: {line.notes}</p> : null}
                     {lineUnavailable ? (
                       <p className="mt-1 text-sm font-bold text-danger">
-                        Not available for {isDelivery ? "delivery" : "pickup"}
+                        {soldOutCodes.has(line.orderCode)
+                          ? "Sold out — please remove this item"
+                          : `Not available for ${isDelivery ? "delivery" : "pickup"}`}
                       </p>
                     ) : null}
                     <p className="mt-1 text-sm font-semibold text-muted">
@@ -1245,7 +1349,14 @@ function CheckoutForm({
           {isDelivery ? (
             <div className="flex justify-between">
               <dt className="text-muted">Delivery fee</dt>
-              <dd className="font-semibold text-ink">{deliveryFee === 0 ? "Free" : money(deliveryFee, shopCurrency)}</dd>
+              <dd className="font-semibold text-ink">
+                {/* Unknown (null) fee is never "Free". */}
+                {branch?.deliveryFeeAmount == null
+                  ? "The shop will confirm the fee"
+                  : deliveryFee === 0
+                    ? "Free"
+                    : money(deliveryFee, shopCurrency)}
+              </dd>
             </div>
           ) : null}
           {serviceRate > 0 ? (
@@ -1393,7 +1504,8 @@ function CheckoutInner({
                     alt=""
                     width={40}
                     height={40}
-                    className="h-10 w-10 shrink-0 rounded-xl object-cover"
+                    decoding="async"
+                    className="aspect-square h-10 w-10 shrink-0 rounded-xl object-cover"
                   />
                 ) : (
                   <span

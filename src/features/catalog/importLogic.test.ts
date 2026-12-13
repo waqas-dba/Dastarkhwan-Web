@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessImportMapping, mapImportRows, parseImportPrice, type ImportSourceRow } from "./importLogic";
+import { applyReviewOrder, bulkResolutionTargets, guessImportMapping, mapImportRows, moveReviewRow, parseImportPrice, removeReviewRow, type ImportSourceRow } from "./importLogic";
 
 const row = (cells: Record<string, string>, over: Partial<ImportSourceRow> = {}): ImportSourceRow => ({
   sheetName: "Sheet1",
@@ -119,5 +119,36 @@ describe("mapImportRows", () => {
       mapping,
     );
     expect(mapped.rows.map((r) => r.sheetName)).toEqual(["Breakfast", "Dinner"]);
+  });
+});
+
+describe("staged-review delete / reorder / bulk resolution", () => {
+  const rows = [
+    { id: "a", matchedProductId: "p1" },
+    { id: "b", matchedProductId: null },
+    { id: "c", matchedProductId: "p3" },
+  ];
+
+  it("reorder moves one step, edges are a no-op, keyboard buttons drive it", () => {
+    expect(moveReviewRow(rows, "b", -1).map((r) => r.id)).toEqual(["b", "a", "c"]);
+    expect(moveReviewRow(rows, "b", 1).map((r) => r.id)).toEqual(["a", "c", "b"]);
+    expect(moveReviewRow(rows, "a", -1).map((r) => r.id)).toEqual(["a", "b", "c"]);
+    expect(moveReviewRow(rows, "c", 1).map((r) => r.id)).toEqual(["a", "b", "c"]);
+    expect(moveReviewRow(rows, "missing", 1).map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("delete removes exactly that row; saved order re-applies after reload", () => {
+    expect(removeReviewRow(rows, "b").map((r) => r.id)).toEqual(["a", "c"]);
+    expect(applyReviewOrder(rows, ["c", "a"]).map((r) => r.id)).toEqual(["c", "a", "b"]);
+    expect(applyReviewOrder(rows, []).map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("bulk add/skip/decide applies to all; bulk update only to matched rows", () => {
+    expect(bulkResolutionTargets(rows, 1).apply).toHaveLength(3);
+    expect(bulkResolutionTargets(rows, 3).apply).toHaveLength(3);
+    expect(bulkResolutionTargets(rows, 0).apply).toHaveLength(3);
+    const update = bulkResolutionTargets(rows, 2);
+    expect(update.apply.map((r) => r.id)).toEqual(["a", "c"]);
+    expect(update.notApplicable.map((r) => r.id)).toEqual(["b"]);
   });
 });

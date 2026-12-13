@@ -309,7 +309,7 @@ img { max-width: 100%; }
 /* Availability unknown: neutral dot, never the red closed dot (PS-12). */
 .sf-root .sf-status-unknown { background: #c9d1cb; box-shadow: 0 0 0 3px rgb(201 209 203 / .35); }
 .sf-root .sf-hero-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.25rem; }
-.sf-root .sf-hero-cta { display: inline-flex; min-height: 48px; align-items: center; gap: .5rem; border-radius: 999px; background: #fff; padding: .6rem 1.25rem; color: #17211c; font-weight: 800; box-shadow: var(--sf-shadow); }
+.sf-root .sf-hero-cta { display: inline-flex; min-height: 52px; align-items: center; gap: .5rem; border-radius: 999px; background: #fff; padding: .6rem 1.25rem; color: #17211c; font-weight: 800; box-shadow: var(--sf-shadow); }
 .sf-root .sf-hero-call { display: inline-flex; min-height: 48px; align-items: center; gap: .5rem; border-radius: 999px; border: 2px solid var(--sf-primary); padding: .6rem 1.25rem; color: var(--sf-deep); font-weight: 800; }
 .sf-root .sf-hero-call-dark { border-color: rgb(255 255 255 / .75); color: #fff; }
 .sf-root .sf-hero-facts { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-top: 1.25rem; font-size: .9rem; font-weight: 600; }
@@ -318,13 +318,15 @@ img { max-width: 100%; }
 .sf-root .sf-hero-eyebrow-classic { background: var(--sf-soft); color: var(--sf-deep); }
 .sf-root .sf-content { max-width: 78rem; margin-inline: auto; padding: clamp(1.15rem, 3vw, 2.6rem) clamp(1rem, 4vw, 3rem) 7rem; }
 .sf-root .sf-section-title { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); line-height: 1.1; }
-.sf-root .sf-category-rail { position: sticky; z-index: 10; top: 68px; display: flex; gap: .5rem; overflow-x: auto; margin: 0 calc(var(--space-page) * -1); padding: .75rem var(--space-page); border-bottom: 1px solid var(--sf-line); background: var(--sf-paper); scrollbar-width: none; }
+.sf-root .sf-menu-sticky { position: sticky; z-index: 20; top: 68px; background: var(--sf-paper-2); padding-block: .5rem; }
+.sf-root .sf-category-rail { position: static; display: flex; gap: .5rem; overflow-x: auto; margin: 0 calc(var(--space-page) * -1); padding: .75rem var(--space-page); border-bottom: 1px solid var(--sf-line); background: var(--sf-paper); scrollbar-width: none; }
 .sf-root .sf-category-rail::-webkit-scrollbar { display: none; }
 .sf-root .sf-category-rail a { display: inline-flex; min-height: 48px; flex: 0 0 auto; align-items: center; gap: .5rem; border: 1px solid var(--sf-line); border-radius: 999px; padding: .4rem 1rem .4rem .45rem; color: var(--sf-muted); font-size: .9rem; font-weight: 700; }
 .sf-root .sf-category-thumb { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
 .sf-root .sf-category-dot { width: 10px; height: 10px; margin-inline-start: .35rem; border-radius: 50%; background: var(--sf-primary); }
 .sf-root .sf-category-rail a[aria-current=true] { border-color: var(--sf-primary); background: var(--sf-primary); color: var(--sf-primary-fg, #fff); }
-.sf-root .sf-menu-section { margin-top: 2.2rem; scroll-margin-top: 9.5rem; } /* 152px > sticky ShopBar 68 + category rail ~72 (PS-04) */
+.sf-root .sf-menu-section { margin-top: 2.2rem; scroll-margin-top: 13rem; } /* > sticky ShopBar 68 + segmented ~60 + category rail ~72 */
+.sf-root #menu { scroll-margin-top: 5rem; }
 .sf-root .sf-menu-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 1rem; margin-top: 1rem; }
 .sf-root .sf-add-button { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: .35rem; margin-top: auto; border-radius: .75rem; background: var(--sf-primary); padding: .45rem .8rem; color: white; font-weight: 800; }
 .sf-root .sf-cart-dock > button { min-height: 60px; max-width: 42rem; border-radius: 1rem; background: var(--sf-deep); padding: .5rem .65rem .5rem 1.2rem; color: #fff; box-shadow: 0 12px 40px rgb(15 68 53 / .34); }
@@ -402,11 +404,22 @@ img { max-width: 100%; }
   .appearance-panel { grid-template-columns: 1fr; gap: 1rem; }
   .appearance-options { width: 100%; }
   .appearance-options button { flex: 1; }
-  .sf-root .sf-hero { min-height: 370px; border-radius: 0 0 1.5rem 1.5rem; }
+  /* Compact mobile hero (GloriaFood): name + See menu & order CTA above
+     the fold at 360x640, menu starts right after — slim tunnel chrome,
+     food first. Desktop keeps the editorial hero. */
+  .sf-root .sf-hero { min-height: 300px; border-radius: 0 0 1.5rem 1.5rem; }
   .sf-root[data-template="classic"] .sf-hero { min-height: 0; }
   .sf-root .sf-hero::after { background: linear-gradient(0deg, rgb(16 22 19 / .78), rgb(16 22 19 / .08) 88%); }
-  .sf-root .sf-hero-copy { padding: 3.5rem 1.2rem 2.2rem; }
-  .sf-root .sf-hero-copy h1 { max-width: 10ch; font-size: clamp(2.5rem, 12vw, 4rem); }
+  .sf-root .sf-hero-copy { padding: 1.25rem 1.2rem 1.4rem; }
+  .sf-root .sf-hero-copy h1 { max-width: 12ch; margin: .35rem 0 .4rem; font-size: clamp(1.9rem, 9vw, 2.6rem); }
+  .sf-root .sf-hero-logo { width: 44px; height: 44px; border-radius: 12px; }
+  .sf-root .sf-hero-actions { margin-top: .8rem; }
+  .sf-root .sf-hero-facts { margin-top: .8rem; font-size: .85rem; }
+  .sf-root .sf-hero-cover-strip { height: 96px; }
+  .sf-root .sf-hero-masthead { padding: 1rem 1.2rem 1.4rem; }
+  .sf-root .sf-hero-masthead .sf-hero-logo { width: 52px; height: 52px; }
+  .sf-root .sf-hero-masthead h1 { font-size: clamp(1.9rem, 9vw, 2.6rem); }
+  .sf-root .sf-content { padding-top: 1rem; }
   .sf-root .sf-content { padding-inline: 1rem; }
   .sf-root .sf-menu-list { grid-template-columns: 1fr; }
 }

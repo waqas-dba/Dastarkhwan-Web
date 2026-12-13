@@ -3,6 +3,7 @@ import {
   choiceStillValid,
   orderOptions,
   unavailableLines,
+  weeklyHoursOf,
 } from "./orderType";
 import type { CartLine } from "./cart";
 import type { PublicBranch, PublicMenu, PublicMenuItem } from "./types";
@@ -100,5 +101,95 @@ describe("unavailableLines — cart revalidation on type switch", () => {
       { key: "c", orderCode: "1-0.2", name: "Pizza", unitPrice: 100, quantity: 1, modifiers: [] },
     ];
     expect(unavailableLines(lines, delivery).map((l) => l.name)).toEqual(["Steak"]);
+  });
+});
+
+describe("sold-out cart revalidation + weekly hours", () => {
+  it("flags a cart line whose item became sold out (isAvailable=false)", () => {
+    const menu: PublicMenu = {
+      sections: [{
+        name: "Food",
+        items: [
+          { ...item("Burger", "1-0.0"), isAvailable: false },
+          item("Pizza", "1-0.1"),
+          { ...item("Salad", "1-0.2"), isAvailable: null },
+        ],
+      }],
+    };
+    const lines: CartLine[] = [
+      { key: "a", orderCode: "1-0.0", name: "Burger", unitPrice: 100, quantity: 1, modifiers: [] },
+      { key: "b", orderCode: "1-0.1", name: "Pizza", unitPrice: 100, quantity: 1, modifiers: [] },
+      { key: "c", orderCode: "1-0.2", name: "Salad", unitPrice: 100, quantity: 1, modifiers: [] },
+    ];
+    // Sold-out flagged; absent/null availability stays orderable (old payloads).
+    expect(unavailableLines(lines, menu).map((l) => l.name)).toEqual(["Burger"]);
+  });
+
+  // Exact BE contract: branch.weeklyHours {timezone, days[7 Monday-first]},
+  // day 1=Mon..6=Sat, 0=Sun, closed days explicit. NOT availability.*.
+  const fmt = (raw: string | null | undefined) => (raw ?? "").slice(0, 5);
+  const exactBranch = () =>
+    branch({
+      availability: open,
+      weeklyHours: {
+        timezone: "Asia/Karachi",
+        days: [
+          { day: 1, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] },
+          { day: 2, isClosed: true, intervals: [] },
+          {
+            day: 3,
+            isClosed: false,
+            intervals: [
+              { opensAt: "09:00:00", closesAt: "14:00:00" },
+              { opensAt: "17:00:00", closesAt: "23:00:00" },
+            ],
+          },
+          { day: 4, isClosed: false, intervals: [{ opensAt: "18:00:00", closesAt: "02:00:00" }] },
+          { day: 5, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] },
+          { day: 6, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] },
+          { day: 0, isClosed: true, intervals: [] },
+        ],
+      },
+    });
+
+  it("weekly table is Monday-first, marks today, closed days in plain words", () => {
+    // Monday 2026-12-14, noon UTC = 17:00 in Asia/Karachi (still Monday).
+    const rows = weeklyHoursOf(exactBranch(), fmt, new Date(Date.UTC(2026, 11, 14, 12)));
+    expect(rows?.map((r) => r.dayLabel)).toEqual([
+      "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+    ]);
+    expect(rows?.[0]).toMatchObject({ hoursLabel: "09:00 – 23:00", isClosed: false, isToday: true });
+    expect(rows?.[1]).toMatchObject({ hoursLabel: "Closed", isClosed: true, isToday: false });
+    expect(rows?.[2]?.hoursLabel).toBe("09:00 – 14:00, 17:00 – 23:00");
+    // Overnight interval displays as stored.
+    expect(rows?.[3]?.hoursLabel).toBe("18:00 – 02:00");
+    expect(rows?.[6]).toMatchObject({ hoursLabel: "Closed", isClosed: true });
+  });
+
+  it("today marker follows the branch timezone, not the visitor's", () => {
+    // Sunday 20:00 UTC is already Monday 01:00 in Asia/Karachi.
+    const rows = weeklyHoursOf(exactBranch(), fmt, new Date(Date.UTC(2026, 11, 13, 20)));
+    expect(rows?.find((r) => r.isToday)?.dayLabel).toBe("Monday");
+  });
+
+  it("branch with no stored hours projects seven closed days", () => {
+    const b = branch({
+      weeklyHours: {
+        timezone: "Asia/Karachi",
+        days: [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, isClosed: true, intervals: [] })),
+      },
+    });
+    const rows = weeklyHoursOf(b, fmt, new Date(Date.UTC(2026, 11, 14, 12)));
+    expect(rows).toHaveLength(7);
+    expect(rows?.every((r) => r.isClosed && r.hoursLabel === "Closed")).toBe(true);
+  });
+
+  it("no weeklyHours (older backend) falls back to today-only (null)", () => {
+    expect(weeklyHoursOf(branch({ availability: open }), fmt)).toBeNull();
+    expect(weeklyHoursOf(branch({ weeklyHours: null }), fmt)).toBeNull();
+    expect(
+      weeklyHoursOf(branch({ weeklyHours: { timezone: "Asia/Karachi", days: [] } }), fmt),
+    ).toBeNull();
+    expect(weeklyHoursOf(undefined, fmt)).toBeNull();
   });
 });

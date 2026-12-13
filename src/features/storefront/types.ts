@@ -22,6 +22,24 @@ export interface PublicTimeInterval {
   closesAt?: string | null;
 }
 
+export interface PublicWeeklyHoursDay {
+  /** .NET DayOfWeek number: 1=Monday … 6=Saturday, 0=Sunday. */
+  day: number;
+  /** Closed days are explicit: isClosed true with intervals []. */
+  isClosed: boolean;
+  /** Branch-local wall times ("09:00:00"); closesAt < opensAt = overnight. */
+  intervals: PublicTimeInterval[];
+}
+
+/** Weekly opening hours on every public branch (BE contract 2026-12-13):
+ *  days is exactly 7, Monday first. Regular week only — special-date
+ *  overrides are not projected; availability stays the authority for today. */
+export interface PublicWeeklyHours {
+  /** Branch's stored IANA zone; used to mark "today", never shown as jargon. */
+  timezone: string;
+  days: PublicWeeklyHoursDay[];
+}
+
 export interface PublicAvailability {
   isOpen: boolean;
   todayIntervals?: PublicTimeInterval[];
@@ -53,6 +71,9 @@ export interface PublicBranch {
   phone?: string | null;
   whatsAppNumber?: string | null;
   availability?: PublicAvailability | null;
+  /** Always populated by the current BE; optional only so older backends
+   *  degrade to today-only hours instead of breaking. */
+  weeklyHours?: PublicWeeklyHours | null;
   channels?: PublicChannels | null;
   deliveryFeeAmount?: number | null;
   deliveryRadiusKm?: number | null;
@@ -120,6 +141,12 @@ export interface PublicMenuItem {
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];
   orderCode: string;
+  /** BE availability flag, always present: false = sold out (shown greyed,
+   *  never addable; its orderCode is an x-marked display identity, never
+   *  put in a cart). Kept optional defensively — absent/null on older
+   *  payloads = orderable. Channel/branch-off/no-price items are still
+   *  omitted server-side. */
+  isAvailable?: boolean | null;
 }
 
 export interface PublicMenuSection {

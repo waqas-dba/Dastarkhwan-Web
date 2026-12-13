@@ -235,3 +235,70 @@ export function mapImportRows(
     ignoredColumns: [...ignored].filter((h) => !variantColumns.has(h)),
   };
 }
+
+/* ---- Staged-review row operations (delete / reorder / bulk resolution) --
+ * Pure list logic for the review screen. The server contract has no
+ * delete-row or reorder endpoint: delete is recorded server-side as
+ * resolution=Skip (PUT row) and the row leaves the review list; reorder
+ * is the owner's review order, kept on this device for the session.
+ * Bulk resolution applies through the same per-row PUT, one row at a
+ * time, so failures are named per row and nothing is silently applied. */
+
+export interface ReviewRowLike {
+  id: string;
+  matchedProductId?: string | null;
+}
+
+/** Move a row one step up/down. Returns the same array at the edges. */
+export function moveReviewRow<T extends ReviewRowLike>(
+  rows: readonly T[],
+  rowId: string,
+  dir: -1 | 1,
+): T[] {
+  const idx = rows.findIndex((r) => r.id === rowId);
+  const swap = idx + dir;
+  if (idx < 0 || swap < 0 || swap >= rows.length) return [...rows];
+  const next = [...rows];
+  const a = next[idx] as T;
+  next[idx] = next[swap] as T;
+  next[swap] = a;
+  return next;
+}
+
+export function removeReviewRow<T extends ReviewRowLike>(rows: readonly T[], rowId: string): T[] {
+  return rows.filter((r) => r.id !== rowId);
+}
+
+/** Re-apply a saved review order (ids) to freshly loaded rows; rows the
+ *  saved order does not know keep their server order at the end. */
+export function applyReviewOrder<T extends ReviewRowLike>(
+  rows: readonly T[],
+  orderedIds: readonly string[],
+): T[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered: T[] = [];
+  for (const id of orderedIds) {
+    const row = byId.get(id);
+    if (row) {
+      ordered.push(row);
+      byId.delete(id);
+    }
+  }
+  return [...ordered, ...byId.values()];
+}
+
+/**
+ * Which rows a bulk resolution may touch. Update-existing (2) only
+ * applies to rows matched to an existing product; unmatched rows are
+ * reported back so the UI can name the count instead of pretending.
+ */
+export function bulkResolutionTargets<T extends ReviewRowLike>(
+  rows: readonly T[],
+  resolution: number,
+): { apply: T[]; notApplicable: T[] } {
+  if (resolution !== 2) return { apply: [...rows], notApplicable: [] };
+  return {
+    apply: rows.filter((r) => !!r.matchedProductId),
+    notApplicable: rows.filter((r) => !r.matchedProductId),
+  };
+}

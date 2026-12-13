@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StorefrontPage from "./StorefrontPage";
@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => ({
   storeWhatsApp: "+923001234567" as string | null,
   branchWhatsApp: "+923001234567" as string | null,
   availabilityUnknown: false,
+  soldOut: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -89,6 +90,7 @@ vi.mock("@/lib/api/client", () => ({
                 imageUrl: null,
                 price: 450,
                 orderCode: "1-0.0",
+                isAvailable: !fixture.soldOut,
                 variants: [],
                 modifierGroups: [],
               },
@@ -115,7 +117,7 @@ function renderShop(initial = "/s/shop") {
   );
 }
 
-describe("order-type popup", () => {
+describe("browse-first order type (GloriaFood)", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -128,54 +130,72 @@ describe("order-type popup", () => {
     fixture.storeWhatsApp = "+923001234567";
     fixture.branchWhatsApp = "+923001234567";
     fixture.availabilityUnknown = false;
+    fixture.soldOut = false;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
-  it("offers only enabled types, with a dine-in QR hint instead of a dine-in card", async () => {
+  it("browse-first: no sheet before browsing; only enabled types, dine-in QR hint only", async () => {
     fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: true };
     renderShop();
-    expect(await screen.findByText("Choose how you’d like it")).toBeTruthy();
+    // Menu is reachable immediately — no auto-opening order-type sheet.
+    expect(await screen.findByText("Zinger Burger")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("How do you want your food?")).toBeNull();
     expect(screen.getAllByRole("button", { name: /Delivery/ }).length).toBeGreaterThan(0);
     expect(screen.queryAllByRole("button", { name: /^Pickup/ }).length).toBe(0);
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
     expect(screen.getAllByText(/Scan the QR code on your table/).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Just see the menu" })).toBeTruthy();
   });
 
-  it("choosing a type fetches the menu with that channel and remembers it", async () => {
+  it("prompts for order type only at cart/checkout when unset, then continues", async () => {
     renderShop();
-    fireEvent.click(await screen.findByRole("button", { name: /Delivery/ }));
+    const addBtn = await screen.findByRole("button", { name: "Add Zinger Burger" });
+    await waitFor(() => expect((addBtn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(addBtn);
+    fireEvent.click((await screen.findAllByRole("button", { name: /View order/ }))[0]!);
+    const drawer = await screen.findByRole("dialog", { name: "Your order" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Continue to checkout" }));
+    // Now — and only now — the choice prompt appears.
+    expect(await screen.findByText("How do you want your food?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Pickup You come and take it/ }));
+    expect(localStorage.getItem("dk.orderType.shop.main")).toBe("pickup");
+  });
+
+  it("choosing a type in the segmented control fetches that channel and remembers it", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delivery — We bring it to your home" }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
     expect(localStorage.getItem("dk.orderType.shop.main")).toBe("delivery");
-    expect(screen.queryByText("Choose how you’d like it")).toBeTruthy();
-    // The chosen type stays visible as a pill.
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Order type: Delivery/ })).toBeTruthy(),
-    );
+    // Segmented control and ordering card stay in sync.
+    expect(screen.getByRole("button", { name: "Delivery — We bring it to your home" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Delivery$/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("remembered choice loads the channel menu directly", async () => {
     localStorage.setItem("dk.orderType.shop.main", "pickup");
     renderShop();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Order type: Pickup/ })).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "Pickup — You come and take it" }).getAttribute("aria-pressed")).toBe("true"),
     );
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
   });
 
-  it("switching type via the pill refetches the menu for the new channel", async () => {
+  it("switching type in the segmented control refetches the menu for the new channel", async () => {
     localStorage.setItem("dk.orderType.shop.main", "delivery");
     renderShop();
-    fireEvent.click(await screen.findByRole("button", { name: /Order type: Delivery/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Pickup You come and take it/ }));
+    await screen.findByText("Zinger Burger");
+    fireEvent.click(screen.getByRole("button", { name: "Pickup — You come and take it" }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(await screen.findByRole("button", { name: /Order type: Pickup/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pickup — You come and take it" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("closed shop: cards greyed with the opening time, menu browsable, Add disabled", async () => {
@@ -183,14 +203,14 @@ describe("order-type popup", () => {
     fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
     renderShop();
     expect(await screen.findByText("Choose how you’d like it")).toBeTruthy();
-    // Both the popup card and the ordering card carry the closed reason.
+    // Segmented control and ordering card both carry the closed reason.
     const deliveryCards = screen.getAllByRole("button", {
       name: /Delivery.*Closed now/,
     }) as HTMLButtonElement[];
     expect(deliveryCards.length).toBeGreaterThan(0);
     expect(deliveryCards.every((b) => b.disabled)).toBe(true);
     expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "Just see the menu" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     const add = (await screen.findByRole("button", {
       name: "Add Zinger Burger",
     })) as HTMLButtonElement;
@@ -333,7 +353,7 @@ describe("order-type popup", () => {
     await screen.findByText("Zinger Burger");
     expect(container.querySelector(".sf-hero img")?.getAttribute("src")).toBe("https://example.test/cover.jpg");
     const order = Array.from(container.querySelectorAll("[data-section]")).map((el) => el.getAttribute("data-section"));
-    expect(order).toEqual(["branches", "hours", "about", "contact"]);
+    expect(order).toEqual(["branches", "hours", "about", "how", "contact"]);
     const text = container.textContent ?? "";
     expect(text.indexOf("Our branches")).toBeLessThan(text.indexOf("Zinger Burger"));
     expect(text.indexOf("Zinger Burger")).toBeLessThan(text.indexOf("About us"));
@@ -413,7 +433,7 @@ describe("classic cover + motion + nav targets (PS-11/PS-12)", () => {
     await screen.findByRole("heading", { name: "Shop" });
     const actions = container.querySelector(".sf-hero-masthead .sf-hero-actions");
     expect(actions).toBeTruthy();
-    expect(actions!.textContent).toContain("Explore the menu");
+    expect(actions!.textContent).toContain("See menu & order");
     expect(actions!.textContent).toContain("Call us");
     // The centring lives in CSS (jsdom has no layout): the masthead
     // actions rule must centre each wrapped line, like the facts row.
@@ -440,7 +460,7 @@ describe("classic cover + motion + nav targets (PS-11/PS-12)", () => {
   it("desktop nav links are 48px targets", async () => {
     renderShop();
     await screen.findByText("Zinger Burger");
-    for (const name of ["Menu", "Visit us"]) {
+    for (const name of ["Home", "Menu", "About", "Contact", "Order"]) {
       expect(screen.getByRole("link", { name }).className).toContain("min-h-touchlg");
     }
   });
@@ -452,5 +472,103 @@ describe("storefront header", () => {
     await screen.findByText("Zinger Burger");
     expect(screen.queryByRole("button", { name: /Switch to (dark|light) mode/ })).toBeNull();
     expect(screen.queryByText("Dark")).toBeNull();
+  });
+});
+
+describe("how ordering works — truthful per state", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    fixture.isOpen = true;
+    fixture.soldOut = false;
+    fixture.storeWhatsApp = "+923001234567";
+    fixture.branchWhatsApp = "+923001234567";
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
+  });
+
+  async function explainer() {
+    const { container } = renderShop();
+    let el: Element | null = null;
+    await waitFor(() => {
+      el = container.querySelector('[data-section="how"]');
+      expect(el).toBeTruthy();
+    });
+    return el as unknown as HTMLElement;
+  }
+
+  it("closed shop: neutral wording, no channel promised, no WhatsApp sentence", async () => {
+    fixture.isOpen = false;
+    fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false };
+    const el = await explainer();
+    expect(el.textContent).toMatch(/Closed now/);
+    expect(el.textContent).toMatch(/order here when we open/);
+    expect(el.textContent).toMatch(/Pay cash — to the rider if we bring your order, or at the counter if you collect it/);
+    expect(el.textContent).not.toMatch(/Choose Delivery or Pickup/);
+    expect(el.textContent).not.toMatch(/WhatsApp opens/);
+    expect(el.textContent).not.toMatch(/Delivery fee|Free delivery/);
+  });
+
+  it("no WhatsApp ordering channel (number exists): portal-only truthful wording", async () => {
+    const el = await explainer();
+    expect(el.textContent).toMatch(/Choose Delivery or Pickup/);
+    expect(el.textContent).toMatch(/Your order goes straight to the shop from this page/);
+    expect(el.textContent).not.toMatch(/WhatsApp opens/);
+  });
+
+  it("WhatsApp ordering channel + number: WhatsApp sentence appears", async () => {
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true };
+    const el = await explainer();
+    expect(el.textContent).toMatch(/WhatsApp opens with your order message — press Send/);
+    expect(el.textContent).toMatch(/Nothing is sent until you press Send/);
+  });
+
+  it("delivery-only and pickup-only wording matches the one channel", async () => {
+    fixture.channels = { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: true };
+    let el = await explainer();
+    expect(el.textContent).toMatch(/We deliver to you — there is no pickup/);
+    expect(el.textContent).toMatch(/Pay cash when your order arrives/);
+    expect(el.textContent).not.toMatch(/Choose Delivery or Pickup/);
+
+    fixture.channels = { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: false };
+    el = await explainer();
+    expect(el.textContent).toMatch(/You collect it from the shop — we do not deliver/);
+    expect(el.textContent).toMatch(/Pay cash at the counter when you collect/);
+    expect(el.textContent).not.toMatch(/Cash on delivery/);
+  });
+
+  it("open but no eligible channel: call-the-shop truth, no ordering steps", async () => {
+    fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: false };
+    const el = await explainer();
+    expect(el.textContent).toMatch(/does not take online orders for delivery or pickup/);
+    expect(el.textContent).toMatch(/Scan the QR code on your table/);
+    expect(el.textContent).not.toMatch(/place the order here/);
+  });
+});
+
+describe("sold-out cart line flagged before any order-type choice", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    fixture.isOpen = true;
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
+  });
+
+  it("returning cart, no choice: flagged in rail, Change disabled with reason, checkout blocked", async () => {
+    fixture.soldOut = true;
+    sessionStorage.setItem(
+      "dk.cart.shop.main",
+      JSON.stringify([
+        { key: "1-0.0||", orderCode: "1-0.0", name: "Zinger Burger", unitPrice: 450, quantity: 1, modifiers: [], currency: "PKR" },
+      ]),
+    );
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    // Flagged immediately — no delivery/pickup choice was made.
+    expect((await screen.findAllByText(/Sold out — please remove this item/)).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Remove the sold-out item from your order to continue/)).toBeTruthy();
+    const change = screen.getByRole("button", { name: /Change Zinger Burger — Sold out/ }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true);
+    const checkout = screen.getByRole("button", { name: /Continue to checkout/ }) as HTMLButtonElement;
+    expect(checkout.disabled).toBe(true);
   });
 });

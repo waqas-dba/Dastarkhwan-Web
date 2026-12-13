@@ -1,11 +1,16 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Field } from "@/components/shared";
 import { pkr } from "@/lib/format";
 
 /** Counter payment / refund form (G-10 extraction from OrderDetailPage).
- *  Delivery orders do not use this — they collect cash on delivery. */
+ *  Delivery orders do not use this — they collect cash on delivery.
+ *  COD/cash-only ruling: order payments are recorded as Cash (method 0)
+ *  only — there is no bank-transfer recording option for orders.
+ *  Subscription billing by manual transfer is a separate flow
+ *  (SubscriptionPage / platform payments) and is untouched. Historical
+ *  bank-transfer records still display as recorded. */
 export function PaymentForm({
   amount,
   submitLabel = "Payment taken",
@@ -18,7 +23,6 @@ export function PaymentForm({
   onSubmit: (method: number, reference: string | null, amount: number) => void;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [method, setMethod] = useState("0");
   const [reference, setReference] = useState("");
   const [amountText, setAmountText] = useState(String(amount));
   const chosen = editableAmount ? Number(amountText) : amount;
@@ -40,16 +44,11 @@ export function PaymentForm({
       ) : (
         <p className="mb-2 text-lg font-bold">{pkr(amount)}</p>
       )}
-      <Field label="How did they pay?" htmlFor={`payMethod-${uid}`}>
-        <Select id={`payMethod-${uid}`} value={method} onChange={(e) => setMethod(e.target.value)}>
-          <option value="0">Cash</option>
-          <option value="1">Bank transfer</option>
-        </Select>
-      </Field>
-      <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="For bank transfers, the transaction reference.">
+      <p className="mb-3 text-base font-semibold">Cash</p>
+      <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="Optional note, for example who took the cash.">
         <Input id={`payRef-${uid}`} value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />
       </Field>
-      <Button className="w-full" disabled={!amountOk} onClick={() => onSubmit(Number(method), reference || null, chosen)}>
+      <Button className="w-full" disabled={!amountOk} onClick={() => onSubmit(0, reference || null, chosen)}>
         {submitLabel}
       </Button>
     </div>

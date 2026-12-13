@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { FileSpreadsheet, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, FileSpreadsheet, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
@@ -11,7 +11,11 @@ import { catalogApi, type ImportSessionDetail } from "./api";
 import { isArchivedMenu, normalizeResolution } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
+  applyReviewOrder,
+  bulkResolutionTargets,
   guessImportMapping,
+  moveReviewRow,
+  removeReviewRow,
   mapImportRows,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
@@ -99,6 +103,10 @@ export default function ImportPage() {
   const busyRef = useRef(false);
   const [imported, setImported] = useState(false);
   const [rowDrafts, setRowDrafts] = useState<Record<string, { productName?: string; price?: string; sectionName?: string; description?: string }>>({});
+  const [bulkResolution, setBulkResolution] = useState("1");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [deletedRow, setDeletedRow] = useState<{ row: ImportSessionDetail["rows"][number]; index: number } | null>(null);
   const resumeTried = useRef(false);
 
   // A staged list survives a refresh: pick it back up where it was left.
@@ -112,6 +120,11 @@ export default function ImportPage() {
       .then((s) => {
         const status = s.session.status;
         if (status === 0 || (typeof status === "string" && status.toLowerCase() === "staged")) {
+          try {
+            const savedOrder = JSON.parse(sessionStorage.getItem(`${SESSION_KEY}-order-${s.session.id}`) ?? "[]") as string[];
+            if (Array.isArray(savedOrder) && savedOrder.length > 0)
+              s = { ...s, rows: applyReviewOrder(s.rows, savedOrder) };
+          } catch { /* saved order is a convenience only */ }
           setSession(s);
           setMsg("Your earlier list is still here to check. Nothing is on your menu yet.");
         } else {
@@ -271,7 +284,7 @@ export default function ImportPage() {
     patch: Partial<import("./api").ImportRowWrite>,
     current: ImportSessionDetail["rows"][number],
   ) => {
-    if (!session || planBlocked || rowBusy[rowId]) return;
+    if (!session || planBlocked || rowBusy[rowId] || bulkBusy) return;
     setRowBusy((s) => ({ ...s, [rowId]: true }));
     try {
       const updated = await catalogApi.updateImportRow(session.session.id, rowId, {
@@ -299,6 +312,126 @@ export default function ImportPage() {
     }
   };
 
+  const persistOrder = (rows: ImportSessionDetail["rows"]) => {
+    if (!session) return;
+    try {
+      sessionStorage.setItem(`${SESSION_KEY}-order-${session.session.id}`, JSON.stringify(rows.map((r) => r.id)));
+    } catch { /* convenience only */ }
+  };
+
+  const moveRow = (rowId: string, dir: -1 | 1) => {
+    if (!session || planBlocked || busy || bulkBusy) return;
+    const rows = moveReviewRow(session.rows, rowId, dir);
+    persistOrder(rows);
+    setSession({ ...session, rows });
+  };
+
+  // Delete = recorded on the server as Skip, then the row leaves this
+  // list. Undo restores the row and its previous resolution the same way.
+  const deleteRow = async (row: ImportSessionDetail["rows"][number]) => {
+    if (!session || planBlocked || rowBusy[row.id] || busy || bulkBusy) return;
+    const index = session.rows.findIndex((r) => r.id === row.id);
+    setRowBusy((s) => ({ ...s, [row.id]: true }));
+    try {
+      await catalogApi.updateImportRow(session.session.id, row.id, {
+        sectionName: row.sectionName ?? null,
+        productName: row.productName,
+        description: row.description ?? null,
+        price: row.price ?? null,
+        resolution: 3,
+        acceptVariants: row.acceptVariants,
+        imageUrl: row.imageUrl ?? null,
+        modifierGroups: row.modifierGroups ?? null,
+        prepNotes: row.prepNotes ?? null,
+      });
+      setSession((s) => (s ? { ...s, rows: removeReviewRow(s.rows, row.id) } : s));
+      setDeletedRow({ row, index });
+      setMsg(`Removed “${row.productName || "that row"}” — it will not be added.`);
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      setRowBusy((s) => ({ ...s, [row.id]: false }));
+    }
+  };
+
+  const undoDelete = async () => {
+    if (!session || !deletedRow || planBlocked || busy || bulkBusy) return;
+    const { row, index } = deletedRow;
+    try {
+      const restored = await catalogApi.updateImportRow(session.session.id, row.id, {
+        sectionName: row.sectionName ?? null,
+        productName: row.productName,
+        description: row.description ?? null,
+        price: row.price ?? null,
+        resolution: normalizeResolution(row.resolution),
+        acceptVariants: row.acceptVariants,
+        imageUrl: row.imageUrl ?? null,
+        modifierGroups: row.modifierGroups ?? null,
+        prepNotes: row.prepNotes ?? null,
+      });
+      setSession((s) => {
+        if (!s) return s;
+        const rows = [...s.rows];
+        rows.splice(Math.min(index, rows.length), 0, restored);
+        return { ...s, rows };
+      });
+      setDeletedRow(null);
+      setMsg(`“${row.productName || "That row"}” is back in the list.`);
+    } catch (e) {
+      setErr(problemMessage(e));
+    }
+  };
+
+  // Bulk resolution: the same per-row save, applied to every row it can
+  // apply to. Update-existing skips unmatched rows and says how many.
+  const applyBulkResolution = async () => {
+    if (!session || planBlocked || busy || bulkBusy) return;
+    const resolution = Number(bulkResolution);
+    const { apply, notApplicable } = bulkResolutionTargets(session.rows, resolution);
+    if (apply.length === 0) {
+      setErr("No rows can take that choice — “Update the item with this name” needs a food with the same name already on your menu.");
+      return;
+    }
+    setBulkBusy(true);
+    setBulkProgress({ done: 0, total: apply.length });
+    setErr(null);
+    let done = 0;
+    const failed: string[] = [];
+    for (const row of apply) {
+      if (normalizeResolution(row.resolution) === resolution) {
+        done += 1;
+        setBulkProgress({ done, total: apply.length });
+        continue;
+      }
+      try {
+        const updated = await catalogApi.updateImportRow(session.session.id, row.id, {
+          sectionName: row.sectionName ?? null,
+          productName: row.productName,
+          description: row.description ?? null,
+          price: row.price ?? null,
+          resolution,
+          acceptVariants: row.acceptVariants,
+          imageUrl: row.imageUrl ?? null,
+          modifierGroups: row.modifierGroups ?? null,
+          prepNotes: row.prepNotes ?? null,
+        });
+        done += 1;
+        setSession((s) => (s ? { ...s, rows: s.rows.map((r) => (r.id === row.id ? updated : r)) } : s));
+      } catch {
+        failed.push(row.productName || "a row");
+      }
+      setBulkProgress({ done: done + failed.length, total: apply.length });
+    }
+    setBulkBusy(false);
+    setBulkProgress(null);
+    const label = resolution === 1 ? "Add as new item" : resolution === 2 ? "Update the item with this name" : resolution === 3 ? "Skip this row" : "Decide for me";
+    setMsg(
+      `Set ${done} row${done === 1 ? "" : "s"} to “${label}”.` +
+        (notApplicable.length > 0 ? ` ${notApplicable.length} row${notApplicable.length === 1 ? " has" : "s have"} no matching food, so ${notApplicable.length === 1 ? "it was" : "they were"} left as ${notApplicable.length === 1 ? "it was" : "they were"}.` : "") +
+        (failed.length > 0 ? ` Could not save: ${failed.join(", ")} — please set those rows one by one.` : ""),
+    );
+  };
+
   const confirmSummary = useMemo(() => {
     const rows = session?.rows ?? [];
     return {
@@ -323,7 +456,7 @@ export default function ImportPage() {
 
   const targetMenuSelect = (
     <Field label="Add these foods to which menu?" htmlFor="importTargetMenu">
-      <Select id="importTargetMenu" disabled={planBlocked} value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-[300px]">
+      <Select id="importTargetMenu" disabled={planBlocked || bulkBusy} value={targetMenuId} onChange={(e) => setTargetMenuId(e.target.value)} className="max-w-[300px]">
         <option value="">Main menu</option>
         {(menus.data ?? [])
           .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
@@ -535,10 +668,40 @@ export default function ImportPage() {
               ? ` ${confirmSummary.problems} row${confirmSummary.problems === 1 ? " has" : "s have"} a problem to fix or skip.`
               : ""}
           </p>
+          <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-warm p-3">
+            <Field label="Set every row to" htmlFor="bulkResolution">
+              <Select id="bulkResolution" disabled={planBlocked || busy || bulkBusy} value={bulkResolution} onChange={(e) => setBulkResolution(e.target.value)} className="max-w-[260px]">
+                <option value="0">Decide for me</option>
+                <option value="1">Add as new item</option>
+                <option value="2">Update the item with this name</option>
+                <option value="3">Skip this row</option>
+              </Select>
+            </Field>
+            <Button variant="outline" className="min-h-touchlg" disabled={planBlocked || busy || bulkBusy || reviewRows.length === 0} onClick={() => void applyBulkResolution()}>
+              {bulkBusy ? "Saving — please wait…" : "Apply to all rows"}
+            </Button>
+            <p className="w-full text-sm text-muted">
+              “Update the item with this name” only changes rows that match a food already on your menu; the rest stay as they are and we tell you how many.
+            </p>
+            {bulkBusy ? (
+              <p className="w-full text-sm font-semibold text-ink" role="status">
+                Saving every row{bulkProgress ? ` (${bulkProgress.done} of ${bulkProgress.total} done)` : ""} — please wait. Rows cannot be changed, added to your menu, or thrown away until this finishes, so nothing is lost.
+              </p>
+            ) : null}
+          </div>
+          {deletedRow ? (
+            <p className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold" role="status">
+              <span>Removed “{deletedRow.row.productName || "that row"}” — it will not be added.</span>
+              <button type="button" disabled={bulkBusy || busy} onClick={() => void undoDelete()} className="min-h-touchlg px-1 font-extrabold text-brand-deep underline disabled:cursor-not-allowed disabled:opacity-50">
+                Undo
+              </button>
+            </p>
+          ) : null}
           <ul className="space-y-2">
             {reviewPageRows.map((r) => {
+              const globalIndex = reviewRows.findIndex((x) => x.id === r.id);
               const draft = rowDrafts[r.id] ?? {};
-              const rowDisabled = planBlocked || !!rowBusy[r.id] || busy;
+              const rowDisabled = planBlocked || !!rowBusy[r.id] || busy || bulkBusy;
               const setDraft = (patch: Partial<typeof draft>) =>
                 setRowDrafts((s) => ({ ...s, [r.id]: { ...s[r.id], ...patch } }));
               return (
@@ -630,6 +793,35 @@ export default function ImportPage() {
                     </option>
                     <option value="3">Skip this row</option>
                   </Select>
+                  <span className="ms-auto inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={rowDisabled || bulkBusy || globalIndex <= 0}
+                      onClick={() => moveRow(r.id, -1)}
+                      aria-label={`Move ${r.productName || "row"} up`}
+                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-lg border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ArrowUp className="h-5 w-5" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={rowDisabled || bulkBusy || globalIndex >= reviewRows.length - 1}
+                      onClick={() => moveRow(r.id, 1)}
+                      aria-label={`Move ${r.productName || "row"} down`}
+                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-lg border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ArrowDown className="h-5 w-5" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={rowDisabled || bulkBusy}
+                      onClick={() => void deleteRow(r)}
+                      aria-label={`Delete ${r.productName || "row"} from this list`}
+                      className="flex min-h-touchlg items-center gap-1 rounded-lg px-2 text-sm font-bold text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Trash2 className="h-5 w-5" aria-hidden /> Delete
+                    </button>
+                  </span>
                 </div>
               </li>
               );
@@ -654,15 +846,15 @@ export default function ImportPage() {
           ) : null}
           <div className="mt-4">{targetMenuSelect}</div>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button size="lg" disabled={planBlocked || busy} onClick={() => setConfirmOpen(true)}>
+            <Button size="lg" disabled={planBlocked || busy || bulkBusy} onClick={() => setConfirmOpen(true)}>
               Add these to my menu
             </Button>
             <Button
               variant="outline"
-              disabled={planBlocked || busy}
+              disabled={planBlocked || busy || bulkBusy}
               onClick={() =>
                 void (async () => {
-                  if (busyRef.current) return;
+                  if (busyRef.current || bulkBusy) return;
                   busyRef.current = true;
                   setBusy(true);
                   setErr(null);
@@ -697,10 +889,10 @@ export default function ImportPage() {
             : ""
         }${publicationNote}`}
         confirmLabel="Yes, add them"
-        busy={busy}
+        busy={busy || bulkBusy}
         onClose={() => setConfirmOpen(false)}
         onConfirm={() => {
-          if (!session || busyRef.current || planBlocked) return;
+          if (!session || busyRef.current || planBlocked || bulkBusy) return;
           setConfirmOpen(false);
           void (async () => {
             busyRef.current = true;

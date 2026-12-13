@@ -191,44 +191,6 @@ export function visibleNav(
   return NAV.filter((item) => requirementMet(can, canTenant, item.requirement));
 }
 
-/** Mobile quick menu: the most-used destinations the person may actually
- *  open, capped at five so labels stay readable. */
-const MOBILE_PREFERENCE = [
-  "/app",
-  "/app/orders",
-  "/app/orders/new",
-  "/app/tables",
-  "/app/kitchen",
-  "/app/delivery",
-  "/app/menu/builder",
-  "/app/menu/products",
-  "/app/menu/import",
-  "/app/store",
-  "/app/settings",
-];
-
-export function mobileNav(
-  can: (permission: string) => boolean,
-  canTenant: (permission: string) => boolean = can,
-): NavItem[] {
-  const visible = visibleNav(can, canTenant);
-  return MOBILE_PREFERENCE.map((to) => visible.find((i) => i.to === to))
-    .filter((i): i is NavItem => !!i)
-    .slice(0, 5);
-}
-
-/** Mobile header menu (legacy "more" list): every destination the person may
- *  open that did not fit the five-slot quick menu. Kept exported because the
- *  shell now uses mobileBarTabs / mobileMoreNav below, but the contract is
- *  still covered by nav.test.ts. */
-export function mobileMenuNav(
-  can: (permission: string) => boolean,
-  canTenant: (permission: string) => boolean = can,
-): NavItem[] {
-  const quick = new Set(mobileNav(can, canTenant).map((i) => i.to));
-  return visibleNav(can, canTenant).filter((i) => !quick.has(i.to));
-}
-
 /** Number of destination slots in the phone bottom bar. The bar always adds
  *  a fifth, labelled "More" button after these, so five equal columns keep
  *  every label readable on a small Android phone. */
