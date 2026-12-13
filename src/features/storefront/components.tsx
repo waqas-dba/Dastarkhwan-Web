@@ -118,94 +118,88 @@ export function ItemCard({
   const addDisabled = soldOut || !!disabledReason;
   return (
     <article className={cn(
-      "flex gap-3 rounded-[20px] bg-surface p-3 shadow-card ring-1 ring-black/5 transition duration-200 hover:shadow-pop",
+      "flex items-center justify-between gap-2 rounded-[14px] bg-surface p-2 shadow-sm ring-1 ring-line transition hover:shadow-card",
       soldOut && "opacity-70 saturate-50",
     )}>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="min-w-0 flex-1">
         {/* The name always opens the detail sheet — a closed shop's menu
             is still browsable; only Add (and the sheet's Add) is gated. */}
         <button
           type="button"
           onClick={() => onSelect(item)}
-          className="min-h-touchlg block w-full text-start"
+          className="block w-full text-start"
         >
-          <span className="block text-[17px] font-extrabold leading-snug tracking-tight text-ink">
+          <span className="block text-sm font-bold tracking-tight text-ink">
             {item.name}
           </span>
           {item.description ? (
-            <span className="mt-1 line-clamp-2 block text-sm leading-relaxed text-muted">
+            <span className="mt-0.5 line-clamp-1 text-xs text-muted">
               {item.description}
             </span>
           ) : null}
+          {needsChoices && !soldOut ? (
+            <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold text-brand-deep">
+              {item.variants.length > 0 ? (
+                <span className="rounded-full bg-brand-soft px-1.5 py-0.5">
+                  {item.variants.length} sizes
+                </span>
+              ) : null}
+              {item.modifierGroups.length > 0 ? (
+                <span className="rounded-full bg-brand-soft px-1.5 py-0.5">
+                  Extras
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+          {disabledReason && !soldOut ? (
+            <p className="mt-1 text-xs text-muted">{disabledReason}</p>
+          ) : null}
         </button>
-        {needsChoices && !soldOut ? (
-          <p className="mt-2 flex flex-wrap gap-1.5 text-xs font-bold text-brand-deep">
-            {item.variants.length > 0 ? (
-              <span className="rounded-full bg-brand-soft px-2.5 py-1">
-                {item.variants.length} sizes
-              </span>
-            ) : null}
-            {item.modifierGroups.length > 0 ? (
-              <span className="rounded-full bg-brand-soft px-2.5 py-1">
-                Extras you can add
-              </span>
-            ) : null}
-          </p>
-        ) : null}
-        {disabledReason && !soldOut ? (
-          <p className="mt-2 text-sm font-semibold text-muted">{disabledReason}</p>
-        ) : null}
-        <div className="mt-auto flex flex-wrap items-end justify-between gap-2 pt-3">
-          <p className="leading-none">
-            {item.variants.length > 0 || mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
-              <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-muted">
-                From
-              </span>
-            ) : null}
-            <span className="text-xl font-extrabold tracking-tight text-brand-deep">
-              {money(fromPrice(item), item.currency)}
-            </span>
-          </p>
-          {soldOut ? (
-            <button
-              type="button"
-              disabled
-              aria-label={`${item.name} is finished`}
-              className="inline-flex min-h-touchlg shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-5 text-[15px] font-extrabold text-muted"
-            >
-              <CircleSlash className="h-5 w-5" aria-hidden /> Finished
-            </button>
-          ) : plainQty > 0 && !needsChoices ? (
-            <QtyStepper
-              quantity={plainQty}
-              onChange={(q) => onPlainQty?.(item, q)}
-              label={item.name}
-              incrementDisabled={!!disabledReason}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
-              disabled={addDisabled}
-              aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
-              className="inline-flex min-h-touchlg shrink-0 items-center gap-1 rounded-full bg-brand px-5 text-[15px] font-extrabold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
-            </button>
-          )}
-        </div>
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-xs font-bold uppercase tracking-wide text-muted">
+          From
+        </span>
+        <span className="text-sm font-extrabold tracking-tight text-brand-deep">
+          {money(fromPrice(item), item.currency)}
+        </span>
+        {soldOut ? (
+          <button
+            type="button"
+            disabled
+            aria-label={`${item.name} is finished`}
+            className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-2 text-[10px] font-bold text-muted"
+          >
+            <CircleSlash className="h-3.5 w-3.5" aria-hidden /> Finished
+          </button>
+        ) : plainQty > 0 && !needsChoices ? (
+          <QtyStepper
+            quantity={plainQty}
+            onChange={(q) => onPlainQty?.(item, q)}
+            label={item.name}
+            incrementDisabled={!!disabledReason}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
+            disabled={addDisabled}
+            aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
+            className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-2.5 text-[10px] font-bold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
+          </button>
+        )}
       </div>
       {item.imageUrl ? (
-        <div className="w-[104px] shrink-0 self-start">
-          <img
-            src={item.imageUrl}
-            alt=""
-            width={208}
-            height={208}
-            loading="lazy"
-            className={cn("h-[104px] w-[104px] rounded-2xl object-cover", soldOut && "grayscale")}
-          />
-        </div>
+        <img
+          src={item.imageUrl}
+          alt=""
+          width={64}
+          height={64}
+          loading="lazy"
+          className={cn("h-16 w-16 shrink-0 rounded-lg object-cover", soldOut && "grayscale")}
+        />
       ) : null}
     </article>
   );

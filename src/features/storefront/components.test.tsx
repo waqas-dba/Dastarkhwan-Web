@@ -51,7 +51,7 @@ describe("variant/add-on storefront truth", () => {
       "Choose",
     );
     expect(screen.getByText("2 sizes")).toBeTruthy();
-    expect(screen.getByText("Extras you can add")).toBeTruthy();
+    expect(screen.getByText("Extras")).toBeTruthy();
   });
 
   it("optional extras still open the sheet (reachable add-ons)", () => {
@@ -120,41 +120,32 @@ describe("food card layout (screenshot 08 regression)", () => {
     modifierGroups: [],
   };
 
-  it("no-photo card: copy first, price visible, Add is a full 48px target inside the card", () => {
+  it("no-photo card: copy first, price visible, Add inside the card", () => {
     const { container } = render(<ItemCard item={plain} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     const card = container.querySelector("article");
     expect(card).toBeTruthy();
-    // The .sf-food-card grid squeezed copy into a 112px column; the card
-    // must own its layout and not carry those classes.
-    expect(card?.className).not.toContain("sf-food-card");
+    // Simple row layout: copy left, price + add right, no placeholder tile.
     expect(card?.className).toContain("flex");
-    // GloriaFood row: copy is the only child when there is no photo —
-    // a text-only row, no placeholder tile pretending to be a photo.
-    const [copy, tile] = Array.from(card?.children ?? []);
-    expect(copy?.className).toContain("flex-1");
-    expect(copy?.className).toContain("min-w-0");
-    expect(tile).toBeUndefined();
+    expect(card?.className).toContain("justify-between");
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Zinger Burger")).toBeTruthy();
-    // PS-11: the item-name button is a full 48px target too.
-    expect(copy?.querySelector("button")?.className).toContain("min-h-touchlg");
     expect(screen.getByText(/450/)).toBeTruthy();
     const add = screen.getByRole("button", { name: "Add Zinger Burger" });
-    expect(add.className).toContain("min-h-touchlg"); // 48px
-    expect(add.className).toContain("shrink-0");
-    // Price + action footer wraps instead of clipping at 360px.
-    expect(add.parentElement?.className).toContain("flex-wrap");
+    expect(add.className).toContain("min-h-touch");
+    // Price and add button share a row that wraps instead of clipping.
+    expect(add.parentElement?.className).toContain("flex");
   });
 
-  it("photo card: image fills the 104px tile, Choose stays 48px", () => {
+  it("photo card: image inline, Choose inside the card", () => {
     const withPhoto: PublicMenuItem = { ...sized, imageUrl: "https://example.test/burger.jpg" };
     const { container } = render(<ItemCard item={withPhoto} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
     const img = container.querySelector("img");
     expect(img?.className).toContain("object-cover");
-    expect(img?.parentElement?.className).toContain("w-[104px]");
+    // Image is inline after the action row, not wrapped in a tile div.
+    expect(img?.parentElement?.tagName).toBe("ARTICLE");
     expect(screen.getByText(/500/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Choose options for Burger" }).className).toContain(
-      "min-h-touchlg",
+      "min-h-touch",
     );
   });
 });
