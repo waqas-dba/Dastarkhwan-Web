@@ -121,13 +121,12 @@ function StorefrontSkeleton() {
   );
 }
 
-/** A white information card used by the hours / contact / about / branches
- *  sections. */
-function InfoCard({ title, className, children }: { title: string; className?: string; children: ReactNode }) {
+/** Slim info strip — a single line per fact, no big padded cards. */
+function InfoStrip({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <div className={cn("rounded-[24px] bg-surface p-6 shadow-card ring-1 ring-line", className)}>
-      <h2 className="mb-2 text-lg font-extrabold tracking-tight text-ink">{title}</h2>
-      {children}
+    <div className="rounded-[20px] border border-line bg-surface p-3 shadow-sm ring-1 ring-line">
+      {title ? <h2 className="mb-1.5 text-sm font-extrabold tracking-tight text-ink">{title}</h2> : null}
+      <div className="space-y-1">{children}</div>
     </div>
   );
 }
@@ -206,7 +205,6 @@ function StorefrontInner({
       .filter(({ section }) => section.items.length > 0);
   }, [menu, search]);
 
-  // The tab for the section being read follows the scroll position.
   const sectionIds = filteredSections.map(({ idx }) => idx).join(",");
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined" || !sectionIds) return;
@@ -246,9 +244,6 @@ function StorefrontInner({
   };
 
   const availability = branch?.availability;
-  // "Message the shop" is a contact link only — never an ordering path.
-  // Orders are placed on this page first; WhatsApp then carries the placed
-  // order's message. Hidden when there is no usable number.
   const whatsAppHref = whatsAppLink(branch?.whatsAppNumber ?? null);
   const noOnlineOrdering = !closed && options.length === 0;
   const phone = branch?.phone ?? null;
@@ -281,8 +276,6 @@ function StorefrontInner({
     if (line) cart.setQty(line.key, qty);
   };
 
-  // Delivery facts come from the branch, once, and are reused by the order
-  // choice and the "Find us" card.
   const deliveryOn = !!branch?.channels?.delivery;
   const deliveryFee =
     deliveryOn && branch?.deliveryFeeAmount != null
@@ -295,23 +288,23 @@ function StorefrontInner({
 
   const branchesBlock =
     profile.branches.length > 1 ? (
-      <nav aria-label="Branches" className="mt-3 border-t border-line pt-3">
-        <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-ink">
-          <MapPin className="h-4 w-4 text-brand" aria-hidden /> Pick your nearest branch
+      <nav aria-label="Branches" className="mt-2 border-t border-line pt-2">
+        <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-ink">
+          <MapPin className="h-3 w-3 text-brand" aria-hidden /> Pick your nearest branch
         </p>
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
           {profile.branches.map((b) => (
             <Link
               key={b.code}
               to={`/s/${slug}/b/${b.code}`}
               className={cn(
-                "flex min-h-touch shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-bold transition active:scale-95",
+                "flex min-h-touch shrink-0 items-center gap-1 rounded-full border-2 px-3 py-1 text-xs font-bold transition active:scale-95",
                 b.code === branch?.code
                   ? "border-brand bg-brand-soft text-brand"
                   : "border-line bg-warm text-ink hover:border-strong",
               )}
             >
-              {b.code === branch?.code ? <Check className="h-4 w-4" aria-hidden /> : null}
+              {b.code === branch?.code ? <Check className="h-3 w-3" aria-hidden /> : null}
               <OpenDot open={!!b.availability?.isOpen} />
               {branchLabel(b)}
               <span className="sr-only">{b.availability?.isOpen ? "(open now)" : "(closed now)"}</span>
@@ -324,33 +317,32 @@ function StorefrontInner({
   const infoCards: Record<string, ReactNode> = {
     branches:
       theme.showBranches && profile.branches.length > 1 ? (
-        <InfoCard title="Our branches">
-          <ul className="space-y-3">
+        <InfoStrip title="Our branches">
+          <ul className="space-y-1">
             {profile.branches.map((b) => (
-              <li key={b.code}>
-                <Link to={`/s/${slug}/b/${b.code}`} className="flex min-h-touch items-center gap-2 font-semibold text-brand">
+              <li key={b.code} className="flex items-start gap-1.5">
+                <Link to={`/s/${slug}/b/${b.code}`} className="flex items-center gap-1 font-semibold text-brand">
                   <OpenDot open={!!b.availability?.isOpen} />
                   {b.name}
-                  <span className="text-sm font-medium text-muted">
-                    {b.availability?.isOpen ? "Open now" : "Closed now"}
-                  </span>
                 </Link>
-                {fullAddress(b) ? <p className="ps-4 text-sm text-muted">{fullAddress(b)}</p> : null}
+                {fullAddress(b) ? (
+                  <p className="ml-6 text-sm text-muted">{fullAddress(b)}</p>
+                ) : null}
               </li>
             ))}
           </ul>
-        </InfoCard>
+        </InfoStrip>
       ) : null,
     hours:
       theme.showHours && branch ? (
-        <InfoCard title="Opening hours">
+        <InfoStrip title="Opening hours">
           {statusLine ? (
-            <p className="flex items-center gap-2 text-base text-ink">
-              <Clock className="h-5 w-5 text-brand" aria-hidden /> {statusLine}
+            <p className="flex items-center gap-1 text-base text-ink">
+              <Clock className="h-4 w-4 shrink-0 text-brand" aria-hidden /> {statusLine}
             </p>
           ) : null}
           {availability?.todayIntervals && availability.todayIntervals.length > 0 ? (
-            <p className="mt-1 text-base text-muted">
+            <p className="text-sm text-muted">
               Today:{" "}
               {availability.todayIntervals
                 .map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`)
@@ -358,17 +350,17 @@ function StorefrontInner({
             </p>
           ) : null}
           {branch.channels?.dineIn ? (
-            <p className="mt-2 flex items-center gap-2 text-base text-ink">
-              <QrCode className="h-5 w-5 shrink-0 text-brand" aria-hidden /> Eating here? Scan the QR code on your table to order.
+            <p className="mt-1 flex items-center gap-1 text-sm text-ink">
+              <QrCode className="h-4 w-4 shrink-0 text-brand" aria-hidden /> Eating here? Scan the QR on your table.
             </p>
           ) : null}
-        </InfoCard>
+        </InfoStrip>
       ) : null,
     contact: (
-      <InfoCard title="Find us" className="sm:col-span-2">
+      <InfoStrip title="Find us">
         {fullAddress(branch) ? (
-          <p className="flex items-start gap-2 text-base text-ink">
-            <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand" aria-hidden />
+          <p className="flex items-start gap-1.5 text-base text-ink">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden />
             <span>
               {fullAddress(branch)}
               {branch?.address?.landmark ? (
@@ -378,41 +370,41 @@ function StorefrontInner({
           </p>
         ) : null}
         {deliveryFee || deliveryRadius ? (
-          <p className="mt-2 text-base text-muted">{[deliveryFee, deliveryRadius].filter(Boolean).join(" · ")}</p>
+          <p className="text-sm text-muted">{[deliveryFee, deliveryRadius].filter(Boolean).join(" · ")}</p>
         ) : null}
         {phone || whatsAppHref ? (
-          <div className="mt-5 flex flex-wrap gap-2">
-            {phone ? <CallLink phone={phone} className="flex-1" /> : null}
+          <div className="mt-2 flex flex-wrap gap-1">
+            {phone ? (
+              <CallLink phone={phone} className="flex-1 min-h-touch text-xs" />
+            ) : null}
             {whatsAppHref ? (
               <a
                 href={whatsAppHref}
                 target="_blank"
                 rel="noreferrer"
-                className="flex min-h-touch flex-1 items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-base font-extrabold text-white shadow-card transition active:scale-95"
+                className="flex min-h-touch flex-1 items-center justify-center gap-1 rounded-full bg-brand px-3 py-1.5 text-xs font-bold text-white shadow-card transition active:scale-95"
               >
-                <MessageCircle className="h-5 w-5" aria-hidden /> Message the shop
+                <MessageCircle className="h-4 w-4" aria-hidden /> Message the shop
               </a>
             ) : null}
           </div>
         ) : null}
         {profile.websiteUrl && /^https?:\/\//i.test(profile.websiteUrl) ? (
-          <p className="mt-3 text-base">
-            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-extrabold text-brand underline">
+          <p className="mt-1 text-sm">
+            <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="font-bold text-brand underline">
               Visit our website
             </a>
           </p>
         ) : null}
-      </InfoCard>
+      </InfoStrip>
     ),
     about:
       theme.showAbout && profile.descriptionFull ? (
-        <InfoCard title="About us" className="sm:col-span-3">
-          <p className="whitespace-pre-line text-base text-ink">{profile.descriptionFull}</p>
-        </InfoCard>
+        <InfoStrip title="About us">
+          <p className="whitespace-pre-line text-sm text-ink">{profile.descriptionFull}</p>
+        </InfoStrip>
       ) : null,
   };
-  // True section order: cards before "menu" in the chosen order render before
-  // the menu, cards after it render after, each group in order.
   const menuIndex = sectionOrder.indexOf("menu");
   const infoKeysBefore = sectionOrder.filter(
     (k, i) => k !== "menu" && (menuIndex === -1 || i < menuIndex) && infoCards[k],
@@ -423,11 +415,9 @@ function StorefrontInner({
   const renderInfo = (keys: string[]) =>
     keys.length === 0 ? null : (
       <div className="mx-auto w-full max-w-6xl px-4">
-        <section aria-label="Shop information" className="grid gap-3 pt-10 sm:grid-cols-2 lg:grid-cols-3">
+        <section aria-label="Shop information" className="grid gap-2 pt-6 sm:grid-cols-2 lg:grid-cols-3">
           {keys.map((k) => (
-            <div key={k} className="contents">
-              {infoCards[k]}
-            </div>
+            <div key={k} className="contents">{infoCards[k]}</div>
           ))}
         </section>
       </div>
@@ -441,73 +431,15 @@ function StorefrontInner({
       <ShopBar profile={profile} phone={phone} cartCount={cart.count} onCart={() => setDrawerOpen(true)} />
       <ShopHero profile={profile} branch={branch} showCover={theme.showCover} modern={theme.template === "modern"} />
 
-      <div className="mx-auto w-full max-w-6xl px-4">
-        {(options.length > 0 && profile.digitalMenuEnabled) || branchesBlock ? (
-          <section
-            aria-label="How to order"
-            className="relative z-10 mx-auto -mt-10 w-full max-w-3xl rounded-[28px] bg-surface p-5 shadow-pop ring-1 ring-line"
-          >
-            {options.length > 0 && profile.digitalMenuEnabled ? (
-              <>
-                <p className="mb-2.5 text-sm font-extrabold uppercase tracking-wide text-muted">
-                  How do you want your food?
-                </p>
-                <div className="grid grid-cols-2 gap-3" role="group" aria-label="Order type">
-                  {options.map((opt) => {
-                    const selected = choice === opt.choice;
-                    const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
-                    return (
-                      <button
-                        key={opt.choice}
-                        type="button"
-                        disabled={!opt.available}
-                        aria-pressed={selected}
-                        onClick={() => choose(opt.choice)}
-                        className={cn(
-                          "flex min-h-[100px] flex-col items-center justify-center gap-2 rounded-[22px] border-2 px-3 py-3.5 text-start transition active:scale-[0.98]",
-                          selected
-                            ? "border-brand bg-brand-soft text-brand shadow-card"
-                            : "border-line bg-white text-ink hover:border-strong",
-                          !opt.available && "cursor-not-allowed opacity-50",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "flex h-14 w-14 shrink-0 items-center justify-center rounded-full",
-                            selected ? "bg-white text-brand" : "bg-brand-soft text-brand-deep",
-                          )}
-                        >
-                          <Icon className="h-7 w-7" aria-hidden />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="flex items-center gap-1.5 text-lg font-extrabold leading-tight">
-                            {choiceLabel(opt.choice)}
-                            {selected ? <Check className="h-5 w-5" aria-hidden /> : null}
-                          </span>
-                          <span className="block text-[13px] font-semibold leading-tight">
-                            {!opt.available
-                              ? (opt.reason ?? "Not available now")
-                              : opt.choice === "delivery"
-                                ? (deliveryFee ?? "To your home")
-                                : "Come and take it"}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            ) : null}
-            {branchesBlock}
-          </section>
-        ) : null}
+      <div className="mx-auto w-full max-w-6xl px-4 pt-4">
+        {branchesBlock}
       </div>
 
       {renderInfo(infoKeysBefore)}
 
-      <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
+      <div className="mx-auto w-full max-w-6xl px-4 pt-2 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-6">
         <div className="min-w-0">
-          <div className="sticky top-14 z-30 -mx-4 bg-warm/80 px-4 py-2.5 backdrop-blur lg:mx-0 lg:px-0">
+          <div className="sticky top-14 z-30 -mx-4 bg-warm/80 px-4 py-2 backdrop-blur lg:mx-0 lg:px-0">
             <div className="flex items-center gap-2">
               <OrderTypePill choice={choice} onClick={() => setSheetOpen(true)} />
               <CategoryTabs tabs={tabs} active={activeSection} onSelect={scrollToSection} />
@@ -517,50 +449,49 @@ function StorefrontInner({
           {closed ? (
             <p
               role="status"
-              className="mt-3 flex items-center gap-2.5 rounded-[20px] bg-ink px-4 py-3.5 text-base font-bold text-white shadow-card ring-1 ring-line"
+              className="mt-2 flex items-center gap-1.5 rounded-[16px] bg-ink px-3 py-2 text-sm font-bold text-white shadow-card ring-1 ring-line"
             >
-              <Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. You can see the menu now and order when we open.
+              <Clock className="h-4 w-4 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. Browse the menu and order when we open.
             </p>
           ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
             <p
               role="status"
-              className="mt-3 rounded-[20px] bg-surface px-4 py-3.5 text-base font-bold text-ink shadow-card ring-1 ring-line"
+              className="mt-2 rounded-[16px] bg-surface px-3 py-2 text-sm font-bold text-ink shadow-card ring-1 ring-line"
             >
-              This shop does not take online orders for delivery or pickup. Please call the shop to order.
+              This shop does not take online orders. Please call us.
             </p>
           ) : null}
 
           {unavailable.length > 0 && choice ? (
-            <div role="alert" className="mt-3 rounded-[20px] border-2 border-danger/30 bg-danger/5 px-4 py-3.5">
-              <p className="text-base font-bold text-ink">
-                {unavailable.length === 1 ? "1 item" : `${unavailable.length} items`} in your order{" "}
-                {unavailable.length === 1 ? "is" : "are"} not available for {choiceLabel(choice)}:{" "}
+            <div role="alert" className="mt-2 rounded-[16px] border-2 border-danger/30 bg-danger/5 px-3 py-2">
+              <p className="text-sm font-bold text-ink">
+                {unavailable.length === 1 ? "1 item" : `${unavailable.length} items`} not available for {choiceLabel(choice)}:{" "}
                 {unavailable.map((l) => l.name).join(", ")}.
               </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <Button variant="outline" className="rounded-full font-extrabold" onClick={() => setDrawerOpen(true)}>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                <Button variant="outline" size="sm" className="rounded-full font-bold" onClick={() => setDrawerOpen(true)}>
                   View order
                 </Button>
-                <Button variant="outline" className="rounded-full font-extrabold" onClick={() => setSheetOpen(true)}>
-                  Switch order type
+                <Button variant="outline" size="sm" className="rounded-full font-bold" onClick={() => setSheetOpen(true)}>
+                  Switch type
                 </Button>
               </div>
             </div>
           ) : null}
 
           {(menuLoading || menuUpdating) && choice ? (
-            <p role="status" className="mt-2 text-sm font-semibold text-muted">
+            <p role="status" className="mt-1 text-xs font-semibold text-muted">
               Updating menu for {choiceLabel(choice)}…
             </p>
           ) : null}
 
-          <div className="pt-3">
+          <div className="pt-2">
             {!profile.digitalMenuEnabled ? (
-              <div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
-                <p className="text-base text-ink">This shop takes orders by phone. Please call us to order.</p>
+              <div className="rounded-[20px] border border-line bg-surface p-4 text-center shadow-card ring-1 ring-line">
+                <p className="text-sm text-ink">This shop takes orders by phone. Please call us.</p>
                 {phone ? (
-                  <div className="mt-5 flex flex-wrap gap-2">
-                    <CallLink phone={phone} className="flex-1" />
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    <CallLink phone={phone} className="flex-1 min-h-touch text-xs" />
                   </div>
                 ) : null}
               </div>
@@ -569,27 +500,27 @@ function StorefrontInner({
                 <MenuSkeleton />
               </div>
             ) : menuMissing || (menuError && !menu) ? (
-              <div className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
-                <p className="text-base text-ink">The menu is not ready yet. Please call the restaurant.</p>
+              <div className="rounded-[20px] border border-line bg-surface p-4 text-center shadow-card ring-1 ring-line">
+                <p className="text-sm text-ink">The menu is not ready yet. Please call the restaurant.</p>
                 {phone ? (
-                  <div className="mt-5 flex flex-wrap gap-2">
-                    <CallLink phone={phone} className="flex-1" />
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    <CallLink phone={phone} className="flex-1 min-h-touch text-xs" />
                   </div>
                 ) : null}
               </div>
             ) : menu ? (
               <>
                 {totalItems > 8 ? (
-                  <div className="relative mb-3">
+                  <div className="relative mb-2">
                     <Search
-                      className="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
+                      className="pointer-events-none absolute start-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
                       aria-hidden
                     />
                     <Input
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder="Search food…"
-                      className="min-h-[56px] rounded-full border-line bg-surface ps-12 pe-11 text-base shadow-card"
+                      className="min-h-[48px] rounded-full border-line bg-surface ps-10 pe-9 text-sm shadow-card"
                       aria-label="Search food…"
                     />
                     {search ? (
@@ -599,33 +530,33 @@ function StorefrontInner({
                         aria-label="Clear search"
                         className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"
                       >
-                        <X className="h-5 w-5" aria-hidden />
+                        <X className="h-4 w-4" aria-hidden />
                       </button>
                     ) : null}
                   </div>
                 ) : null}
                 {search.trim() ? (
-                  <p role="status" className="py-1 text-sm text-muted">
+                  <p role="status" className="py-0.5 text-xs text-muted">
                     {filteredSections.reduce((n, f) => n + f.section.items.length, 0)} food found for “{search.trim()}”
                   </p>
                 ) : null}
                 {filteredSections.length === 0 ? (
-                  <div className="py-10 text-center">
-                    <p className="text-base text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>
+                  <div className="py-6 text-center">
+                    <p className="text-sm text-muted">{search ? "No food found. Try another word." : "No food on the menu yet."}</p>
                     {search ? (
-                      <Button variant="outline" className="mt-4" onClick={() => setSearch("")}>
+                      <Button variant="outline" size="sm" className="mt-2" onClick={() => setSearch("")}>
                         See all food
                       </Button>
                     ) : null}
                   </div>
                 ) : (
                   filteredSections.map(({ section, idx }) => (
-                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-32 pt-8">
-                      <h2 className="mb-4 flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-ink">
-                        <span aria-hidden className="h-7 w-1.5 shrink-0 rounded-full bg-brand" />
+                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="scroll-mt-24 pt-6">
+                      <h2 className="mb-3 flex items-center gap-1.5 text-xl font-extrabold tracking-tight text-ink">
+                        <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-brand" />
                         {section.name ?? "Menu"}
                       </h2>
-                      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                         {section.items.map((item) => (
                           <ItemCard
                             key={item.orderCode}
@@ -648,27 +579,28 @@ function StorefrontInner({
 
         <aside
           aria-label="Your order"
-          className="sticky top-32 hidden overflow-hidden rounded-[28px] bg-surface shadow-pop ring-1 ring-line lg:block"
+          className="sticky top-16 hidden overflow-hidden rounded-[20px] bg-surface shadow-pop ring-1 ring-line lg:block max-w-xs"
         >
-          <div className="bg-brand px-5 py-4 text-white">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-              <ShoppingBasket className="h-5 w-5" aria-hidden /> Your order
+          <div className="bg-brand px-4 py-3 text-white">
+            <h2 className="flex items-center gap-1.5 text-base font-bold tracking-tight">
+              <ShoppingBasket className="h-4 w-4" aria-hidden /> Your order
             </h2>
-            <p className="mt-0.5 text-sm font-medium text-white/85">
+            <p className="mt-0 text-xs font-medium text-white/80">
               {choice
                 ? choice === "delivery"
-                  ? "Delivery — we bring it to your home"
-                  : "Pickup — you come and take it"
-                : "Choose delivery or pickup to order"}
+                  ? "Delivery"
+                  : "Pickup"
+                : "Choose type to order"}
             </p>
           </div>
-          <div className="p-5 pt-2">
+          <div className="p-3 pt-1">
             {cart.lines.length === 0 ? (
-              <div className="py-8 text-center">
-                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-brand-soft text-brand">
-                  <UtensilsCrossed className="h-8 w-8" aria-hidden />
+              <div className="py-4 text-center">
+                <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-brand-soft text-brand">
+                  <UtensilsCrossed className="h-5 w-5" aria-hidden />
                 </span>
-                <p className="mt-3 text-base font-semibold text-muted">Your order is empty. Tap Add on any food you like.</p>
+                <p className="mt-1.5 text-sm font-semibold text-muted">Your order is empty.</p>
+                <p className="text-xs text-muted">Tap Add on any food.</p>
               </div>
             ) : (
               <>
@@ -678,25 +610,25 @@ function StorefrontInner({
                   onSetQty={cart.setQty}
                   onRemove={cart.remove}
                 />
-                <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
-                  <span className="text-base font-bold text-ink">Food total</span>
-                  <span className="text-2xl font-extrabold tracking-tight text-brand">
+                <div className="flex items-center justify-between border-t border-dashed border-line pt-2">
+                  <span className="text-sm font-bold text-ink">Food total</span>
+                  <span className="text-xl font-extrabold tracking-tight text-brand">
                     {money(cart.displayTotal, shopCurrency)}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-muted">The shop checks the prices and confirms your final total.</p>
+                <p className="mt-0.5 text-xs text-muted">The shop confirms your final total.</p>
                 {checkoutBlockedReason ? (
-                  <p role="alert" className="mt-2 text-sm font-bold text-danger">
+                  <p role="alert" className="mt-1 text-xs font-bold text-danger">
                     {checkoutBlockedReason}
                   </p>
                 ) : null}
                 <Button
-                  size="lg"
-                  className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-card"
+                  size="sm"
+                  className="mt-2 min-h-[44px] w-full rounded-full text-sm font-bold shadow-card"
                   disabled={!!checkoutBlockedReason}
                   onClick={goCheckout}
                 >
-                  Place order <ArrowRight className="h-5 w-5" aria-hidden />
+                  Place order <ArrowRight className="h-4 w-4" aria-hidden />
                 </Button>
               </>
             )}
@@ -706,10 +638,10 @@ function StorefrontInner({
 
       {renderInfo(infoKeysAfter)}
 
-      <footer className="mt-12 bg-brand text-white">
-        <div className="mx-auto w-full max-w-6xl px-4 py-8">
-          <p className="text-2xl font-extrabold tracking-tight">{profile.name}</p>
-          <p className="mt-6 border-t border-white/15 pt-4 text-sm font-medium text-white/70">
+      <footer className="mt-8 bg-brand text-white">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6">
+          <p className="text-xl font-extrabold tracking-tight">{profile.name}</p>
+          <p className="mt-3 border-t border-white/15 pt-2 text-sm font-medium text-white/70">
             Order directly from {profile.name} — powered by Dastarkhwan
           </p>
         </div>
@@ -787,13 +719,13 @@ export default function StorefrontPage() {
   if (unknownBranch) {
     return (
       <main className="mx-auto max-w-3xl p-4">
-        <div role="alert" className="rounded-[24px] border border-line bg-surface p-6 text-center shadow-card ring-1 ring-line">
-          <h1 className="mb-2 text-xl font-bold text-ink">{profile.name}</h1>
-          <p className="text-base text-ink">
-            We could not find this branch. The link may be old — please pick a branch from the shop page.
+        <div role="alert" className="rounded-[20px] border border-line bg-surface p-4 text-center shadow-card ring-1 ring-line">
+          <h1 className="mb-1 text-xl font-bold text-ink">{profile.name}</h1>
+          <p className="text-sm text-ink">
+            We could not find this branch. Pick one from the shop page.
           </p>
-          <Link to={`/s/${slug}`} className="mt-4 inline-block">
-            <Button>Go to the shop page</Button>
+          <Link to={`/s/${slug}`} className="mt-2 inline-block">
+            <Button size="sm">Go to the shop page</Button>
           </Link>
         </div>
       </main>

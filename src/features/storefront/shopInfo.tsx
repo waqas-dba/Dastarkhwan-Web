@@ -75,19 +75,21 @@ export function OpenDot({ open }: { open: boolean }) {
   );
 }
 
-/** The shop's phone as a tap-to-call button. One implementation for every
- *  place the page offers a call. */
+/** The shop's phone as a tap-to-call button. Renders nothing without a
+ *  number, so no surface can show a dead call button. One implementation
+ *  for every place the page offers a call. */
 export function CallLink({
   phone,
   ariaLabel,
   className,
   children,
 }: {
-  phone: string;
+  phone: string | null | undefined;
   ariaLabel?: string;
   className?: string;
   children?: ReactNode;
 }) {
+  if (!phone) return null;
   return (
     <a
       href={`tel:${phone}`}
