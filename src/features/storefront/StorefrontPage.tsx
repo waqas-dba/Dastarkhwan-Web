@@ -786,12 +786,129 @@ function StorefrontInner({
       {renderInfo(infoKeysAfter)}
 
       <footer className="mt-4 bg-brand text-white">
-        <div className="mx-auto w-full max-w-3xl px-4 py-4">
-          <DastarkhwanBadge className="mb-1" />
-          <p className="text-lg font-extrabold tracking-tight text-ink">{profile.name}</p>
-          <p className="mt-2 border-t border-white/15 pt-1 text-xs font-medium text-white/70">
-            Order directly from {profile.name} — powered by Dastarkhwan
-          </p>
+        <div className="relative mx-auto max-w-7xl px-4 py-7 md:py-9">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+              {profile.logoUrl ? (
+                <img
+                  src={profile.logoUrl}
+                  alt=""
+                  className="h-11 w-11 shrink-0 rounded-[0.85rem] object-cover ring-1 ring-white/10"
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[0.85rem] bg-brand text-[17px] font-extrabold"
+                >
+                  {profile.name.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              )}
+              <div className="min-w-0">
+                <h3 className="truncate text-[1.05rem] font-extrabold tracking-tight text-ink">
+                  {profile.name}
+                </h3>
+                {profile.descriptionShort ? (
+                  <p className="truncate text-[12px] text-stone-400">
+                    {profile.descriptionShort}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <nav className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Footer shortcuts">
+              {menu?.sections.map((section, idx) => (
+                <span key={idx} className="flex items-center">
+                  {idx > 0 && <span className="mx-1.5 h-1 w-1 rounded-full bg-stone-600"></span>}
+                  <a
+                    href={`#menu-section-${idx}`}
+                    className="whitespace-nowrap px-1 py-1 text-[12px] font-semibold text-stone-300 transition hover:text-white"
+                  >
+                    {section.name ?? "Menu"}
+                  </a>
+                </span>
+              ))}
+              <span className="flex items-center">
+                {(menu?.sections?.length ?? 0) > 0 && <span className="mx-1.5 h-1 w-1 rounded-full bg-stone-600"></span>}
+                <a href="#contact" className="whitespace-nowrap px-1 py-1 text-[12px] font-semibold text-stone-300 transition hover:text-white">
+                  Contact
+                </a>
+              </span>
+            </nav>
+          </div>
+          <div className="mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/10 sm:grid-cols-3">
+            <div className="bg-[#141416] px-4 py-3.5">
+              <p className="mb-2.5 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-500">
+                Contact
+              </p>
+              <div className="space-y-2">
+                {fullAddress(branch) ? (
+                  <div className="group flex items-start gap-2.5 text-[13px] leading-snug text-stone-300 transition">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800/80 text-stone-400 ring-1 ring-white/5 transition group-hover:text-white">
+                      <MapPin className="h-3.5 w-3.5" aria-hidden />
+                    </span>
+                    <span className="min-w-0 pt-0.5 group-hover:text-white">
+                      {fullAddress(branch)}
+                    </span>
+                  </div>
+                ) : null}
+                {phone ? (
+                  <a
+                    href={`tel:${phone.replace(/[^0-9+]/g, "")}`}
+                    className="group flex items-start gap-2.5 text-[13px] leading-snug text-stone-300 transition hover:text-white"
+                  >
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800/80 text-stone-400 ring-1 ring-white/5 transition group-hover:text-white">
+                      <Phone className="h-3.5 w-3.5" aria-hidden />
+                    </span>
+                    <span className="min-w-0 pt-0.5 group-hover:text-white">{phone}</span>
+                  </a>
+                ) : null}
+                {profile.websiteUrl && /^https?:\/\//i.test(profile.websiteUrl) ? (
+                  <a
+                    href={profile.websiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex items-start gap-2.5 text-[13px] leading-snug text-stone-300 transition hover:text-white"
+                  >
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800/80 text-stone-400 ring-1 ring-white/5 transition group-hover:text-white">
+                      <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                    </span>
+                    <span className="min-w-0 pt-0.5 group-hover:text-white">{profile.websiteUrl}</span>
+                  </a>
+                ) : null}
+              </div>
+            </div>
+            {branch && branch.availability && (
+              <div className="bg-[#141416] px-4 py-3.5">
+                <p className="mb-2.5 text-[10px] font-bold uppercase tracking-[0.16em] text-stone-500">
+                  Hours
+                </p>
+                <div className="group flex items-start gap-2.5 text-[13px] leading-snug text-stone-300 transition">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800/80 text-stone-400 ring-1 ring-white/5 transition group-hover:text-white">
+                    <Clock className="h-3.5 w-3.5" aria-hidden />
+                  </span>
+                  <span className="min-w-0 pt-0.5 group-hover:text-white">
+                    <span className="whitespace-pre-line">
+                      {statusLineOf(branch)}
+                    </span>
+                    {branch.availability.todayIntervals && branch.availability.todayIntervals.length > 0 && (
+                      <>
+                        <br />
+                        Today:{branch.availability.todayIntervals.map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`).join(", ")}
+                      </>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="mt-5 flex flex-col items-center justify-between gap-2 border-t border-white/5 pt-4 text-[11px] text-stone-500 sm:flex-row">
+            <p>© {new Date().getFullYear()} {profile.name}</p>
+            <p className="flex items-center gap-1">
+              Powered by{" "}
+              <a href="https://dastarkhwan.com" target="_blank" rel="noopener noreferrer" className="font-semibold text-stone-300 underline-offset-2 transition hover:underline">
+                Dastarkhwan
+              </a>
+            </p>
+          </div>
         </div>
       </footer>
 
