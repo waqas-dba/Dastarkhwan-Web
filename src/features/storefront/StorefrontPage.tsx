@@ -34,12 +34,9 @@ import {
   choiceStillValid,
   closedReason,
   isBranchClosed,
-  loadChoice,
   orderOptions,
   resolveBranch,
-  saveChoice,
   unavailableLines,
-  type OrderChoice,
 } from "./orderType";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
 import { areaOf, formatIntervalTime, statusLineOf } from "./shopInfo";
@@ -129,29 +126,22 @@ function StorefrontInner({
   slug,
   profile,
   branch,
+  branches,
 }: {
   slug: string;
   profile: StoreProfile;
   branch?: PublicBranch;
+  /** The one branch list (public branches endpoint, profile fallback). */
+  branches: PublicBranch[];
 }) {
   const cart = useCart();
   const theme = useMemo(() => sanitizeConfig(profile.theme), [profile.theme]);
   const navigate = useNavigate();
-  // The branch/city picker reads the dedicated public branches endpoint
-  // (branches only — no menu or other UI data). The profile's copy is the
-  // fallback while it loads or if it fails, so the picker is never empty.
-  const branchesQuery = useQuery({
-    queryKey: ["public", "branches", slug],
-    queryFn: () => getBranches(slug),
-    placeholderData: () => profile.branches,
-  });
-  const branches = branchesQuery.data ?? profile.branches;
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState(0);
   const [selectedCategoryIdx, setSelectedCategoryIdx] = useState<number | null>(null);
-  const [, setStoredChoice] = useState<OrderChoice | null>(null);
   const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
@@ -160,18 +150,16 @@ function StorefrontInner({
 
   useEffect(() => {
     if (!branch) return;
-    // Saved location is revalidated against the live profile every visit:
-    // a branch that vanished or stopped offering the method reopens the
-    // popup with a plain explanation — never a silent stale order.
+    // Saved location is revalidated against the live branch list every
+    // visit: a branch that vanished or stopped offering the method reopens
+    // the popup with a plain explanation — never a silent stale order.
     const saved = loadLocation(slug);
     const verdict = validateLocation(saved, branches);
     if (saved && verdict.valid && verdict.branch.code === branch.code) {
       setSavedLocation(saved);
-      setStoredChoice(saved.method);
       setLocationNotice(null);
     } else {
       setSavedLocation(verdict.valid ? saved : null);
-      setStoredChoice(loadChoice(slug, branch.code));
       setLocationNotice(saved && !verdict.valid ? verdict.reason : null);
     }
     setChoiceLoadedFor(branch.code);
@@ -246,10 +234,9 @@ function StorefrontInner({
   }, [sectionIds]);
 
   const confirmLocation = (next: SavedLocation) => {
+    // One saved truth: the location carries the method and the branch.
     saveLocation(slug, next);
-    saveChoice(slug, next.branchCode, next.method);
     setSavedLocation(next);
-    setStoredChoice(next.method);
     setLocationNotice(null);
     setSheetOpen(false);
     // Branch switch goes through the branch URL: that branch's own cart
@@ -770,6 +757,18 @@ export default function StorefrontPage() {
   const { slug = "", branchCode } = useParams<{ slug: string; branchCode?: string }>();
   const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug) });
   const profile = profileQuery.data;
+  // One branch source for the whole page: the dedicated public branches
+  // endpoint (no menu or other UI data). The profile's copy is only the
+  // fallback while it loads or if it fails.
+  const branchesQuery = useQuery({
+    queryKey: ["public", "branches", slug],
+    queryFn: () => getBranches(slug),
+    enabled: !!slug,
+  });
+  const branches = useMemo(
+    () => branchesQuery.data ?? profile?.branches ?? [],
+    [branchesQuery.data, profile],
+  );
 
   useEffect(() => {
     if (!profile) return;
@@ -784,11 +783,8 @@ export default function StorefrontPage() {
   }, [profile]);
 
   const { branch, unknownBranch } = useMemo(
-    () =>
-      profile
-        ? resolveBranch(profile.branches, branchCode)
-        : { branch: undefined, unknownBranch: false },
-    [profile, branchCode],
+    () => (profile ? resolveBranch(branches, branchCode) : { branch: undefined, unknownBranch: false }),
+    [profile, branches, branchCode],
   );
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
@@ -814,16 +810,8 @@ export default function StorefrontPage() {
   }
 
   return (
-    <CartProvider slug={slug} branchCode={effectiveBranchCode(profile, branchCode)}>
-      <StorefrontInner slug={slug} profile={profile} branch={branch} />
+    <CartProvider slug={slug} branchCode={branch?.code ?? null}>
+      <StorefrontInner slug={slug} profile={profile} branch={branch} branches={branches} />
     </CartProvider>
   );
-}
-
-function effectiveBranchCode(profile: StoreProfile, branchCode: string | undefined): string | null {
-  return profile
-    ? branchCode
-      ? (profile.branches.find((b) => b.code === branchCode)?.code ?? branchCode)
-      : (profile.branches.find((b) => b.isMain)?.code ?? profile.branches[0]?.code ?? null)
-    : (branchCode ?? null);
 }

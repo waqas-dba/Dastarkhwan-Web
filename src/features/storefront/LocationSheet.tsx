@@ -5,7 +5,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { branchOffers, branchesFor, citiesOf, type SavedLocation } from "./location";
 import { choiceLabel, isBranchClosed, type OrderChoice } from "./orderType";
-import { areaOf } from "./shopInfo";
+import { areaOf, fullAddress, OpenDot } from "./shopInfo";
 import type { PublicBranch } from "./types";
 
 /**
@@ -193,6 +193,28 @@ export function LocationSheet({
             <p className="mt-1 text-xs text-muted">
               No branch offers {choiceLabel(method).toLowerCase()} here. Try the other choice or another city.
             </p>
+          ) : null}
+          {/* The chosen branch's live facts, from the same public data. */}
+          {selected ? (
+            <div className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-600 ring-1 ring-stone-200">
+              <p className="flex items-center gap-1 font-semibold text-stone-800">
+                <OpenDot open={!!selected.availability?.isOpen} />
+                {selected.availability
+                  ? selected.availability.isOpen
+                    ? "Open now"
+                    : "Closed now"
+                  : "Hours not published"}
+              </p>
+              {method === "delivery" && selected.deliveryFeeAmount != null ? (
+                <p className="mt-0.5">
+                  {selected.deliveryFeeAmount === 0
+                    ? "Free delivery"
+                    : `Delivery fee Rs ${selected.deliveryFeeAmount}`}
+                  {selected.deliveryRadiusKm != null ? ` · within ${selected.deliveryRadiusKm} km` : ""}
+                </p>
+              ) : null}
+              {fullAddress(selected) ? <p className="mt-0.5">{fullAddress(selected)}</p> : null}
+            </div>
           ) : null}
         </div>
 
