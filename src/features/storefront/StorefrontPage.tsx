@@ -18,7 +18,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
-import { getMenu, getProfile } from "./api";
+import { getBranches, getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, publicItemDisplayPrice, useCart } from "./cart";
 import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton } from "./components";
 import { LocationSheet } from "./LocationSheet";
@@ -137,6 +137,15 @@ function StorefrontInner({
   const cart = useCart();
   const theme = useMemo(() => sanitizeConfig(profile.theme), [profile.theme]);
   const navigate = useNavigate();
+  // The branch/city picker reads the dedicated public branches endpoint
+  // (branches only — no menu or other UI data). The profile's copy is the
+  // fallback while it loads or if it fails, so the picker is never empty.
+  const branchesQuery = useQuery({
+    queryKey: ["public", "branches", slug],
+    queryFn: () => getBranches(slug),
+    placeholderData: () => profile.branches,
+  });
+  const branches = branchesQuery.data ?? profile.branches;
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -155,7 +164,7 @@ function StorefrontInner({
     // a branch that vanished or stopped offering the method reopens the
     // popup with a plain explanation — never a silent stale order.
     const saved = loadLocation(slug);
-    const verdict = validateLocation(saved, profile.branches);
+    const verdict = validateLocation(saved, branches);
     if (saved && verdict.valid && verdict.branch.code === branch.code) {
       setSavedLocation(saved);
       setStoredChoice(saved.method);
@@ -178,7 +187,7 @@ function StorefrontInner({
   const closed = isBranchClosed(branch);
   const choiceReady = !!branch && choiceLoadedFor === branch.code;
   const autoOpenSheet =
-    choiceReady && !!profile.digitalMenuEnabled && !locationConfirmed && profile.branches.length > 0;
+    choiceReady && !!profile.digitalMenuEnabled && !locationConfirmed && branches.length > 0;
   const showSheet = sheetOpen ?? autoOpenSheet;
 
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
@@ -724,7 +733,7 @@ function StorefrontInner({
       <LocationSheet
         open={showSheet}
         shopName={profile.name}
-        branches={profile.branches}
+        branches={branches}
         current={savedLocation}
         notice={locationNotice}
         onConfirm={confirmLocation}

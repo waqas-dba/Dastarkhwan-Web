@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/api/client";
 import { whatsAppContactLink } from "@/lib/whatsapp";
 import type {
+  PublicBranch,
   PublicMenu,
   PublicOrderPlaced,
   PublicOrderRequest,
@@ -15,6 +16,13 @@ const enc = encodeURIComponent;
 
 export function getProfile(slug: string): Promise<StoreProfile> {
   return apiRequest<StoreProfile>(`/s/${enc(slug)}`, { auth: "none" });
+}
+
+/** GET /s/{slug}/branches — the store's live branch list (address, open
+ *  state, channels, delivery economics) without any menu or other UI data.
+ *  Cities are derived from each branch's address. */
+export function getBranches(slug: string): Promise<PublicBranch[]> {
+  return apiRequest<PublicBranch[]>(`/s/${enc(slug)}/branches`, { auth: "none" });
 }
 
 /** Menu for the whole store, or for one branch when branchCode is given.
