@@ -155,6 +155,9 @@ export default function KitchenPage() {
         </div>
       ) : null}
       {queue.isError ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
+      {activeBranch && queue.isLoading ? (
+        <p role="status" className="rounded-card bg-white/10 p-8 text-center text-xl">Loading kitchen orders…</p>
+      ) : null}
       {!activeBranch && !discovering && !discoveryError ? (
         <p className="rounded-card bg-white/10 p-8 text-center text-xl">
           {canReadStore
@@ -179,8 +182,24 @@ export default function KitchenPage() {
           You can see the queue, but your access does not include starting or finishing orders.
         </p>
       ) : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {(queue.data?.orders ?? []).map((o) => {
+      {(() => {
+        const orders = queue.data?.orders ?? [];
+        const columns = [
+          { title: "Not started", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) === "Confirmed") },
+          { title: "Cooking now", list: orders.filter((o) => enumName(o.status, ORDER_STATUS) !== "Confirmed") },
+        ];
+        return (
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {columns.map((col) => (
+              <section key={col.title} aria-label={col.title}>
+                <h2 className="mb-3 text-xl font-extrabold">
+                  {col.title} ({col.list.length})
+                </h2>
+                {col.list.length === 0 ? (
+                  <p className="rounded-card bg-white/10 p-6 text-center text-lg">Nothing here.</p>
+                ) : null}
+                <div className="grid gap-4">
+                  {col.list.map((o) => {
           const status = enumName(o.status, ORDER_STATUS);
           return (
             <article key={o.id} className="rounded-card bg-surface p-4 text-ink shadow">
@@ -241,8 +260,13 @@ export default function KitchenPage() {
               ) : null}
             </article>
           );
-        })}
-      </div>
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        );
+      })()}
     </div>
   );
 }

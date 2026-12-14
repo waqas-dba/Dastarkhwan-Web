@@ -83,7 +83,7 @@ export default function OrdersPage() {
   const orders = useQuery({
     queryKey: ["orders", "list", JSON.stringify(filters)],
     queryFn: () => ordersApi.list(filters),
-    refetchInterval: visibleRefetchInterval(20_000),
+    refetchInterval: visibleRefetchInterval(60_000) /* reconciler; 5s changes feed drives freshness */,
   });
 
   const setParam = (key: string, value: string) => {

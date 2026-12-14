@@ -51,12 +51,10 @@ describe("shopInfo single source", () => {
 
   it("status sentence: open, closed, hidden-hours and unknown", () => {
     expect(statusLineOf(branch())).toBe("Open now");
-    expect(statusLineOf(branch(), false)).toBe("Open now");
     const closed = branch({
       availability: { isOpen: false, nextOpeningUtc: null, nextClosingUtc: null },
     });
     expect(statusLineOf(closed)).toBe("Closed now");
-    expect(statusLineOf(closed, false)).toBe("Closed now");
     // Unknown availability is never dressed up as closed.
     expect(statusLineOf(branch({ availability: null }))).toBeNull();
     expect(heroStatusText(branch({ availability: null }))).toBe("Welcome in");
@@ -72,13 +70,11 @@ describe("shopInfo single source", () => {
     expect(link.getAttribute("href")).toBe("tel:+923001234567");
   });
 
-  it("OpenDot is neutral for unknown, never the closed colour", () => {
-    const { container, rerender } = render(<OpenDot availability={null} />);
-    expect(container.firstElementChild?.className).toContain("bg-muted");
-    rerender(<OpenDot availability={{ isOpen: false }} />);
+  it("OpenDot is green when open, red when closed (words sit beside it)", () => {
+    const { container, rerender } = render(<OpenDot open={false} />);
     expect(container.firstElementChild?.className).toContain("bg-danger");
-    rerender(<OpenDot availability={{ isOpen: true }} hero />);
-    expect(container.firstElementChild?.className).toContain("sf-status-open");
+    rerender(<OpenDot open />);
+    expect(container.firstElementChild?.className).toContain("bg-success");
   });
 });
 
@@ -90,16 +86,16 @@ describe("CategoryTabs", () => {
           { idx: 0, name: "Burgers", count: 4 },
           { idx: 1, name: "Karahi", count: 2 },
         ]}
-        activeSection={1}
+        active={1}
         onSelect={() => {}}
       />,
     );
-    expect(screen.getByRole("link", { name: /Burgers/ })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Karahi/ }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("button", { name: /Burgers/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Karahi/ }).getAttribute("aria-current")).toBe("true");
     expect(container.querySelector("img")).toBeNull();
     rerender(
-      <CategoryTabs tabs={[{ idx: 0, name: "Burgers", count: 4 }]} activeSection={0} onSelect={() => {}} />,
+      <CategoryTabs tabs={[{ idx: 0, name: "Burgers", count: 4 }]} active={0} onSelect={() => {}} />,
     );
-    expect(screen.queryByRole("navigation", { name: "Menu categories" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Food groups" })).toBeNull();
   });
 });

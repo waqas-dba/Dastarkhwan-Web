@@ -387,28 +387,54 @@ export interface RepriceResult {
  */
 export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult {
   const items = new Map<string, PublicMenuItem>();
+  const allItems: PublicMenuItem[] = [];
   for (const section of menu.sections)
-    for (const item of section.items) items.set(item.orderCode, item);
+    for (const item of section.items) {
+      items.set(item.orderCode, item);
+      allItems.push(item);
+    }
   const missing: CartLine[] = [];
   let changed = false;
   const next = lines.map((line) => {
-    const item = items.get(line.orderCode);
+    // Order codes embed the published version, so ANY republish (even a
+    // price tweak elsewhere) changes every code. When the code is gone,
+    // rematch by exact item + variant + modifier names — unique match
+    // only — so the customer reviews a repriced cart instead of
+    // remove-and-re-add. Ambiguous or absent stays missing, never guessed.
+    let item = items.get(line.orderCode);
+    let rematched = false;
+    if (!item) {
+      const byName = allItems.filter(
+        (i) => i.name === line.name && i.isAvailable !== false,
+      );
+      if (byName.length === 1) {
+        item = byName[0];
+        rematched = true;
+      }
+    }
     if (!item) { missing.push(line); return line; }
     let variant: PublicMenuVariant | null = null;
-    if (line.variantOrderCode) {
-      variant = item.variants.find((v) => v.orderCode === line.variantOrderCode) ?? null;
+    if (line.variantOrderCode || line.variantName) {
+      variant =
+        item.variants.find((v) => v.orderCode === line.variantOrderCode) ??
+        (rematched
+          ? item.variants.find((v) => v.name === line.variantName) ?? null
+          : null);
       if (!variant) { missing.push(line); return line; }
     }
     const modifiers: CartModifierSelection[] = [];
     for (const m of line.modifiers) {
       let found: CartModifierSelection | null = null;
       for (const g of item.modifierGroups) {
-        const hit = g.modifiers.find((x) => x.orderCode === m.orderCode);
+        const hit =
+          g.modifiers.find((x) => x.orderCode === m.orderCode) ??
+          (rematched ? g.modifiers.find((x) => x.name === m.name) : undefined);
         if (hit) { found = { orderCode: hit.orderCode, name: hit.name, priceDelta: hit.priceDelta }; break; }
       }
       if (!found) { missing.push(line); return line; }
       modifiers.push(found);
     }
+    if (rematched) changed = true;
     const rebuilt = buildCartLine(item, { variant, modifiers, quantity: line.quantity, notes: line.notes });
     if (lineDisplayPrice(rebuilt) !== lineDisplayPrice(line) || rebuilt.name !== line.name) changed = true;
     return rebuilt;

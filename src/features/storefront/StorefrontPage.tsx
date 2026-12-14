@@ -20,13 +20,14 @@ import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, useCart } from "./cart";
+import { CartBar, CartDrawer, ItemSheet, OrderTypeSegmented, WhatsAppFloatingButton } from "./components";
+import { LocationSheet } from "./LocationSheet";
 import {
-  CartBar,
-  CartDrawer,
-  ItemSheet,
-  OrderTypeSheet,
-  WhatsAppFloatingButton,
-} from "./components";
+  loadLocation,
+  saveLocation,
+  validateLocation,
+  type SavedLocation,
+} from "./location";
 import {
   channelName,
   choiceLabel,
@@ -41,9 +42,9 @@ import {
   type OrderChoice,
 } from "./orderType";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
-import { formatIntervalTime, statusLineOf } from "./shopInfo";
+import { areaOf, formatIntervalTime, statusLineOf } from "./shopInfo";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
-import { orderedSections, sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
+import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
 
 /* ── Loading skeletons ──────────────────────────────────────────────── */
 
@@ -135,33 +136,49 @@ function StorefrontInner({
 }) {
   const cart = useCart();
   const theme = useMemo(() => sanitizeConfig(profile.theme), [profile.theme]);
-  const sectionOrder = orderedSections(theme);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState(0);
   const [selectedCategoryIdx, setSelectedCategoryIdx] = useState<number | null>(null);
-  const [storedChoice, setStoredChoice] = useState<OrderChoice | null>(null);
+  const [, setStoredChoice] = useState<OrderChoice | null>(null);
   const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
-  const [deliveryLocation, setDeliveryLocation] = useState<string | null>(null);
+  const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
 
   useEffect(() => {
     if (!branch) return;
-    setStoredChoice(loadChoice(slug, branch.code));
+    // Saved location is revalidated against the live profile every visit:
+    // a branch that vanished or stopped offering the method reopens the
+    // popup with a plain explanation — never a silent stale order.
+    const saved = loadLocation(slug);
+    const verdict = validateLocation(saved, profile.branches);
+    if (saved && verdict.valid && verdict.branch.code === branch.code) {
+      setSavedLocation(saved);
+      setStoredChoice(saved.method);
+      setLocationNotice(null);
+    } else {
+      setSavedLocation(verdict.valid ? saved : null);
+      setStoredChoice(loadChoice(slug, branch.code));
+      setLocationNotice(saved && !verdict.valid ? verdict.reason : null);
+    }
     setChoiceLoadedFor(branch.code);
     setSheetOpen(null);
     setSelectedCategoryIdx(null);
-    setDeliveryLocation(branch.name ?? null);
   }, [slug, branch?.code]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const choice = choiceStillValid(storedChoice, branch) ? storedChoice : null;
+  const locationConfirmed =
+    !!savedLocation && !!branch && savedLocation.branchCode === branch.code &&
+    choiceStillValid(savedLocation.method, branch);
+  const choice = locationConfirmed ? savedLocation.method : null;
   const options = useMemo(() => orderOptions(branch), [branch]);
   const closed = isBranchClosed(branch);
   const choiceReady = !!branch && choiceLoadedFor === branch.code;
-  const autoOpenSheet = choiceReady && !!profile.digitalMenuEnabled && !choice && options.length > 0;
+  const autoOpenSheet =
+    choiceReady && !!profile.digitalMenuEnabled && !locationConfirmed && profile.branches.length > 0;
   const showSheet = sheetOpen ?? autoOpenSheet;
 
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
@@ -219,10 +236,19 @@ function StorefrontInner({
     return () => observer.disconnect();
   }, [sectionIds]);
 
-  const choose = (next: OrderChoice) => {
-    setStoredChoice(next);
-    if (branch) saveChoice(slug, branch.code, next);
+  const confirmLocation = (next: SavedLocation) => {
+    saveLocation(slug, next);
+    saveChoice(slug, next.branchCode, next.method);
+    setSavedLocation(next);
+    setStoredChoice(next.method);
+    setLocationNotice(null);
     setSheetOpen(false);
+    // Branch switch goes through the branch URL: that branch's own cart
+    // loads and is revalidated against its menu — items are never
+    // silently removed or repriced (checkout flags anything unavailable).
+    if (branch && next.branchCode !== branch.code) {
+      navigate(`/s/${slug}/b/${next.branchCode}`);
+    }
   };
 
   const goCheckout = () => {
@@ -247,8 +273,10 @@ function StorefrontInner({
   const phone = branch?.phone ?? null;
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
-  const checkoutBlockedReason = closed
-    ? `${closedReason(branch)}. You cannot place an order yet.`
+  const checkoutBlockedReason = !locationConfirmed
+    ? "Choose delivery or pickup and your branch before ordering."
+    : closed
+      ? `${closedReason(branch)}. You cannot place an order yet.`
     : noOnlineOrdering
       ? "This shop does not take online orders for delivery or pickup. Please call the shop."
       : unavailable.length > 0
@@ -256,24 +284,13 @@ function StorefrontInner({
         : null;
   const addDisabledReason = closed
     ? "Closed now"
-    : menuUpdating
-      ? "Updating menu…"
-      : noOnlineOrdering
-        ? "Call the shop to order"
-        : null;
-
-  const plainQtyByCode = new Map<string, number>();
-  for (const line of cart.lines) {
-    if (!line.variantOrderCode && line.modifiers.length === 0 && !line.notes) {
-      plainQtyByCode.set(line.orderCode, (plainQtyByCode.get(line.orderCode) ?? 0) + line.quantity);
-    }
-  }
-  const setPlainQty = (item: PublicMenuItem, qty: number) => {
-    const line = cart.lines.find(
-      (l) => l.orderCode === item.orderCode && !l.variantOrderCode && l.modifiers.length === 0 && !l.notes,
-    );
-    if (line) cart.setQty(line.key, qty);
-  };
+    : !locationConfirmed
+      ? "Choose location first"
+      : menuUpdating
+        ? "Updating menu…"
+        : noOnlineOrdering
+          ? "Call the shop to order"
+          : null;
 
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
@@ -284,10 +301,42 @@ function StorefrontInner({
         phone={phone}
         cartCount={cart.count}
         onCart={() => setDrawerOpen(true)}
-        deliveryLocation={deliveryLocation}
-        onChangeDeliveryLocation={setDeliveryLocation}
+        homeHref={branch ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
+        locationLabel={
+          locationConfirmed && branch
+            ? `${choiceLabel(savedLocation.method)} · ${branch.name}${areaOf(branch) ? `, ${areaOf(branch)}` : ""}`
+            : null
+        }
+        onChangeLocation={() => setSheetOpen(true)}
       />
       <ShopHero profile={profile} />
+
+      {/* Sticky method switch + fulfilling branch: always visible once a
+          location is confirmed; switching method keeps the branch and
+          revalidates the cart against that channel's menu. */}
+      {locationConfirmed && branch ? (
+        <div className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
+          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-4 py-2">
+            <div className="min-w-[220px] flex-1">
+              <OrderTypeSegmented
+                options={options}
+                current={choice}
+                onChoose={(next) => confirmLocation({ ...savedLocation, method: next })}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              className="flex min-h-touch items-center gap-1 rounded-full border border-line bg-warm px-3 text-sm font-extrabold text-ink transition active:scale-95"
+              aria-label={`Branch ${branch.name}. Change location`}
+            >
+              <MapPin className="h-4 w-4 text-brand-deep" aria-hidden />
+              {branch.name}
+              {areaOf(branch) ? ` · ${areaOf(branch)}` : ""} — Change
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Category selector pills below hero */}
       {(menu?.sections ?? []).length > 1 ? (
@@ -458,7 +507,7 @@ function StorefrontInner({
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
-                              className="group relative flex items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-line transition hover:shadow-card"
+                              className={`group relative flex items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-line transition hover:shadow-card ${item.isAvailable === false ? "opacity-60 saturate-50" : ""}`}
                             >
                               {item.imageUrl ? (
                                 <img
@@ -483,7 +532,11 @@ function StorefrontInner({
                                   </span>
                                 ) : null}
                               </button>
-                              {!addDisabledReason ? (
+                              {item.isAvailable === false ? (
+                                <span className="shrink-0 rounded-full bg-warm px-3 py-1 text-sm font-extrabold text-muted">
+                                  Finished
+                                </span>
+                              ) : !addDisabledReason ? (
                                 <button
                                   type="button"
                                   onClick={() => cart.add(buildCartLine(item, { quantity: 1 }))}
@@ -540,7 +593,11 @@ function StorefrontInner({
                                         ) : null}
                                       </div>
                                     </button>
-                                    {!addDisabledReason ? (
+                                    {item.isAvailable === false ? (
+                                      <span className="absolute bottom-2 end-2 z-10 rounded-full bg-warm px-3 py-1 text-sm font-extrabold text-muted">
+                                        Finished
+                                      </span>
+                                    ) : !addDisabledReason ? (
                                       <button
                                         type="button"
                                         onClick={() => cart.add(buildCartLine(item, { quantity: 1 }))}
@@ -661,14 +718,13 @@ function StorefrontInner({
         </div>
       </footer>
 
-      <OrderTypeSheet
+      <LocationSheet
         open={showSheet}
         shopName={profile.name}
-        options={options}
-        current={choice}
-        deliveryFee={branch?.deliveryFeeAmount ?? undefined}
-        dineInHint={!!branch?.channels?.dineIn}
-        onChoose={choose}
+        branches={profile.branches}
+        current={savedLocation}
+        notice={locationNotice}
+        onConfirm={confirmLocation}
         onJustBrowse={() => setSheetOpen(false)}
         onClose={() => setSheetOpen(false)}
       />

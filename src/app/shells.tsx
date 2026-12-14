@@ -1,4 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
+import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { PERM } from "@/lib/permissions";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -271,6 +272,9 @@ function TenantShellInner() {
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
+  // Incremental order polling (~5s, cursor) + toast/beep for new orders.
+  // Branch/permission scoping is server-side; targeted cache updates only.
+  const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
   const visible = visibleNav(can, canTenant);
   // Phone navigation: Home / Orders / Menu / role tab in the bottom bar
   // plus a labelled "More" button that opens a sheet with everything else
@@ -520,6 +524,13 @@ function TenantShellInner() {
               ) : null}
               <PlanGateBanner />
               <Outlet />
+              <OrderAlertToasts
+                toasts={orderAlerts.toasts}
+                dismiss={orderAlerts.dismiss}
+                soundMode={orderAlerts.soundMode}
+                setSound={orderAlerts.setSound}
+                onOpen={(orderId) => navigate(`/app/orders/${orderId}`)}
+              />
             </>
           )}
         </main>

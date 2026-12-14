@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, Plus, Search, Upload } from "lucide-react";
+import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -24,13 +24,43 @@ export default function ProductsPage() {
   // a copy (export) is exempt server-side and stays available.
   const canManage = canTenant(PERM.catalogManage) && !planBlocked;
   const canExport = canTenant(PERM.catalogManage);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  // Search/filter/sort/page live in the URL (back-button safe, shareable);
+  // the view choice is a device preference.
+  const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState(params.get("search") ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(params.get("search") ?? "");
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
-  const [page, setPage] = useState(1);
+  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const statusFilter = params.get("status") ?? ""; // "" | "selling" | "off"
+  const sort = params.get("sort") ?? "name";
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "page") next.delete("page");
+    setParams(next, { replace: true });
+  };
+  const setPage = (next: number) => setParam("page", next > 1 ? String(next) : "");
+  type ViewMode = "list" | "grid" | "table";
+  const [view, setView] = useState<ViewMode>(() => {
+    try {
+      const raw = localStorage.getItem("dk.productsView");
+      return raw === "grid" || raw === "table" ? raw : "list";
+    } catch {
+      return "list";
+    }
+  });
+  const chooseView = (next: ViewMode) => {
+    setView(next);
+    try {
+      localStorage.setItem("dk.productsView", next);
+    } catch {
+      /* preference only */
+    }
+  };
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [republishProductId, setRepublishProductId] = useState<string | null>(null);
@@ -38,8 +68,12 @@ export default function ProductsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const products = useQuery({
-    queryKey: ["catalog", "products", debouncedSearch, page],
-    queryFn: () => catalogApi.listProducts(debouncedSearch, page),
+    queryKey: ["catalog", "products", debouncedSearch, page, statusFilter, sort],
+    queryFn: () =>
+      catalogApi.listProducts(debouncedSearch, page, {
+        isActive: statusFilter === "selling" ? true : statusFilter === "off" ? false : null,
+        sort,
+      }),
     placeholderData: keepPreviousData,
   });
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
@@ -193,11 +227,71 @@ export default function ProductsPage() {
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
-            setPage(1);
+            setParam("search", e.target.value.trim());
           }}
           className="min-h-touchlg ps-10 text-base"
         />
       </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="flex gap-1" role="group" aria-label="Show foods">
+          {[
+            { value: "", label: "All foods" },
+            { value: "selling", label: "Selling" },
+            { value: "off", label: "Not selling" },
+          ].map((chip) => (
+            <button
+              key={chip.value || "all"}
+              type="button"
+              aria-pressed={statusFilter === chip.value}
+              onClick={() => setParam("status", chip.value)}
+              className={`min-h-touch rounded-full border px-4 text-base font-bold transition active:scale-95 ${
+                statusFilter === chip.value
+                  ? "border-brand bg-brand text-on-brand"
+                  : "border-line bg-surface text-ink"
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        <Select
+          aria-label="Sort foods"
+          value={sort}
+          onChange={(e) => setParam("sort", e.target.value === "name" ? "" : e.target.value)}
+          className="min-h-touch max-w-[200px] text-base"
+        >
+          <option value="name">Name A–Z</option>
+          <option value="priceAsc">Price: low to high</option>
+          <option value="priceDesc">Price: high to low</option>
+        </Select>
+        <div className="ms-auto flex gap-1" role="group" aria-label="View">
+          {(
+            [
+              { value: "list" as const, label: "List view", Icon: List },
+              { value: "grid" as const, label: "Picture view", Icon: LayoutGrid },
+              { value: "table" as const, label: "Table view", Icon: Table2 },
+            ]
+          ).map(({ value, label, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={label}
+              aria-pressed={view === value}
+              onClick={() => chooseView(value)}
+              className={`flex min-h-touch min-w-touch items-center justify-center rounded-full border transition active:scale-95 ${
+                view === value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
+              }`}
+            >
+              <Icon className="h-5 w-5" aria-hidden />
+            </button>
+          ))}
+        </div>
+      </div>
+      {menus.isError ? (
+        <div className="mb-4">
+          <ErrorState message="Your menus could not be loaded, so saving a copy may miss some menus." onRetry={() => void menus.refetch()} />
+        </div>
+      ) : null}
       {!canManage && !planBlocked ? (
         <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
           You can look at your foods here. Adding or changing foods needs menu permission — ask the owner if
@@ -227,7 +321,7 @@ export default function ProductsPage() {
               onClick={() => {
                 setSearch("");
                 setDebouncedSearch("");
-                setPage(1);
+                setParam("search", "");
               }}
             >
               Clear search
@@ -235,7 +329,7 @@ export default function ProductsPage() {
           }
         />
       ) : null}
-      {products.data && products.data.items.length === 0 && !debouncedSearch ? (
+      {products.data && products.data.items.length === 0 && !debouncedSearch && status === "all" ? (
         <EmptyState
           title="No foods yet"
           body="Add your first food — its name and price are enough to start."
@@ -250,6 +344,69 @@ export default function ProductsPage() {
           }
         />
       ) : null}
+      {view === "grid" ? (
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {(products.data?.items ?? []).map((p) => (
+            <li key={p.id} className={`overflow-hidden rounded-2xl border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
+              {p.imageUrl ? (
+                <img src={p.imageUrl} alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async" />
+              ) : (
+                <span aria-hidden className="flex aspect-[4/3] w-full items-center justify-center bg-brand-soft text-3xl font-bold text-brand-deep">
+                  {p.name.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              )}
+              <div className="p-3">
+                <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center text-base font-bold text-ink">
+                  {p.name}
+                </Link>
+                <p className="text-base text-muted">
+                  {p.basePrice != null ? money(p.basePrice, p.currency) : "Priced by sizes"}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
+                  <Link to={`/app/menu/products/${p.id}`}>
+                    <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
+                  </Link>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : view === "table" ? (
+        <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+          <table className="w-full min-w-[560px] text-start text-base">
+            <thead>
+              <tr className="border-b border-line text-muted">
+                <th className="p-3 text-start font-bold">Food</th>
+                <th className="p-3 text-start font-bold">Usual price</th>
+                <th className="p-3 text-start font-bold">Selling?</th>
+                <th className="p-3 text-start font-bold">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(products.data?.items ?? []).map((p) => (
+                <tr key={p.id} className={`border-b border-line last:border-0 ${p.isActive ? "" : "opacity-75"}`}>
+                  <td className="p-3">
+                    <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
+                      {p.imageUrl ? (
+                        <img src={p.imageUrl} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40} />
+                      ) : null}
+                      {p.name}
+                    </Link>
+                  </td>
+                  <td className="p-3 text-muted">{p.basePrice != null ? money(p.basePrice, p.currency) : "By sizes"}</td>
+                  <td className="p-3">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
+                  <td className="p-3">
+                    <Link to={`/app/menu/products/${p.id}`}>
+                      <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
       <ul className="space-y-3">
         {(products.data?.items ?? []).map((p) => (
           <li key={p.id} className={`flex gap-3 rounded-2xl border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
@@ -301,14 +458,15 @@ export default function ProductsPage() {
           </li>
         ))}
       </ul>
+      )}
       {products.data && products.data.totalCount > products.data.pageSize ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
           <span className="text-sm text-muted">Page {page}</span>
           <Button
             variant="outline"
             disabled={page * products.data.pageSize >= products.data.totalCount}
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => setPage(page + 1)}
           >
             Next
           </Button>

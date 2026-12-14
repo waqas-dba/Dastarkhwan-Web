@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CartBar, CartDrawer, CartRail, ItemCard, ItemSheet, OrderTypeSegmented, OrderTypeSheet, itemNeedsChoices, itemSoldOut } from "./components";
+import { CartBar, CartDrawer, CartRail, ItemCard, ItemSheet, OrderTypeSegmented, itemNeedsChoices, itemSoldOut } from "./components";
+import { LocationSheet } from "./LocationSheet";
 import { estimateTotals, type CartLine } from "./cart";
 import type { PublicMenuItem } from "./types";
 import { Switch } from "@/components/ui/misc";
@@ -87,19 +88,15 @@ describe("variant/add-on storefront truth", () => {
   });
 });
 
-describe("order-type sheet", () => {
+describe("location sheet", () => {
   it("never offers a WhatsApp ordering bypass", () => {
     render(
-      <OrderTypeSheet
+      <LocationSheet
         open
         shopName="Shop"
-        options={[
-          { choice: "delivery", available: true },
-          { choice: "pickup", available: true },
-        ]}
+        branches={[{ name: "Main", code: "main", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true } }]}
         current={null}
-        dineInHint
-        onChoose={vi.fn()}
+        onConfirm={vi.fn()}
         onJustBrowse={vi.fn()}
         onClose={vi.fn()}
       />,
@@ -270,18 +267,14 @@ describe("dialog initial focus (PS-08) + close target (PS-11)", () => {
     );
   });
 
-  it("order-type sheet lands on Close, not a choice (checkout-prompt safety)", () => {
+  it("location sheet lands on Close, not a choice (checkout-prompt safety)", () => {
     render(
-      <OrderTypeSheet
+      <LocationSheet
         open
         shopName="Shop"
-        options={[
-          { choice: "delivery", available: true },
-          { choice: "pickup", available: true },
-        ]}
+        branches={[{ name: "Main", code: "main", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } }]}
         current={null}
-        dineInHint={false}
-        onChoose={vi.fn()}
+        onConfirm={vi.fn()}
         onJustBrowse={vi.fn()}
         onClose={vi.fn()}
       />,

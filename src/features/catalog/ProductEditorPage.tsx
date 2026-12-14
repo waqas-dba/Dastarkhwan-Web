@@ -103,7 +103,7 @@ export default function ProductEditorPage() {
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   /** After any food-level change: refresh, republish live menus, report. */
-  const afterChange = async (okText: string) => {
+  const afterChange = async (okText: string, basicsSaved = false) => {
     // FE-06: publish first, invalidate after — invalidating before the
     // publish left a stale "Changes not live yet" on screen.
     const outcome = id && !isNew ? await publishAffectedMenusForProduct(id) : { published: [], failed: [], notLive: [], warnings: [] };
@@ -115,7 +115,9 @@ export default function ProductEditorPage() {
       setMsg(note);
       setErr(null);
     }
-    loadedForm.current = JSON.stringify(form);
+    // Only a basics save clears the unsaved-changes guard: a size/extra
+    // change must never mark typed-but-unsaved basics as saved.
+    if (basicsSaved) loadedForm.current = JSON.stringify(form);
     await invalidateCatalogAndStorefront(queryClient);
     await detail.refetch();
   };
@@ -176,7 +178,7 @@ export default function ProductEditorPage() {
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
         await catalogApi.updateProduct(id as string, body);
-        await afterChange("Food saved.");
+        await afterChange("Food saved.", true);
       }
     } catch (e) {
       setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));

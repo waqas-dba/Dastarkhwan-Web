@@ -41,24 +41,24 @@ test("onboarding smoke: signed-in new owner reaches step 1", async ({ page }) =>
   await expect(page.getByLabel(/Your business name/)).toBeVisible();
 });
 
-test("storefront + checkout smoke: browse-first menu, add, place pickup order", async ({ page }) => {
+test("storefront + checkout smoke: location popup, add, place pickup order", async ({ page }) => {
   const s = state([]);
   await mockApi(page, s);
   await page.goto("/s/shop");
-  // Browse-first (GloriaFood): menu first, no auto-opening order-type sheet.
-  await expect(page.getByText("Zinger Burger").first()).toBeVisible();
+  // Location first (2026-12-14): popup, pick Pickup + branch, confirm.
+  await expect(page.getByText("Where should we send your food?")).toBeVisible();
+  await page.getByRole("button", { name: "Pickup", exact: true }).click();
+  await page.getByLabel(/Main/).first().check();
+  await page.getByRole("button", { name: /Order pickup from/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Pickup — You come and take it" }).click();
-  // Tapping Pickup completes the choice immediately — no Continue step (auth mission).
-  await expect(page.getByRole("group", { name: "Order type" }).getByRole("button", { name: /Pickup/ })).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Add Zinger Burger" }).click();
+  await page.getByRole("button", { name: "Add Zinger Burger to cart" }).first().click();
   const width = page.viewportSize()?.width ?? 0;
   if (width >= 1024) {
     // Desktop: persistent cart rail, no drawer needed.
     await page.getByRole("button", { name: /Continue to checkout/ }).click();
   } else {
     await page.getByRole("button", { name: /View order/ }).first().click();
-    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Continue to checkout" }).click();
+    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
   }
   await expect(page.getByRole("button", { name: /Place order/ })).toBeVisible();
   await page.locator("#co-name").fill("Guest One");

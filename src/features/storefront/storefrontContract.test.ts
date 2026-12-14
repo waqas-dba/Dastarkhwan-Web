@@ -28,6 +28,29 @@ describe("storefront contract (audit 06)", () => {
     expect(result.lines[0]?.quantity).toBe(2);
   });
 
+  it("republish rematches by unique names and reprices, never guesses", () => {
+    const stale = buildCartLine(item(800), {
+      variant: item(800).variants[0],
+      modifiers: [{ orderCode: "M1", name: "Raita", priceDelta: 50 }],
+      quantity: 1,
+    });
+    // New published version: every code changed, prices moved.
+    const fresh: PublicMenuItem = {
+      name: "Karahi", price: 1000, orderCode: "9-0.0",
+      variants: [{ name: "Half", price: 500, orderCode: "9-0.0/v1" }],
+      modifierGroups: [{ name: "Extras", isRequired: false, minSelections: 0, maxSelections: 2,
+        modifiers: [{ name: "Raita", priceDelta: 60, orderCode: "9-0.0/m1.1" }] }],
+    };
+    const result = repriceLines([stale], menu([fresh]));
+    expect(result.missing).toHaveLength(0);
+    expect(result.changed).toBe(true);
+    expect(result.lines[0]?.orderCode).toBe("9-0.0");
+    expect(result.newTotal).toBe(560);
+    // Two foods with the same name: ambiguous, stays missing.
+    const ambiguous = repriceLines([stale], menu([fresh, { ...fresh, orderCode: "9-0.1" }]));
+    expect(ambiguous.missing).toHaveLength(1);
+  });
+
   it("reprice reports lines that no longer exist instead of dropping them (S-3)", () => {
     const line = buildCartLine(item(800), { quantity: 1 });
     const result = repriceLines([line], menu([]));

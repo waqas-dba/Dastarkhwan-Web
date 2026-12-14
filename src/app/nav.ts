@@ -1,6 +1,9 @@
 import {
   Bike,
   BookOpen,
+  ChefHat,
+  MapPin,
+  UtensilsCrossed,
   ClipboardList,
   CreditCard,
   Home,
@@ -117,7 +120,7 @@ export const NAV: NavItem[] = [
     group: "Daily work",
     requirement: { anyOf: [PERM.ordersCreate] },
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.kitchenView] } },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] } },
   {
     to: "/app/delivery",
     label: "Delivery",
@@ -144,7 +147,7 @@ export const NAV: NavItem[] = [
   {
     to: "/app/menu/products",
     label: "All foods",
-    icon: BookOpen,
+    icon: UtensilsCrossed,
     group: "Menu",
     // Menu view: branch staff may look at the foods; changing them stays
     // whole-business catalog.manage (actions on the page are gated so).
@@ -165,7 +168,7 @@ export const NAV: NavItem[] = [
   // /app/store/domains stays routable from there.
   { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/branches", label: "Branches", icon: LayoutGrid, group: "My shop", requirement: { allOf: [PERM.storeView] } },
+  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "My shop", requirement: { allOf: [PERM.storeView] } },
   { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "My shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
   { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },

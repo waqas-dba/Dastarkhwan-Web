@@ -1,0 +1,120 @@
+import { isBranchClosed, orderOptions, type OrderChoice } from "./orderType";
+import type { PublicBranch } from "./types";
+
+/**
+ * Saved ordering location (method + branch) for one shop, on this device.
+ * City/area are never invented: the options are derived from the real
+ * configured branch addresses the backend projects, and the branch code is
+ * revalidated against the live profile on every visit — a saved code is a
+ * preference, never proof the branch still exists or still offers the
+ * method. Delivery eligibility itself is always the backend's verdict
+ * (address + pin at checkout); an area label proves nothing.
+ */
+export interface SavedLocation {
+  method: OrderChoice;
+  branchCode: string;
+  city: string | null;
+  area: string | null;
+}
+
+function storageKey(slug: string): string {
+  return `dk.location.${slug}`;
+}
+
+export function loadLocation(slug: string): SavedLocation | null {
+  try {
+    const raw = localStorage.getItem(storageKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedLocation>;
+    if (
+      (parsed.method !== "delivery" && parsed.method !== "pickup") ||
+      typeof parsed.branchCode !== "string" ||
+      !parsed.branchCode
+    )
+      return null;
+    return {
+      method: parsed.method,
+      branchCode: parsed.branchCode,
+      city: typeof parsed.city === "string" ? parsed.city : null,
+      area: typeof parsed.area === "string" ? parsed.area : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocation(slug: string, location: SavedLocation): void {
+  try {
+    localStorage.setItem(storageKey(slug), JSON.stringify(location));
+  } catch {
+    /* storage blocked — the choice still works for this visit */
+  }
+}
+
+const norm = (v: string | null | undefined) => (v ?? "").trim();
+
+/** Distinct real cities from branch addresses, in branch order. */
+export function citiesOf(branches: PublicBranch[]): string[] {
+  const seen = new Map<string, string>();
+  for (const b of branches) {
+    const city = norm(b.address?.city);
+    if (city && !seen.has(city.toLowerCase())) seen.set(city.toLowerCase(), city);
+  }
+  return [...seen.values()];
+}
+
+/** Distinct real areas (locality) within a city (or all when no city). */
+export function areasOf(branches: PublicBranch[], city: string | null): string[] {
+  const seen = new Map<string, string>();
+  for (const b of branches) {
+    if (city && norm(b.address?.city).toLowerCase() !== city.toLowerCase()) continue;
+    const area = norm(b.address?.locality);
+    if (area && !seen.has(area.toLowerCase())) seen.set(area.toLowerCase(), area);
+  }
+  return [...seen.values()];
+}
+
+/** Does this branch offer the method right now (or when it opens)? Closed
+ *  branches stay selectable — the words say closed; ordering gates on it. */
+export function branchOffers(branch: PublicBranch, method: OrderChoice): boolean {
+  if (isBranchClosed(branch)) return true;
+  return orderOptions(branch).some((o) => o.choice === method && o.available);
+}
+
+export function branchesFor(
+  branches: PublicBranch[],
+  method: OrderChoice,
+  city: string | null,
+  area: string | null,
+): PublicBranch[] {
+  return branches.filter((b) => {
+    if (!branchOffers(b, method)) return false;
+    if (city && norm(b.address?.city).toLowerCase() !== city.toLowerCase()) return false;
+    if (area && norm(b.address?.locality).toLowerCase() !== area.toLowerCase()) return false;
+    return true;
+  });
+}
+
+export type LocationVerdict =
+  | { valid: true; branch: PublicBranch }
+  | { valid: false; reason: string };
+
+/** Revalidate a saved location against the live profile. */
+export function validateLocation(
+  saved: SavedLocation | null,
+  branches: PublicBranch[],
+): LocationVerdict {
+  if (!saved) return { valid: false, reason: "" };
+  const branch = branches.find((b) => b.code === saved.branchCode);
+  if (!branch)
+    return {
+      valid: false,
+      reason: "The branch you ordered from before is no longer available. Please choose again.",
+    };
+  if (!branchOffers(branch, saved.method))
+    return {
+      valid: false,
+      reason: `${branch.name} no longer offers ${saved.method === "delivery" ? "delivery" : "pickup"}. Please choose again.`,
+    };
+  return { valid: true, branch };
+}

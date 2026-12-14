@@ -19,6 +19,15 @@ export interface OrderSummary {
   amountPaid: number;
   createdAtUtc: string;
   assignedRiderUserId?: string | null;
+  updatedAtUtc?: string | null;
+  concurrencyStamp?: string | null;
+}
+
+export interface OrderChanges {
+  items: OrderSummary[];
+  nextCursor: string | null;
+  serverTimeUtc: string;
+  hasMore: boolean;
 }
 export interface OrderItem {
   id: string;
@@ -189,6 +198,14 @@ export interface OrderStatusCounts {
 }
 
 export const ordersApi = {
+  /** GET /orders/changes — incremental polling feed (cursor-seeded). */
+  changes: (cursor: string | null, branchId?: string) => {
+    const qs = new URLSearchParams();
+    if (cursor) qs.set("cursor", cursor);
+    if (branchId) qs.set("branchId", branchId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<OrderChanges>(`${base}/changes${suffix}`);
+  },
   counts: (branchId?: string) =>
     apiRequest<OrderStatusCounts>(`${base}/counts${branchId ? `?branchId=${branchId}` : ""}`),
   list: (f: OrderFilters): Promise<Page<OrderSummary>> => {

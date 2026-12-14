@@ -326,8 +326,16 @@ export interface ReorderWrite {
 const base = "/catalog";
 
 export const catalogApi = {
-  listProducts: (search: string, page: number): Promise<Page<ProductDto>> =>
-    apiRequest(`${base}/products?page=${page}&pageSize=50&search=${encodeURIComponent(search)}`).then(toPage<ProductDto>),
+  listProducts: (
+    search: string,
+    page: number,
+    opts?: { isActive?: boolean | null; sort?: string },
+  ): Promise<Page<ProductDto>> => {
+    const qs = new URLSearchParams({ page: String(page), pageSize: "50", search });
+    if (opts?.isActive != null) qs.set("isActive", String(opts.isActive));
+    if (opts?.sort) qs.set("sort", opts.sort);
+    return apiRequest(`${base}/products?${qs.toString()}`).then(toPage<ProductDto>);
+  },
   createProduct: (body: ProductWrite) => apiRequest<ProductDto>(`${base}/products`, { method: "POST", body }),
   updateProduct: (id: string, body: ProductWrite) =>
     apiRequest<ProductDto>(`${base}/products/${id}`, { method: "PUT", body }),

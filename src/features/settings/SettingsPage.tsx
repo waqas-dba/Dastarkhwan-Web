@@ -152,6 +152,21 @@ export default function SettingsPage() {
       <PageHeader title="Settings" subtitle="Your account and safety." />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {me.isError ? (
+        <div className="mb-4">
+          <ErrorState message="Your account details could not be refreshed — what you see may be old." onRetry={() => void me.refetch()} />
+        </div>
+      ) : null}
+      {deletionRequest.isError ? (
+        <div className="mb-4">
+          <ErrorState message="We could not check whether a deletion request is waiting on this account." onRetry={() => void deletionRequest.refetch()} />
+        </div>
+      ) : null}
+      {tenants.isError ? (
+        <div className="mb-4">
+          <ErrorState message="Your businesses could not be loaded, so switching business is unavailable." onRetry={() => void tenants.refetch()} />
+        </div>
+      ) : null}
 
       <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your account">
         <h2 className="mb-3 text-lg font-semibold">Your account</h2>
@@ -175,7 +190,7 @@ export default function SettingsPage() {
                     onChange={(e) => setNameDraft(e.target.value)}
                     className="w-56"
                   />
-                  <Button size="sm" className="min-h-touchlg" disabled={nameBusy} onClick={() => void doSaveName()}>
+                  <Button size="sm" className="min-h-touchlg" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
                     {nameBusy ? "Saving…" : "Save name"}
                   </Button>
                   <Button size="sm" variant="ghost" className="min-h-touchlg" disabled={nameBusy} onClick={() => setNameDraft(null)}>

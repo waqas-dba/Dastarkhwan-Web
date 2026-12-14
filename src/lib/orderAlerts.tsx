@@ -1,0 +1,239 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bell, BellOff, X } from "lucide-react";
+import { ordersApi, type OrderSummary } from "@/features/orders/api";
+import { enumName } from "@/lib/utils";
+import { ORDER_STATUS } from "@/lib/enums";
+
+/**
+ * Incremental order polling + new-order alerting.
+ *
+ * One shared loop for the whole workspace shell: every ~5s while the tab
+ * is visible it asks GET /orders/changes for only what changed since an
+ * opaque cursor (never a full list refetch, never a page refresh).
+ * Changed orders invalidate just the affected caches (lists, counts,
+ * kitchen, that order's detail). A genuinely new order (or a cancel)
+ * raises one toast + optional beep, deduped by id+status, so reconnects
+ * and overlapping cursors can never double-alert. Sound is opt-in
+ * (browser autoplay rules): "Enable sound" unlocks WebAudio on tap;
+ * mute persists on this device. Polling pauses while hidden and stops
+ * on unmount/logout (the shell unmounts).
+ */
+
+const POLL_MS = 5_000;
+const SOUND_KEY = "dk.orderSound";
+
+export interface OrderToast {
+  id: string;
+  orderId: string;
+  title: string;
+  body: string;
+}
+
+type SoundMode = "off" | "on" | "muted";
+
+function loadSoundMode(): SoundMode {
+  try {
+    const raw = localStorage.getItem(SOUND_KEY);
+    return raw === "on" || raw === "muted" ? raw : "off";
+  } catch {
+    return "off";
+  }
+}
+
+let audioCtx: AudioContext | null = null;
+function beep() {
+  try {
+    audioCtx ??= new AudioContext();
+    if (audioCtx.state === "suspended") void audioCtx.resume();
+    const t = audioCtx.currentTime;
+    for (const [offset, freq] of [
+      [0, 880],
+      [0.18, 1174],
+    ] as const) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = freq;
+      osc.type = "sine";
+      gain.gain.setValueAtTime(0.0001, t + offset);
+      gain.gain.exponentialRampToValueAtTime(0.25, t + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.16);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.18);
+    }
+  } catch {
+    /* sound is best-effort; the toast is the guarantee */
+  }
+}
+
+export function useOrderAlerts(enabled: boolean) {
+  const queryClient = useQueryClient();
+  const [toasts, setToasts] = useState<OrderToast[]>([]);
+  const [soundMode, setSoundMode] = useState<SoundMode>(loadSoundMode);
+  const cursorRef = useRef<string | null>(null);
+  const seenRef = useRef<Set<string>>(new Set());
+  const soundRef = useRef(soundMode);
+  soundRef.current = soundMode;
+
+  const dismiss = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const setSound = useCallback((mode: SoundMode) => {
+    setSoundMode(mode);
+    try {
+      localStorage.setItem(SOUND_KEY, mode);
+    } catch {
+      /* device storage blocked — mode still applies this visit */
+    }
+    if (mode === "on") beep();
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let inFlight = false;
+
+    const poll = async () => {
+      if (stopped || inFlight) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      inFlight = true;
+      try {
+        const feed = await ordersApi.changes(cursorRef.current);
+        if (stopped) return;
+        const seeded = cursorRef.current === null;
+        cursorRef.current = feed.nextCursor ?? cursorRef.current;
+        if (!seeded && feed.items.length > 0) {
+          const fresh: OrderToast[] = [];
+          for (const item of feed.items as OrderSummary[]) {
+            const status = enumName(item.status, ORDER_STATUS);
+            const key = `${item.id}:${status}`;
+            if (seenRef.current.has(key)) continue;
+            seenRef.current.add(key);
+            if (status === "PendingConfirmation") {
+              fresh.push({
+                id: key,
+                orderId: item.id,
+                title: `New order ${item.orderNumber}`,
+                body: `${item.customerName} — tap to open and accept.`,
+              });
+            } else if (status === "Cancelled") {
+              fresh.push({
+                id: key,
+                orderId: item.id,
+                title: `Order ${item.orderNumber} cancelled`,
+                body: "It will not be prepared.",
+              });
+            }
+          }
+          // Targeted updates only: lists/counts/kitchen/unread + the
+          // changed orders' details. No app or page refresh.
+          void queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+          void queryClient.invalidateQueries({ queryKey: ["orders", "counts"] });
+          void queryClient.invalidateQueries({ queryKey: ["orders", "kitchen"] });
+          void queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+          for (const item of feed.items)
+            void queryClient.invalidateQueries({ queryKey: ["orders", item.id] });
+          if (fresh.length > 0) {
+            setToasts((prev) => [...fresh, ...prev].slice(0, 4));
+            if (soundRef.current === "on") beep();
+            for (const toast of fresh)
+              window.setTimeout(() => dismiss(toast.id), 30_000);
+          }
+        }
+        if (feed.hasMore && !stopped) {
+          inFlight = false;
+          void poll();
+          return;
+        }
+      } catch {
+        /* offline/auth-refresh in flight: next tick retries; cursor kept,
+           so nothing is missed and nothing double-alerts */
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void poll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [enabled, queryClient, dismiss]);
+
+  return { toasts, dismiss, soundMode, setSound };
+}
+
+export function OrderAlertToasts({
+  toasts,
+  dismiss,
+  soundMode,
+  setSound,
+  onOpen,
+}: {
+  toasts: OrderToast[];
+  dismiss: (id: string) => void;
+  soundMode: SoundMode;
+  setSound: (mode: SoundMode) => void;
+  onOpen: (orderId: string) => void;
+}) {
+  return (
+    <div className="pointer-events-none fixed bottom-20 end-3 z-[90] flex w-[min(92vw,360px)] flex-col gap-2 md:bottom-4">
+      <div aria-live="polite" className="flex flex-col gap-2">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            role="alert"
+            className="pointer-events-auto flex items-start gap-2 rounded-2xl border border-line bg-surface p-3 shadow-card"
+          >
+            <Bell className="mt-0.5 h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
+            <button
+              type="button"
+              onClick={() => {
+                dismiss(toast.id);
+                onOpen(toast.orderId);
+              }}
+              className="min-h-touch min-w-0 flex-1 text-start"
+            >
+              <span className="block text-base font-extrabold text-ink">{toast.title}</span>
+              <span className="block text-sm text-muted">{toast.body}</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss alert"
+              onClick={() => dismiss(toast.id)}
+              className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-muted"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+        ))}
+      </div>
+      {toasts.length > 0 && soundMode !== "on" ? (
+        <button
+          type="button"
+          onClick={() => setSound("on")}
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 text-base font-extrabold text-on-brand shadow-card"
+        >
+          <Bell className="h-5 w-5" aria-hidden /> Enable sound for new orders
+        </button>
+      ) : null}
+      {toasts.length > 0 && soundMode === "on" ? (
+        <button
+          type="button"
+          onClick={() => setSound("muted")}
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 text-base font-bold text-ink shadow-card"
+        >
+          <BellOff className="h-5 w-5" aria-hidden /> Mute order sound
+        </button>
+      ) : null}
+    </div>
+  );
+}
