@@ -12,6 +12,10 @@ export interface ProductDto {
   isActive: boolean;
   prepNotes?: string | null;
   concurrencyStamp: string;
+  /** Active sizes/add-on groups summary from the product list read. */
+  variantCount?: number;
+  variantFromPrice?: number | null;
+  modifierGroupCount?: number;
 }
 export interface VariantDto {
   id: string;
@@ -349,18 +353,24 @@ export const catalogApi = {
     apiRequest<VariantDto>(`${base}/products/${productId}/variants`, { method: "POST", body }),
   updateVariant: (productId: string, variantId: string, body: VariantWrite) =>
     apiRequest<VariantDto>(`${base}/products/${productId}/variants/${variantId}`, { method: "PUT", body }),
+  deleteVariant: (productId: string, variantId: string) =>
+    apiRequest(`${base}/products/${productId}/variants/${variantId}`, { method: "DELETE" }),
   toggleVariant: (productId: string, variantId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/variants/${variantId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
   createModifierGroup: (productId: string, body: ModifierGroupWrite) =>
     apiRequest<ModifierGroupDto>(`${base}/products/${productId}/modifier-groups`, { method: "POST", body }),
   updateModifierGroup: (productId: string, groupId: string, body: ModifierGroupWrite) =>
     apiRequest<ModifierGroupDto>(`${base}/products/${productId}/modifier-groups/${groupId}`, { method: "PUT", body }),
+  deleteModifierGroup: (productId: string, groupId: string) =>
+    apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}`, { method: "DELETE" }),
   toggleModifierGroup: (productId: string, groupId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
   createModifier: (productId: string, groupId: string, body: ModifierWrite) =>
     apiRequest<ModifierDto>(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers`, { method: "POST", body }),
   updateModifier: (productId: string, groupId: string, modifierId: string, body: ModifierWrite) =>
     apiRequest<ModifierDto>(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}`, { method: "PUT", body }),
+  deleteModifier: (productId: string, groupId: string, modifierId: string) =>
+    apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}`, { method: "DELETE" }),
   toggleModifier: (productId: string, groupId: string, modifierId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
 

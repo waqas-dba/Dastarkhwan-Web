@@ -20,7 +20,7 @@ import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, publicItemDisplayPrice, useCart } from "./cart";
-import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton } from "./components";
+import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
@@ -504,13 +504,14 @@ function StorefrontInner({
                                 </h3>
                                 <p className="mt-[6px] text-[14px] tabular-nums leading-none text-stone-800">
                                   {item.variants.length > 0 ? "Starting " : ""}
-                                  Rs {money(publicItemDisplayPrice(item), item.currency)}
+                                  {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
                                 {item.description ? (
                                   <p className="mt-[6px] line-clamp-2 text-[13px] font-normal leading-[1.4] text-[#6b7280]">
                                     {item.description}
                                   </p>
                                 ) : null}
+                                <ChoiceChips item={item} />
                               </div>
                               <div className="relative h-[96px] w-[96px] shrink-0 md:h-[118px] md:w-[118px]">
                                 <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#f3f4f6]">
@@ -536,9 +537,10 @@ function StorefrontInner({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      cart.add(buildCartLine(item, { quantity: 1 }));
+                                      if (itemNeedsChoices(item)) setSelectedItem(item);
+                                      else cart.add(buildCartLine(item, { quantity: 1 }));
                                     }}
-                                    aria-label={`Add ${item.name} to cart`}
+                                    aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
                                     className="absolute -bottom-1 -right-1 z-10 flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-1.5 text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5 transition active:scale-95"
                                   >
                                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
@@ -580,11 +582,10 @@ function StorefrontInner({
                                         <h3 className="line-clamp-2 text-[12px] font-bold leading-snug tracking-tight text-stone-800">
                                           {item.name}
                                         </h3>
-                                        {item.price != null ? (
-                                          <p className="truncate text-[13px] font-bold tabular-nums text-stone-800">
-                                            Rs {money(item.price, item.currency)}
-                                          </p>
-                                        ) : null}
+                                        <p className="truncate text-[13px] font-bold tabular-nums text-stone-800">
+                                          {item.variants.length > 0 ? "Starting " : ""}{money(publicItemDisplayPrice(item), item.currency)}
+                                        </p>
+                                        <ChoiceChips item={item} />
                                         {item.description ? (
                                           <p className="line-clamp-2 text-[12px] font-normal leading-[1.4] text-[#6b7280]">
                                             {item.description}
@@ -599,8 +600,8 @@ function StorefrontInner({
                                     ) : !addDisabledReason ? (
                                       <button
                                         type="button"
-                                        onClick={() => cart.add(buildCartLine(item, { quantity: 1 }))}
-                                        aria-label={`Add ${item.name} to cart`}
+                                        onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
+                                        aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
                                         className="absolute -bottom-1 -right-1 z-10 flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-1.5 text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5 transition active:scale-95"
                                       >
                                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
@@ -750,6 +751,23 @@ function StorefrontInner({
       />
       <WhatsAppFloatingButton phone={phone} />
     </main>
+  );
+}
+
+
+/** Plain chips so sizes/add-ons are visible on the menu itself, not only
+ *  after tapping: "2 sizes" / "Add-ons". */
+function ChoiceChips({ item }: { item: PublicMenuItem }) {
+  if (item.variants.length === 0 && item.modifierGroups.length === 0) return null;
+  return (
+    <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold text-brand-deep">
+      {item.variants.length > 0 ? (
+        <span className="rounded-full bg-brand-soft px-1.5 py-0.5">{item.variants.length} {item.variants.length === 1 ? "size" : "sizes"}</span>
+      ) : null}
+      {item.modifierGroups.length > 0 ? (
+        <span className="rounded-full bg-brand-soft px-1.5 py-0.5">Add-ons</span>
+      ) : null}
+    </p>
   );
 }
 

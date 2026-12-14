@@ -377,6 +377,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (path === "/store") return problem(404, "store.not_found", "This tenant has no store yet.");
     if (path === "/s/shop") return json(shopProfile);
+    if (path === "/s/shop/branches") return json(shopProfile.branches);
     if (path.startsWith("/s/shop/") && path.includes("/menu")) return json(shopMenu);
     if (path.startsWith("/s/shop/") && path.includes("/whatsapp-link")) {
       return json({ url: "https://wa.me/923001234567?text=order" });

@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => ({
   branchWhatsApp: "+923001234567" as string | null,
   availabilityUnknown: false,
   soldOut: false,
+  sizedItem: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -66,6 +67,31 @@ vi.mock("@/lib/api/client", () => ({
         theme: fixture.theme,
       };
     }
+    if (path === "/s/shop/branches") {
+      return [
+        ...(fixture.twoBranches
+          ? [{
+              name: "West", code: "west", isMain: false,
+              address: { locality: "Hall Road", city: "Mirpur" },
+              phone: "+923001234567", whatsAppNumber: fixture.branchWhatsApp,
+              availability: fixture.availabilityUnknown ? null : { isOpen: true, todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }], nextOpeningUtc: null, nextClosingUtc: null },
+              channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+            }]
+          : []),
+        {
+          name: "Main", code: "main", isMain: true,
+          address: { locality: "Cantt", city: "Mirpur" },
+          phone: "+923001234567", whatsAppNumber: fixture.branchWhatsApp,
+          availability: fixture.availabilityUnknown ? null : {
+            isOpen: fixture.isOpen,
+            todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+            nextOpeningUtc: fixture.isOpen ? null : new Date().toISOString(),
+            nextClosingUtc: null,
+          },
+          channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+        },
+      ];
+    }
     if (path.includes("/menu")) {
       return {
         storeName: "Shop",
@@ -83,16 +109,43 @@ vi.mock("@/lib/api/client", () => ({
           {
             name: "Burgers",
             items: [
-              {
-                name: "Zinger Burger",
-                description: "Crispy chicken",
-                imageUrl: null,
-                price: 450,
-                orderCode: "1-0.0",
-                isAvailable: !fixture.soldOut,
-                variants: [],
-                modifierGroups: [],
-              },
+              fixture.sizedItem
+                ? {
+                    name: "Zinger Burger",
+                    description: "Crispy chicken",
+                    imageUrl: null,
+                    price: null,
+                    displayPrice: 350,
+                    orderCode: "1-0.0",
+                    isAvailable: true,
+                    variants: [
+                      { name: "Small", price: 350, orderCode: "1-0.0.v0" },
+                      { name: "Large", price: 550, orderCode: "1-0.0.v1" },
+                    ],
+                    modifierGroups: [
+                      {
+                        name: "Extras", isRequired: false, minSelections: 0, maxSelections: 2,
+                        modifiers: [{ name: "Extra cheese", priceDelta: 50, orderCode: "1-0.0.m0" }],
+                      },
+                      {
+                        name: "Sauce", isRequired: true, minSelections: 1, maxSelections: 1,
+                        modifiers: [
+                          { name: "Garlic sauce", priceDelta: 0, orderCode: "1-0.0.m1" },
+                          { name: "Spicy sauce", priceDelta: 30, orderCode: "1-0.0.m2" },
+                        ],
+                      },
+                    ],
+                  }
+                : {
+                    name: "Zinger Burger",
+                    description: "Crispy chicken",
+                    imageUrl: null,
+                    price: 450,
+                    orderCode: "1-0.0",
+                    isAvailable: !fixture.soldOut,
+                    variants: [],
+                    modifierGroups: [],
+                  },
             ],
           },
         ],
@@ -130,28 +183,28 @@ describe("browse-first order type (GloriaFood)", () => {
     fixture.branchWhatsApp = "+923001234567";
     fixture.availabilityUnknown = false;
     fixture.soldOut = false;
+    fixture.sizedItem = false;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
 
   it("first visit: location popup opens; close-to-browse gates ordering", async () => {
     renderShop();
-    expect(await screen.findByText("Where should we send your food?")).toBeTruthy();
+    expect(await screen.findByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
     // Real branch-derived place, never an invented city.
-    expect(screen.getAllByText(/Cantt, Mirpur/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Cantt/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Just see the menu" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
     // Browsing works, ordering does not until a location is confirmed.
     expect(screen.queryByRole("button", { name: "Add Zinger Burger to cart" })).toBeNull();
-    expect(screen.getByRole("button", { name: /Choose delivery or pickup/ })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Choose delivery or pickup and your branch/ }).length).toBeGreaterThan(0);
   });
 
   it("confirming delivery + branch enables ordering and remembers it", async () => {
     renderShop();
-    await screen.findByText("Where should we send your food?");
-    fireEvent.click(screen.getByLabelText(/Main/));
-    fireEvent.click(screen.getByRole("button", { name: /Order delivery from Main/ }));
+    await screen.findByText("Choose delivery or pickup, then select your location.");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm location" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
       method: "delivery",
@@ -162,7 +215,7 @@ describe("browse-first order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
-    expect(screen.getByRole("button", { name: /Ordering: Delivery · Main/ })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ }).length).toBeGreaterThan(0);
   });
 
   it("remembered valid location loads directly with no popup", async () => {
@@ -176,9 +229,7 @@ describe("browse-first order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(
-      screen.getByRole("button", { name: "Pickup — You come and take it" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ }).length).toBeGreaterThan(0);
   });
 
   it("stale saved branch reopens the popup with a plain explanation", async () => {
@@ -188,21 +239,23 @@ describe("browse-first order type (GloriaFood)", () => {
     );
     renderShop();
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
-    expect(screen.getByText("Where should we send your food?")).toBeTruthy();
+    expect(screen.getByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
   });
 
-  it("sticky switcher changes method in one tap, same branch, no popup", async () => {
+  it("header location control reopens popup to change method, same branch", async () => {
     localStorage.setItem(
       "dk.location.shop",
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getByRole("button", { name: "Pickup — You come and take it" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Pickup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm location" }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").method).toBe("pickup");
   });
 
@@ -220,7 +273,7 @@ describe("browse-first order type (GloriaFood)", () => {
 
   it("no dine-in choice is ever offered on the storefront", async () => {
     renderShop();
-    await screen.findByText("Where should we send your food?");
+    await screen.findByText("Choose delivery or pickup, then select your location.");
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
   });
 
@@ -254,4 +307,36 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(contacts.length).toBeGreaterThan(0);
     for (const c of contacts) expect(c.getAttribute("href")).toContain("https://wa.me/923001234567");
   });
+  it("sized food with add-ons: card shows sizes/add-ons and + opens choices, never silent add", async () => {
+    fixture.sizedItem = true;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    renderShop();
+    expect(await screen.findByText("Zinger Burger")).toBeTruthy();
+    expect(screen.getByText(/Starting/)).toBeTruthy();
+    expect(screen.getByText(/2 sizes/)).toBeTruthy();
+    expect(screen.getByText(/Add-ons/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Choose options for Zinger Burger/ }));
+    // Sheet: variant prices + add-on prices + must-pick plain words.
+    expect(await screen.findByText(/Small/)).toBeTruthy();
+    expect(screen.getByText(/Large/)).toBeTruthy();
+    expect(screen.getByText(/Extra cheese/)).toBeTruthy();
+    expect(screen.getAllByText(/Must pick/).length).toBeGreaterThan(0);
+    // Pick Large + Extra cheese + Spicy sauce: total 550+50+30=630.
+    fireEvent.click(screen.getByText(/Large/));
+    fireEvent.click(screen.getByText(/Extra cheese/));
+    fireEvent.click(screen.getByText(/Spicy sauce/));
+    expect((await screen.findAllByText(/630/)).length).toBeGreaterThan(0);
+  });
+
+  it("sized food in picture view still shows its starting price", async () => {
+    fixture.sizedItem = true;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.click(screen.getByRole("button", { name: "Picture view" }));
+    expect(screen.getByText(/Starting/)).toBeTruthy();
+    expect(screen.getByText(/350/)).toBeTruthy();
+    expect(screen.getByText(/2 sizes/)).toBeTruthy();
+  });
+
 });

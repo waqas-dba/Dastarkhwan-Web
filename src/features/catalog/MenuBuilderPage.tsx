@@ -53,6 +53,7 @@ import {
   type BulkPriceBatch,
 } from "./menuLogic";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -959,6 +960,7 @@ function Builder({
                         sections={sectionsSorted}
                         branches={branches}
                         run={run}
+                        canManage={canManage}
                         onDirtyChange={reportDirty(`edit-${item.id}`)}
                         onDone={() => setEditingItemId(null)}
                       />
@@ -1040,6 +1042,7 @@ function Builder({
                       sections={sectionsSorted}
                       branches={branches}
                       run={run}
+                      canManage={canManage}
                       onDone={() => setEditingItemId(null)}
                     />
                   ) : null
@@ -1932,6 +1935,7 @@ function ItemEditPanel({
   sections,
   branches,
   run,
+  canManage,
   onDirtyChange,
   onDone,
 }: {
@@ -1941,6 +1945,7 @@ function ItemEditPanel({
   sections: MenuSectionDto[];
   branches: BranchSummaryDto[];
   run: RunFn;
+  canManage: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onDone: () => void;
 }) {
@@ -2108,6 +2113,50 @@ function ItemEditPanel({
         </Field>
       </div>
 
+      {/* Sizes/variants + add-ons live HERE, in the owner's Edit panel —
+          not behind a link in More options (owner report 2026-12-14:
+          functionality was absent from his journey). */}
+      {productDetail.data ? (
+        <div className="mt-4">
+          <VariantsEditor
+            productId={item.productId}
+            variants={productDetail.data.variants}
+            currency={p?.currency}
+            canManage={canManage}
+            onChanged={async (ok) => {
+              // Serialize with any in-flight builder change: run() refuses
+              // while busy, and a refused publish would silently leave
+              // this saved change off the live menu. Retry until it lands.
+              for (let attempt = 0; attempt < 40; attempt += 1) {
+                const result = await run(async () => undefined, ok, { publishAffectedProductIds: [item.productId] });
+                if (result.ok) break;
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              await productDetail.refetch();
+            }}
+          />
+          <ModifierGroupsEditor
+            productId={item.productId}
+            groups={productDetail.data.modifierGroups}
+            currency={p?.currency}
+            canManage={canManage}
+            onChanged={async (ok) => {
+              // Serialize with any in-flight builder change: run() refuses
+              // while busy, and a refused publish would silently leave
+              // this saved change off the live menu. Retry until it lands.
+              for (let attempt = 0; attempt < 40; attempt += 1) {
+                const result = await run(async () => undefined, ok, { publishAffectedProductIds: [item.productId] });
+                if (result.ok) break;
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              await productDetail.refetch();
+            }}
+          />
+        </div>
+      ) : productDetail.isLoading ? (
+        <p className="mt-4 text-sm text-muted">Loading sizes and add-ons…</p>
+      ) : null}
+
       <button
         type="button"
         aria-expanded={moreOpen}
@@ -2142,13 +2191,7 @@ function ItemEditPanel({
           <Switch checked={shownWays.takeaway} onChange={(v) => setWays({ ...shownWays, takeaway: v })} label="Takeaway" />
           <Switch checked={shownWays.delivery} onChange={(v) => setWays({ ...shownWays, delivery: v })} label="Home delivery" />
           <Switch checked={shownWays.whatsAppOrdering} onChange={(v) => setWays({ ...shownWays, whatsAppOrdering: v })} label="On WhatsApp" />
-          <p className="mt-3 text-sm text-muted">
-            Sizes and extras (like “Extra cheese +Rs 50”):{" "}
-            <Link to={`/app/menu/products/${item.productId}`} className="font-semibold text-brand underline">
-              set them up here
-            </Link>
-            .
-          </p>
+
         </div>
       ) : null}
 

@@ -22,6 +22,9 @@ const state = vi.hoisted(() => ({
   listMenusContainingProduct: vi.fn(),
   addItem: vi.fn(),
   reorderMenu: vi.fn(),
+  getProductDetail: vi.fn(),
+  createVariant: vi.fn(),
+  deleteVariant: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -42,6 +45,9 @@ vi.mock("./api", async (importOriginal) => {
       listMenusContainingProduct: state.listMenusContainingProduct,
       addItem: state.addItem,
       reorderMenu: state.reorderMenu,
+      getProductDetail: state.getProductDetail,
+      createVariant: state.createVariant,
+      deleteVariant: state.deleteVariant,
     },
     publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
   };
@@ -349,5 +355,44 @@ describe("import bulk-apply busy state (no lost edits / half-applied confirm)", 
     for (const el of screen.getAllByLabelText("Food name")) {
       expect(el).not.toBeDisabled();
     }
+  });
+});
+
+describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => {
+  it("Edit shows Sizes/variants and Add-ons with prices; add and delete size work", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    state.listMenusContainingProduct.mockResolvedValue([]);
+    const productDetail = {
+      product: { id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: null, currency: "PKR", isActive: true, prepNotes: null, concurrencyStamp: "x" },
+      variants: [{ id: "v1", productId: "p1", name: "Large", price: 550, displayOrder: 0, isActive: true, concurrencyStamp: "y" }],
+      modifierGroups: [{
+        id: "g1", productId: "p1", name: "Extras", isRequired: false, minSelections: 0, maxSelections: 2,
+        displayOrder: 0, isActive: true, concurrencyStamp: "z",
+        modifiers: [{ id: "mod1", groupId: "g1", name: "Extra cheese", priceDelta: 50, displayOrder: 0, isActive: true, concurrencyStamp: "w" }],
+      }],
+    };
+    state.getProductDetail.mockResolvedValue(productDetail);
+    state.createVariant.mockResolvedValue({ id: "v2", productId: "p1", name: "Small", price: 350, displayOrder: 1, isActive: true });
+    state.publishMenu.mockResolvedValue({ ...menu(true), warnings: [] });
+    state.deleteVariant.mockResolvedValue({});
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
+    expect(await screen.findByText("Sizes / variants")).toBeInTheDocument();
+    expect(screen.getByText("Add-ons (extras)")).toBeInTheDocument();
+    expect(screen.getAllByText(/Large/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Extra cheese/).length).toBeGreaterThan(0);
+    // Add a size with its price.
+    fireEvent.change(screen.getByLabelText("Size name"), { target: { value: "Small" } });
+    fireEvent.change(screen.getByLabelText("Size price"), { target: { value: "350" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add size/ }));
+    await waitFor(() => expect(state.createVariant).toHaveBeenCalledWith("p1", expect.objectContaining({ name: "Small", price: 350 })));
+    // Live menu republishes straight away so customers see the new size.
+    await waitFor(() => expect(state.publishMenu).toHaveBeenCalled());
+    // Delete the existing size (with confirmation).
+    fireEvent.click(screen.getByRole("button", { name: "Delete size Large" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, delete size" }));
+    await waitFor(() => expect(state.deleteVariant).toHaveBeenCalledWith("p1", "v1"));
   });
 });

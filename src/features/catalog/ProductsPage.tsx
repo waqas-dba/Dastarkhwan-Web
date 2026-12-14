@@ -9,10 +9,31 @@ import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote } from "./api";
+import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
+
+
+/** Sizes/add-ons summary from the list read + direct link into the
+ *  editor sections, so functionality is visible from All foods. */
+function SizesAddonsSummary({ p }: { p: ProductDto }) {
+  const sizes = p.variantCount ?? 0;
+  const groups = p.modifierGroupCount ?? 0;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-bold text-brand-deep">
+      {sizes > 0 ? (
+        <span className="rounded-full bg-brand-soft px-2 py-0.5">
+          {sizes} {sizes === 1 ? "size" : "sizes"}{p.variantFromPrice != null ? ` from ${money(p.variantFromPrice, p.currency)}` : ""}
+        </span>
+      ) : null}
+      {groups > 0 ? <span className="rounded-full bg-brand-soft px-2 py-0.5">{groups} add-on {groups === 1 ? "group" : "groups"}</span> : null}
+      <Link to={`/app/menu/products/${p.id}#sizes`} className="inline-flex min-h-touch items-center font-bold text-brand underline">
+        Sizes &amp; add-ons
+      </Link>
+    </span>
+  );
+}
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
@@ -360,8 +381,9 @@ export default function ProductsPage() {
                   {p.name}
                 </Link>
                 <p className="text-base text-muted">
-                  {p.basePrice != null ? money(p.basePrice, p.currency) : "Priced by sizes"}
+                  {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "Priced by sizes"}
                 </p>
+                <SizesAddonsSummary p={p} />
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
                   <Link to={`/app/menu/products/${p.id}`}>
@@ -394,7 +416,10 @@ export default function ProductsPage() {
                       {p.name}
                     </Link>
                   </td>
-                  <td className="p-3 text-muted">{p.basePrice != null ? money(p.basePrice, p.currency) : "By sizes"}</td>
+                  <td className="p-3 text-muted">
+                    {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
+                    <SizesAddonsSummary p={p} />
+                  </td>
                   <td className="p-3">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
                   <td className="p-3">
                     <Link to={`/app/menu/products/${p.id}`}>
@@ -424,7 +449,8 @@ export default function ProductsPage() {
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
               </div>
-              <p className="text-base text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
+              <p className="text-base text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
+              <SizesAddonsSummary p={p} />
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>
                   <Button className="min-h-touchlg" variant="outline">{canManage ? "Change" : "View"}</Button>
