@@ -19,8 +19,8 @@ import { money } from "@/lib/format";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getMenu, getProfile } from "./api";
-import { buildCartLine, CartProvider, useCart } from "./cart";
-import { CartBar, CartDrawer, ItemSheet, OrderTypeSegmented, WhatsAppFloatingButton } from "./components";
+import { buildCartLine, CartProvider, publicItemDisplayPrice, useCart } from "./cart";
+import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
@@ -96,7 +96,9 @@ function StorefrontSkeleton() {
   );
 }
 
-/** One category tab below the hero. Tapping scrolls to that menu section. */
+/** One category tab in the sticky menu bar, styled like the reference
+ *  storefront: plain text, the active one bold and dark. Tapping scrolls
+ *  to that menu section. */
 function CategoryTab({
   idx,
   name,
@@ -114,10 +116,8 @@ function CategoryTab({
       onClick={() => onSelect(idx)}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-[12px] font-medium capitalize leading-none transition-colors",
-        active
-          ? "border-stone-300 bg-stone-100 font-bold text-stone-800"
-          : "border-transparent text-[#6b7280] hover:bg-stone-50",
+        "shrink-0 whitespace-nowrap px-3 py-3.5 text-[14px] capitalize leading-none transition-colors",
+        active ? "font-bold text-stone-800" : "font-medium text-[#6b7280]",
       )}
     >
       {name}
@@ -147,7 +147,7 @@ function StorefrontInner({
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
   useEffect(() => {
     if (!branch) return;
@@ -311,46 +311,24 @@ function StorefrontInner({
       />
       <ShopHero profile={profile} />
 
-      {/* Sticky method switch + fulfilling branch: always visible once a
-          location is confirmed; switching method keeps the branch and
-          revalidates the cart against that channel's menu. */}
-      {locationConfirmed && branch ? (
-        <div className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
-          <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-2 px-4 py-2">
-            <div className="min-w-[220px] flex-1">
-              <OrderTypeSegmented
-                options={options}
-                current={choice}
-                onChoose={(next) => confirmLocation({ ...savedLocation, method: next })}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setSheetOpen(true)}
-              className="flex min-h-touch items-center gap-1 rounded-full border border-line bg-warm px-3 text-sm font-extrabold text-ink transition active:scale-95"
-              aria-label={`Branch ${branch.name}. Change location`}
-            >
-              <MapPin className="h-4 w-4 text-brand-deep" aria-hidden />
-              {branch.name}
-              {areaOf(branch) ? ` · ${areaOf(branch)}` : ""} — Change
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Category selector pills below hero */}
+      {/* Category bar: sticky at the top of the menu, like the reference
+          storefront (plain text tabs, active one bold and dark). */}
       {(menu?.sections ?? []).length > 1 ? (
-        <div className="mx-auto w-full max-w-6xl px-4 pb-2 pt-2">
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {(menu?.sections ?? []).map((section, idx) => (
-              <CategoryTab
-                key={idx}
-                idx={idx}
-                name={section.name ?? "Menu"}
-                active={selectedCategoryIdx === idx || activeSection === idx}
-                onSelect={scrollToSection}
-              />
-            ))}
+        <div className="sticky top-0 z-50 border-b border-stone-200 bg-white">
+          <div className="mx-auto max-w-6xl">
+            <div className="px-2 sm:px-4">
+              <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(menu?.sections ?? []).map((section, idx) => (
+                  <CategoryTab
+                    key={idx}
+                    idx={idx}
+                    name={section.name ?? "Menu"}
+                    active={selectedCategoryIdx === idx || activeSection === idx}
+                    onSelect={scrollToSection}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
@@ -503,52 +481,76 @@ function StorefrontInner({
                         {section.name ?? "Menu"}
                       </h4>
                       {viewMode === "list" ? (
-                        <div className="space-y-3">
+                        <div className="grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-3 lg:grid-cols-3">
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
-                              className={`group relative flex items-center gap-3 rounded-xl bg-white p-3 shadow-sm ring-1 ring-line transition hover:shadow-card ${item.isAvailable === false ? "opacity-60 saturate-50" : ""}`}
+                              role="button"
+                              tabIndex={0}
+                              aria-disabled={item.isAvailable === false}
+                              aria-label={item.name}
+                              onClick={() => setSelectedItem(item)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setSelectedItem(item);
+                                }
+                              }}
+                              className={cn(
+                                "flex w-full cursor-pointer items-start justify-between gap-3 border-b border-[#eee] bg-white py-4 text-left last:border-b-0 md:gap-3 md:rounded-xl md:border md:border-stone-200/80 md:px-3 md:py-3 md:last:border-b md:shadow-[0_1px_0_rgba(0,0,0,0.02)] md:transition md:hover:border-stone-300 md:hover:shadow-sm",
+                                item.isAvailable === false && "opacity-60",
+                              )}
                             >
-                              {item.imageUrl ? (
-                                <img
-                                  src={item.imageUrl}
-                                  alt=""
-                                  loading="lazy"
-                                  className="h-16 w-16 shrink-0 rounded-lg object-cover object-top"
-                                />
-                              ) : null}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedItem(item)}
-                                className="min-w-0 flex-1 text-start"
-                              >
-                                <span className="block text-[13px] font-bold leading-snug tracking-tight text-ink">{item.name}</span>
+                              <div className="min-w-0 flex-1">
+                                <h3 className="text-[14px] font-bold leading-snug text-stone-800">
+                                  {item.name}
+                                </h3>
+                                <p className="mt-[6px] text-[14px] tabular-nums leading-none text-stone-800">
+                                  {item.variants.length > 0 ? "Starting " : ""}
+                                  Rs {money(publicItemDisplayPrice(item), item.currency)}
+                                </p>
                                 {item.description ? (
-                                  <span className="line-clamp-1 block text-xs text-muted">{item.description}</span>
+                                  <p className="mt-[6px] line-clamp-2 text-[13px] font-normal leading-[1.4] text-[#6b7280]">
+                                    {item.description}
+                                  </p>
                                 ) : null}
-                                {item.price != null ? (
-                                  <span className="mt-0.5 block text-[13px] font-bold tabular-nums text-brand-deep">
-                                    Rs {money(item.price, item.currency)}
+                              </div>
+                              <div className="relative h-[96px] w-[96px] shrink-0 md:h-[118px] md:w-[118px]">
+                                <div className="relative h-full w-full overflow-hidden rounded-xl bg-[#f3f4f6]">
+                                  {item.imageUrl ? (
+                                    <img
+                                      src={item.imageUrl}
+                                      alt=""
+                                      loading="lazy"
+                                      className="pointer-events-none h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-stone-400">
+                                      <UtensilsCrossed className="h-6 w-6" aria-hidden />
+                                    </div>
+                                  )}
+                                </div>
+                                {item.isAvailable === false ? (
+                                  <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-white/70 text-[11px] font-extrabold uppercase tracking-wide text-stone-500">
+                                    Finished
                                   </span>
+                                ) : !addDisabledReason ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      cart.add(buildCartLine(item, { quantity: 1 }));
+                                    }}
+                                    aria-label={`Add ${item.name} to cart`}
+                                    className="absolute -bottom-1 -right-1 z-10 flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-1.5 text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5 transition active:scale-95"
+                                  >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                                      <path d="M5 12h14" />
+                                      <path d="M12 5v14" />
+                                    </svg>
+                                  </button>
                                 ) : null}
-                              </button>
-                              {item.isAvailable === false ? (
-                                <span className="shrink-0 rounded-full bg-warm px-3 py-1 text-sm font-extrabold text-muted">
-                                  Finished
-                                </span>
-                              ) : !addDisabledReason ? (
-                                <button
-                                  type="button"
-                                  onClick={() => cart.add(buildCartLine(item, { quantity: 1 }))}
-                                  aria-label={`Add ${item.name} to cart`}
-                                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white px-1.5 text-stone-800 shadow-[0_2px_8px_rgba(0,0,0,0.18)] ring-1 ring-black/5 transition active:scale-95"
-                                >
-                                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
-                                    <path d="M5 12h14" />
-                                    <path d="M12 5v14" />
-                                  </svg>
-                                </button>
-                              ) : null}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -626,7 +628,7 @@ function StorefrontInner({
         </div>
       </div>
 
-      <footer className="mt-4 bg-brand text-white">
+      <footer className="mt-4 bg-[#141416] text-white">
         <div className="relative mx-auto max-w-7xl px-4 py-7 md:py-9">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
