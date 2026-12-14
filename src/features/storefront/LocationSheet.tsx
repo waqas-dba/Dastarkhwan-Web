@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bike, MapPin, ShoppingBag } from "lucide-react";
+import { Bike, ChevronDown, MapPin, Search, ShoppingBag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/input";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { areasOf, branchOffers, branchesFor, citiesOf, type SavedLocation } from "./location";
@@ -11,11 +10,16 @@ import { areaOf, fullAddress } from "./shopInfo";
 import type { PublicBranch } from "./types";
 
 /**
- * First-visit / change-location popup. City and area options come only
- * from real branch addresses; the customer picks an actual branch.
- * Closing without confirming means browse-only: ordering stays gated
- * until a location is confirmed. Delivery eligibility is still decided
- * by the backend from the address/pin at checkout — never by this label.
+ * First-visit / change-location popup, styled like the reference
+ * storefront: centred shop mark, "Choose delivery or pickup, then select
+ * your location", a delivery/pickup toggle, City / Region and Area /
+ * Sub-region pickers and one Confirm location button.
+ *
+ * City and area options come only from real branch addresses; the
+ * customer picks an actual branch. Closing without confirming means
+ * browse-only: ordering stays gated until a location is confirmed.
+ * Delivery eligibility is still decided by the backend from the
+ * address/pin at checkout — never by this label.
  */
 export function LocationSheet({
   open,
@@ -61,7 +65,9 @@ export function LocationSheet({
   );
   const anyDelivery = branches.some((b) => branchOffers(b, "delivery"));
   const anyPickup = branches.some((b) => branchOffers(b, "pickup"));
-  const selected = candidates.find((b) => b.code === branchCode) ?? null;
+  // One candidate needs no radio list: it IS the answer.
+  const selected =
+    candidates.find((b) => b.code === branchCode) ?? (candidates.length === 1 ? candidates[0]! : null);
 
   const pickMethod = (next: OrderChoice) => {
     setMethod(next);
@@ -71,19 +77,30 @@ export function LocationSheet({
   return (
     <Dialog open={open} onClose={onClose} title={`Order from ${shopName}`} initialFocusClose>
       <div className="space-y-4">
-        <div>
-          <h2 className="text-xl font-extrabold text-ink">Where should we send your food?</h2>
-          <p className="mt-1 text-base text-muted">
-            Choose delivery or pickup and your branch. You can look at the menu first if you like.
-          </p>
-          {notice ? (
-            <p role="alert" className="mt-2 rounded-xl bg-warm p-3 text-base font-semibold text-ink">
-              {notice}
-            </p>
-          ) : null}
+        {/* Centred shop mark + heading, like the reference popup */}
+        <div className="mb-5 text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-stone-50 ring-1 ring-stone-200">
+            <span className="flex h-full w-full items-center justify-center text-lg font-extrabold text-stone-500">
+              {shopName.trim().charAt(0).toUpperCase() || "?"}
+            </span>
+          </div>
+          <h2 className="mx-auto max-w-[20rem] px-2 text-center text-base font-bold leading-snug tracking-tight text-stone-900 sm:text-lg">
+            Choose delivery or pickup, then select your location.
+          </h2>
         </div>
 
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Delivery or pickup">
+        {notice ? (
+          <p role="alert" className="rounded-xl bg-warm p-3 text-sm font-semibold text-ink">
+            {notice}
+          </p>
+        ) : null}
+
+        {/* Delivery / Pickup toggle */}
+        <div
+          className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-stone-200 bg-stone-50 p-1"
+          role="group"
+          aria-label="Delivery or pickup"
+        >
           {(
             [
               { value: "delivery" as const, label: "Delivery", Icon: Bike, enabled: anyDelivery },
@@ -97,85 +114,103 @@ export function LocationSheet({
               aria-pressed={method === value}
               onClick={() => pickMethod(value)}
               className={cn(
-                "flex min-h-touchxl items-center justify-center gap-2 rounded-2xl border-2 px-3 text-lg font-extrabold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                "flex min-h-touch items-center justify-center gap-1.5 rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors active:scale-[0.99]",
                 method === value
-                  ? "border-brand bg-brand text-on-brand"
-                  : "border-line bg-surface text-ink",
+                  ? "bg-brand text-on-brand shadow-sm"
+                  : "bg-white text-stone-600 hover:bg-white/70",
+                !enabled && "cursor-not-allowed opacity-50",
               )}
             >
-              <Icon className="h-6 w-6" aria-hidden /> {label}
+              <Icon className="h-3.5 w-3.5" aria-hidden />
+              {label}
             </button>
           ))}
         </div>
         {!anyDelivery && !anyPickup ? (
-          <p className="text-base text-muted">
+          <p className="text-sm text-muted">
             This shop does not take online orders for delivery or pickup. Please call the shop to order.
           </p>
         ) : null}
 
-        {cities.length > 1 ? (
-          <label className="block">
-            <span className="mb-1 block text-base font-bold text-ink">City</span>
-            <Select
-              aria-label="City"
-              value={city}
-              onChange={(e) => {
-                setCity(e.target.value);
-                setArea("");
-                setBranchCode("");
-              }}
-              className="min-h-touchlg w-full text-base"
-            >
-              <option value="">All cities</option>
-              {cities.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </Select>
-          </label>
-        ) : null}
-        {areas.length > 1 ? (
-          <label className="block">
-            <span className="mb-1 block text-base font-bold text-ink">Area</span>
-            <Select
-              aria-label="Area"
-              value={area}
-              onChange={(e) => {
-                setArea(e.target.value);
-                setBranchCode("");
-              }}
-              className="min-h-touchlg w-full text-base"
-            >
-              <option value="">All areas</option>
-              {areas.map((a) => (
-                <option key={a} value={a}>
-                  {a}
-                </option>
-              ))}
-            </Select>
-          </label>
+        {/* City / Region */}
+        {cities.length >= 1 ? (
+          <div className="relative">
+            <label htmlFor="loc-city" className="mb-1.5 block text-xs font-semibold text-stone-700">
+              City / Region
+            </label>
+            <div className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 text-sm transition hover:border-stone-300">
+              <Search className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+              <select
+                id="loc-city"
+                value={city}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  setArea("");
+                  setBranchCode("");
+                }}
+                className="min-h-[46px] w-full min-w-0 appearance-none bg-transparent pe-6 text-stone-900 outline-none"
+              >
+                <option value="">{cities.length === 1 ? cities[0] : "All cities"}</option>
+                {cities.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute bottom-[13px] end-3 h-4 w-4 text-stone-400" aria-hidden />
+            </div>
+          </div>
         ) : null}
 
-        <fieldset>
-          <legend className="mb-1 text-base font-bold text-ink">
-            {method === "delivery" ? "Branch that will deliver" : "Branch you will pick up from"}
-          </legend>
-          {candidates.length === 0 ? (
-            <p className="rounded-xl bg-warm p-3 text-base text-ink">
-              No branch offers {choiceLabel(method).toLowerCase()} here. Try the other choice or another area.
-            </p>
-          ) : (
-            <ul className="space-y-2">
+        {/* Area / Sub-region */}
+        {areas.length >= 1 ? (
+          <div className="relative">
+            <label htmlFor="loc-area" className="mb-1.5 block text-xs font-semibold text-stone-700">
+              Area / Sub-region
+            </label>
+            <div className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 text-sm transition hover:border-stone-300">
+              <Search className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+              <select
+                id="loc-area"
+                value={area}
+                onChange={(e) => {
+                  setArea(e.target.value);
+                  setBranchCode("");
+                }}
+                className="min-h-[46px] w-full min-w-0 appearance-none bg-transparent pe-6 text-stone-900 outline-none"
+              >
+                <option value="">{areas.length === 1 ? areas[0] : "All areas"}</option>
+                {areas.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute bottom-[13px] end-3 h-4 w-4 text-stone-400" aria-hidden />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Branch picker: only when the city/area still leaves a real choice */}
+        {candidates.length === 0 ? (
+          <p className="rounded-xl bg-warm p-3 text-sm text-ink">
+            No branch offers {choiceLabel(method).toLowerCase()} here. Try the other choice or another area.
+          </p>
+        ) : candidates.length > 1 ? (
+          <fieldset>
+            <legend className="mb-1.5 text-xs font-semibold text-stone-700">
+              {method === "delivery" ? "Branch that will deliver" : "Branch you will pick up from"}
+            </legend>
+            <ul className="space-y-1.5">
               {candidates.map((b) => {
                 const closed = isBranchClosed(b);
-                const checked = branchCode === b.code;
+                const checked = selected?.code === b.code;
                 return (
                   <li key={b.code}>
                     <label
                       className={cn(
-                        "flex min-h-touchxl cursor-pointer items-start gap-3 rounded-2xl border-2 p-3 transition",
-                        checked ? "border-brand bg-brand-soft" : "border-line bg-surface",
+                        "flex min-h-touch cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 text-sm transition",
+                        checked ? "border-brand bg-brand-soft" : "border-stone-200 bg-white",
                       )}
                     >
                       <input
@@ -184,20 +219,20 @@ export function LocationSheet({
                         value={b.code}
                         checked={checked}
                         onChange={() => setBranchCode(b.code)}
-                        className="mt-1.5 h-5 w-5 shrink-0 accent-[var(--sf-primary,#145a46)]"
+                        className="mt-1 h-4 w-4 shrink-0 accent-[var(--sf-primary,#145a46)]"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-lg font-extrabold text-ink">
+                        <span className="block font-bold text-ink">
                           {b.name}
                           {areaOf(b) ? <span className="font-semibold text-muted"> · {areaOf(b)}</span> : null}
                         </span>
                         {fullAddress(b) ? (
-                          <span className="mt-0.5 flex items-start gap-1 text-base text-muted">
-                            <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                          <span className="mt-0.5 flex items-start gap-1 text-xs text-muted">
+                            <MapPin className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                             {fullAddress(b)}
                           </span>
                         ) : null}
-                        <span className="mt-0.5 block text-base font-semibold text-ink">
+                        <span className="mt-0.5 block text-xs font-semibold text-ink">
                           {closed
                             ? closedReason(b)
                             : method === "delivery"
@@ -214,34 +249,34 @@ export function LocationSheet({
                 );
               })}
             </ul>
-          )}
-        </fieldset>
+          </fieldset>
+        ) : null}
 
-        <div className="space-y-2">
-          <Button
-            size="lg"
-            className="min-h-touchxl w-full text-lg"
-            disabled={!selected}
-            onClick={() =>
-              selected &&
-              onConfirm({
-                method,
-                branchCode: selected.code,
-                city: selected.address?.city ?? (city || null),
-                area: selected.address?.locality ?? (area || null),
-              })
-            }
-          >
-            {selected ? `Order ${choiceLabel(method).toLowerCase()} from ${selected.name}` : "Choose a branch"}
-          </Button>
-          <button
-            type="button"
-            onClick={onJustBrowse}
-            className="flex min-h-touchlg w-full items-center justify-center text-base font-bold text-brand-deep underline"
-          >
-            Just see the menu
-          </button>
-        </div>
+        <Button
+          size="lg"
+          className={cn(
+            "mt-5 w-full rounded-xl py-3.5 text-sm font-bold transition hover:brightness-[1.03] active:scale-[0.99]",
+          )}
+          disabled={!selected}
+          onClick={() =>
+            selected &&
+            onConfirm({
+              method,
+              branchCode: selected.code,
+              city: selected.address?.city ?? (city || null),
+              area: selected.address?.locality ?? (area || null),
+            })
+          }
+        >
+          Confirm location
+        </Button>
+        <button
+          type="button"
+          onClick={onJustBrowse}
+          className="flex min-h-touch w-full items-center justify-center text-sm font-bold text-brand-deep underline"
+        >
+          Just see the menu
+        </button>
       </div>
     </Dialog>
   );
