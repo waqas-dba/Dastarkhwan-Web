@@ -307,6 +307,7 @@ function StorefrontInner({
             ? `${choiceLabel(savedLocation.method)} · ${branch.name}${areaOf(branch) ? `, ${areaOf(branch)}` : ""}`
             : null
         }
+        method={locationConfirmed ? savedLocation.method : null}
         onChangeLocation={() => setSheetOpen(true)}
       />
       <ShopHero profile={profile} />
