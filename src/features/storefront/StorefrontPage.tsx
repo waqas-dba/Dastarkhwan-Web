@@ -459,7 +459,7 @@ function StorefrontInner({
                         aria-pressed={viewMode === "grid"}
                         aria-label="Picture view"
                         className={cn(
-                          "flex min-h-touch items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
                           viewMode === "grid"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -468,7 +468,6 @@ function StorefrontInner({
                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
                           <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
                         </svg>
-                        Picture
                       </button>
                       <button
                         type="button"
@@ -476,7 +475,7 @@ function StorefrontInner({
                         aria-pressed={viewMode === "list"}
                         aria-label="List view"
                         className={cn(
-                          "flex min-h-touch items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
                           viewMode === "list"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -487,7 +486,6 @@ function StorefrontInner({
                           <line x1="3" y1="9" x2="21" y2="9" />
                           <line x1="3" y1="15" x2="21" y2="15" />
                         </svg>
-                        List
                       </button>
                       <button
                         type="button"
@@ -495,7 +493,7 @@ function StorefrontInner({
                         aria-pressed={viewMode === "compact"}
                         aria-label="Compact view"
                         className={cn(
-                          "flex min-h-touch items-center justify-center gap-1 rounded-full px-2.5 text-sm font-bold transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
                           viewMode === "compact"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -506,7 +504,6 @@ function StorefrontInner({
                           <line x1="4" y1="12" x2="20" y2="12" />
                           <line x1="4" y1="18" x2="14" y2="18" />
                         </svg>
-                        Compact
                       </button>
                     </div>
                   </div>
