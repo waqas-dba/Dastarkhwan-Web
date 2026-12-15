@@ -492,7 +492,7 @@ function StorefrontInner({
                         type="button"
                         onClick={() => setViewMode("compact")}
                         aria-pressed={viewMode === "compact"}
-                        aria-label="Compact view without pictures"
+                        aria-label="Compact view"
                         className={cn(
                           "flex min-h-touch items-center justify-center gap-1 rounded-full px-2.5 text-sm font-bold transition active:scale-95",
                           viewMode === "compact"
@@ -505,14 +505,14 @@ function StorefrontInner({
                           <line x1="4" y1="12" x2="20" y2="12" />
                           <line x1="4" y1="18" x2="14" y2="18" />
                         </svg>
-                        No pictures
+                        Compact
                       </button>
                     </div>
                   </div>
 
                   {filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
-                      <h3 className="sf-section-title pb-2 pt-3 text-xl font-extrabold leading-tight tracking-tight text-ink">
+                      <h3 className="sf-section-title mb-1 mt-4 border-s-4 border-brand bg-warm px-3 py-2 text-xl font-extrabold leading-tight tracking-tight text-ink">
                         {section.name ?? "Menu"}
                       </h3>
                       {viewMode === "compact" ? (
@@ -525,12 +525,23 @@ function StorefrontInner({
                                 item.isAvailable === false && "opacity-60",
                               )}
                             >
-                              <button type="button" onClick={() => setSelectedItem(item)} className="min-w-0 flex-1 text-left">
+                              <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                                <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[10px] bg-warm ring-1 ring-line">
+                                  {item.imageUrl ? (
+                                    <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover" />
+                                  ) : (
+                                    <span className="flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
+                                      <UtensilsCrossed className="h-5 w-5" aria-hidden />
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="min-w-0 flex-1">
                                 <span className="block truncate text-[15px] font-bold leading-snug text-ink">{item.name}</span>
                                 {item.description ? (
                                   <span className="block truncate text-sm text-muted">{item.description}</span>
                                 ) : null}
                                 <ChoiceChips item={item} />
+                                </span>
                               </button>
                               <span className="shrink-0 text-[15px] font-extrabold tabular-nums text-brand-deep">
                                 {item.variants.length > 0 ? "From " : ""}
