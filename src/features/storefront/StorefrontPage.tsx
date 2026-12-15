@@ -657,7 +657,7 @@ function StorefrontInner({
                                   key={item.orderCode}
                                   className="min-w-0"
                                 >
-                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-[14px] bg-surface text-center ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
+                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-[14px] bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
                                       <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] bg-warm">
                                         {item.imageUrl ? (
@@ -674,17 +674,17 @@ function StorefrontInner({
                                           </div>
                                         )}
                                       </div>
-                                      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 px-1.5 pb-[60px] pt-2">
+                                      <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-left">
                                         <h4 className="line-clamp-2 text-lg font-bold leading-snug text-ink" title={item.name}>
                                           {item.name}
                                         </h4>
                                         {item.description ? (
-                                          <p className="line-clamp-2 w-full px-2 text-left text-[13px] font-normal leading-snug text-ink">
+                                          <p className="line-clamp-2 w-full text-left text-[13px] font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
                                         <ChoiceChips item={item} />
-                                        <p className="mt-auto flex h-[45px] items-center whitespace-nowrap text-[19px] font-bold tabular-nums text-brand-deep">
+                                        <p className="mt-auto flex h-[45px] w-full items-center justify-end whitespace-nowrap text-right text-[19px] font-bold tabular-nums text-brand-deep">
                                           {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}{money(publicItemDisplayPrice(item), item.currency)}
                                         </p>
                                       </div>
