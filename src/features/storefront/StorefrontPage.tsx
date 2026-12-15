@@ -653,7 +653,7 @@ function StorefrontInner({
                                 >
                                   <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-xl bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col text-left">
-                                      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-warm">
+                                      <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-warm">
                                         {item.imageUrl ? (
                                           <img
                                             src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -667,7 +667,7 @@ function StorefrontInner({
                                           </div>
                                         )}
                                       </div>
-                                      <div className="flex min-h-0 flex-1 flex-col justify-between gap-1 px-3 pb-12 pt-2.5">
+                                      <div className="flex min-h-0 flex-1 flex-col gap-1 px-3 pb-[60px] pt-2.5">
                                         <h4 className="line-clamp-2 text-[15px] font-bold leading-snug tracking-tight text-ink">
                                           {item.name}
                                         </h4>
@@ -676,7 +676,7 @@ function StorefrontInner({
                                         </p>
                                         <ChoiceChips item={item} />
                                         {item.description ? (
-                                          <p className="line-clamp-2 text-sm font-normal leading-snug text-muted">
+                                          <p className="line-clamp-1 text-sm font-normal leading-snug text-muted">
                                             {item.description}
                                           </p>
                                         ) : null}
