@@ -602,7 +602,7 @@ export default function TablePage() {
                   height={48}
                   decoding="async"
                   className="aspect-square h-12 w-12 shrink-0 rounded-2xl object-cover"
-                />
+                 referrerPolicy="no-referrer"/>
               ) : (
                 <span
                   aria-hidden

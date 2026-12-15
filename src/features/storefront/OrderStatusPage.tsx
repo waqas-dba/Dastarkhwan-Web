@@ -528,7 +528,7 @@ export default function OrderStatusPage() {
                     height={40}
                     decoding="async"
                     className="aspect-square h-10 w-10 shrink-0 rounded-xl object-cover"
-                  />
+                   referrerPolicy="no-referrer"/>
                 ) : (
                   <span
                     aria-hidden

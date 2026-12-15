@@ -58,7 +58,7 @@ export function ShopCoverStrip({
   if (!config.showCover || !profile?.coverUrl || config.template !== "classic") return null;
   return (
     <div aria-hidden className="h-24 w-full overflow-hidden sm:h-32">
-      <img src={resolveMediaUrl(profile.coverUrl) ?? undefined} alt="" className="h-full w-full object-cover" />
+      <img src={resolveMediaUrl(profile.coverUrl) ?? undefined} alt="" className="h-full w-full object-cover"  referrerPolicy="no-referrer"/>
     </div>
   );
 }

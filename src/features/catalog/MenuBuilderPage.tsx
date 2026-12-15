@@ -1430,7 +1430,7 @@ function ItemRow({
           </label>
         ) : null}
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56} />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
         ) : (
           <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
@@ -2898,7 +2898,7 @@ function BranchItemRow({
     <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" decoding="async" width={48} height={48} />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" decoding="async" width={48} height={48}  referrerPolicy="no-referrer"/>
         ) : (
           <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}

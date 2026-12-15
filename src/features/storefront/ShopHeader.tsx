@@ -161,7 +161,7 @@ export function ShopMobileMenu({
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               {logoUrl ? (
-                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-line" />
+                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
               ) : (
                 <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand">
                   {shopName.trim().charAt(0).toUpperCase() || "?"}
@@ -241,7 +241,7 @@ export function ShopNavbar({
       src={resolveMediaUrl(profile.logoUrl) ?? undefined}
       alt=""
       className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-line sm:h-10 sm:w-10"
-    />
+     referrerPolicy="no-referrer"/>
   ) : (
     <span
       aria-hidden
@@ -400,7 +400,7 @@ export function ShopHero({
         ) : null}
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
           {profile.logoUrl ? (
-            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line" />
+            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
           ) : null}
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">

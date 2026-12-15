@@ -190,7 +190,7 @@ export function ItemCard({
           height={64}
           loading="lazy"
           className={cn("h-16 w-16 shrink-0 rounded-lg object-cover", soldOut && "grayscale")}
-        />
+         referrerPolicy="no-referrer"/>
       ) : null}
     </article>
   );
@@ -345,7 +345,7 @@ export function ItemSheet({
             loading="lazy"
             decoding="async"
             className="aspect-video w-full rounded-[20px] object-cover shadow-card"
-          />
+           referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
         {/* No top price (PS-10): it went stale/double-counted once
