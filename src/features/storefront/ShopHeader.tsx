@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCart, UtensilsCrossed, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
@@ -133,10 +134,12 @@ export function ShopMobileMenu({
   slug,
   active,
   shopName,
+  logoUrl,
 }: {
   slug: string;
   active?: InfoPageKey | "menu";
   shopName: string;
+  logoUrl?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -150,10 +153,20 @@ export function ShopMobileMenu({
       >
         <MenuIcon className="h-7 w-7" aria-hidden />
       </button>
-      {open ? (
-        <div className="sf-root fixed inset-0 z-[70] flex flex-col bg-surface min-[1220px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
+      {open
+        ? createPortal(
+            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[1220px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
-            <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
+            <span className="flex min-w-0 items-center gap-2.5">
+              {logoUrl ? (
+                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-line" />
+              ) : (
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand">
+                  {shopName.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              )}
+              <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
+            </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
@@ -183,8 +196,10 @@ export function ShopMobileMenu({
               );
             })}
           </nav>
-        </div>
-      ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
@@ -304,7 +319,7 @@ export function ShopNavbar({
             <span className="hidden sm:inline">Cart</span>
           </button>
         </nav>
-        <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} />
+        <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} />
         </div>
       </div>
       {/* Small screens: location is a slim full-width bar under the
