@@ -266,29 +266,18 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").method).toBe("pickup");
   });
 
-  it("sticky strip: Delivery|Pickup + branch visible, switching keeps branch", async () => {
+  it("no location strip below the hero (owner order 2026-12-15); top-bar location still works", async () => {
     localStorage.setItem(
       "dk.location.shop",
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    const delivery = screen.getByRole("button", { name: "Delivery — We bring it to your home" });
-    const pickup = screen.getByRole("button", { name: "Pickup — You come and take it" });
-    expect(delivery.getAttribute("aria-pressed")).toBe("true");
-    expect(pickup.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeTruthy();
-    fireEvent.click(pickup);
-    await waitFor(() =>
-      expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
-    );
-    expect(pickup.getAttribute("aria-pressed")).toBe("true");
-    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
-      method: "pickup",
-      branchCode: "main",
-    });
-    // Branch control reopens the location popup.
-    fireEvent.click(screen.getByRole("button", { name: /Branch Main, Cantt, Mirpur/ }));
+    expect(screen.queryByRole("button", { name: "Delivery — We bring it to your home" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pickup — You come and take it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeNull();
+    // Method/branch change still reachable from the top bar.
+    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
     expect(await screen.findByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
   });
 

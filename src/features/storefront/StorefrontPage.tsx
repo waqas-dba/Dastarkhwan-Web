@@ -2,14 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Bike,
-  ChevronDown,
   Clock,
-  MapPin,
   Plus,
   Phone,
   Search,
-  ShoppingBag,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -123,106 +119,6 @@ function CategoryTab({
     >
       {name}
     </button>
-  );
-}
-
-const CHOICE_META: Record<"delivery" | "pickup", { title: string; line: string }> = {
-  delivery: { title: "Delivery", line: "We bring it to your home" },
-  pickup: { title: "Pickup", line: "You come and take it" },
-};
-
-/**
- * Sticky Delivery | Pickup + branch strip at the top of the menu. The
- * confirmed method and branch stay visible and switchable while the
- * customer scrolls — switching method keeps the same branch and cart
- * (lines the new channel cannot sell are flagged, never dropped);
- * tapping the branch reopens the location popup. Before a location is
- * confirmed neither side is pressed and tapping either opens the popup
- * to choose a branch first. Closed = both sides disabled with the
- * plain closed reason, never hidden.
- */
-function OrderTypeStrip({
-  options,
-  current,
-  branch,
-  onChoose,
-  onChangeBranch,
-}: {
-  options: ReturnType<typeof orderOptions>;
-  current: "delivery" | "pickup" | null;
-  branch: PublicBranch;
-  onChoose: (choice: "delivery" | "pickup") => void;
-  onChangeBranch: () => void;
-}) {
-  const area = areaOf(branch);
-  return (
-    // Phone width: the two choices get the full row as equal halves and
-    // the branch selector sits below them full-width. Squeezing all three
-    // into one row at 360px wrapped each caption word-by-word and the
-    // pill radius turned the tall buttons into overlapping ellipses.
-    // From sm up there is room for the single-row strip again.
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-      <div
-        role="group"
-        aria-label="Delivery or pickup"
-        className="grid min-w-0 flex-1 gap-1 rounded-[20px] border border-line bg-warm p-1"
-        style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-      >
-        {options.map((opt) => {
-          const selected = current === opt.choice;
-          const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
-          const meta = CHOICE_META[opt.choice];
-          return (
-            <button
-              key={opt.choice}
-              type="button"
-              disabled={!opt.available}
-              aria-pressed={selected}
-              aria-label={
-                opt.available
-                  ? `${meta.title} — ${meta.line}`
-                  : `${meta.title} — ${opt.reason ?? "Not available"}`
-              }
-              onClick={() => onChoose(opt.choice)}
-              className={cn(
-                "flex min-h-[60px] min-w-0 items-center gap-2 rounded-[16px] px-3 py-2 text-start transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 active:scale-[0.98] sm:min-h-[52px]",
-                selected ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-brand-soft",
-                !opt.available && "cursor-not-allowed opacity-55",
-              )}
-            >
-              <Icon className="h-5 w-5 shrink-0" aria-hidden />
-              <span className="min-w-0">
-                <span className="block text-base font-extrabold leading-tight">{meta.title}</span>
-                <span
-                  className={cn(
-                    "block text-[13px] font-semibold leading-tight",
-                    selected ? "text-on-brand/85" : "text-muted",
-                  )}
-                >
-                  {opt.available ? meta.line : (opt.reason ?? "Not available")}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        onClick={onChangeBranch}
-        aria-label={`Branch ${branch.name}${area ? `, ${area}` : ""}. Change branch`}
-        className="flex min-h-touch w-full items-center gap-2 rounded-[16px] border border-line bg-surface px-3 py-1.5 text-start transition hover:bg-brand-soft active:scale-[0.98] sm:min-h-[52px] sm:w-auto sm:max-w-[34%] sm:shrink-0"
-      >
-        <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-muted">Branch</span>
-          <span className="block truncate text-sm font-extrabold leading-tight text-ink">
-            {branch.name}
-            {area ? <span className="font-semibold text-muted"> · {area}</span> : null}
-          </span>
-        </span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -351,19 +247,6 @@ function StorefrontInner({
     }
   };
 
-  // Sticky strip switch: same branch, new method, cart untouched (the
-  // channel menu reload flags anything the new method cannot sell).
-  // Without a confirmed location there is no branch to switch on yet,
-  // so the popup chooses one first.
-  const switchMethod = (next: "delivery" | "pickup") => {
-    if (!locationConfirmed || !savedLocation) {
-      setSheetOpen(true);
-      return;
-    }
-    if (next === savedLocation.method) return;
-    confirmLocation({ ...savedLocation, method: next });
-  };
-
   const goCheckout = () => {
     setDrawerOpen(false);
     const params = new URLSearchParams();
@@ -461,21 +344,12 @@ function StorefrontInner({
           branches={branches}
           menu={
             <>
-      {/* Sticky menu bar: Delivery | Pickup + branch strip, then the
-          category tabs (plain text, active one bold and dark) when the
-          menu has more than one section. */}
-      {(branch && options.length > 0 && profile.digitalMenuEnabled) ||
-      (menu?.sections ?? []).length > 1 ? (
+      {/* Sticky category tabs only. The Delivery | Pickup + branch
+          location strip below the hero was removed on the owner's
+          order (2026-12-15); method/branch choice lives in the top
+          bar location button + location popup. */}
+      {(menu?.sections ?? []).length > 1 ? (
         <div className="sticky top-0 z-40 -mx-4 border-b border-line bg-surface px-4 py-2">
-          {branch && options.length > 0 && profile.digitalMenuEnabled ? (
-            <OrderTypeStrip
-              options={options}
-              current={choice}
-              branch={branch}
-              onChoose={switchMethod}
-              onChangeBranch={() => setSheetOpen(true)}
-            />
-          ) : null}
           {(menu?.sections ?? []).length > 1 ? (
             <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {(menu?.sections ?? []).map((section, idx) => (
