@@ -22,11 +22,16 @@ import {
 import {
   buildOverridePayload,
   CATALOG_LIMITS,
+  discountDraftOf,
+  discountWriteFields,
   isRedundantOverride,
-  lengthProblem,
+  NO_DISCOUNT,
   overrideDiffers,
   parseMoney,
+  validateProductFields,
+  type DiscountDraft,
 } from "./menuLogic";
+import { DeleteProductDialog, DescriptionField, DiscountFields } from "./productForm";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
@@ -57,6 +62,9 @@ export default function ProductEditorPage() {
     enabled: !isNew,
   });
   const [form, setForm] = useState({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
+  const [discount, setDiscount] = useState<DiscountDraft>({ ...NO_DISCOUNT });
+  const loadedDiscount = useRef<string>(JSON.stringify(NO_DISCOUNT));
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -66,7 +74,9 @@ export default function ProductEditorPage() {
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const loadedForm = useRef<string | null>(null);
-  const dirty = loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current;
+  const dirty =
+    (loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current) ||
+    JSON.stringify(discount) !== loadedDiscount.current;
   const unsavedDialog = useUnsavedGuard(dirty && !busy);
   // Fill the form once per food. A refetch after a size/extra change must
   // never wipe unsaved edits typed above.
@@ -85,6 +95,9 @@ export default function ProductEditorPage() {
       };
       loadedForm.current = JSON.stringify(loaded);
       setForm(loaded);
+      const loadedDisc = discountDraftOf(p);
+      loadedDiscount.current = JSON.stringify(loadedDisc);
+      setDiscount(loadedDisc);
     }
   }, [detail.data, id]);
 
@@ -117,7 +130,10 @@ export default function ProductEditorPage() {
     }
     // Only a basics save clears the unsaved-changes guard: a size/extra
     // change must never mark typed-but-unsaved basics as saved.
-    if (basicsSaved) loadedForm.current = JSON.stringify(form);
+    if (basicsSaved) {
+      loadedForm.current = JSON.stringify(form);
+      loadedDiscount.current = JSON.stringify(discount);
+    }
     await invalidateCatalogAndStorefront(queryClient);
     await detail.refetch();
   };
@@ -130,50 +146,67 @@ export default function ProductEditorPage() {
       setErr("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
       return;
     }
-    const parsedPrice = parseMoney(form.basePrice, { allowEmpty: true, label: "usual price" });
-    const nextFieldErrors: Record<string, string> = {};
-    if (!form.name.trim()) nextFieldErrors.name = "Please write the food's name.";
-    const nameProblem = lengthProblem(form.name, CATALOG_LIMITS.productName, "The food name");
-    if (nameProblem) nextFieldErrors.name = nameProblem;
-    if ("error" in parsedPrice) nextFieldErrors.basePrice = parsedPrice.error;
-    const descProblem = lengthProblem(form.description, CATALOG_LIMITS.description, "The description");
-    if (descProblem) nextFieldErrors.description = descProblem;
-    const prepProblem = lengthProblem(form.prepNotes, CATALOG_LIMITS.prepNotes, "The kitchen note");
-    if (prepProblem) nextFieldErrors.prepNotes = prepProblem;
-    const imageProblem = lengthProblem(form.imageUrl, CATALOG_LIMITS.imageUrl, "The picture address");
-    if (imageProblem) nextFieldErrors.imageUrl = imageProblem;
+    const validated = validateProductFields({
+      name: form.name,
+      description: form.description,
+      priceText: form.basePrice,
+      imageUrl: form.imageUrl,
+      discount,
+    });
+    const prepProblem =
+      form.prepNotes.trim().length > CATALOG_LIMITS.prepNotes
+        ? `The kitchen note is too long — please keep it under ${CATALOG_LIMITS.prepNotes} characters.`
+        : null;
+    const nextFieldErrors: Record<string, string> = {
+      ...(validated.errors.name ? { name: validated.errors.name } : {}),
+      ...(validated.errors.description ? { description: validated.errors.description } : {}),
+      ...(validated.errors.price ? { basePrice: validated.errors.price } : {}),
+      ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
+      ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
+      ...(prepProblem ? { prepNotes: prepProblem } : {}),
+    };
     setFieldErrors(nextFieldErrors);
     if (Object.keys(nextFieldErrors).length > 0) {
       setErr("Please fix the marked fields below, then save again.");
+      const firstId = ["pname", "pdesc", "pprice", "p-discount-value", "pprep"].find((id) =>
+        id === "pname" ? nextFieldErrors.name
+        : id === "pdesc" ? nextFieldErrors.description
+        : id === "pprice" ? nextFieldErrors.basePrice
+        : id === "p-discount-value" ? nextFieldErrors.discount
+        : nextFieldErrors.prepNotes,
+      );
+      if (firstId) document.getElementById(firstId)?.focus();
       return;
     }
-    if ("error" in parsedPrice) return;
+    const parsedPrice = { value: validated.priceValue };
     if (parsedPrice.value === 0) {
       confirmZero(
         `${form.name.trim() || "This food"} will be free for customers wherever it has no menu price or sizes. Is that right?`,
-        () => void doSave(parsedPrice.value),
+        () => void doSave(parsedPrice.value, validated.discountValue),
       );
       return;
     }
-    await doSave(parsedPrice.value);
+    await doSave(parsedPrice.value, validated.discountValue);
   };
 
-  const doSave = async (priceValue: number | null) => {
+  const doSave = async (priceValue: number | null, discountValue: number | null) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     const existing = detail.data?.product;
     const body = productWriteBody(isNew ? null : existing, {
       name: form.name.trim(),
-      description: form.description || null,
+      description: form.description.trim() || null,
       imageUrl: form.imageUrl || null,
       basePrice: priceValue,
-      prepNotes: form.prepNotes || null,
+      prepNotes: form.prepNotes.trim() || null,
+      ...discountWriteFields(discount, discountValue),
     });
     try {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
         loadedForm.current = JSON.stringify(form);
+        loadedDiscount.current = JSON.stringify(discount);
         setMsg("Food saved. It is not on your menu yet — put it on your menu below, and add sizes or extras if you need them.");
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
@@ -256,10 +289,7 @@ export default function ProductEditorPage() {
           <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
-        <Field label="About this food" htmlFor="pdesc" optional helper="Customers read this on the menu.">
-          <Textarea id="pdesc" maxLength={CATALOG_LIMITS.description} value={form.description} onChange={set("description")} disabled={!canManage} className="text-base" placeholder="e.g. Crispy chicken, cheese and our special sauce" aria-invalid={!!fieldErrors.description || undefined} aria-describedby={fieldErrors.description ? "pdesc-error" : undefined} />
-          {fieldErrors.description ? <p id="pdesc-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.description}</p> : null}
-        </Field>
+        <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={`Usual price (${currencyLabel(detail.data?.product.currency)})`} htmlFor="pprice" helper="Used on every menu unless that menu — or a branch — has its own price. Sizes have their own prices. Leave empty if sizes price it.">
             <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
@@ -270,6 +300,15 @@ export default function ProductEditorPage() {
             {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
           </Field>
         </div>
+        <DiscountFields
+          idPrefix="p"
+          draft={discount}
+          onChange={setDiscount}
+          error={fieldErrors.discount}
+          usualPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+          currency={detail.data?.product.currency}
+          disabled={!canManage}
+        />
         {!canManage ? (
           <p className="text-base text-muted">You can look at this food here. Changing it needs menu permission — ask the owner if something needs changing.</p>
         ) : null}
@@ -305,6 +344,34 @@ export default function ProductEditorPage() {
         </>
       ) : null}
 
+      {!isNew && canManage && detail.data ? (
+        <section className="mb-6 rounded-2xl border border-danger/40 bg-surface p-4 sm:p-5" aria-label="Delete this food">
+          <h2 className="mb-1 text-lg font-bold">Delete this food</h2>
+          <p className="mb-3 text-base text-muted">
+            Removes it from your menus with its sizes and add-ons. A food that was ordered before
+            cannot be deleted — turn it off instead.
+          </p>
+          <Button variant="destructive" className="min-h-touchlg" disabled={busy} onClick={() => setDeleteOpen(true)}>
+            Delete {detail.data.product.name}
+          </Button>
+        </section>
+      ) : null}
+      <DeleteProductDialog
+        product={deleteOpen && detail.data ? detail.data.product : null}
+        onClose={() => setDeleteOpen(false)}
+        onDone={(result) => {
+          if (result.kind === "deleted") {
+            loadedForm.current = JSON.stringify(form);
+            loadedDiscount.current = JSON.stringify(discount);
+            void invalidateCatalogAndStorefront(queryClient);
+            navigate("/app/menu/products");
+            return;
+          }
+          if (result.isError) { setErr(result.message); setMsg(null); }
+          else { setMsg(result.message); setErr(null); }
+          void invalidateCatalogAndStorefront(queryClient).then(() => detail.refetch());
+        }}
+      />
       {canManage ? (
         <div
           role="region"

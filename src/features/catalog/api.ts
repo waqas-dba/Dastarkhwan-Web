@@ -2,12 +2,19 @@ import { apiDownload, apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuLogic";
 
+export type DiscountType = "Percentage" | "FixedAmount";
+
 export interface ProductDto {
   id: string;
   name: string;
   description?: string | null;
   imageUrl?: string | null;
   basePrice?: number | null;
+  /** Product-wise discount (owner directive 2026-12-15). Absent on older
+   *  backends = no discount. When enabled, type + value are set. */
+  discountEnabled?: boolean;
+  discountType?: DiscountType | null;
+  discountValue?: number | null;
   currency: string;
   isActive: boolean;
   prepNotes?: string | null;
@@ -263,6 +270,11 @@ export interface ProductWrite {
   basePrice: number | null;
   currency: string;
   prepNotes: string | null;
+  /** Always sent (never omitted) so an edit can never silently wipe or
+   *  keep a discount the owner did not choose. Disabled = type/value null. */
+  discountEnabled: boolean;
+  discountType: DiscountType | null;
+  discountValue: number | null;
   concurrencyStamp?: string | null;
 }
 /** Build a product write body preserving the stored currency:

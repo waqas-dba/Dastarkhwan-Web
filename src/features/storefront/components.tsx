@@ -16,6 +16,7 @@ import {
   buildCartLine,
   mandatoryModifierMinimum,
   publicItemDisplayPrice,
+  publicItemOriginalDisplayPrice,
   lineDisplayPrice,
   lineUnitDisplayPrice,
   MAX_LINE_QUANTITY,
@@ -66,10 +67,23 @@ function QtyStepper({
   );
 }
 
-function fromPrice(item: PublicMenuItem): number {
-  // Label only (C-2): the display/from price — cheapest size (or base leg)
-  // plus the cheapest required extras. Composition uses the leg instead.
-  return publicItemDisplayPrice(item);
+/**
+ * Card price with the product discount shown honestly: undiscounted
+ * from-price struck through, discounted price (already in the DTO)
+ * beside it. No discount in the data = just the price, nothing faked.
+ */
+export function ItemPriceLabel({ item }: { item: PublicMenuItem }) {
+  const original = publicItemOriginalDisplayPrice(item);
+  return (
+    <>
+      {original != null ? (
+        <span className="me-1.5 align-middle text-[0.72em] font-semibold text-muted line-through">
+          {money(original, item.currency)}
+        </span>
+      ) : null}
+      {money(publicItemDisplayPrice(item), item.currency)}
+    </>
+  );
 }
 
 /** A plain item needs no choices: no sizes and no extras at all. It adds
@@ -124,7 +138,7 @@ export function ItemCard({
             {item.name}
           </span>
           {item.description ? (
-            <span className="mt-0.5 line-clamp-1 text-xs text-muted">
+            <span className="mt-0.5 line-clamp-1 break-words text-xs text-muted">
               {item.description}
             </span>
           ) : null}
@@ -152,7 +166,7 @@ export function ItemCard({
           From
         </span>
         <span className="text-sm font-extrabold tracking-tight text-brand-deep">
-          {money(fromPrice(item), item.currency)}
+          <ItemPriceLabel item={item} />
         </span>
         {soldOut ? (
           <button
@@ -347,7 +361,19 @@ export function ItemSheet({
             className="aspect-[21/9] w-full rounded-none object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
-        {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
+        {item.description ? <p className="whitespace-pre-line break-words text-sm text-muted">{item.description}</p> : null}
+        {item.variants.length === 0 &&
+        item.discountEnabled &&
+        item.originalPrice != null &&
+        item.price != null &&
+        item.originalPrice > item.price ? (
+          <p className="text-base font-bold text-brand-deep">
+            <span className="me-1.5 text-sm font-semibold text-muted line-through">
+              {money(item.originalPrice, item.currency)}
+            </span>
+            {money(item.price, item.currency)}
+          </p>
+        ) : null}
         {/* No top price (PS-10): it went stale/double-counted once
             extras were picked. The sticky footer + Add button carry
             the one live total. */}
@@ -379,6 +405,11 @@ export function ItemSheet({
                     <span className="text-sm text-ink">{v.name}</span>
                   </span>
                   <span className="text-end font-semibold text-ink">
+                    {item.discountEnabled && v.originalPrice != null && v.originalPrice > v.price ? (
+                      <span className="me-1.5 text-sm font-semibold text-muted line-through">
+                        {money(v.originalPrice, item.currency)}
+                      </span>
+                    ) : null}
                     {money(v.price, item.currency)}
                     {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
                       <span className="block text-xs font-semibold text-muted">+ required choices below</span>

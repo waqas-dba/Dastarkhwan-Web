@@ -92,6 +92,19 @@ export function publicItemDisplayPrice(item: PublicMenuItem): number {
   return Math.round((leg + mandatoryModifierMinimum(item.modifierGroups)) * 100) / 100;
 }
 
+/**
+ * Undiscounted from-price to strike through on cards, or null when no
+ * discount is really showing. The DTO price/displayPrice legs are
+ * ALREADY discounted by the backend — composition (buildCartLine) and
+ * labels use them as-is and never apply the discount a second time.
+ */
+export function publicItemOriginalDisplayPrice(item: PublicMenuItem): number | null {
+  if (!item.discountEnabled) return null;
+  const original = item.originalDisplayPrice;
+  if (original == null || !Number.isFinite(original)) return null;
+  return original > publicItemDisplayPrice(item) ? original : null;
+}
+
 /** Build a cart line from a menu item and the customer's choices. */
 export function buildCartLine(
   item: PublicMenuItem,

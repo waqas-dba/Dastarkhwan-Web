@@ -1,3 +1,5 @@
+import { validatePastedUrl } from "@/features/media/validate";
+
 /**
  * Pure menu-builder logic: ordering, branch wording, per-branch override
  * payload shaping. Kept separate from the page so the reorder root fix is
@@ -327,9 +329,9 @@ export const CATALOG_LIMITS = {
   variantName: 120,
   groupName: 120,
   modifierName: 120,
-  description: 2000,
+  description: 50,
   menuDescription: 1000,
-  placementDescription: 1000,
+  placementDescription: 50,
   prepNotes: 1000,
   imageUrl: 500,
 } as const;
@@ -360,6 +362,161 @@ export function parseMoney(
   if (!Number.isFinite(value)) return { error: `Write the ${label} as a number, like 450.` };
   if (!opts?.allowNegative && value < 0) return { error: `The ${label} cannot be below zero.` };
   return { value };
+}
+
+/* ---- Product form: shared validation + product-wise discount ----
+ * One validation path for Menu Builder add/edit and the product editor,
+ * mirroring the backend validators, so the three surfaces can never
+ * accept different foods. Plain inline errors, save blocked. */
+
+export type ProductDiscountType = "Percentage" | "FixedAmount";
+
+export interface DiscountDraft {
+  enabled: boolean;
+  type: ProductDiscountType | null;
+  /** As typed; parsed/validated by validateProductFields. */
+  valueText: string;
+}
+
+export const NO_DISCOUNT: DiscountDraft = { enabled: false, type: null, valueText: "" };
+
+export function discountDraftOf(p: {
+  discountEnabled?: boolean;
+  discountType?: ProductDiscountType | null;
+  discountValue?: number | null;
+} | null | undefined): DiscountDraft {
+  if (!p?.discountEnabled) return { ...NO_DISCOUNT };
+  return {
+    enabled: true,
+    type: p.discountType ?? null,
+    valueText: p.discountValue == null ? "" : String(p.discountValue),
+  };
+}
+
+/** Discount fields for a product write body. Disabled sends nulls. */
+export function discountWriteFields(draft: DiscountDraft, value: number | null): {
+  discountEnabled: boolean;
+  discountType: ProductDiscountType | null;
+  discountValue: number | null;
+} {
+  if (!draft.enabled) return { discountEnabled: false, discountType: null, discountValue: null };
+  return { discountEnabled: true, discountType: draft.type, discountValue: value };
+}
+
+/** Small badge for product rows, from real data only ("-20%" / "-Rs 100"). */
+export function discountBadgeLabel(p: {
+  discountEnabled?: boolean;
+  discountType?: ProductDiscountType | null;
+  discountValue?: number | null;
+} | null | undefined, currency?: string | null): string | null {
+  if (!p?.discountEnabled || p.discountValue == null || !(p.discountValue > 0)) return null;
+  if (p.discountType === "Percentage") return `-${trimNumber(p.discountValue)}%`;
+  if (p.discountType === "FixedAmount") {
+    const label = !currency || currency.trim().toUpperCase() === "PKR" ? "Rs" : currency.trim().toUpperCase();
+    return `-${label} ${trimNumber(p.discountValue)}`;
+  }
+  return null;
+}
+
+function trimNumber(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+/**
+ * Preview of the discounted price (display only — the backend is the
+ * pricing authority): discount applies after size, before add-ons,
+ * clamped at zero, rounded to paisa.
+ */
+export function discountedPreview(
+  price: number | null | undefined,
+  draft: DiscountDraft,
+): number | null {
+  if (price == null || !Number.isFinite(price) || !draft.enabled || !draft.type) return null;
+  const parsed = parseMoney(draft.valueText, { label: "discount" });
+  if ("error" in parsed || parsed.value == null || parsed.value <= 0) return null;
+  if (draft.type === "Percentage" && parsed.value > 100) return null;
+  const off = draft.type === "Percentage" ? (price * parsed.value) / 100 : parsed.value;
+  return Math.max(0, Math.round((price - off) * 100) / 100);
+}
+
+export interface ProductFieldErrors {
+  name?: string;
+  description?: string;
+  price?: string;
+  imageUrl?: string;
+  discount?: string;
+}
+
+export interface ValidatedProductFields {
+  errors: ProductFieldErrors;
+  /** Parsed usual price (null = priced by sizes / not set yet). */
+  priceValue: number | null;
+  /** Parsed discount value when enabled and valid, else null. */
+  discountValue: number | null;
+}
+
+/**
+ * Validate the product basics every editor shares: name required +
+ * length, description length, price >= 0 in money format, picture
+ * address by the existing media rules, discount bounds (enabled =>
+ * type chosen, value > 0, percentage <= 100).
+ */
+export function validateProductFields(fields: {
+  name: string;
+  description: string;
+  priceText: string;
+  priceLabel?: string;
+  imageUrl?: string | null;
+  discount: DiscountDraft;
+}): ValidatedProductFields {
+  const errors: ProductFieldErrors = {};
+  if (!fields.name.trim()) errors.name = "Please write the food's name.";
+  else {
+    const problem = lengthProblem(fields.name, CATALOG_LIMITS.productName, "The food name");
+    if (problem) errors.name = problem;
+  }
+  const descProblem = lengthProblem(fields.description, CATALOG_LIMITS.description, "The description");
+  if (descProblem) errors.description = descProblem;
+  const parsedPrice = parseMoney(fields.priceText, {
+    allowEmpty: true,
+    label: fields.priceLabel ?? "usual price",
+  });
+  let priceValue: number | null = null;
+  if ("error" in parsedPrice) errors.price = parsedPrice.error;
+  else priceValue = parsedPrice.value;
+  if (fields.imageUrl != null && fields.imageUrl.trim() !== "") {
+    const imageProblem =
+      lengthProblem(fields.imageUrl, CATALOG_LIMITS.imageUrl, "The picture address") ??
+      validatePastedUrl(fields.imageUrl, "menu-item");
+    if (imageProblem) errors.imageUrl = imageProblem;
+  }
+  let discountValue: number | null = null;
+  if (fields.discount.enabled) {
+    if (!fields.discount.type) {
+      errors.discount = "Please choose % off or Rs off.";
+    } else if (fields.discount.valueText.trim() === "") {
+      errors.discount =
+        fields.discount.type === "Percentage"
+          ? "Please write how much % off, like 20."
+          : "Please write how many rupees off, like 100.";
+    } else {
+      const parsed = parseMoney(fields.discount.valueText, { label: "discount" });
+      if ("error" in parsed) errors.discount = parsed.error;
+      else if (parsed.value == null || parsed.value <= 0)
+        errors.discount = "The discount must be more than zero. Turn Discount off if there is no discount.";
+      else if (fields.discount.type === "Percentage" && parsed.value > 100)
+        errors.discount = "A % discount cannot be more than 100%.";
+      else discountValue = parsed.value;
+    }
+  }
+  return { errors, priceValue, discountValue };
+}
+
+/** Backend refusal: a food that was ordered before cannot be deleted. */
+export function isProductHasOrdersError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; status?: unknown };
+  return e.code === "catalog.product_has_orders";
 }
 
 /** Which price leg currently prices a placement, in plain words. */

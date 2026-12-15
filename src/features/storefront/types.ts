@@ -123,7 +123,10 @@ export interface PublicMenuModifierGroup {
 
 export interface PublicMenuVariant {
   name: string;
+  /** Discounted price when a product discount is on (what customers pay). */
   price: number;
+  /** Undiscounted size price; struck through when above price. */
+  originalPrice?: number | null;
   orderCode: string;
 }
 
@@ -135,8 +138,18 @@ export interface PublicMenuItem {
    *  pricing. Composition uses this leg; labels use displayPrice.
    *  Old payloads omit displayPrice and price IS the display price. */
   price?: number | null;
-  /** From-price incl. cheapest required extras (label only). */
+  /** From-price incl. cheapest required extras (label only).
+   *  Already discounted when a product discount is on — never apply
+   *  the discount again on the client. */
   displayPrice?: number | null;
+  /** Undiscounted base leg (before discount), when discounted. */
+  originalPrice?: number | null;
+  /** Undiscounted from-price incl. mandatory extras; struck through
+   *  on cards when above displayPrice. */
+  originalDisplayPrice?: number | null;
+  discountEnabled?: boolean;
+  discountType?: "Percentage" | "FixedAmount" | null;
+  discountValue?: number | null;
   currency?: string | null;
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];

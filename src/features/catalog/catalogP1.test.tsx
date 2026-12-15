@@ -154,7 +154,7 @@ describe("currency preserved (FE-05)", () => {
   it("product write body keeps the stored currency", () => {
     const body = productWriteBody(
       { currency: "USD", concurrencyStamp: "x" },
-      { name: "Burger", description: null, imageUrl: null, basePrice: 10, prepNotes: null },
+      { name: "Burger", description: null, imageUrl: null, basePrice: 10, prepNotes: null, discountEnabled: false, discountType: null, discountValue: null },
     );
     expect(body.currency).toBe("USD");
   });
@@ -165,6 +165,9 @@ describe("currency preserved (FE-05)", () => {
       imageUrl: null,
       basePrice: 10,
       prepNotes: null,
+      discountEnabled: false,
+      discountType: null,
+      discountValue: null,
     });
     expect(body.currency).toBe("PKR");
     expect(money(450, "PKR")).toContain("450");

@@ -1226,6 +1226,9 @@ export default function OnboardingPage() {
                   basePrice: Number(itemPrice),
                   currency: store.data?.defaultCurrency ?? "PKR",
                   prepNotes: null,
+                  discountEnabled: false,
+                  discountType: null,
+                  discountValue: null,
                 };
                 if (!productId) {
                   const product = await catalogApi.createProduct(productBody);

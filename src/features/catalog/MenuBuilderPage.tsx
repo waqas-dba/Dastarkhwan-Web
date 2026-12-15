@@ -30,6 +30,11 @@ import {
   builderHasVariants,
   builderPriceLeg,
   CATALOG_LIMITS,
+  discountDraftOf,
+  discountWriteFields,
+  NO_DISCOUNT,
+  validateProductFields,
+  type DiscountDraft,
   chunk,
   isArchivedMenu,
   isRedundantOverride,
@@ -55,6 +60,7 @@ import {
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
+import { DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -350,6 +356,13 @@ export default function MenuBuilderPage() {
           onDirtyChange={setBuilderDirty}
           onSelectMenu={setSelectedId}
           onArchiveMenu={() => setArchiveConfirm(true)}
+          onProductMessage={(result) => {
+            if (result.isError) { setErr(result.message); setMsg(null); }
+            else { setMsg(result.message); setErr(null); }
+            if (!(detail.data?.menu.isPublished && !result.isError)) setSessionChanges((n) => n + 1);
+            else setSessionChanges(0);
+            void refresh();
+          }}
         />
       ) : null}
       {detail.data && menuId && bar
@@ -480,6 +493,7 @@ function Builder({
   onDirtyChange,
   onSelectMenu,
   onArchiveMenu,
+  onProductMessage,
 }: {
   detail: MenuDetail;
   menuId: string;
@@ -495,6 +509,7 @@ function Builder({
   onDirtyChange: (dirty: boolean) => void;
   onSelectMenu: (id: string | null) => void;
   onArchiveMenu: () => void;
+  onProductMessage: (result: DeleteProductResult) => void;
 }) {
   const queryClient = useQueryClient();
   const [addFoodGroup, setAddFoodGroup] = useState<string | null | undefined>(undefined); // undefined = closed
@@ -964,6 +979,7 @@ function Builder({
                         canManage={canManage}
                         onDirtyChange={reportDirty(`edit-${item.id}`)}
                         onDone={() => setEditingItemId(null)}
+                        onProductMessage={onProductMessage}
                       />
                     ) : null
                   }
@@ -1045,6 +1061,7 @@ function Builder({
                       run={run}
                       canManage={canManage}
                       onDone={() => setEditingItemId(null)}
+                      onProductMessage={onProductMessage}
                     />
                   ) : null
                 }
@@ -1439,9 +1456,12 @@ function ItemRow({
         <span className="min-w-0 flex-1 basis-36 break-words">
           <span className="text-base font-semibold">{item.productName}</span>{" "}
           {finished ? <Badge tone="warning">Sold out</Badge> : null}
-          {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}
+          {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}{" "}
+          <DiscountBadge product={product} />
           {item.description ? (
-            <span className="block text-sm font-normal text-muted">Menu wording: {item.description}</span>
+            <span className="line-clamp-2 break-words text-sm font-normal text-muted">Menu wording: {item.description}</span>
+          ) : product?.description ? (
+            <span className="line-clamp-2 break-words text-sm font-normal text-muted">{product.description}</span>
           ) : null}
         </span>
         {priceEditing && canManage ? (
@@ -1622,12 +1642,14 @@ function AddFoodPanel({
   const [moreOpen, setMoreOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [kitchenNote, setKitchenNote] = useState("");
+  const [discount, setDiscount] = useState<DiscountDraft>({ ...NO_DISCOUNT });
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [existingSearch, setExistingSearch] = useState("");
   const [photoUploading, setPhotoUploading] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
-  const dirty = !!(name.trim() || price.trim() || description.trim() || kitchenNote.trim() || photo || (newGroup ?? "").trim());
+  const dirty = !!(name.trim() || price.trim() || description.trim() || kitchenNote.trim() || photo || discount.enabled || (newGroup ?? "").trim());
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -1641,50 +1663,55 @@ function AddFoodPanel({
     nextDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
 
   const save = async () => {
-    if (!name.trim()) {
-      setError("Please write the food's name.");
-      return;
-    }
-    const nameProblem = lengthProblem(name, CATALOG_LIMITS.productName, "The food name");
-    if (nameProblem) {
-      setError(nameProblem);
-      return;
-    }
-    const parsedPrice = parseMoney(price, { allowEmpty: true });
-    if ("error" in parsedPrice) {
-      setError(`${parsedPrice.error} Or leave it empty for now — but the menu cannot go live until this food has a price or sizes.`);
-      return;
-    }
-    const priceValue = parsedPrice.value;
-    if (newGroup !== null && !newGroup.trim()) {
-      setError("Write the new group's name, or pick a group above.");
-      return;
-    }
-    if (newGroup !== null) {
-      const groupProblem = lengthProblem(newGroup, CATALOG_LIMITS.sectionName, "The group name");
-      if (groupProblem) {
-        setError(groupProblem);
-        return;
-      }
-    }
-    const descProblem = lengthProblem(description, CATALOG_LIMITS.description, "The description");
+    const validated = validateProductFields({
+      name,
+      description,
+      priceText: price,
+      priceLabel: "price",
+      imageUrl: photo,
+      discount,
+    });
+    const nextErrors: Record<string, string> = {
+      ...(validated.errors.name ? { name: validated.errors.name } : {}),
+      ...(validated.errors.description ? { description: validated.errors.description } : {}),
+      ...(validated.errors.price
+        ? { price: `${validated.errors.price} Or leave it empty for now — but the menu cannot go live until this food has a price or sizes.` }
+        : {}),
+      ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
+      ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
+    };
     const noteProblem = lengthProblem(kitchenNote, CATALOG_LIMITS.prepNotes, "The kitchen note");
-    if (descProblem || noteProblem) {
-      setError(descProblem ?? noteProblem);
+    if (noteProblem) nextErrors.kitchenNote = noteProblem;
+    if (newGroup !== null && !newGroup.trim()) nextErrors.group = "Write the new group's name, or pick a group above.";
+    else if (newGroup !== null) {
+      const groupProblem = lengthProblem(newGroup, CATALOG_LIMITS.sectionName, "The group name");
+      if (groupProblem) nextErrors.group = groupProblem;
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setError("Please fix the marked fields below, then save again.");
+      if (nextErrors.kitchenNote || nextErrors.group) setMoreOpen(true);
+      const firstId = nextErrors.name ? "addFoodName"
+        : nextErrors.description ? "addFoodDesc"
+        : nextErrors.price ? "addFoodPrice"
+        : nextErrors.discount ? "addFood-discount-value"
+        : nextErrors.kitchenNote ? "addFoodNote" : null;
+      if (firstId) document.getElementById(firstId)?.focus();
       return;
     }
     if (photoUploading) {
       setError("Your photo is still sending. Wait a moment, then tap Save food — saving now would save without the photo.");
       return;
     }
+    const priceValue = validated.priceValue;
     if (priceValue === 0) {
-      confirmZero(`${name.trim()} will be free for customers. Is that right?`, () => void doSave(priceValue));
+      confirmZero(`${name.trim()} will be free for customers. Is that right?`, () => void doSave(priceValue, validated.discountValue));
       return;
     }
-    await doSave(priceValue);
+    await doSave(priceValue, validated.discountValue);
   };
 
-  const doSave = async (priceValue: number | null) => {
+  const doSave = async (priceValue: number | null, discountValue: number | null) => {
     setError(null);
     setBusy(true);
     const result = await run(async () => {
@@ -1707,6 +1734,7 @@ function AddFoodPanel({
             imageUrl: photo,
             basePrice: priceValue,
             prepNotes: kitchenNote.trim() || null,
+            ...discountWriteFields(discount, discountValue),
           }),
         );
         createdProductId.current = product.id;
@@ -1721,6 +1749,7 @@ function AddFoodPanel({
             imageUrl: photo,
             basePrice: priceValue,
             prepNotes: kitchenNote.trim() || null,
+            ...discountWriteFields(discount, discountValue),
           }),
         );
       }
@@ -1760,12 +1789,22 @@ function AddFoodPanel({
         </p>
         <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
       </div>
-      <Field label="Food name" htmlFor="addFoodName">
+      <Field label="Food name" htmlFor="addFoodName" error={fieldErrors.name}>
         <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chicken Burger" autoFocus />
       </Field>
-      <Field label="Price (Rs)" htmlFor="addFoodPrice">
+      <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
+      <Field label="Price (Rs)" htmlFor="addFoodPrice" error={fieldErrors.price}>
         <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 450" className="max-w-[200px]" />
       </Field>
+      <DiscountFields
+        idPrefix="addFood"
+        draft={discount}
+        onChange={setDiscount}
+        error={fieldErrors.discount}
+        usualPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+      />
+      {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
+      {fieldErrors.group ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
       <div className="mb-4">
         <p className="mb-2 text-sm font-medium">Group</p>
         <div className="flex flex-wrap gap-2">
@@ -1832,10 +1871,7 @@ function AddFoodPanel({
       </button>
       {moreOpen ? (
         <div className="mb-4">
-          <Field label="About this food" htmlFor="addFoodDesc" optional>
-            <Textarea maxLength={CATALOG_LIMITS.description} id="addFoodDesc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Crispy chicken, cheese and our special sauce" />
-          </Field>
-          <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Only your staff see this.">
+          <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
           </Field>
           <p className="text-sm text-muted">Sizes and extras (like “Extra cheese +Rs 50”) can be added after saving — tap Edit on the food.</p>
@@ -1885,7 +1921,9 @@ function AddFoodPanel({
                     <span>
                       {prod.name}{" "}
                       <span className="text-sm text-muted">{prod.basePrice != null ? money(prod.basePrice, prod.currency) : ""}</span>
-                      {!prod.isActive ? <Badge tone="danger" className="ms-2">Not selling anywhere</Badge> : null}
+                      {!prod.isActive ? <Badge tone="danger" className="ms-2">Not selling anywhere</Badge> : null}{" "}
+                      <DiscountBadge product={prod} />
+                      {prod.description ? <span className="line-clamp-2 break-words text-sm text-muted">{prod.description}</span> : null}
                     </span>
                     <Button
                       size="sm"
@@ -1939,6 +1977,7 @@ function ItemEditPanel({
   canManage,
   onDirtyChange,
   onDone,
+  onProductMessage,
 }: {
   item: MenuItemDto;
   detail: MenuDetail;
@@ -1949,6 +1988,7 @@ function ItemEditPanel({
   canManage: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   onDone: () => void;
+  onProductMessage: (result: DeleteProductResult) => void;
 }) {
   const productDetail = useQuery({
     queryKey: ["catalog", "product-detail", item.productId],
@@ -1969,13 +2009,17 @@ function ItemEditPanel({
   const [kitchenNote, setKitchenNote] = useState<string | null>(null);
   const [ways, setWays] = useState<{ dineIn: boolean; takeaway: boolean; delivery: boolean; whatsAppOrdering: boolean } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [discount, setDiscount] = useState<DiscountDraft | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const dirty =
     name !== null || photo !== undefined || menuPrice !== null || usualPrice !== null ||
-    placementDescription !== null || groupId !== undefined || description !== null || kitchenNote !== null || ways !== null;
+    placementDescription !== null || groupId !== undefined || description !== null || kitchenNote !== null || ways !== null ||
+    discount !== null;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -1988,6 +2032,7 @@ function ItemEditPanel({
   const activeVariants = (productDetail.data?.variants ?? []).filter((v) => v.isActive);
   const variantFrom = activeVariants.length > 0 ? Math.min(...activeVariants.map((v) => v.price)) : null;
   const shownGroup = groupId === undefined ? (item.sectionId ?? null) : groupId;
+  const shownDiscount = discount ?? discountDraftOf(p);
   const shownWays = ways ?? {
     dineIn: item.dineIn,
     takeaway: item.takeaway,
@@ -1996,42 +2041,60 @@ function ItemEditPanel({
   };
 
   const save = async () => {
-    if (!shownName.trim()) {
-      setError("Please write the food's name.");
-      return;
-    }
     if (productDetail.isError || !p) {
       setError("This food's details could not be loaded, so saving would lose your changes. Tap Try again below first.");
       return;
     }
+    const validated = validateProductFields({
+      name: shownName,
+      description: description ?? p.description ?? "",
+      priceText: shownUsualPrice,
+      imageUrl: shownPhoto,
+      discount: shownDiscount,
+    });
     const parsedMenu = parseMoney(shownMenuPrice, { allowEmpty: true, label: "price on this menu" });
-    if ("error" in parsedMenu) { setError(parsedMenu.error); return; }
-    const parsedUsual = parseMoney(shownUsualPrice, { allowEmpty: true, label: "usual price" });
-    if ("error" in parsedUsual) { setError(parsedUsual.error); return; }
-    const nameProblem = lengthProblem(shownName, CATALOG_LIMITS.productName, "The food name");
-    if (nameProblem) { setError(nameProblem); return; }
-    const descProblem =
-      lengthProblem(description ?? p.description ?? "", CATALOG_LIMITS.description, "The description") ??
-      lengthProblem(placementDescription ?? item.description ?? "", CATALOG_LIMITS.placementDescription, "The wording on this menu") ??
-      lengthProblem(kitchenNote ?? p.prepNotes ?? "", CATALOG_LIMITS.prepNotes, "The kitchen note");
-    if (descProblem) { setError(descProblem); return; }
+    const nextErrors: Record<string, string> = {
+      ...(validated.errors.name ? { name: validated.errors.name } : {}),
+      ...(validated.errors.description ? { description: validated.errors.description } : {}),
+      ...(validated.errors.price ? { usualPrice: validated.errors.price } : {}),
+      ...("error" in parsedMenu ? { menuPrice: parsedMenu.error } : {}),
+      ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
+      ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
+    };
+    const placementProblem = lengthProblem(placementDescription ?? item.description ?? "", CATALOG_LIMITS.placementDescription, "The wording on this menu");
+    if (placementProblem) nextErrors.placementDescription = placementProblem;
+    const noteProblem = lengthProblem(kitchenNote ?? p.prepNotes ?? "", CATALOG_LIMITS.prepNotes, "The kitchen note");
+    if (noteProblem) nextErrors.kitchenNote = noteProblem;
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setError("Please fix the marked fields below, then save again.");
+      if (nextErrors.placementDescription || nextErrors.kitchenNote) setMoreOpen(true);
+      const firstId = nextErrors.name ? `name-${item.id}`
+        : nextErrors.description ? `desc-${item.id}`
+        : nextErrors.usualPrice ? `usual-price-${item.id}`
+        : nextErrors.menuPrice ? `price-${item.id}`
+        : nextErrors.discount ? `edit-${item.id}-discount-value` : null;
+      if (firstId) document.getElementById(firstId)?.focus();
+      return;
+    }
+    if ("error" in parsedMenu) return;
     if (photoUploading) {
       setError("Your photo is still sending. Wait a moment, then tap Save food — saving now would keep the old photo.");
       return;
     }
     if (
-      (parsedMenu.value === 0 || (parsedMenu.value == null && parsedUsual.value === 0)) &&
+      (parsedMenu.value === 0 || (parsedMenu.value == null && validated.priceValue === 0)) &&
       activeVariants.length === 0
     ) {
       confirmZero(`${shownName.trim()} will be free for customers. Is that right?`, () =>
-        void doSave(parsedMenu.value, parsedUsual.value),
+        void doSave(parsedMenu.value, validated.priceValue, validated.discountValue),
       );
       return;
     }
-    await doSave(parsedMenu.value, parsedUsual.value);
+    await doSave(parsedMenu.value, validated.priceValue, validated.discountValue);
   };
 
-  const doSave = async (menuPriceValue: number | null, usualPriceValue: number | null) => {
+  const doSave = async (menuPriceValue: number | null, usualPriceValue: number | null, discountValue: number | null) => {
     if (!p) return;
     setError(null);
     setBusy(true);
@@ -2046,6 +2109,7 @@ function ItemEditPanel({
             imageUrl: shownPhoto,
             basePrice: usualPriceValue,
             prepNotes: (kitchenNote ?? p.prepNotes ?? "").trim() || null,
+            ...discountWriteFields(shownDiscount, discountValue),
           }),
           );
         await catalogApi.updateItem(
@@ -2091,14 +2155,15 @@ function ItemEditPanel({
         <p className="mb-1 text-sm font-medium">Photo</p>
         <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
       </div>
-      <Field label="Food name" htmlFor={`name-${item.id}`}>
+      <Field label="Food name" htmlFor={`name-${item.id}`} error={fieldErrors.name}>
         <Input id={`name-${item.id}`} maxLength={CATALOG_LIMITS.productName} value={shownName} onChange={(e) => setName(e.target.value)} />
       </Field>
+      <DescriptionField id={`desc-${item.id}`} value={description ?? p?.description ?? ""} onChange={setDescription} error={fieldErrors.description} />
       <div className="flex flex-wrap gap-4">
-        <Field label={`Usual price (${currencyLabel(p?.currency)})`} htmlFor={`usual-price-${item.id}`} helper="Used on every menu, unless a menu has its own price.">
+        <Field label={`Usual price (${currencyLabel(p?.currency)})`} htmlFor={`usual-price-${item.id}`} helper="Used on every menu, unless a menu has its own price." error={fieldErrors.usualPrice}>
           <Input id={`usual-price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownUsualPrice} onChange={(e) => setUsualPrice(e.target.value)} className="max-w-[180px]" />
         </Field>
-        <Field label={`Price on this menu only (${currencyLabel(item.currency ?? p?.currency)})`} htmlFor={`price-${item.id}`} optional helper="Leave empty to use the usual price here.">
+        <Field label={`Price on this menu only (${currencyLabel(item.currency ?? p?.currency)})`} htmlFor={`price-${item.id}`} optional helper="Leave empty to use the usual price here." error={fieldErrors.menuPrice}>
           <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownMenuPrice} onChange={(e) => setMenuPrice(e.target.value)} placeholder={shownUsualPrice ? `Usual ${shownUsualPrice}` : ""} className="max-w-[180px]" />
         </Field>
         <Field label="Group" htmlFor={`group-${item.id}`}>
@@ -2113,6 +2178,17 @@ function ItemEditPanel({
           </Select>
         </Field>
       </div>
+
+      <DiscountFields
+        idPrefix={`edit-${item.id}`}
+        draft={shownDiscount}
+        onChange={setDiscount}
+        error={fieldErrors.discount}
+        usualPrice={(() => { const v = parseMoney(shownMenuPrice || shownUsualPrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+        currency={p?.currency}
+        disabled={!canManage}
+      />
+      {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
 
       {/* Sizes/variants + add-ons live HERE, in the owner's Edit panel —
           not behind a link in More options (owner report 2026-12-14:
@@ -2168,23 +2244,15 @@ function ItemEditPanel({
       </button>
       {moreOpen ? (
         <div className="mb-3">
-          <Field label="About this food" htmlFor={`desc-${item.id}`} optional>
-            <Textarea
-              maxLength={CATALOG_LIMITS.description}
-              id={`desc-${item.id}`}
-              value={description ?? p?.description ?? ""}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </Field>
           {item.description || placementDescription ? (
-            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of “About this food”. Clear it to use the usual wording.">
+            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of the description. Keep it short — 50 characters at most. Clear it to use the usual wording." error={fieldErrors.placementDescription}>
               <Textarea maxLength={CATALOG_LIMITS.placementDescription} id={`placement-desc-${item.id}`} value={placementDescription ?? item.description ?? ""} onChange={(e) => setPlacementDescription(e.target.value)} />
             </Field>
           ) : null}
           {variantFrom != null ? (
             <p className="mb-3 text-sm text-muted">This food has sizes from {money(variantFrom, p?.currency)} — customers pay the size price they pick.</p>
           ) : null}
-          <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Only your staff see this.">
+          <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id={`note-${item.id}`} value={kitchenNote ?? p?.prepNotes ?? ""} onChange={(e) => setKitchenNote(e.target.value)} />
           </Field>
           <p className="mb-1 mt-3 font-medium">Customers can order this food:</p>
@@ -2259,6 +2327,19 @@ function ItemEditPanel({
         <Button size="sm" variant="ghost" onClick={() => setRemoveConfirm(true)}>
           Take off this menu
         </Button>
+        {canManage ? (
+          <Button size="sm" variant="ghost" className="text-danger" aria-label={`Delete ${item.productName}`} onClick={() => setDeleteOpen(true)}>
+            Delete this food
+          </Button>
+        ) : null}
+        <DeleteProductDialog
+          product={deleteOpen ? { id: item.productId, name: item.productName, isActive: item.productIsActive } : null}
+          onClose={() => setDeleteOpen(false)}
+          onDone={(result) => {
+            onProductMessage(result);
+            if (result.kind === "deleted") onDone();
+          }}
+        />
         <ConfirmDialog
           open={removeConfirm}
           title={`Take ${item.productName} off this menu?`}

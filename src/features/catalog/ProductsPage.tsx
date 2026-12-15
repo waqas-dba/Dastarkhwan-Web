@@ -6,13 +6,14 @@ import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
+import { DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 
@@ -91,7 +92,7 @@ export default function ProductsPage() {
   const [republishProductId, setRepublishProductId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProductDto | null>(null);
   const products = useQuery({
     queryKey: ["catalog", "products", debouncedSearch, page, statusFilter, sort],
     queryFn: () =>
@@ -387,9 +388,10 @@ export default function ProductsPage() {
                 </span>
               )}
               <div className="p-3">
-                <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center text-base font-bold text-ink">
-                  {p.name}
+                <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 text-base font-bold text-ink">
+                  {p.name} <DiscountBadge product={p} />
                 </Link>
+                {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
                 <p className="text-base text-muted">
                   {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "Priced by sizes"}
                 </p>
@@ -399,6 +401,11 @@ export default function ProductsPage() {
                   <Link to={`/app/menu/products/${p.id}`}>
                     <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
                   </Link>
+                  {canManage ? (
+                    <Button className="min-h-touch" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
+                      Delete
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             </li>
@@ -423,8 +430,9 @@ export default function ProductsPage() {
                       {p.imageUrl ? (
                         <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
                       ) : null}
-                      {p.name}
+                      {p.name} <DiscountBadge product={p} />
                     </Link>
+                    {p.description ? <span className="line-clamp-1 text-sm text-muted">{p.description}</span> : null}
                   </td>
                   <td className="p-3 text-muted">
                     {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
@@ -432,9 +440,16 @@ export default function ProductsPage() {
                   </td>
                   <td className="p-3">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
                   <td className="p-3">
-                    <Link to={`/app/menu/products/${p.id}`}>
-                      <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
-                    </Link>
+                    <span className="flex flex-wrap gap-1">
+                      <Link to={`/app/menu/products/${p.id}`}>
+                        <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
+                      </Link>
+                      {canManage ? (
+                        <Button className="min-h-touch" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
+                          Delete
+                        </Button>
+                      ) : null}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -458,7 +473,9 @@ export default function ProductsPage() {
                   {p.name}
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
+                <DiscountBadge product={p} />
               </div>
+              {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
               <p className="text-base text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
               <SizesAddonsSummary p={p} />
               <div className="mt-2 flex flex-wrap gap-2">
@@ -484,7 +501,7 @@ export default function ProductsPage() {
                     <Button className="min-h-touchlg" variant="ghost" disabled={busy} onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
-                    <Button className="min-h-touchlg" variant="ghost" disabled={busy} onClick={() => setDeleteId(p.id)}>
+                    <Button className="min-h-touchlg" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
                       Delete
                     </Button>
                   </>
@@ -508,17 +525,19 @@ export default function ProductsPage() {
           </Button>
         </div>
       ) : null}
-      <ConfirmDialog
-        open={deleteId !== null}
-        title="Delete this food?"
-        body="You can only delete a food that was never ordered. If it was ordered before, stop selling it instead."
-        confirmLabel="Delete food"
-        destructive
-        onClose={() => setDeleteId(null)}
-        onConfirm={() => {
-          const id = deleteId;
-          setDeleteId(null);
-          if (id) void run(() => catalogApi.deleteProduct(id), "Food deleted.", { noLiveClaim: true, productId: id, availability: true });
+      <DeleteProductDialog
+        product={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDone={(result) => {
+          if (result.isError) {
+            setErr(result.message);
+            setMsg(null);
+            if (result.kind === "turnedOff" && deleteTarget) setRepublishProductId(deleteTarget.id);
+          } else {
+            setMsg(result.message);
+            setErr(null);
+          }
+          void invalidateCatalogAndStorefront(queryClient);
         }}
       />
     </div>

@@ -14,12 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { money } from "@/lib/format";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
-import { buildCartLine, CartProvider, publicItemDisplayPrice, useCart } from "./cart";
-import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
+import { buildCartLine, CartProvider, useCart } from "./cart";
+import { CartBar, CartDrawer, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
@@ -546,11 +545,11 @@ function StorefrontInner({
                                     <h3 className="min-w-0 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">{item.name}</h3>
                                     <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-brand-deep">
                                       {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
-                                      {money(publicItemDisplayPrice(item), item.currency)}
+                                      <ItemPriceLabel item={item} />
                                     </span>
                                   </div>
                                   {item.description ? (
-                                    <p className="mb-2 mt-1 line-clamp-2 text-sm leading-snug text-muted">{item.description}</p>
+                                    <p className="mb-2 mt-1 line-clamp-2 break-words text-sm leading-snug text-muted">{item.description}</p>
                                   ) : null}
                                   <ChoiceChips item={item} />
                                   {item.isAvailable !== false && !addDisabledReason ? (
@@ -599,13 +598,13 @@ function StorefrontInner({
                                 </h4>
                                 <ChoiceChips item={item} />
                                 {item.description ? (
-                                  <p className="mb-2 mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted sm:text-xs">
+                                  <p className="mb-2 mt-1 line-clamp-2 break-words text-[11px] leading-relaxed text-muted sm:text-xs">
                                     {item.description}
                                   </p>
                                 ) : null}
                                 <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
                                   {item.variants.length > 0 ? <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Starting</span> : null}
-                                  {money(publicItemDisplayPrice(item), item.currency)}
+                                  <ItemPriceLabel item={item} />
                                 </p>
                               </div>
                               <div className="relative shrink-0">
@@ -679,13 +678,13 @@ function StorefrontInner({
                                           {item.name}
                                         </h4>
                                         {item.description ? (
-                                          <p className="line-clamp-2 w-full text-left text-[13px] font-normal leading-snug text-ink">
+                                          <p className="line-clamp-2 w-full break-words text-left text-[13px] font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
                                         <ChoiceChips item={item} />
                                         <p className="mt-auto flex h-[45px] w-full items-center justify-end whitespace-nowrap text-right text-[19px] font-bold tabular-nums text-brand-deep">
-                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}{money(publicItemDisplayPrice(item), item.currency)}
+                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>
                                     </button>
