@@ -220,7 +220,7 @@ export function ShopNavbar({
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-2 ms-auto flex shrink-0 items-center justify-end gap-1 lg:order-3 lg:flex-[1_1_0]">
-        <div className="flex min-w-0 max-w-[180px] items-center justify-end sm:max-w-[240px]">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-[240px] items-center justify-end sm:flex">{locationButton}</div>
         <nav className="flex items-center gap-1 rounded-full bg-warm p-1" aria-label="Primary">
           <button
             type="button"
@@ -240,6 +240,22 @@ export function ShopNavbar({
         </nav>
         </div>
       </div>
+      {/* Small screens: location is a slim full-width bar under the
+          header, not squeezed into the header row (owner ruling
+          2026-12-15). Same popup, readable and easy to tap. */}
+      <button
+        type="button"
+        onClick={onChangeLocation}
+        aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
+        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] sm:hidden"
+      >
+        <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
+          {locationLabel ?? "Select delivery or pickup"}
+        </span>
+        <span className="shrink-0 text-sm font-bold text-brand-deep">Change</span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+      </button>
     </nav>
   );
 }
