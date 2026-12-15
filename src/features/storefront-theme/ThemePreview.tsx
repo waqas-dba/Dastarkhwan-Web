@@ -5,6 +5,7 @@ import {
   MessageCircle,
   Phone,
   ShoppingBasket,
+  ShoppingCart,
   Store,
 } from "lucide-react";
 import { orderedSections, themeTokens, type StorefrontConfig } from "./theme";
@@ -83,8 +84,9 @@ export function ThemePreview({
                     {item.p}
                   </span>
                   <span
-                    className="rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white"
-                    style={{ backgroundColor: tokens.primary }}
+                    data-preview-add
+                    className="rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+                    style={{ backgroundColor: tokens.primary, color: tokens.primaryForeground }}
                   >
                     Add
                   </span>
@@ -181,6 +183,39 @@ export function ThemePreview({
         className="mx-auto w-full max-w-[340px] overflow-hidden rounded-[1.8rem] border-4 bg-white shadow-md"
         style={{ borderColor: "rgb(23 33 28 / .6)", colorScheme: "light", color: ink }}
       >
+        {/* Mini navbar, like the real ShopNavbar on every shop page:
+            gradient strip (main → highlight colour), shop initial tile
+            and cart-count badge in the main colour. Without it the
+            owner never saw the header colours before publishing. */}
+        <div aria-hidden>
+          <div
+            data-preview-header-strip
+            className="h-[3px] w-full"
+            style={{ background: `linear-gradient(90deg, ${tokens.primary}, ${tokens.accent})` }}
+          />
+          <div className="flex items-center gap-2 bg-white px-3 py-2">
+            <span
+              data-preview-logo-tile
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold"
+              style={{ backgroundColor: tokens.primary, color: tokens.primaryForeground }}
+            >
+              {name.trim().charAt(0).toUpperCase() || "?"}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[12px] font-extrabold" style={{ color: ink }}>
+              {name}
+            </span>
+            <span className="relative shrink-0" style={{ color: ink }}>
+              <ShoppingCart className="h-4 w-4" />
+              <span
+                data-preview-cart-badge
+                className="absolute -end-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full px-0.5 text-[9px] font-extrabold"
+                style={{ backgroundColor: tokens.primary, color: tokens.primaryForeground }}
+              >
+                2
+              </span>
+            </span>
+          </div>
+        </div>
         {modern ? (
           /* Modern: name over the cover, like the real overlay hero. */
           <div

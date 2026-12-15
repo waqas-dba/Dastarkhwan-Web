@@ -187,7 +187,7 @@ export default function OnlineShopPage() {
             <Link to="/app/store/storefront" className="flex min-h-touchlg items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
               <Palette className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
-                <span className="block font-semibold text-ink">Shop look</span>
+                <span className="block font-semibold text-ink">Shop look & colours</span>
                 <span className="block text-sm text-muted">Colours, layout and what customers see first.</span>
               </span>
             </Link>

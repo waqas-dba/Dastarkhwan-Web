@@ -178,8 +178,8 @@ export default function StorefrontThemePage() {
   return (
     <div>
       <PageHeader
-        title="Shop look"
-        subtitle="Choose how your online shop looks to customers."
+        title="Shop look & colours"
+        subtitle="Change your shop colours and choose how your online shop looks to customers."
         action={
           published ? (
             <Badge tone="success">
@@ -242,7 +242,7 @@ export default function StorefrontThemePage() {
               onChange={(c) => patch({ primaryColor: c })}
             />
             <ColorPicker
-              legend="Highlight colour — the item-count badge on the order button and small touches"
+              legend="Highlight colour — small touches: the line under the shop name, category marks and the item-count badge"
               value={draft.accentColor}
               disabled={!canManage}
               onChange={(c) => patch({ accentColor: c })}

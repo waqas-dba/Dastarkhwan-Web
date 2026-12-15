@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
 import { areaOf, heroStatusText, OpenDot } from "./shopInfo";
+import { shopLookRootProps } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -137,11 +138,17 @@ export function ShopMobileMenu({
   active,
   shopName,
   logoUrl,
+  profile,
 }: {
   slug: string;
   active?: InfoPageKey | "menu";
   shopName: string;
   logoUrl?: string | null;
+  /** The portal renders on document.body, OUTSIDE the page's .sf-root,
+   *  so the shop's published colours do not inherit — they must be
+   *  spread on the portal root itself or the menu falls back to the
+   *  default Dastarkhwan green on a coloured shop. */
+  profile?: StoreProfile | null;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -157,7 +164,7 @@ export function ShopMobileMenu({
       </button>
       {open
         ? createPortal(
-            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
+            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages" {...shopLookRootProps(profile)}>
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               {logoUrl ? (
@@ -319,7 +326,7 @@ export function ShopNavbar({
             <span className="hidden sm:inline">Cart</span>
           </button>
         </nav>
-        <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} />
+        <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} profile={profile} />
         </div>
       </div>
       {/* Small screens: location is a slim full-width bar under the

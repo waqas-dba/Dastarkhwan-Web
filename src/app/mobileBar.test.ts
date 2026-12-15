@@ -100,7 +100,7 @@ describe("mobile More sheet destinations", () => {
     expect(more.filter((i) => bar.some((t) => t.to === i.to))).toEqual([]);
     expect(more.map((i) => i.label)).toContain("Plan & bills");
     expect(more.map((i) => i.label)).toContain("Alerts");
-    expect(more.map((i) => i.label)).toContain("Shop look");
+    expect(more.map((i) => i.label)).toContain("Shop look & colours");
     expect(more.map((i) => i.label)).toContain("Own web address");
     expect(more.map((i) => i.label)).toContain("All foods");
     expect(more.map((i) => i.label)).toContain("Settings");

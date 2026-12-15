@@ -434,7 +434,7 @@ function BranchMap({
         const markers = new Map<string, ReturnType<typeof L.marker>>();
         const pinIcon = L.divIcon({
           className: "",
-          html: '<span style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px 9999px 9999px 4px;transform:rotate(-45deg);background:#145A46;border:2px solid #fff;box-shadow:0 2px 8px rgb(0 0 0 / 0.35)"><span style="width:12px;height:12px;border-radius:9999px;background:#D99A2B"></span></span>',
+          html: '<span style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px 9999px 9999px 4px;transform:rotate(-45deg);background:var(--sf-primary,#145A46);border:2px solid #fff;box-shadow:0 2px 8px rgb(0 0 0 / 0.35)"><span style="width:12px;height:12px;border-radius:9999px;background:var(--sf-accent,#D99A2B)"></span></span>',
           iconSize: [34, 34],
           iconAnchor: [17, 32],
           popupAnchor: [0, -30],

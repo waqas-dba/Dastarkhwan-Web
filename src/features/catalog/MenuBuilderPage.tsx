@@ -863,15 +863,15 @@ function Builder({
         />
       ) : null}
       {branchViewId === null && canManage ? (
-        <div className="mb-5 flex flex-wrap gap-3">
-          <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
-            <Plus className="h-5 w-5" aria-hidden /> Add food
+        <div className="mb-4 flex flex-nowrap gap-2 sm:mb-5 sm:gap-3" data-menu-actions>
+          <Button size="compact" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
+            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add food
           </Button>
-          <Button size="lg" variant="outline" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
-            <Plus className="h-5 w-5" aria-hidden /> Add deal
+          <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
+            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
           </Button>
-          <Button size="lg" variant="outline" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
-            <Plus className="h-5 w-5" aria-hidden /> Add group
+          <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
+            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add group
           </Button>
         </div>
       ) : null}
@@ -926,15 +926,15 @@ function Builder({
                 key={g}
                 type="button"
                 onClick={() => void createGroup(g)}
-                className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-4 py-2 font-medium text-brand-deep"
+                className="min-h-[40px] rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
               >
                 + {g}
               </button>
             ))}
           </div>
           <p className="mb-3 text-muted">Or go straight to your first food:</p>
-          <Button size="lg" onClick={() => openAdd(null, false)}>
-            <Plus className="h-5 w-5" aria-hidden /> Add your first food
+          <Button size="compact" onClick={() => openAdd(null, false)}>
+            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add your first food
           </Button>
         </div>
       ) : null}
@@ -1110,13 +1110,14 @@ function Builder({
                 Part of the last change did not finish. Finishing it does only the foods that are left — nothing
                 already changed will be changed again.
               </p>
-              <Button variant="outline" disabled={busy} onClick={() => startBulkJob(bulkRemaining)}>
+              <Button size="compact" variant="outline" disabled={busy} onClick={() => startBulkJob(bulkRemaining)}>
                 Finish the rest
               </Button>
             </div>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              size="compact"
               variant="outline"
               disabled={busy || selectedItems.length === 0}
               onClick={() =>
@@ -1131,6 +1132,7 @@ function Builder({
               Mark not selling
             </Button>
             <Button
+              size="compact"
               variant="outline"
               disabled={busy || selectedItems.length === 0}
               onClick={() =>
@@ -1162,6 +1164,7 @@ function Builder({
                 className="max-w-[140px]"
               />
               <Button
+                size="compact"
                 variant="outline"
                 disabled={busy || selectedItems.length === 0 || bulkPrice.trim() === ""}
                 onClick={() => {
@@ -1253,7 +1256,7 @@ function GroupHeader({
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="min-h-touchlg max-w-[260px] text-base" autoFocus />
         <Button
-          className="min-h-touchlg"
+          size="compact"
           disabled={!name.trim()}
           onClick={() => {
             void run(
@@ -1271,7 +1274,7 @@ function GroupHeader({
         >
           Save name
         </Button>
-        <Button variant="ghost" className="min-h-touchlg" onClick={() => setRenaming(false)}>
+        <Button size="compact" variant="ghost" onClick={() => setRenaming(false)}>
           Go back
         </Button>
       </div>
@@ -1303,19 +1306,20 @@ function GroupHeader({
         </button>
         {!section.isActive ? <Badge tone="neutral">Hidden</Badge> : null}
         {canManage && onAddFood ? (
-          <Button variant="outline" className="min-h-touchlg shrink-0" aria-label={`Add a food to ${section.name}`} onClick={onAddFood}>
-            <Plus className="h-5 w-5" aria-hidden /> <span className="hidden sm:inline">Add food</span>
+          <Button size="compact" variant="outline" className="shrink-0 whitespace-nowrap" aria-label={`Add a food to ${section.name}`} onClick={onAddFood}>
+            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add food</span>
           </Button>
         ) : null}
       </div>
       {canManage ? (
-        <div className="mt-1 flex flex-wrap gap-1">
-          <Button variant="ghost" className="min-h-touchlg" aria-label={`Rename group ${section.name}`} onClick={() => { setName(section.name); setRenaming(true); }}>
+        <div className="mt-1 flex flex-nowrap gap-1">
+          <Button size="compact" variant="ghost" className="whitespace-nowrap" aria-label={`Rename group ${section.name}`} onClick={() => { setName(section.name); setRenaming(true); }}>
             <Pencil className="h-4 w-4" aria-hidden /> Rename
           </Button>
           <Button
+            size="compact"
             variant="ghost"
-            className="min-h-touchlg"
+            className="whitespace-nowrap"
             onClick={() =>
               void run(
                 () => catalogApi.toggleSection(menuId, section.id, !section.isActive),
@@ -1325,10 +1329,10 @@ function GroupHeader({
           >
             {section.isActive ? "Hide group" : "Show group"}
           </Button>
-          <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move group ${section.name} up`} onClick={() => moveGroup(-1)}>
+          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} up`} onClick={() => moveGroup(-1)}>
             <ArrowUp className="h-5 w-5" aria-hidden />
           </Button>
-          <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move group ${section.name} down`} onClick={() => moveGroup(1)}>
+          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} down`} onClick={() => moveGroup(1)}>
             <ArrowDown className="h-5 w-5" aria-hidden />
           </Button>
         </div>
@@ -1559,13 +1563,13 @@ function ItemRow({
               onToggle={onToggleSelling}
             />
             <span className="flex-1 sm:hidden" />
-            <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move ${item.productName} up`} onClick={() => onMove(-1)}>
+            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} up`} onClick={() => onMove(-1)}>
               <ArrowUp className="h-5 w-5" aria-hidden />
             </Button>
-            <Button variant="ghost" className="min-h-touchlg min-w-touchlg" aria-label={`Move ${item.productName} down`} onClick={() => onMove(1)}>
+            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} down`} onClick={() => onMove(1)}>
               <ArrowDown className="h-5 w-5" aria-hidden />
             </Button>
-            <Button variant="outline" className="min-h-touchlg" aria-expanded={editing} onClick={onEditToggle}>
+            <Button size="compact" variant="outline" className="whitespace-nowrap" aria-expanded={editing} onClick={onEditToggle}>
               <Pencil className="h-4 w-4" aria-hidden /> Edit
             </Button>
           </span>
@@ -1609,7 +1613,7 @@ function AddGroupPanel({
               key={g}
               type="button"
               onClick={() => onCreate(g)}
-              className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-4 py-2 font-medium text-brand-deep"
+              className="min-h-[40px] rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
             >
               + {g}
             </button>
@@ -1628,10 +1632,10 @@ function AddGroupPanel({
             if (e.key === "Enter" && name.trim()) onCreate(name);
           }}
         />
-        <Button disabled={!name.trim()} onClick={() => onCreate(name)}>
-          <Plus className="h-5 w-5" aria-hidden /> Add group
+        <Button size="compact" disabled={!name.trim()} onClick={() => onCreate(name)}>
+          <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add group
         </Button>
-        <Button variant="ghost" onClick={onClose}>
+        <Button size="compact" variant="ghost" onClick={onClose}>
           Go back
         </Button>
       </div>
@@ -1951,12 +1955,12 @@ function AddFoodPanel({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button size="lg" disabled={busy || photoUploading} onClick={() => void save()}>
+        <Button size="compact" disabled={busy || photoUploading} onClick={() => void save()}>
           {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDealMode ? "Save deal" : "Save food"}
         </Button>
         {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
         {zeroDialog}
-        <Button size="lg" variant="ghost" onClick={onClose}>
+        <Button size="compact" variant="ghost" onClick={onClose}>
           Go back
         </Button>
       </div>
@@ -2412,7 +2416,7 @@ function ItemEditPanel({
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Button
-          size="lg"
+          size="compact"
           disabled={busy || photoUploading || productDetail.isLoading || productDetail.isError}
           onClick={() => void save()}
         >
@@ -2420,14 +2424,16 @@ function ItemEditPanel({
         </Button>
         {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
         {zeroDialog}
-        <Button size="lg" variant="ghost" onClick={onDone}>
+        <Button size="compact" variant="ghost" onClick={onDone}>
           Go back
         </Button>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+      <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3 sm:gap-2" data-item-actions>
         <Button
-          size="sm"
+          size="compact"
           variant="outline"
+          className="whitespace-nowrap"
+          aria-label={isDeal ? "Copy this deal" : "Copy this food"}
           onClick={() =>
             void run(
               async () => {
@@ -2446,11 +2452,13 @@ function ItemEditPanel({
             )
           }
         >
-          <Copy className="h-4 w-4" aria-hidden /> {isDeal ? "Copy this deal" : "Copy this food"}
+          <Copy className="h-4 w-4 shrink-0" aria-hidden /> <span className="sm:hidden">Copy</span><span className="hidden sm:inline">{isDeal ? "Copy this deal" : "Copy this food"}</span>
         </Button>
         <Button
-          size="sm"
+          size="compact"
           variant="outline"
+          className="whitespace-nowrap"
+          aria-label={item.productIsActive ? "Stop selling everywhere" : "Start selling again"}
           onClick={() =>
             void run(
               () =>
@@ -2464,14 +2472,14 @@ function ItemEditPanel({
             )
           }
         >
-          {item.productIsActive ? "Stop selling everywhere" : "Start selling again"}
+          <span className="sm:hidden">{item.productIsActive ? "Stop selling" : "Start selling"}</span><span className="hidden sm:inline">{item.productIsActive ? "Stop selling everywhere" : "Start selling again"}</span>
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setRemoveConfirm(true)}>
-          Take off this menu
+        <Button size="compact" variant="ghost" className="whitespace-nowrap" aria-label="Take off this menu" onClick={() => setRemoveConfirm(true)}>
+          <span className="sm:hidden">Take off</span><span className="hidden sm:inline">Take off this menu</span>
         </Button>
         {canManage ? (
-          <Button size="sm" variant="ghost" className="text-danger" aria-label={`Delete ${item.productName}`} onClick={() => setDeleteOpen(true)}>
-            {isDeal ? "Delete this deal" : "Delete this food"}
+          <Button size="compact" variant="ghost" className="whitespace-nowrap text-danger" aria-label={`Delete ${item.productName}`} onClick={() => setDeleteOpen(true)}>
+            <span className="sm:hidden">Delete</span><span className="hidden sm:inline">{isDeal ? "Delete this deal" : "Delete this food"}</span>
           </Button>
         ) : null}
         <DeleteProductDialog
@@ -2802,15 +2810,15 @@ function MenuTools({
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={detail.menu.isDefault ? "/app/menu/import" : `/app/menu/import?menuId=${menuId}`}>
-            <Button variant="outline">Bring in a list from a file</Button>
+            <Button size="compact" variant="outline">Bring in a list from a file</Button>
           </Link>
           <Link to="/app/menu/products">
-            <Button variant="outline">All foods</Button>
+            <Button size="compact" variant="outline">All foods</Button>
           </Link>
           {detail.menu.isDefault ? (
             <p className="text-sm text-muted">Your main menu cannot be closed.</p>
           ) : (
-            <Button variant="ghost" onClick={onArchiveMenu}>
+            <Button size="compact" variant="ghost" onClick={onArchiveMenu}>
               Close this menu for good
             </Button>
           )}

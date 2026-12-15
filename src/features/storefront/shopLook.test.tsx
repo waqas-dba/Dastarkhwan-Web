@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "@/features/storefront-theme/theme";
-import { ShopHero } from "./ShopHeader";
+import { ShopHero, ShopNavbar } from "./ShopHeader";
 import { ShopSections, shopLookRootProps } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 
@@ -171,4 +171,31 @@ describe("published shop-look on the public shop", () => {
     expect(call.getAttribute("href")).toBe("tel:+923219876543");
   });
 
+  it("phone menu (portal on body) carries the shop colour, not default green", () => {
+    const maroon: StoreProfile = {
+      ...profile,
+      theme: cfg({ primaryColor: "maroon", accentColor: "teal" }),
+    };
+    render(
+      <MemoryRouter>
+        <main className="sf-root" {...shopLookRootProps(maroon)}>
+          <ShopNavbar
+            profile={maroon}
+            cartCount={2}
+            onCart={() => {}}
+            homeHref="/s/shop"
+            locationLabel={null}
+            onChangeLocation={() => {}}
+          />
+        </main>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open shop pages menu" }));
+    const dialog = screen.getByRole("dialog", { name: "Shop pages" });
+    // Portal root is outside the page .sf-root: vars must be on it directly.
+    expect(dialog.parentElement).toBe(document.body);
+    expect((dialog as HTMLElement).style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
+    expect((dialog as HTMLElement).style.getPropertyValue("--sf-accent")).toBe("#0F766E");
+    expect(dialog.getAttribute("data-template")).toBe("modern");
+  });
 });

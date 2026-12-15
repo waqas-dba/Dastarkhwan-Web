@@ -61,6 +61,23 @@ describe("ThemePreview truth", () => {
     expect(badge.style.backgroundColor).toBe("rgb(15, 118, 110)"); // teal accent
   });
 
+  it("preview header mirrors the real navbar colours (strip, tile, cart badge, Add)", () => {
+    const { container } = render(
+      <ThemePreview
+        config={cfg({ primaryColor: "maroon", accentColor: "teal" })}
+        storeName="Shop"
+      />,
+    );
+    const strip = container.querySelector("[data-preview-header-strip]") as HTMLElement;
+    expect(strip.style.background).toContain("#7F1D2D"); // maroon primary
+    expect(strip.style.background).toContain("#0F766E"); // teal accent
+    for (const sel of ["[data-preview-logo-tile]", "[data-preview-cart-badge]", "[data-preview-add]"]) {
+      const el = container.querySelector(sel) as HTMLElement;
+      expect(el.style.backgroundColor).toBe("rgb(127, 29, 45)");
+      expect(el.style.color).toBe("rgb(255, 255, 255)"); // contrast-safe on-colour
+    }
+  });
+
   it("preview is pinned light and honours the hours toggle", () => {
     const { container } = render(
       <ThemePreview config={cfg({ showHours: false })} storeName="Shop" />,

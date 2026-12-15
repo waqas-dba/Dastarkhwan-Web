@@ -130,7 +130,7 @@ describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
     expect(menu).toContain("Plan & bills");
     expect(menu).toContain("Overview");
     expect(menu).toContain("Online shop");
-    expect(menu).toContain("Shop look");
+    expect(menu).toContain("Shop look & colours");
     expect(menu).toContain("Own web address");
     expect(menu).toContain("Alerts");
     expect(menu).toContain("Manage employees");
@@ -166,7 +166,7 @@ describe("redesign IA groups and new nav entries", () => {
     expect(labels(["orders.view"])).toContain("Alerts");
     expect(labels([])).not.toContain("Alerts");
     expect(labels(["store.manage"])).toEqual(
-      expect.arrayContaining(["Online shop", "Shop look", "Own web address"]),
+      expect.arrayContaining(["Online shop", "Shop look & colours", "Own web address"]),
     );
     // Nav gate and route guard agree for the new entries.
     for (const path of ["/app/store/storefront", "/app/store/domains"]) {
@@ -199,7 +199,7 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).not.toContain("Menu builder");
     expect(labels).not.toContain("Plan & bills");
     expect(labels).not.toContain("Online shop");
-    expect(labels).not.toContain("Shop look");
+    expect(labels).not.toContain("Shop look & colours");
     expect(labels).not.toContain("Own web address");
     expect(labels).toContain("Alerts");
     // R-03: branch tenants.members.read opens branch Reports, never the

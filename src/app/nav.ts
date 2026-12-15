@@ -182,7 +182,7 @@ export const NAV: NavItem[] = [
   { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
   { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   { to: "/app/store/online", label: "Online shop", icon: ShoppingBag, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/storefront", label: "Shop look", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/storefront", label: "Shop look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   { to: "/app/store/domains", label: "Own web address", icon: Globe, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     to: "/app/team",

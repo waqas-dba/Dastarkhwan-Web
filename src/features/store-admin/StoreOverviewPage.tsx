@@ -127,7 +127,7 @@ export default function StoreOverviewPage() {
     { to: "/app/store/tables-qr", label: "Tables & QR", hint: "Table areas, tables and QR codes", icon: QrCode },
     { to: "/app/store/orders-payments", label: "Orders & payments", hint: "Tax, service charge and how customers pay", icon: ReceiptText },
     { to: "/app/delivery?tab=settings", label: "Delivery", hint: "Delivery on/off, fee and area per branch", icon: Bike },
-    { to: "/app/store/online", label: "Online shop", hint: "Shop look, web address and sharing", icon: Palette },
+    { to: "/app/store/online", label: "Online shop", hint: "Shop colours and look, web address and sharing", icon: Palette },
   ];
 
   return (
