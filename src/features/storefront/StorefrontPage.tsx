@@ -538,7 +538,7 @@ function StorefrontInner({
                                   )}
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                <span className="block truncate text-[15px] font-bold leading-snug text-ink">{item.name}</span>
+                                <span className="block truncate text-sm font-bold leading-snug text-ink min-[480px]:text-[15px]">{item.name}</span>
                                 {item.description ? (
                                   <span className="block truncate text-sm text-muted">{item.description}</span>
                                 ) : null}
@@ -565,7 +565,7 @@ function StorefrontInner({
                           ))}
                         </div>
                       ) : viewMode === "list" ? (
-                        <div className="sf-menu-grid grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-3 lg:grid-cols-3">
+                        <div className="sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
@@ -642,7 +642,7 @@ function StorefrontInner({
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
                                 report 2026-12-15). */}
-                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-2 min-[480px]:gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
