@@ -119,24 +119,70 @@ export function ShopInfoNav({
  *  shop name and location/cart; on too-small screens a hamburger in
  *  the header opens the same links (owner ruling 2026-12-15). */
 export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
+  return (
+    <span className="hidden sm:block">
+      <ShopInfoNav slug={slug} active={active} layout="inline" />
+    </span>
+  );
+}
+
+/** Too-small screens (owner ruling 2026-12-15): hamburger at the END
+ *  of the header opens the page links as a WHOLE-SCREEN menu with a
+ *  close icon at the end. */
+export function ShopMobileMenu({
+  slug,
+  active,
+  shopName,
+}: {
+  slug: string;
+  active?: InfoPageKey | "menu";
+  shopName: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <span className="hidden sm:block">
-        <ShopInfoNav slug={slug} active={active} layout="inline" />
-      </span>
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(true)}
         aria-expanded={open}
-        aria-label="Shop pages menu"
-        className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-ink transition hover:bg-brand-soft active:scale-95 sm:hidden"
+        aria-label="Open shop pages menu"
+        className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 sm:hidden"
       >
-        {open ? <X className="h-6 w-6" aria-hidden /> : <MenuIcon className="h-6 w-6" aria-hidden />}
+        <MenuIcon className="h-7 w-7" aria-hidden />
       </button>
       {open ? (
-        <div className="absolute inset-x-3 top-full z-20 mt-1 rounded-2xl border border-line bg-surface shadow-pop sm:hidden">
-          <ShopInfoNav slug={slug} active={active} layout="menu" onNavigate={() => setOpen(false)} />
+        <div className="sf-root fixed inset-0 z-[70] flex flex-col bg-surface sm:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
+          <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
+            <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close menu"
+              className="flex min-h-touch min-w-touch shrink-0 items-center justify-center text-ink transition active:scale-95"
+            >
+              <X className="h-7 w-7" aria-hidden />
+            </button>
+          </div>
+          <nav aria-label="Shop pages" className="flex flex-1 flex-col justify-center gap-2 px-6 pb-16">
+            {NAV.map(({ key, label, icon: Icon, path }) => {
+              const isActive = active === key;
+              return (
+                <Link
+                  key={key}
+                  to={path(slug)}
+                  onClick={() => setOpen(false)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-[64px] items-center gap-4 rounded-2xl px-5 text-2xl font-extrabold transition active:scale-[0.99]",
+                    isActive ? "bg-brand text-on-brand" : "bg-warm text-ink ring-1 ring-line",
+                  )}
+                >
+                  <Icon className="h-7 w-7 shrink-0" aria-hidden />
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       ) : null}
     </>
@@ -258,6 +304,7 @@ export function ShopNavbar({
             <span className="hidden sm:inline">Cart</span>
           </button>
         </nav>
+        <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} />
         </div>
       </div>
       {/* Small screens: location is a slim full-width bar under the
