@@ -13,6 +13,7 @@ import { whatsAppLink } from "./api";
 import { branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 /**
  * The published shop-look config, honoured on the public pages.
@@ -57,7 +58,7 @@ export function ShopCoverStrip({
   if (!config.showCover || !profile?.coverUrl || config.template !== "classic") return null;
   return (
     <div aria-hidden className="h-24 w-full overflow-hidden sm:h-32">
-      <img src={profile.coverUrl} alt="" className="h-full w-full object-cover" />
+      <img src={resolveMediaUrl(profile.coverUrl) ?? undefined} alt="" className="h-full w-full object-cover" />
     </div>
   );
 }
@@ -70,7 +71,7 @@ export function journeyHeaderStyle(
 ): CSSProperties | undefined {
   if (config.template !== "modern" || !config.showCover || !profile?.coverUrl) return undefined;
   return {
-    backgroundImage: `linear-gradient(130deg, color-mix(in srgb, var(--sf-deep) 88%, transparent), color-mix(in srgb, var(--sf-primary) 72%, transparent)), url("${profile.coverUrl}")`,
+    backgroundImage: `linear-gradient(130deg, color-mix(in srgb, var(--sf-deep) 88%, transparent), color-mix(in srgb, var(--sf-primary) 72%, transparent)), url("${resolveMediaUrl(profile.coverUrl)}")`,
     backgroundSize: "cover",
     backgroundPosition: "center",
   };

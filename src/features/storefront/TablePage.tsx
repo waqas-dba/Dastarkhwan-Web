@@ -45,6 +45,7 @@ import {
   toPublicOrderLines,
   type CartLine,
 } from "./cart";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
 import { isValidPkMobile, unavailableLines } from "./orderType";
 import type { PublicMenuItem, TableBill } from "./types";
@@ -595,7 +596,7 @@ export default function TablePage() {
             <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
               {profile?.logoUrl ? (
                 <img
-                  src={profile.logoUrl}
+                  src={resolveMediaUrl(profile.logoUrl) ?? undefined}
                   alt=""
                   width={48}
                   height={48}

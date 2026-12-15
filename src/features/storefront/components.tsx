@@ -23,6 +23,7 @@ import {
   type CartModifierSelection,
 } from "./cart";
 import type { PublicMenuItem } from "./types";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 function QtyStepper({
   quantity,
@@ -183,7 +184,7 @@ export function ItemCard({
       </div>
       {item.imageUrl ? (
         <img
-          src={item.imageUrl}
+          src={resolveMediaUrl(item.imageUrl) ?? undefined}
           alt=""
           width={64}
           height={64}
@@ -337,7 +338,7 @@ export function ItemSheet({
       <div className="space-y-5">
         {item.imageUrl ? (
           <img
-            src={item.imageUrl}
+            src={resolveMediaUrl(item.imageUrl) ?? undefined}
             alt=""
             width={640}
             height={360}

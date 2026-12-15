@@ -128,6 +128,33 @@ export default function StorePage() {
       }
     });
 
+  // Pictures save the moment they are chosen/removed (owner report
+  // 2026-12-15: cover uploaded, hero showed nothing — the separate
+  // "Save pictures" step was easy to miss, so the shop page never got
+  // the picture). The button below stays as a retry/confirm.
+  const savePictures = (logoUrl: string, coverUrl: string) => {
+    if (!canManage) return;
+    if (brandingUrlWillBeRefused(logoUrl) || brandingUrlWillBeRefused(coverUrl)) {
+      setErr("Picture links must start with https:// — or upload the picture here and it will save as it is.");
+      return;
+    }
+    void guard(async () => {
+      setErr(null);
+      setMsg(null);
+      try {
+        await storeApi.updateBranding({
+          logoUrl: brandingUrlToSave(logoUrl),
+          coverUrl: brandingUrlToSave(coverUrl),
+        });
+        setPictureBaseline(pictureSnapshot({ logoUrl, coverUrl }));
+        setMsg("Pictures saved — customers can see them on your shop page now.");
+        await queryClient.invalidateQueries({ queryKey: qk.store });
+      } catch (e) {
+        setErr(e instanceof Error && !(e as { code?: unknown }).code ? e.message : problemMessage(e));
+      }
+    });
+  };
+
   const validateProfile = (): boolean => {
     const errors: Record<string, string> = {};
     if (!form.name?.trim()) errors.name = "Please write your shop name.";
@@ -268,9 +295,8 @@ export default function StorePage() {
 
       <SectionCard title="Pictures">
         <p className="mb-4 text-sm text-muted">
-          Choose a picture from your phone or computer — customers see it on your shop page. If you paste a
-          link instead, it must be a secure link starting with https://. Pictures save separately from shop
-          details.
+          Choose a picture from your phone or computer — it saves by itself and customers see it on your
+          shop page. If you paste a link instead, it must be a secure link starting with https://.
         </p>
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">
@@ -281,7 +307,11 @@ export default function StorePage() {
               id="logoUpload"
               purpose="store-logo"
               value={form.logoUrl || null}
-              onChange={(url) => setForm((f) => ({ ...f, logoUrl: url ?? "" }))}
+              onChange={(url) => {
+                const next = url ?? "";
+                setForm((f) => ({ ...f, logoUrl: next }));
+                savePictures(next, form.coverUrl ?? "");
+              }}
               disabled={!canManage}
               previewClassName="h-20 w-20 rounded-xl object-cover"
             />
@@ -296,7 +326,11 @@ export default function StorePage() {
               id="coverUpload"
               purpose="store-cover"
               value={form.coverUrl || null}
-              onChange={(url) => setForm((f) => ({ ...f, coverUrl: url ?? "" }))}
+              onChange={(url) => {
+                const next = url ?? "";
+                setForm((f) => ({ ...f, coverUrl: next }));
+                savePictures(form.logoUrl ?? "", next);
+              }}
               disabled={!canManage}
               previewClassName="aspect-[3/1] w-full rounded-xl object-cover"
             />

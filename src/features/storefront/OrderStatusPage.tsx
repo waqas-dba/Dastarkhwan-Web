@@ -34,6 +34,7 @@ import {
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { isValidPkMobile } from "./orderType";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 /** One identical message for a wrong phone and an unknown order — the lookup
  *  must never reveal which one was wrong. */
@@ -521,7 +522,7 @@ export default function OrderStatusPage() {
               <span className="flex min-w-0 items-center gap-2.5">
                 {profile.logoUrl ? (
                   <img
-                    src={profile.logoUrl}
+                    src={resolveMediaUrl(profile.logoUrl) ?? undefined}
                     alt=""
                     width={40}
                     height={40}

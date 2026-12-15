@@ -6,6 +6,7 @@ import { problemMessage } from "@/components/shared";
 import { uploadMedia, type UploadResult } from "./api";
 import { acceptAttribute, isImageUpload, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
 import { ProofLink } from "./ProofLink";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 /** Downscale big phone photos before upload (G-14): owners on slow
  *  uplinks should not send a 5 MB original for a menu thumbnail. Falls
@@ -117,7 +118,7 @@ export function ImageUpload({
         <div className="mb-3">
           {isImage ? (
             <img
-              src={value}
+              src={resolveMediaUrl(value) ?? undefined}
               alt=""
               width={96}
               height={96}

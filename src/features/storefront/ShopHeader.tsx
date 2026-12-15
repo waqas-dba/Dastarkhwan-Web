@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { areaOf, heroStatusText, OpenDot } from "./shopInfo";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 /** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
  *  button. Every control is a real 44px target with readable labels, and
@@ -33,7 +34,7 @@ export function ShopNavbar({
   const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
   const logo = profile.logoUrl ? (
     <img
-      src={profile.logoUrl}
+      src={resolveMediaUrl(profile.logoUrl) ?? undefined}
       alt=""
       className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-line sm:h-10 sm:w-10"
     />
@@ -168,7 +169,7 @@ export function ShopHero({
         {coverUrl ? (
           <div aria-hidden className="h-32 w-full overflow-hidden sm:h-44">
             <img
-              src={coverUrl}
+              src={resolveMediaUrl(coverUrl) ?? undefined}
               alt=""
               className="h-full w-full object-cover"
               onError={() => setCoverFailed(true)}
@@ -177,7 +178,7 @@ export function ShopHero({
         ) : null}
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
           {profile.logoUrl ? (
-            <img src={profile.logoUrl} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line" />
+            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line" />
           ) : null}
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">
@@ -197,7 +198,7 @@ export function ShopHero({
       <div className="sf-hero relative overflow-hidden rounded-[24px] bg-brand-deep text-white">
         {coverUrl ? (
           <img
-            src={coverUrl}
+            src={resolveMediaUrl(coverUrl) ?? undefined}
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
             onError={() => setCoverFailed(true)}

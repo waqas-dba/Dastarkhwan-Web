@@ -41,6 +41,7 @@ import {
   resolveBranch,
   unavailableLines,
 } from "./orderType";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
 import { areaOf } from "./shopInfo";
 import { ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
@@ -660,7 +661,7 @@ function StorefrontInner({
                                 <div className="relative h-full w-full overflow-hidden rounded-xl bg-warm">
                                   {item.imageUrl ? (
                                     <img
-                                      src={item.imageUrl}
+                                      src={resolveMediaUrl(item.imageUrl) ?? undefined}
                                       alt=""
                                       loading="lazy"
                                       className="pointer-events-none h-full w-full object-cover"
@@ -707,7 +708,7 @@ function StorefrontInner({
                                       <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-warm">
                                         {item.imageUrl ? (
                                           <img
-                                            src={item.imageUrl}
+                                            src={resolveMediaUrl(item.imageUrl) ?? undefined}
                                             alt=""
                                             loading="lazy"
                                             className="absolute inset-0 h-full w-full object-cover object-top transition duration-500 hover:scale-105"
@@ -771,7 +772,7 @@ function StorefrontInner({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               {profile.logoUrl ? (
-                <img src={profile.logoUrl} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/20" />
+                <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/20" />
               ) : (
                 <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-lg font-extrabold">
                   {profile.name.trim().charAt(0).toUpperCase() || "?"}

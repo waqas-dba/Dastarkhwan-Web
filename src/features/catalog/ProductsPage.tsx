@@ -13,6 +13,7 @@ import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publi
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 
 /** Sizes/add-ons summary from the list read + direct link into the
@@ -379,7 +380,7 @@ export default function ProductsPage() {
           {(products.data?.items ?? []).map((p) => (
             <li key={p.id} className={`overflow-hidden rounded-2xl border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
               {p.imageUrl ? (
-                <img src={p.imageUrl} alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async" />
+                <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async" />
               ) : (
                 <span aria-hidden className="flex aspect-[4/3] w-full items-center justify-center bg-brand-soft text-3xl font-bold text-brand-deep">
                   {p.name.trim().charAt(0).toUpperCase() || "?"}
@@ -420,7 +421,7 @@ export default function ProductsPage() {
                   <td className="p-3">
                     <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
                       {p.imageUrl ? (
-                        <img src={p.imageUrl} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40} />
+                        <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40} />
                       ) : null}
                       {p.name}
                     </Link>
@@ -445,7 +446,7 @@ export default function ProductsPage() {
         {(products.data?.items ?? []).map((p) => (
           <li key={p.id} className={`flex gap-3 rounded-2xl border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
             {p.imageUrl ? (
-              <img src={p.imageUrl} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={64} height={64} />
+              <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={64} height={64} />
             ) : (
               <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
                 {p.name.trim().charAt(0).toUpperCase() || "?"}

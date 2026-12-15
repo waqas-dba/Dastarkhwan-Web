@@ -38,6 +38,7 @@ import {
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   channelName,
   closedReason,
@@ -1509,7 +1510,7 @@ function CheckoutInner({
               <span className="flex min-w-0 items-center gap-2.5">
                 {profile.logoUrl ? (
                   <img
-                    src={profile.logoUrl}
+                    src={resolveMediaUrl(profile.logoUrl) ?? undefined}
                     alt=""
                     width={40}
                     height={40}
