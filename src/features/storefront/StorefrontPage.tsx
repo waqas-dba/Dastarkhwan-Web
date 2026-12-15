@@ -512,10 +512,10 @@ function StorefrontInner({
                   </div>
 
                   {filteredSections.map(({ section, idx }) => (
-                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
-                      <div className="mb-1 mt-5 flex items-center gap-2.5">
+                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] sm:scroll-mt-[110px]">
+                      <div className="mb-2 mt-7 flex items-center gap-2.5">
                         <span aria-hidden className="h-5 w-1 rounded-full bg-brand" />
-                        <h3 className="sf-section-title text-[15px] font-extrabold uppercase leading-tight tracking-wide text-brand-deep">
+                        <h3 className="sf-section-title text-[13px] font-extrabold uppercase leading-tight tracking-wider text-brand-deep">
                           {section.name ?? "Menu"}
                         </h3>
                         <span aria-hidden className="h-px flex-1 bg-line" />
@@ -531,7 +531,7 @@ function StorefrontInner({
                               )}
                             >
                               <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                                <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[10px] bg-warm ring-1 ring-line">
+                                <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[10px] bg-warm ring-1 ring-line min-[480px]:h-14 min-[480px]:w-14">
                                   {item.imageUrl ? (
                                     <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover" />
                                   ) : (
@@ -548,7 +548,7 @@ function StorefrontInner({
                                 <ChoiceChips item={item} />
                                 </span>
                               </button>
-                              <span className="shrink-0 text-[15px] font-extrabold tabular-nums text-brand-deep">
+                              <span className="shrink-0 text-right text-sm font-extrabold tabular-nums text-brand-deep min-[480px]:text-[15px]">
                                 {item.variants.length > 0 ? "Starting " : ""}
                                 {money(publicItemDisplayPrice(item), item.currency)}
                               </span>
@@ -559,7 +559,7 @@ function StorefrontInner({
                                   type="button"
                                   onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                   aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                  className="flex min-h-touch w-[104px] shrink-0 items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                  className="flex min-h-touch w-[84px] shrink-0 items-center justify-center gap-1 rounded-[10px] bg-brand text-sm font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95 min-[480px]:w-[104px] min-[480px]:text-[15px]"
                                 >
                                   <Plus className="h-4 w-4" aria-hidden /> Add
                                 </button>
