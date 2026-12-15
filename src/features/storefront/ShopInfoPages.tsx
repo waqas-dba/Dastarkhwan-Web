@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
@@ -18,7 +18,10 @@ import { getBranches, getProfile, whatsAppLink } from "./api";
 import { areaOf, branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
 import { shopLookRootProps } from "./shopLook";
 import { mergeBranches } from "./location";
-import { ShopHeaderNav, type InfoPageKey } from "./ShopHeader";
+import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
+import { LocationSheet } from "./LocationSheet";
+import { loadLocation, saveLocation } from "./location";
+import { storedCartCount } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 
@@ -35,11 +38,13 @@ function useShop(slug: string) {
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug),
     enabled: !!slug,
+    staleTime: 60_000,
   });
   const branchesQuery = useQuery({
     queryKey: ["public", "branches", slug],
     queryFn: () => getBranches(slug),
     enabled: !!slug,
+    staleTime: 60_000,
   });
   const profile = profileQuery.data;
   const branches = useMemo(
@@ -59,14 +64,40 @@ function ShopInfoShell({
   children: (profile: StoreProfile, branches: PublicBranch[]) => ReactNode;
 }) {
   const { slug = "" } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
   const { profileQuery, profile, branches } = useShop(slug);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [saved, setSaved] = useState(() => loadLocation(slug));
 
-  if (profileQuery.isLoading) {
+  // ONE identical header on every shop page (owner ruling 2026-12-15):
+  // name left, page links centered, location + cart at the end — the
+  // same ShopNavbar the menu page uses, never a duplicated variant.
+  const savedBranch = saved ? branches.find((b) => b.code === saved.branchCode) : undefined;
+  const header = profile ? (
+    <ShopNavbar
+      profile={profile}
+      active={active}
+      cartCount={storedCartCount(slug, saved?.branchCode)}
+      onCart={() => navigate(`/s/${slug}`)}
+      homeHref={`/s/${slug}`}
+      locationLabel={
+        saved
+          ? `${saved.method === "delivery" ? "Delivery" : "Pickup"} · ${savedBranch?.name ?? saved.branchCode}${saved.area ? `, ${saved.area}` : ""}`
+          : null
+      }
+      method={saved?.method ?? null}
+      onChangeLocation={() => setLocationOpen(true)}
+    />
+  ) : (
+    <div className="min-h-[64px] bg-surface" aria-hidden />
+  );
+
+  if (profileQuery.isLoading && !profile) {
     return (
       <main className="sf-root w-full pb-16" aria-busy="true">
+        {header}
         <div className="mx-auto w-full max-w-6xl px-4 py-6" role="status" aria-label="Loading…">
           <Skeleton className="h-10 w-56" />
-          <Skeleton className="mt-4 h-11 w-full max-w-md rounded-full" />
           <Skeleton className="mt-6 h-64 w-full rounded-[20px]" />
         </div>
       </main>
@@ -85,41 +116,25 @@ function ShopInfoShell({
 
   return (
     <main className="sf-root w-full pb-16" {...shopLookRootProps(profile)}>
-      <div className="relative bg-surface">
-        <div className="mx-auto flex min-h-[64px] w-full max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1 sm:px-6 lg:flex-nowrap">
-          <Link
-            to={`/s/${slug}`}
-            className="order-1 flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 lg:flex-[1_1_0]"
-            aria-label={`${profile.name} — back to the shop`}
-          >
-            {profile.logoUrl ? (
-              <img
-                src={resolveMediaUrl(profile.logoUrl) ?? undefined}
-                alt=""
-                className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-line sm:h-10 sm:w-10"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
-              >
-                {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
-              </span>
-            )}
-            <span className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg">
-              {profile.name}
-            </span>
-          </Link>
-          <div className="order-2 flex w-full justify-center pb-1 lg:w-auto lg:flex-[0_1_auto] lg:pb-0">
-            <ShopHeaderNav slug={slug} active={active} />
-          </div>
-          <div className="order-3 hidden lg:block lg:flex-[1_1_0]" aria-hidden />
-        </div>
-      </div>
+      {header}
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <h1 className="pb-2 pt-6 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{title}</h1>
         {children(profile, branches)}
       </div>
+      <LocationSheet
+        open={locationOpen}
+        shopName={profile.name}
+        branches={branches}
+        current={saved}
+        onConfirm={(location) => {
+          saveLocation(slug, location);
+          setSaved(location);
+          setLocationOpen(false);
+          navigate(`/s/${slug}`);
+        }}
+        onJustBrowse={() => setLocationOpen(false)}
+        onClose={() => setLocationOpen(false)}
+      />
     </main>
   );
 }

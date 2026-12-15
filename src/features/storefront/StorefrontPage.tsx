@@ -735,7 +735,7 @@ function ChoiceChips({ item }: { item: PublicMenuItem }) {
 
 export default function StorefrontPage() {
   const { slug = "", branchCode } = useParams<{ slug: string; branchCode?: string }>();
-  const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug) });
+  const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), staleTime: 60_000 });
   const profile = profileQuery.data;
   // One branch source for the whole page: the dedicated public branches
   // endpoint (no menu or other UI data). The profile's copy is only the
@@ -744,6 +744,7 @@ export default function StorefrontPage() {
     queryKey: ["public", "branches", slug],
     queryFn: () => getBranches(slug),
     enabled: !!slug,
+    staleTime: 60_000,
   });
   const branches = useMemo(
     () => mergeBranches(branchesQuery.data, profile?.branches),

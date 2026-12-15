@@ -66,6 +66,8 @@ export function ShopInfoNav({
             <Link
               key={key}
               to={path(slug)}
+              onMouseEnter={() => void import("./ShopInfoPages")}
+              onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "inline-flex min-h-touch shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-bold transition active:scale-95 sm:gap-1.5 sm:px-3 sm:text-sm",
@@ -89,6 +91,8 @@ export function ShopInfoNav({
             <Link
               key={key}
               to={path(slug)}
+              onMouseEnter={() => void import("./ShopInfoPages")}
+              onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
                 "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition active:scale-95",
@@ -128,6 +132,7 @@ export function ShopNavbar({
   locationLabel,
   method,
   onChangeLocation,
+  active = "menu",
 }: {
   profile: StoreProfile;
   cartCount: number;
@@ -139,6 +144,8 @@ export function ShopNavbar({
    *  ("Delivering to" vs "Picking up from") instead of always saying delivery. */
   method?: "delivery" | "pickup" | null;
   onChangeLocation: () => void;
+  /** Which shop page is showing, for the centered nav highlight. */
+  active?: InfoPageKey | "menu";
 }) {
   const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
   const logo = profile.logoUrl ? (
@@ -199,7 +206,7 @@ export function ShopNavbar({
           </span>
         </a>
         <div className="order-3 flex w-full justify-center pb-1 lg:order-2 lg:w-auto lg:flex-[0_1_auto] lg:pb-0">
-          <ShopHeaderNav slug={profile.slug} active="menu" />
+          <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-2 ms-auto flex shrink-0 items-center justify-end gap-1 lg:order-3 lg:flex-[1_1_0]">
         <div className="flex min-w-0 max-w-[180px] items-center justify-end sm:max-w-[240px]">{locationButton}</div>

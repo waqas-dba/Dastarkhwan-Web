@@ -485,3 +485,9 @@ export function pointInPolygon(
   }
   return inside;
 }
+
+/** Stored cart item count for header badges on pages outside the cart
+ *  provider (Hours/Contact/Branches) — same storage the provider uses. */
+export function storedCartCount(slug: string, branchCode?: string | null): number {
+  return loadLines(slug, branchCode).reduce((sum, line) => sum + (line.quantity || 0), 0);
+}
