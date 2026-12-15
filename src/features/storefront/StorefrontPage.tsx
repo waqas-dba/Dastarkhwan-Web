@@ -518,17 +518,17 @@ function StorefrontInner({
                         <span aria-hidden className="h-px flex-1 bg-line" />
                       </div>
                       {viewMode === "compact" ? (
-                        <div className="flex flex-col">
+                        <div className="grid grid-cols-1 gap-x-8 md:grid-cols-2">
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
                               className={cn(
-                                "flex items-center gap-3 border-b border-line py-2.5",
+                                "flex items-center gap-3 border-b border-line py-3",
                                 item.isAvailable === false && "opacity-60",
                               )}
                             >
                               <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                                <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[10px] bg-warm ring-1 ring-line min-[480px]:h-14 min-[480px]:w-14">
+                                <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[12px] bg-warm ring-1 ring-line min-[480px]:h-16 min-[480px]:w-16">
                                   {item.imageUrl ? (
                                     <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                                   ) : (
@@ -540,7 +540,7 @@ function StorefrontInner({
                                 <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-bold leading-snug text-ink min-[480px]:text-[15px]">{item.name}</span>
                                 {item.description ? (
-                                  <span className="block truncate text-sm text-muted">{item.description}</span>
+                                  <span className="line-clamp-2 text-sm leading-snug text-muted">{item.description}</span>
                                 ) : null}
                                 <ChoiceChips item={item} />
                                 </span>
