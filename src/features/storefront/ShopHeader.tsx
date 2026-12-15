@@ -125,7 +125,7 @@ export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPag
         className="flex min-h-touch shrink-0 items-center gap-1.5 rounded-full bg-warm px-3 text-sm font-extrabold text-ink ring-1 ring-line transition hover:bg-brand-soft active:scale-95 lg:hidden"
       >
         {open ? <X className="h-5 w-5" aria-hidden /> : <MenuIcon className="h-5 w-5" aria-hidden />}
-        Menu
+        Pages
       </button>
       {open ? (
         <div className="absolute inset-x-3 top-full z-20 mt-1 rounded-2xl border border-line bg-surface shadow-pop lg:hidden">
