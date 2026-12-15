@@ -301,7 +301,7 @@ export function ShopNavbar({
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[970px]:flex">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[1080px]:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
@@ -329,7 +329,7 @@ export function ShopNavbar({
         type="button"
         onClick={onChangeLocation}
         aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
-        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[970px]:hidden"
+        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[1080px]:hidden"
       >
         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
