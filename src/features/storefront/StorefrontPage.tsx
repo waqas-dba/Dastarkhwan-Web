@@ -451,9 +451,8 @@ function StorefrontInner({
               ) : (
                 <>
                   {/* View toggle: list / grid */}
-                  <div className="mb-1 flex items-center justify-between gap-2 px-2">
-                    <span className="text-sm font-semibold text-muted">Menu view</span>
-                    <div className="flex items-center gap-1 rounded-full border border-line bg-warm p-1">
+                  <div className="mb-1 flex items-center justify-end gap-2 px-2">
+                                        <div className="flex items-center gap-1 rounded-full border border-line bg-warm p-1">
                       <button
                         type="button"
                         onClick={() => setViewMode("grid")}
@@ -514,11 +513,15 @@ function StorefrontInner({
 
                   {filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
-                      <div className="mb-2 mt-6 flex items-end justify-between gap-3">
-                        <h3 className="sf-section-title relative pb-2 text-[22px] font-extrabold leading-tight tracking-tight text-ink after:absolute after:bottom-0 after:start-0 after:h-[3px] after:w-10 after:rounded-full after:bg-accent">
+                      <div className="mb-1 mt-5 flex items-center gap-2.5">
+                        <span aria-hidden className="h-5 w-1 rounded-full bg-brand" />
+                        <h3 className="sf-section-title text-[17px] font-extrabold leading-tight tracking-tight text-ink">
                           {section.name ?? "Menu"}
                         </h3>
-                        <span className="pb-2 text-sm font-semibold text-muted">{section.items.length} items</span>
+                        <span className="rounded-full bg-warm px-2 py-0.5 text-xs font-bold tabular-nums text-muted ring-1 ring-line">
+                          {section.items.length} {section.items.length === 1 ? "item" : "items"}
+                        </span>
+                        <span aria-hidden className="h-px flex-1 bg-line" />
                       </div>
                       {viewMode === "compact" ? (
                         <div className="flex flex-col">
