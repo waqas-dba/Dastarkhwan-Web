@@ -147,7 +147,7 @@ function StorefrontInner({
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [viewMode, setViewMode] = useState<"list" | "grid" | "compact">("list");
 
   useEffect(() => {
     if (!branch) return;
@@ -488,6 +488,25 @@ function StorefrontInner({
                           <line x1="3" y1="15" x2="21" y2="15" />
                         </svg>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("compact")}
+                        aria-pressed={viewMode === "compact"}
+                        aria-label="Compact view without pictures"
+                        className={cn(
+                          "flex min-h-touch items-center justify-center gap-1 rounded-full px-2.5 text-sm font-bold transition active:scale-95",
+                          viewMode === "compact"
+                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            : "bg-transparent text-muted",
+                        )}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" className="h-4 w-4" aria-hidden>
+                          <line x1="4" y1="6" x2="20" y2="6" />
+                          <line x1="4" y1="12" x2="20" y2="12" />
+                          <line x1="4" y1="18" x2="14" y2="18" />
+                        </svg>
+                        No pictures
+                      </button>
                     </div>
                   </div>
 
@@ -496,7 +515,43 @@ function StorefrontInner({
                       <h3 className="sf-section-title pb-2 pt-3 text-xl font-extrabold leading-tight tracking-tight text-ink">
                         {section.name ?? "Menu"}
                       </h3>
-                      {viewMode === "list" ? (
+                      {viewMode === "compact" ? (
+                        <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2 lg:grid-cols-3">
+                          {section.items.map((item) => (
+                            <div
+                              key={item.orderCode}
+                              className={cn(
+                                "flex items-center gap-3 border-b border-line py-2.5",
+                                item.isAvailable === false && "opacity-60",
+                              )}
+                            >
+                              <button type="button" onClick={() => setSelectedItem(item)} className="min-w-0 flex-1 text-left">
+                                <span className="block truncate text-[15px] font-bold leading-snug text-ink">{item.name}</span>
+                                {item.description ? (
+                                  <span className="block truncate text-sm text-muted">{item.description}</span>
+                                ) : null}
+                                <ChoiceChips item={item} />
+                              </button>
+                              <span className="shrink-0 text-[15px] font-extrabold tabular-nums text-brand-deep">
+                                {item.variants.length > 0 ? "From " : ""}
+                                {money(publicItemDisplayPrice(item), item.currency)}
+                              </span>
+                              {item.isAvailable === false ? (
+                                <span className="shrink-0 rounded-full bg-warm px-2.5 py-1 text-xs font-extrabold text-muted">Finished</span>
+                              ) : !addDisabledReason ? (
+                                <button
+                                  type="button"
+                                  onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
+                                  aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
+                                  className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                >
+                                  <Plus className="h-4 w-4" aria-hidden /> Add
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : viewMode === "list" ? (
                         <div className="sf-menu-grid grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-3 lg:grid-cols-3">
                           {section.items.map((item) => (
                             <div
@@ -518,10 +573,10 @@ function StorefrontInner({
                               )}
                             >
                               <div className="min-w-0 flex-1">
-                                <h4 className="text-base font-bold leading-snug text-ink">
+                                <h4 className="text-[17px] font-extrabold leading-snug tracking-tight text-ink">
                                   {item.name}
                                 </h4>
-                                <p className="mt-1.5 text-base font-semibold tabular-nums leading-none text-brand-deep">
+                                <p className="mt-1 text-lg font-extrabold tabular-nums leading-none text-brand-deep">
                                   {item.variants.length > 0 ? "Starting " : ""}
                                   {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
@@ -560,9 +615,9 @@ function StorefrontInner({
                                       else cart.add(buildCartLine(item, { quantity: 1 }));
                                     }}
                                     aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
+                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
                                   >
-                                    <Plus className="h-6 w-6" aria-hidden />
+                                    <Plus className="h-4 w-4" aria-hidden /> Add
                                   </button>
                                 ) : null}
                               </div>
@@ -620,9 +675,9 @@ function StorefrontInner({
                                         type="button"
                                         onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                        className="absolute -bottom-2 -right-2 z-10 flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
+                                        className="absolute bottom-2 end-2 z-10 flex min-h-touch items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
                                       >
-                                        <Plus className="h-6 w-6" aria-hidden />
+                                        <Plus className="h-4 w-4" aria-hidden /> Add
                                       </button>
                                     ) : null}
                                   </div>
