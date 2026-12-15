@@ -71,7 +71,7 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-3.5 sm:text-sm",
+                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-2.5 sm:text-sm xl:px-3.5",
                 isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-surface",
               )}
             >
@@ -221,7 +221,7 @@ export function ShopNavbar({
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="order-1 flex min-h-touch min-w-0 items-center gap-2.5 lg:flex-[1_1_0]"
+          className="order-1 flex min-h-touch min-w-0 max-w-[240px] shrink items-center gap-2.5"
         >
           {logo}
           <span
@@ -236,21 +236,21 @@ export function ShopNavbar({
             {profile.name}
           </span>
         </a>
-        <div className="order-2 flex min-w-0 flex-1 justify-center">
+        <div className="order-2 flex min-w-0 flex-1 justify-center overflow-hidden px-1">
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
-        <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3 lg:flex-[1_1_0]">
-        <div className="hidden min-w-0 max-w-[190px] items-center justify-end sm:flex">{locationButton}</div>
+        <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
+        <div className="hidden min-w-0 max-w-[170px] shrink items-center justify-end sm:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
             onClick={onCart}
-            className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand px-3 text-sm font-extrabold text-on-brand shadow-card transition hover:brightness-[1.05] active:scale-95 sm:min-h-[48px] sm:px-4"
+            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-extrabold text-ink transition hover:text-brand-deep active:scale-95"
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
               {cartCount > 0 ? (
-                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-surface px-1 text-[11px] font-extrabold text-brand-deep ring-1 ring-line">
+                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-extrabold text-on-brand">
                   {cartCount}
                 </span>
               ) : null}
