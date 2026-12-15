@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "@/features/storefront-theme/theme";
 import { ShopHero } from "./ShopHeader";
@@ -104,6 +104,15 @@ describe("published shop-look on the public shop", () => {
     expect(screen.getByRole("heading", { name: "Shop" })).toBeTruthy();
     expect(screen.queryByText(/Fresh food, delivered fast/)).toBeNull();
     expect(screen.queryByText(/satisfy every craving/)).toBeNull();
+  });
+
+  it("cover that fails to load falls back to the themed panel, no broken img", () => {
+    const { container } = render(<ShopHero profile={profile} branch={branch} config={cfg()} />);
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("https://example.com/cover.jpg");
+    fireEvent.error(img!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Shop" })).toBeTruthy();
   });
 
   it("showCover off hides the cover in both templates; classic is a centred masthead", () => {

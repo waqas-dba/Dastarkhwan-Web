@@ -302,9 +302,11 @@ img { max-width: 100%; }
    ≈#77847D, 3.86:1 on white), never --sf-line (1.24:1, decorative). */
 .sf-root input, .sf-root select, .sf-root textarea { border-color: color-mix(in srgb, var(--sf-muted) 85%, var(--sf-paper)); background-color: var(--sf-paper); color: var(--sf-ink); }
 .sf-root h1, .sf-root h2, .sf-root h3 { font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif; letter-spacing: -.035em; }
-.sf-root .sf-hero { position: relative; isolation: isolate; overflow: hidden; min-height: clamp(330px, 49vw, 560px); border-radius: 0 0 2.5rem 2.5rem; background: var(--sf-deep); color: white; }
-.sf-root .sf-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.sf-root .sf-hero::after { position: absolute; z-index: 0; inset: 0; background: linear-gradient(90deg, rgb(16 22 19 / .82), rgb(16 22 19 / .45) 48%, rgb(16 22 19 / .03)), linear-gradient(0deg, rgb(16 22 19 / .24), transparent 55%); content: ""; }
+/* Hero size/overlay live in ShopHero (utility classes). The old
+   full-bleed rules here (330–560px min-height + 82% dark ::after over
+   the cover img) fought the component: giant panel, cover buried.
+   Owner report 2026-12-15. Keep only positioning context. */
+.sf-root .sf-hero { position: relative; isolation: isolate; overflow: hidden; }
 .sf-root .sf-section-title { margin: 0; font-size: clamp(1.55rem, 3vw, 2.25rem); line-height: 1.1; }
 .sf-root #menu { scroll-margin-top: 5rem; }
 .sf-root .sf-cart-dock > button { min-height: 60px; max-width: 42rem; border-radius: 1rem; background: var(--sf-deep); padding: .5rem .65rem .5rem 1.2rem; color: #fff; box-shadow: 0 12px 40px rgb(15 68 53 / .34); }
@@ -397,12 +399,7 @@ img { max-width: 100%; }
   .appearance-panel { grid-template-columns: 1fr; gap: 1rem; }
   .appearance-options { width: 100%; }
   .appearance-options button { flex: 1; }
-  /* Compact mobile hero (GloriaFood): name + See menu & order CTA above
-     the fold at 360x640, menu starts right after — slim tunnel chrome,
-     food first. Desktop keeps the editorial hero. */
-  .sf-root .sf-hero { min-height: 300px; border-radius: 0 0 1.5rem 1.5rem; }
-  .sf-root[data-template="classic"] .sf-hero { min-height: 0; }
-  .sf-root .sf-hero::after { background: linear-gradient(0deg, rgb(16 22 19 / .78), rgb(16 22 19 / .08) 88%); }
+  /* Compact mobile hero: ShopHero utility classes own the height. */
 }
 @media (max-width: 430px) {
 }

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronDown, MapPin, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
@@ -138,6 +139,11 @@ export function ShopHero({
   branch?: PublicBranch;
   config: StorefrontConfig;
 }) {
+  // A cover that fails to load (deleted file, dead link) must fall back
+  // to the themed panel, never a broken-image hero (owner report
+  // 2026-12-15: cover added in store management, not showing).
+  const [coverFailed, setCoverFailed] = useState(false);
+  const coverUrl = config.showCover && !coverFailed ? profile.coverUrl : null;
   const description = profile.descriptionShort?.trim() || null;
   const area = areaOf(branch);
   const showStatus = config.showHours && !!branch?.availability;
@@ -159,9 +165,14 @@ export function ShopHero({
   if (config.template === "classic") {
     return (
       <div data-shop-hero="classic">
-        {config.showCover && profile.coverUrl ? (
-          <div aria-hidden className="h-36 w-full overflow-hidden sm:h-48">
-            <img src={profile.coverUrl} alt="" className="h-full w-full object-cover" />
+        {coverUrl ? (
+          <div aria-hidden className="h-32 w-full overflow-hidden sm:h-44">
+            <img
+              src={coverUrl}
+              alt=""
+              className="h-full w-full object-cover"
+              onError={() => setCoverFailed(true)}
+            />
           </div>
         ) : null}
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
@@ -184,11 +195,12 @@ export function ShopHero({
   return (
     <div data-shop-hero="modern" className="mx-auto w-full max-w-6xl px-4 pt-3">
       <div className="sf-hero relative overflow-hidden rounded-[24px] bg-brand-deep text-white">
-        {config.showCover && profile.coverUrl ? (
+        {coverUrl ? (
           <img
-            src={profile.coverUrl}
+            src={coverUrl}
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
+            onError={() => setCoverFailed(true)}
           />
         ) : (
           <div
@@ -200,8 +212,10 @@ export function ShopHero({
             }}
           />
         )}
-        <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
-        <div className="relative flex min-h-[min(220px,42vh)] flex-col items-start justify-end gap-2 px-4 py-5 md:min-h-[min(300px,48vh)] md:px-8 md:py-8">
+        {/* Light scrim only where the words sit — the cover picture the
+            owner uploaded must actually be visible. */}
+        <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
+        <div className="relative flex min-h-[176px] flex-col items-start justify-end gap-2 px-4 py-5 md:min-h-[232px] md:px-8 md:py-7">
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight md:text-5xl">
             {profile.name}
