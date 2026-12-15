@@ -121,7 +121,7 @@ export function ShopInfoNav({
  *  the header opens the same links (owner ruling 2026-12-15). */
 export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
   return (
-    <span className="hidden sm:block">
+    <span className="hidden min-[970px]:block">
       <ShopInfoNav slug={slug} active={active} layout="inline" />
     </span>
   );
@@ -149,13 +149,13 @@ export function ShopMobileMenu({
         onClick={() => setOpen(true)}
         aria-expanded={open}
         aria-label="Open shop pages menu"
-        className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 min-[1220px]:hidden"
+        className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 min-[970px]:hidden"
       >
         <MenuIcon className="h-7 w-7" aria-hidden />
       </button>
       {open
         ? createPortal(
-            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[1220px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
+            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               {logoUrl ? (
@@ -282,26 +282,22 @@ export function ShopNavbar({
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="order-1 flex min-h-touch min-w-0 flex-1 items-center gap-2.5 min-[1220px]:max-w-[240px] min-[1220px]:shrink"
+          className="order-1 flex min-h-touch min-w-0 flex-1 items-center gap-2.5 min-[970px]:max-w-[240px] min-[970px]:shrink"
         >
           {logo}
           <span
-            className={cn(
-              "min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg",
-              // Owner ruling 2026-12-15: on a small device, when the
-              // shop has a logo the brand name is removed — logo only,
-              // so location/cart/nav get the width. No logo: name stays.
-              profile.logoUrl && "hidden sm:block",
-            )}
+            // Owner ruling 2026-12-15: brand name always shows,
+            // small screens included, logo or not.
+            className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg"
           >
             {profile.name}
           </span>
         </a>
-        <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[1220px]:flex">
+        <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[970px]:flex">
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[1220px]:flex">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[970px]:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
@@ -329,7 +325,7 @@ export function ShopNavbar({
         type="button"
         onClick={onChangeLocation}
         aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
-        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[1220px]:hidden"
+        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[970px]:hidden"
       >
         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
