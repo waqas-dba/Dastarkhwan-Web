@@ -604,7 +604,7 @@ function StorefrontInner({
                                   </p>
                                 ) : null}
                                 <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
-                                  {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
+                                  {item.variants.length > 0 ? <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Starting</span> : null}
                                   {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
                               </div>
