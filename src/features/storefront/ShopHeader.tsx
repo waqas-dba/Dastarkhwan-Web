@@ -71,7 +71,7 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-2.5 sm:text-sm xl:px-3.5",
+                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-3 sm:text-[15px] xl:px-3.5",
                 isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-surface",
               )}
             >
@@ -146,12 +146,12 @@ export function ShopMobileMenu({
         onClick={() => setOpen(true)}
         aria-expanded={open}
         aria-label="Open shop pages menu"
-        className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 sm:hidden"
+        className="flex min-h-touch min-w-touch items-center justify-center text-ink transition active:scale-95 min-[1220px]:hidden"
       >
         <MenuIcon className="h-7 w-7" aria-hidden />
       </button>
       {open ? (
-        <div className="sf-root fixed inset-0 z-[70] flex flex-col bg-surface sm:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
+        <div className="sf-root fixed inset-0 z-[70] flex flex-col bg-surface min-[1220px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages">
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
             <button
@@ -244,7 +244,7 @@ export function ShopNavbar({
         <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
         </span>
-        <span className="block truncate text-sm font-extrabold leading-tight text-ink">
+        <span className="block truncate text-[15px] font-extrabold leading-tight text-ink">
           {locationLabel ?? "Select location"}
         </span>
       </span>
@@ -286,12 +286,12 @@ export function ShopNavbar({
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-        <div className="hidden min-w-0 max-w-[170px] shrink items-center justify-end sm:flex">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-[190px] shrink items-center justify-end min-[1220px]:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
             onClick={onCart}
-            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-extrabold text-ink transition hover:text-brand-deep active:scale-95"
+            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-[15px] font-extrabold text-ink transition hover:text-brand-deep active:scale-95"
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
@@ -314,7 +314,7 @@ export function ShopNavbar({
         type="button"
         onClick={onChangeLocation}
         aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
-        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] sm:hidden"
+        className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[1220px]:hidden"
       >
         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
