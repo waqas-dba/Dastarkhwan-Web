@@ -334,8 +334,8 @@ export function ItemSheet({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={item.name} wide>
-      <div className="space-y-5">
+    <Dialog open={open} onClose={onClose} title={item.name} compact>
+      <div className="space-y-3">
         {item.imageUrl ? (
           <img
             src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -344,7 +344,7 @@ export function ItemSheet({
             height={360}
             loading="lazy"
             decoding="async"
-            className="aspect-video w-full rounded-[20px] object-cover shadow-card"
+            className="aspect-[16/9] w-full rounded-md object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
@@ -354,7 +354,7 @@ export function ItemSheet({
 
         {item.variants.length > 0 ? (
           <fieldset>
-            <legend className="mb-2 text-base font-semibold text-ink">
+            <legend className="mb-1.5 text-sm font-bold text-ink">
               Choose size — must pick one
             </legend>
             <div className="space-y-2">
@@ -362,7 +362,7 @@ export function ItemSheet({
                 <label
                   key={v.orderCode}
                   className={cn(
-                    "flex min-h-touchlg cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-1.5",
                     sel.variantOrderCode === v.orderCode
                       ? "border-brand bg-brand-soft"
                       : "border-strong bg-surface",
@@ -376,7 +376,7 @@ export function ItemSheet({
                       checked={sel.variantOrderCode === v.orderCode}
                       onChange={() => setSel({ ...sel, variantOrderCode: v.orderCode })}
                     />
-                    <span className="text-base text-ink">{v.name}</span>
+                    <span className="text-sm text-ink">{v.name}</span>
                   </span>
                   <span className="text-end font-semibold text-ink">
                     {money(v.price, item.currency)}
@@ -396,8 +396,8 @@ export function ItemSheet({
           const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
           return (
             <fieldset key={`${g.name}-${gi}`}>
-              <legend className="mb-1 text-base font-semibold text-ink">{g.name}</legend>
-              <p className="mb-2 text-sm text-muted">
+              <legend className="mb-0.5 text-sm font-bold text-ink">{g.name}</legend>
+              <p className="mb-1.5 text-xs text-muted">
                 {min > 0 ? <span className="me-2 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
                 {single
                   ? min > 0
@@ -417,7 +417,7 @@ export function ItemSheet({
                     <label
                       key={m.orderCode}
                       className={cn(
-                        "flex min-h-touchlg items-center justify-between gap-3 rounded-lg border px-3 py-2",
+                        "flex min-h-touch items-center justify-between gap-3 rounded-md border px-3 py-1.5",
                         checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
                         atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
@@ -437,7 +437,7 @@ export function ItemSheet({
                               toggleModifier(gi, m.orderCode, g.maxSelections, min);
                           }}
                         />
-                        <span className="text-base text-ink">{m.name}</span>
+                        <span className="text-sm text-ink">{m.name}</span>
                       </span>
                       <span className="font-semibold text-ink">
                         {m.priceDelta === 0
@@ -473,7 +473,7 @@ export function ItemSheet({
           </p>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-5 space-y-3 border-t border-line bg-surface px-5 pb-1 pt-3">
+        <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-line bg-surface px-4 pb-1 pt-2.5">
           <div className="flex items-center justify-between gap-3">
             <QtyStepper
               quantity={sel.quantity}
@@ -487,7 +487,7 @@ export function ItemSheet({
               {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" data-dialog-initial className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
+          <Button size="lg" data-dialog-initial className="min-h-touch w-full rounded-md text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
@@ -690,7 +690,7 @@ export function CartDrawer({
           <Button
             size="lg"
             data-dialog-initial
-            className="min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
+            className="min-h-touch w-full rounded-md text-base font-extrabold"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
           >

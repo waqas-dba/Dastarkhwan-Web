@@ -19,6 +19,7 @@ export function Dialog({
   wide,
   initialFocusClose,
   rounded,
+  compact,
 }: {
   open: boolean;
   onClose: () => void;
@@ -29,6 +30,9 @@ export function Dialog({
    *  (owner ruling 2026-12-15 for the location popup) instead of the
    *  flush bottom sheet. */
   rounded?: boolean;
+  /** Compact popup: minimal corner roundness, tighter padding,
+   *  centered card at every size (owner ruling 2026-12-15). */
+  compact?: boolean;
   /** Focus the close button on open instead of the first field/action —
    *  for auto-opening sheets where focusing a choice invites an
    *  accidental Enter (storefront order-type popup). */
@@ -97,7 +101,7 @@ export function Dialog({
   return (
     // z-[60]: above the phone bottom bar (z-50) — a bottom sheet whose
     // footer buttons sit under that bar is untappable on mobile.
-    <div className={cn("fixed inset-0 z-[60] flex justify-center", rounded ? "items-center p-3" : "items-end sm:items-center")} role="presentation">
+    <div className={cn("fixed inset-0 z-[60] flex justify-center", rounded || compact ? "items-center p-3" : "items-end sm:items-center")} role="presentation">
       <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={ref}
@@ -106,14 +110,16 @@ export function Dialog({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          rounded
+          compact
+            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-md bg-surface p-4 shadow-pop"
+            : rounded
             ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-[24px] bg-surface p-4 shadow-pop sm:p-5"
             : "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
       >
         <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className="text-xl font-extrabold tracking-tight text-ink">{title}</h2>
+          <h2 className={cn("font-extrabold tracking-tight text-ink", compact ? "break-words font-serif text-base sm:text-lg" : "text-xl")}>{title}</h2>
           <button
             type="button"
             onClick={onClose}
