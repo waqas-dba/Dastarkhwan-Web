@@ -72,7 +72,7 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "relative inline-flex min-h-touch shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 align-middle text-[15px] font-bold leading-none transition active:scale-95 xl:px-3",
+                "relative inline-flex min-h-touch shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 align-middle text-[15px] font-extrabold leading-none transition active:scale-95 xl:px-3",
                 isActive
                   ? "text-brand-deep after:absolute after:inset-x-2.5 after:bottom-1 after:h-[3px] after:rounded-full after:bg-brand"
                   : "text-ink hover:text-brand-deep",
@@ -263,7 +263,7 @@ export function ShopNavbar({
         <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
         </span>
-        <span className="block truncate text-[15px] font-extrabold leading-tight text-ink min-[1080px]:text-base">
+        <span className="block truncate text-sm font-bold leading-tight text-ink">
           {locationLabel ?? "Select location"}
         </span>
       </span>
@@ -306,7 +306,7 @@ export function ShopNavbar({
           <button
             type="button"
             onClick={onCart}
-            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-[15px] font-extrabold text-ink transition hover:text-brand-deep active:scale-95 min-[1080px]:text-base"
+            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-bold text-ink transition hover:text-brand-deep active:scale-95"
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
