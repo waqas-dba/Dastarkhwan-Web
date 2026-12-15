@@ -263,7 +263,7 @@ export function ShopNavbar({
         <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
         </span>
-        <span className="block truncate text-[15px] font-extrabold leading-tight text-ink">
+        <span className="block truncate text-[15px] font-extrabold leading-tight text-ink min-[1080px]:text-base">
           {locationLabel ?? "Select location"}
         </span>
       </span>
@@ -306,7 +306,7 @@ export function ShopNavbar({
           <button
             type="button"
             onClick={onCart}
-            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-[15px] font-extrabold text-ink transition hover:text-brand-deep active:scale-95"
+            className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-[15px] font-extrabold text-ink transition hover:text-brand-deep active:scale-95 min-[1080px]:text-base"
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
