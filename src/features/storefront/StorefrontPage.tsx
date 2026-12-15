@@ -581,27 +581,27 @@ function StorefrontInner({
                                 }
                               }}
                               className={cn(
-                                "sf-item-card flex w-full cursor-pointer items-start justify-between gap-3 border-b border-line bg-surface py-4 text-left last:border-b-0 md:gap-3 md:rounded-xl md:border md:border-line md:px-3 md:py-3 md:last:border-b md:shadow-card md:transition md:hover:border-brand",
+                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-xl sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand",
                                 item.isAvailable === false && "opacity-60",
                               )}
                             >
-                              <div className="min-w-0 flex-1">
-                                <h4 className="text-[17px] font-extrabold leading-snug tracking-tight text-ink">
+                              <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
+                                <h4 className="mb-1 line-clamp-2 text-sm font-bold leading-tight text-ink sm:text-lg">
                                   {item.name}
                                 </h4>
-                                <p className="mt-1 whitespace-nowrap text-base font-extrabold tabular-nums leading-none text-brand-deep">
+                                <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
                                   {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                   {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
                                 {item.description ? (
-                                  <p className="mt-1.5 line-clamp-2 text-sm font-normal leading-snug text-muted">
+                                  <p className="mb-2 line-clamp-2 text-[11px] leading-relaxed text-muted sm:text-xs">
                                     {item.description}
                                   </p>
                                 ) : null}
                                 <ChoiceChips item={item} />
                               </div>
-                              <div className="relative h-[96px] w-[96px] shrink-0 md:h-[118px] md:w-[118px]">
-                                <div className="relative h-full w-full overflow-hidden rounded-xl bg-warm">
+                              <div className="relative shrink-0">
+                                <div className="relative flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-xl bg-warm sm:h-[160px] sm:w-[160px]">
                                   {item.imageUrl ? (
                                     <img
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -629,9 +629,9 @@ function StorefrontInner({
                                       else cart.add(buildCartLine(item, { quantity: 1 }));
                                     }}
                                     aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-3 inset-x-0 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-[0.98]"
+                                    className="absolute -bottom-2 -right-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 sm:h-10 sm:w-10"
                                   >
-                                    <Plus className="h-4 w-4" aria-hidden /> Add
+                                    <Plus className="h-5 w-5" aria-hidden />
                                   </button>
                                 ) : null}
                               </div>
