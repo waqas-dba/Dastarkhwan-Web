@@ -34,6 +34,7 @@ export interface DeliveryCheck {
   isAvailable: boolean;
   reasonCode: string;
   message: string;
+  /** Wire name verified against the backend DeliveryQuoteDto. */
   deliveryFeeAmount: number;
   distanceKm: number | null;
   pinRequired: boolean;
@@ -85,47 +86,6 @@ export interface DeliveryJob {
   concurrencyStamp: string;
 }
 
-/** One append-only delivery history entry (DeliveryHistoryDto). */
-export interface DeliveryHistoryEntry {
-  id: string;
-  orderId: string;
-  fromStatus: DeliveryStatus | number | null;
-  toStatus: DeliveryStatus | number;
-  reason: string | null;
-  actorUserId: string | null;
-  createdAtUtc: string;
-}
-
-/** Order facts composed into the delivery detail (DeliveryOrderFactsDto).
- *  orderType/orderStatus travel as stored names ("Delivery", "Ready"). */
-export interface DeliveryOrderFacts {
-  orderId: string;
-  tenantId: string;
-  branchId: string;
-  orderNumber: string;
-  orderType: string;
-  orderStatus: string;
-  isTerminal: boolean;
-  customerName: string;
-  customerPhone: string;
-  deliveryAddress: string | null;
-  deliveryInstructions: string | null;
-  deliveryLatitude: number | null;
-  deliveryLongitude: number | null;
-  total: number;
-  currency: string;
-  deliveryCharge: number;
-  createdAtUtc: string;
-}
-
-/** GET /delivery/orders/{id} (DeliveryOrderDetailDto): job + history +
- *  order facts — NOT a board row. */
-export interface DeliveryOrderDetail {
-  job: DeliveryJob;
-  history: DeliveryHistoryEntry[];
-  order: DeliveryOrderFacts;
-}
-
 const base = "/delivery";
 
 export const deliveryApi = {
@@ -155,8 +115,6 @@ export const deliveryApi = {
     const { data, headers } = await apiRequestWithHeaders<unknown>(`${base}/board${suffix}`);
     return normalizeDeliveryBoard(data, headers);
   },
-  /** GET one delivery order with its step history (orders.view). */
-  getOrder: (orderId: string) => apiRequest<DeliveryOrderDetail>(`${base}/orders/${orderId}`),
   /** POST assign rider (orders.update); null removes the rider. */
   assignRider: (orderId: string, riderUserId: string | null) =>
     apiRequest<DeliveryJob>(`${base}/orders/${orderId}/assign`, {

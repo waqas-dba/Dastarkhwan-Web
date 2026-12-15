@@ -18,7 +18,11 @@ const PricingPage = lazyDefault(() => import("@/features/marketing/pages"), "Pri
 const FaqPage = lazyDefault(() => import("@/features/marketing/pages"), "FaqPage");
 const ContactPage = lazyDefault(() => import("@/features/marketing/pages"), "ContactPage");
 const LegalPage = lazyDefault(() => import("@/features/marketing/pages"), "LegalPage");
-const DesignSystemPage = lazyDefault(() => import("@/features/marketing/pages"), "DesignSystemPage");
+// DEV-only: separate module + conditional lazy import keeps the showcase
+// out of the production bundle entirely (prod serves NotFound).
+const DesignSystemPage = import.meta.env.DEV
+  ? lazyDefault(() => import("@/features/marketing/designSystem"), "DesignSystemPage")
+  : null;
 
 // Auth
 const LoginPage = lazyDefault(() => import("@/features/auth/pages"), "LoginPage");
@@ -100,7 +104,7 @@ export const router = createBrowserRouter([
       { path: "pricing", element: wrap(<PricingPage />) },
       { path: "faq", element: wrap(<FaqPage />) },
       { path: "contact", element: wrap(<ContactPage />) },
-      { path: "design-system", element: import.meta.env.DEV ? wrap(<DesignSystemPage />) : wrap(<NotFoundPage />) },
+      { path: "design-system", element: DesignSystemPage ? wrap(<DesignSystemPage />) : wrap(<NotFoundPage />) },
       { path: "privacy", element: wrap(<LegalPage kind="privacy" />) },
       { path: "terms", element: wrap(<LegalPage kind="terms" />) },
     ],

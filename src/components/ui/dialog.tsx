@@ -101,7 +101,7 @@ export function Dialog({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-[24px] bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-[24px] sm:p-6",
+          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
       >
@@ -112,7 +112,7 @@ export function Dialog({
             onClick={onClose}
             aria-label="Close"
             data-dialog-close
-            className="-me-2 flex min-h-touchlg min-w-touchlg shrink-0 items-center justify-center rounded-lg hover:bg-brand-soft"
+            className="-me-2 flex min-h-touchlg min-w-touchlg shrink-0 items-center justify-center rounded-control hover:bg-brand-soft"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>

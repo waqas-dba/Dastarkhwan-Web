@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money, paymentMethodLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
-import { Feedback, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
+import { Feedback, Pager, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
 import { ProofLink } from "@/features/media/ProofLink";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
@@ -23,6 +23,9 @@ export default function PaymentsPage() {
   const [reason, setReason] = useState("");
   const query = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments });
   const items = query.data?.items ?? [];
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
+  const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   function done(msg: string) {
     setSuccess(msg); setError(null); setDialog(null); setReason("");
@@ -53,7 +56,7 @@ export default function PaymentsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Payment review" subtitle="Transfers tenants told us about. Open the proof and verify only when the money has actually arrived." />
+      <PageHeader title="Payments to review" subtitle="Transfers tenants told us about. Open the proof and verify only when the money has actually arrived." />
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
@@ -62,6 +65,7 @@ export default function PaymentsPage() {
       ) : items.length === 0 ? (
         <EmptyState title="Nothing waiting" body="No payments are waiting for review." />
       ) : (
+        <>
         <TableShell>
           <thead><tr className="border-b border-line">
             <th className={thCls}>Tenant</th><th className={thCls}>Amount</th><th className={thCls}>Method / reference</th>
@@ -69,7 +73,7 @@ export default function PaymentsPage() {
             <th className={thCls}>Proof / remarks</th><th className={thCls}>Review</th>
           </tr></thead>
           <tbody>
-            {items.map((p) => (
+            {pageItems.map((p) => (
               <tr key={p.id} className="border-b border-line/60 last:border-0">
                 <td className={tdCls}><TenantCell tenantId={p.tenantId} tenantName={p.tenantName} /></td>
                 <td className={tdCls}>{money(p.amount, p.currency)}</td>
@@ -92,6 +96,8 @@ export default function PaymentsPage() {
             ))}
           </tbody>
         </TableShell>
+        <Pager page={page} pageSize={PAGE_SIZE} totalCount={items.length} onPage={setPage} noun="payments waiting" />
+        </>
       )}
       <Dialog open={!!dialog} onClose={() => setDialog(null)} title={dialog?.mode === "verify" ? "Verify this payment?" : "Reject this payment?"}>
         {dialog ? (

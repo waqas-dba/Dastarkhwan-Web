@@ -11,7 +11,6 @@ export const SUBSCRIPTION_STATUS = [
 ] as const;
 export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
 export const BILLING_CYCLE = ["Monthly", "Annual"] as const;
-export const MANUAL_PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired"] as const;
 export const TENANT_STATUS = ["Pending", "Active", "Suspended", "Archived"] as const;
 export const DOMAIN_STATUS = ["Pending", "Verified", "Active"] as const;
 
@@ -26,11 +25,13 @@ export function shortId(id: string | null | undefined): string {
   return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
-/** P-14: numeric StoreDomainStatus 0/1/2 → waiting/ready/live. */
+/** P-14: numeric StoreDomainStatus 0/1/2. Verified is NOT live: serving
+ *  also needs primary + entitled + active/public store + active tenant,
+ *  none of which this DTO carries — so never label Verified as live. */
 export function domainStatusView(status: unknown): { label: string; tone: "warning" | "brand" | "success" | "neutral" } {
   const name = enumName(status, DOMAIN_STATUS);
-  if (name === "Active") return { label: "Live", tone: "success" };
-  if (name === "Verified") return { label: "Verified — live", tone: "brand" };
+  if (name === "Active") return { label: "Main address (active)", tone: "success" };
+  if (name === "Verified") return { label: "Verified — not main yet", tone: "brand" };
   if (name === "Pending") return { label: "Waiting for DNS proof", tone: "warning" };
   return { label: name || "—", tone: "neutral" };
 }

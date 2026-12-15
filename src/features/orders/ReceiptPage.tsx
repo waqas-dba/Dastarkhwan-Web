@@ -8,7 +8,8 @@ import { ErrorState, problemMessage } from "@/components/shared";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { DISCOUNT_TYPE, ORDER_CHANNEL, ORDER_TYPE, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
+import { DISCOUNT_TYPE, PAYMENT_INTENT } from "@/lib/enums";
+import { orderChannelLabel, orderTypeLabel, paymentStatusLabel } from "./model";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
@@ -55,7 +56,7 @@ export default function ReceiptPage() {
           Order <bdi className="font-bold">{r.orderNumber}</bdi> · {formatDateTime(r.createdAtUtc)}
         </p>
         <p className="mb-2 text-center text-sm text-muted">
-          {r.customerName} · <bdi>{r.customerPhone}</bdi> · {enumName(r.orderType, ORDER_TYPE)} · {enumName(r.channel, ORDER_CHANNEL)}
+          {r.customerName} · <bdi>{r.customerPhone}</bdi> · {orderTypeLabel(r.orderType)} · {orderChannelLabel(r.channel)}
         </p>
         <div className="no-print mb-3 flex justify-center gap-2">
           <OrderStatusBadge status={r.status} />
@@ -63,6 +64,9 @@ export default function ReceiptPage() {
         </div>
         {r.deliveryAddress ? <p className="mb-2 text-sm">Deliver to: {r.deliveryAddress}</p> : null}
         {r.notes ? <p className="mb-2 text-sm">Note: {r.notes}</p> : null}
+        {(r.items ?? []).length === 0 ? (
+          <p className="py-3 text-base text-muted">No items on this bill.</p>
+        ) : null}
         <ul className="divide-y divide-line">
           {(r.items ?? []).map((item, i) => (
             <li key={item.id ?? i} className="py-2">
@@ -120,7 +124,7 @@ export default function ReceiptPage() {
               {r.payments.map((p) => (
                 <li key={p.id} className="flex justify-between gap-2">
                   <span>
-                    {Number(p.method) === 0 ? "Cash" : "Bank transfer"} · {enumName(p.status, PAYMENT_STATUS)} · {formatDateTime(p.createdAtUtc)}
+                    {Number(p.method) === 0 ? "Cash" : "Bank transfer"} · {paymentStatusLabel(p.status)} · {formatDateTime(p.createdAtUtc)}
                     {p.reference ? ` · Ref: ${p.reference}` : ""}
                   </span>
                   <bdi>{pkr(p.amount)}</bdi>

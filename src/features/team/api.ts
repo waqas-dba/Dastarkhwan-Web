@@ -30,6 +30,10 @@ export interface RoleDto {
 export interface PermissionDto {
   name: string;
   description: string;
+  /** Backend catalogue truth: false = declared but enforced by no
+   *  endpoint, so role editors must not offer it. Absent on an older
+   *  backend — the four-key fallback list then applies. */
+  isEnforced?: boolean;
 }
 /** AccessAuditEntryDto / TenantAuditEntryDto: the date field is `occurredAt`
  *  (no Utc suffix) — reading `occurredAtUtc` showed no dates at all (T-7). */
@@ -39,16 +43,6 @@ export interface AuditEntryDto {
   actorUserId?: string | null;
   details?: string | null;
   occurredAt: string;
-}
-
-/** POST /tenants/{id}/members/lookup — find a signed-up person by email or
- *  mobile before adding them. No invite is sent by this call. */
-export interface MemberLookupDto {
-  found: boolean;
-  userId?: string | null;
-  displayName?: string | null;
-  emailConfirmed: boolean;
-  isAlreadyMember: boolean;
 }
 
 /** One person working at a branch (GET /access/branches/{id}/staff). */
@@ -61,23 +55,21 @@ export interface BranchStaffDto {
   roles: { id: string; name: string }[];
 }
 
-/** One existing business member a branch manager may give a branch job
- *  (GET /access/branches/{id}/assignable-members). Name only — no contact
- *  details are returned to branch staff. */
-export interface AssignableMemberDto {
-  userId: string;
-  displayName?: string | null;
-  isTenantOwner: boolean;
-}
-
 export const teamApi = {
-  members: (tenantId: string): Promise<Page<MemberDto>> =>
-    apiRequest(`/tenants/${tenantId}/members?page=1&pageSize=100`).then(toPage<MemberDto>),
-  lookupMember: (tenantId: string, identifier: string) =>
-    apiRequest<MemberLookupDto>(`/tenants/${tenantId}/members/lookup`, {
-      method: "POST",
-      body: { identifier },
-    }),
+  /** Every page: a single pageSize=100 fetch silently hid member #101+. */
+  members: async (tenantId: string): Promise<Page<MemberDto>> => {
+    const items: MemberDto[] = [];
+    let totalCount = 0;
+    for (let page = 1; ; page++) {
+      const p = toPage<MemberDto>(
+        await apiRequest(`/tenants/${tenantId}/members?page=${page}&pageSize=100`),
+      );
+      totalCount = p.totalCount;
+      items.push(...p.items);
+      if (p.items.length === 0 || items.length >= totalCount) break;
+    }
+    return { items, totalCount, page: 1, pageSize: Math.max(items.length, 1) };
+  },
   addMember: (tenantId: string, userId: string, isOwner: boolean) =>
     apiRequest(`/tenants/${tenantId}/members`, { method: "POST", body: { userId, isOwner } }),
   removeMember: (tenantId: string, userId: string) =>
@@ -87,8 +79,8 @@ export const teamApi = {
       method: "PUT",
       body: { isOwner },
     }),
-  tenantAudit: (tenantId: string): Promise<Page<AuditEntryDto>> =>
-    apiRequest(`/tenants/${tenantId}/audit?page=1&pageSize=50`).then(toPage<AuditEntryDto>),
+  tenantAudit: (tenantId: string, page = 1): Promise<Page<AuditEntryDto>> =>
+    apiRequest(`/tenants/${tenantId}/audit?page=${page}&pageSize=50`).then(toPage<AuditEntryDto>),
 
   roles: () => apiRequest<RoleDto[]>("/access/roles"),
   role: (id: string) => apiRequest<RoleDto>(`/access/roles/${id}`),
@@ -119,8 +111,6 @@ export const teamApi = {
   branchRoles: (branchId: string) => apiRequest<RoleDto[]>(`/access/branches/${branchId}/roles`),
   branchStaff: (branchId: string) =>
     apiRequest<BranchStaffDto[]>(`/access/branches/${branchId}/staff`),
-  assignableMembers: (branchId: string) =>
-    apiRequest<AssignableMemberDto[]>(`/access/branches/${branchId}/assignable-members`),
   branchUserRoles: (branchId: string, userId: string) =>
     apiRequest<RoleDto[]>(`/access/branches/${branchId}/users/${userId}/roles`),
   setBranchUserRoles: (branchId: string, userId: string, roleIds: string[]) =>
@@ -128,8 +118,8 @@ export const teamApi = {
       method: "PUT",
       body: setUserRolesPayload(roleIds),
     }),
-  accessAudit: (): Promise<Page<AuditEntryDto>> =>
-    apiRequest("/access/audit?page=1&pageSize=50").then(toPage<AuditEntryDto>),
+  accessAudit: (page = 1): Promise<Page<AuditEntryDto>> =>
+    apiRequest(`/access/audit?page=${page}&pageSize=50`).then(toPage<AuditEntryDto>),
 };
 
 // ---------------------------------------------------------------------------

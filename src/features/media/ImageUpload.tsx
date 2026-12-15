@@ -68,6 +68,12 @@ export function ImageUpload({
   const [fileName, setFileName] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
+  // Removing/replacing NEVER deletes the uploaded file (M1): this
+  // component cannot know whether the parent form has since saved the
+  // value, and the backend has no reference count — deleting here could
+  // break a saved logo/photo/proof if the form is then abandoned. An
+  // unreferenced upload left behind is harmless; a broken saved image
+  // is not.
   useEffect(() => {
     setImgBroken(false);
   }, [value]);

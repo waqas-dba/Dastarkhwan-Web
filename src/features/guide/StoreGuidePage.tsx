@@ -37,7 +37,7 @@ import { PERM } from "@/lib/permissions";
 import { catalogApi } from "@/features/catalog/api";
 import { storeApi } from "@/features/store-admin/api";
 import { checklistComplete, storeChecklist, type ChecklistItem } from "@/features/store-admin/completeness";
-import { shopPath } from "@/features/store-admin/shopAddress";
+import { shopPath, shopUrl } from "@/features/store-admin/shopAddress";
 import { subscriptionApi } from "@/features/subscription/api";
 import {
   canAddEmployeeAtBranch,
@@ -282,7 +282,7 @@ function GettingStarted() {
     {
       icon: ExternalLink,
       label: "See your shop as customers see it",
-      hint: `Your shop address is /s/${s.slug}`,
+      hint: `Customers open your shop at ${shopUrl(window.location.origin, s.slug)}`,
       to: shopPath(s.slug),
       external: true,
     },

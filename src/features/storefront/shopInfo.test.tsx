@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CategoryTabs } from "./CategoryTabs";
 import {
   CallLink,
   OpenDot,
@@ -75,27 +74,5 @@ describe("shopInfo single source", () => {
     expect(container.firstElementChild?.className).toContain("bg-danger");
     rerender(<OpenDot open />);
     expect(container.firstElementChild?.className).toContain("bg-success");
-  });
-});
-
-describe("CategoryTabs", () => {
-  it("plain name+count chips, no fake category photo, hidden for one section", () => {
-    const { container, rerender } = render(
-      <CategoryTabs
-        tabs={[
-          { idx: 0, name: "Burgers", count: 4 },
-          { idx: 1, name: "Karahi", count: 2 },
-        ]}
-        active={1}
-        onSelect={() => {}}
-      />,
-    );
-    expect(screen.getByRole("button", { name: /Burgers/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Karahi/ }).getAttribute("aria-current")).toBe("true");
-    expect(container.querySelector("img")).toBeNull();
-    rerender(
-      <CategoryTabs tabs={[{ idx: 0, name: "Burgers", count: 4 }]} active={0} onSelect={() => {}} />,
-    );
-    expect(screen.queryByRole("navigation", { name: "Food groups" })).toBeNull();
   });
 });

@@ -3,10 +3,25 @@ import {
   dateRangeWindow,
   discountProblem,
   discountedPreview,
+  fulfillmentLabel,
   isPakistaniMobile,
   itemEligible,
+  orderChannelLabel,
+  orderTypeLabel,
+  paymentStatusLabel,
   zonedDayWindow,
 } from "./model";
+
+describe("plain enum labels", () => {
+  it("never shows raw backend enum names", () => {
+    expect(orderTypeLabel(1)).toBe("Walk-in");
+    expect(orderTypeLabel("DineIn")).toBe("Dine-in");
+    expect(orderChannelLabel(1)).toBe("Counter / phone");
+    expect(paymentStatusLabel(0)).toBe("Not paid yet");
+    expect(fulfillmentLabel(2)).toBe("Waiting to send out");
+    expect(fulfillmentLabel("DeliveryFailed")).toBe("Delivery failed");
+  });
+});
 
 describe("isPakistaniMobile", () => {
   it("accepts local and international forms", () => {

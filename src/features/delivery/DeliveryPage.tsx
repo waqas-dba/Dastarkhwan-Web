@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Phone } from "lucide-react";
+import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -91,15 +91,17 @@ export default function DeliveryPage() {
 }
 
 function DeliveryBoard() {
-  const { can } = usePermissions();
+  const { can, canTenant, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const queryClient = useQueryClient();
-  const canUpdate = can(PERM.ordersUpdate);
-  // Collecting cash needs payments.confirm (checked fresh by the
-  // server) — orders.update alone is refused, so it never enables the
-  // collect button here. Finishing the delivery also needs
-  // orders.update; the combined button needs both.
-  const canCollectCod = can(PERM.paymentsConfirm);
+  // Actions gate on each order's own branch: holding orders.update /
+  // payments.confirm in one branch must not offer buttons on another
+  // branch's delivery that the backend would refuse. Collecting cash
+  // needs payments.confirm (checked fresh by the server) —
+  // orders.update alone is refused; the combined button needs both.
+  const canUpdateFor = (branchId: string) => canInBranch(PERM.ordersUpdate, branchId);
+  const canCollectCodFor = (branchId: string) =>
+    canInBranch(PERM.paymentsConfirm, branchId);
   const [codFor, setCodFor] = useState<DeliveryBoardItem | null>(null);
   const codKey = useRef<string>(newIdempotencyKey());
   const canReadBranches = can(PERM.storeView);
@@ -142,7 +144,7 @@ function DeliveryBoard() {
     retry: false,
   });
   const codByOrder = new Map<string, CodPaymentDto>(
-    (codRows.data ?? []).map((r) => [r.orderId, r]),
+    (codRows.data?.items ?? []).map((r) => [r.orderId, r]),
   );
   // Rider names when the team list may be read; without it the card
   // still says a rider is assigned, never a raw account number.
@@ -151,7 +153,9 @@ function DeliveryBoard() {
   const members = useQuery({
     queryKey: ["tenants", tenant?.tenantId ?? "", "members"],
     queryFn: () => teamApi.members(tenant!.tenantId),
-    enabled: !!tenant?.tenantId,
+    // Whole-business permission only: a branch job holding the same name
+    // for its branch would only earn a 403 from the tenant member list.
+    enabled: !!tenant?.tenantId && canTenant(PERM.tenantsMembersRead),
     retry: false,
   });
   const riderName = (userId: string | null): string => {
@@ -218,7 +222,23 @@ function DeliveryBoard() {
         </p>
       ) : null}
 
-      {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 1) ? (
+      {codRows.data?.truncated ? (
+        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-warning" role="status">
+          Cash list is long: showing {codRows.data.items.length} of {codRows.data.total} cash
+          records. Some cards use the order total for cash due — collecting always re-checks the
+          exact amount first.
+        </p>
+      ) : null}
+      {codRows.isError ? (
+        <div className="mb-3">
+          <ErrorState
+            message="Cash details could not be loaded, so cash due below comes from order totals."
+            onRetry={() => void codRows.refetch()}
+          />
+        </div>
+      ) : null}
+
+      {branchOptions.length > 1 ? (
         <Field label="Branch" htmlFor="boardBranch">
           <Select id="boardBranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
             {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
@@ -258,8 +278,8 @@ function DeliveryBoard() {
               item={item}
               branchName={branchName(item.branchId)}
               riderName={riderName(item.assignedRiderUserId)}
-              canUpdate={canUpdate}
-              canCollectCod={canCollectCod}
+              canUpdate={canUpdateFor(item.branchId)}
+              canCollectCod={canCollectCodFor(item.branchId)}
               codRow={codByOrder.get(item.orderId) ?? null}
               onDeliverWithCod={() => setCodFor(item)}
               busyKey={busyKey}
@@ -288,11 +308,12 @@ function DeliveryBoard() {
               the order delivered. Cash on delivery only — there is no card or online payment.
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setCodFor(null)}>
+              <Button variant="outline" size="lg" className="min-h-touchxl flex-1" onClick={() => setCodFor(null)}>
                 Not yet
               </Button>
               <Button
-                className="flex-1"
+                size="lg"
+                className="min-h-touchxl flex-1"
                 disabled={busyKey !== null}
                 onClick={() => {
                   const item = codFor;
@@ -386,6 +407,17 @@ function DeliveryCard({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-lg font-semibold text-ink">Order {item.orderNumber}</span>
         <Badge tone={status === 4 ? "success" : status === 5 ? "danger" : status === 3 ? "info" : "warning"}>
+          {status === 4 ? (
+            <CircleCheck className="h-4 w-4" aria-hidden />
+          ) : status === 5 ? (
+            <CircleX className="h-4 w-4" aria-hidden />
+          ) : status === 3 ? (
+            <Truck className="h-4 w-4" aria-hidden />
+          ) : status === 2 ? (
+            <Bike className="h-4 w-4" aria-hidden />
+          ) : (
+            <Clock className="h-4 w-4" aria-hidden />
+          )}
           {deliveryStatusLabel(status)}
         </Badge>
         {branchName ? <span className="text-sm text-muted">{branchName}</span> : null}
@@ -463,6 +495,12 @@ function DeliveryCard({
         </Link>
       </div>
 
+      {!canUpdate && status !== 4 ? (
+        <p className="mt-3 rounded-lg bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep" role="note">
+          You can see this delivery, but your job does not include sending it out or finishing
+          it.
+        </p>
+      ) : null}
       {!canUpdate && canCollectCod && codState(item, codRow).due > 0 && status !== 4 ? (
         <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           You can take the cash for this order from its order page, but finishing the delivery

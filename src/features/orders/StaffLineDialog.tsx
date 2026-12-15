@@ -168,7 +168,7 @@ export function StaffLineDialog({
           <legend className="mb-1 font-semibold">Size</legend>
           <div className="space-y-1">
             {variants.map((v) => (
-              <label key={v.id} className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2">
+              <label key={v.id} className="flex min-h-touchlg cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2">
                 <input
                   type="radio"
                   name="staff-line-variant"
@@ -195,7 +195,7 @@ export function StaffLineDialog({
           </legend>
           <div className="space-y-1">
             {g.modifiers.map((m) => (
-              <label key={m.id} className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2">
+              <label key={m.id} className="flex min-h-touchlg cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2">
                 <input
                   type="checkbox"
                   checked={modifierIds.includes(m.id)}
@@ -212,11 +212,11 @@ export function StaffLineDialog({
       <div className="mb-3 flex items-center justify-between">
         <span className="font-semibold">How many?</span>
         <span className="flex items-center gap-1">
-          <Button size="sm" variant="outline" aria-label="One less" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
+          <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label="One less" disabled={quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
             <Minus className="h-4 w-4" aria-hidden />
           </Button>
           <span className="min-w-[3ch] text-center font-bold">{quantity}</span>
-          <Button size="sm" variant="outline" aria-label="One more" disabled={quantity >= 1000} onClick={() => setQuantity((q) => Math.min(1000, q + 1))}>
+          <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label="One more" disabled={quantity >= 1000} onClick={() => setQuantity((q) => Math.min(1000, q + 1))}>
             <Plus className="h-4 w-4" aria-hidden />
           </Button>
         </span>
@@ -227,11 +227,11 @@ export function StaffLineDialog({
       </Field>
 
       {groupProblem ? <p className="mb-2 text-sm font-medium text-warning">{groupProblem}</p> : null}
-      <Button className="w-full" size="lg" disabled={detail.isLoading || !!groupProblem} onClick={submit}>
+      <Button className="min-h-touchxl w-full text-lg" size="lg" disabled={detail.isLoading || !!groupProblem} onClick={submit}>
         {confirmLabel}
         {unitPrice != null ? ` · about ${pkr(unitPrice * quantity)}` : ""}
       </Button>
-      <p className="mt-2 text-xs text-muted">{hasStaffLegs ? "Published menu price for this branch — the final total is set when saved." : "Menu price for guidance — a branch price may differ; the final total is set when saved."}</p>
+      <p className="mt-2 text-sm text-muted">{hasStaffLegs ? "Published menu price for this branch — the final total is set when saved." : "Menu price for guidance — a branch price may differ; the final total is set when saved."}</p>
     </Dialog>
   );
 }

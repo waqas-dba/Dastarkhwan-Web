@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { codState, codStatusName, isDeliveryOrder, type CodPaymentDto } from "./cod";
+import { codState, codStatusName, type CodPaymentDto } from "./cod";
+import { normalizeCodList } from "./api";
 
 const row = (patch: Partial<CodPaymentDto>): CodPaymentDto => ({
   id: "c1", orderId: "o1", branchId: "b1", status: 0, expectedAmount: 600,
@@ -36,10 +37,21 @@ describe("codState", () => {
     expect(codStatusName(9)).toBeNull();
     expect(codStatusName("whatever")).toBeNull();
   });
-  it("isDeliveryOrder only for delivery", () => {
-    expect(isDeliveryOrder(2)).toBe(true);
-    expect(isDeliveryOrder("Delivery")).toBe(true);
-    expect(isDeliveryOrder(0)).toBe(false);
-    expect(isDeliveryOrder("DineIn")).toBe(false);
+});
+
+describe("normalizeCodList (truncation headers)", () => {
+  it("surfaces X-Cod-List-Total / X-Cod-List-Truncated", () => {
+    const headers = new Headers({
+      "X-Cod-List-Total": "250",
+      "X-Cod-List-Truncated": "true",
+    });
+    const list = normalizeCodList([row({})], headers);
+    expect(list.items).toHaveLength(1);
+    expect(list.total).toBe(250);
+    expect(list.truncated).toBe(true);
+  });
+  it("no headers = everything shown, nothing truncated", () => {
+    const list = normalizeCodList([row({})]);
+    expect(list).toMatchObject({ total: 1, truncated: false });
   });
 });

@@ -8,6 +8,7 @@ import {
   canChangePlan,
   canRequestRenewalBill,
   daysLeftText,
+  displaySubscriptionStatus,
   effectivePaymentMethod,
   invoiceStatusLabel,
   isGraceEndingAlert,
@@ -418,5 +419,23 @@ describe("status panel derivation (spec §7.3 — backend state only)", () => {
   it("numeric backend enums derive identically", () => {
     const p = deriveStatusPanel({ ...owner, sub: sub({ status: 1, trialEndsAtUtc: "2026-12-20T10:00:00Z" }) });
     expect(p.kind).toBe("trial");
+  });
+});
+
+describe("effectiveStatus is the displayed status (01 §3)", () => {
+  it("prefers effectiveStatus, falls back to stored status", () => {
+    expect(displaySubscriptionStatus({ status: "Active", effectiveStatus: "PastDue" })).toBe("PastDue");
+    expect(displaySubscriptionStatus({ status: 2, effectiveStatus: 5 })).toBe(5);
+    expect(displaySubscriptionStatus({ status: "Active" })).toBe("Active");
+    expect(displaySubscriptionStatus({ status: "Active", effectiveStatus: null })).toBe("Active");
+  });
+  it("status panel follows effectiveStatus, not the unswept stored status", () => {
+    const p = deriveStatusPanel({
+      sub: { planName: "Pro", status: "Active", effectiveStatus: "Expired" },
+      canView: true,
+      canManage: true,
+      canSubmitPayment: true,
+    });
+    expect(p.kind).not.toBe("active");
   });
 });

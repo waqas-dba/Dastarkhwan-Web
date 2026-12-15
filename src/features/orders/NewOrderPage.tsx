@@ -101,6 +101,17 @@ export default function NewOrderPage() {
     retry: false,
     staleTime: 60_000,
   });
+  const deliveryCheck = useQuery({
+    queryKey: ["delivery", "check", branch?.id ?? "", pin.latitude, pin.longitude],
+    queryFn: () => deliveryApi.check(branch!.id, pin.latitude, pin.longitude),
+    enabled:
+      canCreate && !!branch && orderType === "2" && can(PERM.ordersView) &&
+      pin.latitude != null && pin.longitude != null,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const deliveryOutOfArea =
+    deliveryCheck.data != null && !deliveryCheck.data.isAvailable;
   const menuNotPublished =
     menu.error instanceof ApiProblem && menu.error.code === "catalog.menu_not_published";
   const allItems: MenuItemDto[] = useMemo(
@@ -176,6 +187,7 @@ export default function NewOrderPage() {
     isPakistaniMobile(customerPhone) &&
     (!isDelivery || deliveryAddress.trim().length > 0) &&
     !pinMissing &&
+    !deliveryOutOfArea &&
     !discProblem &&
     intentValid;
 
@@ -263,7 +275,7 @@ export default function NewOrderPage() {
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
           <div className="relative mb-3">
             <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="ps-10" />
+            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touchlg ps-10" />
           </div>
           <ul className="max-h-[480px] space-y-2 overflow-auto">
             {visibleItems.map((item) => (
@@ -272,7 +284,7 @@ export default function NewOrderPage() {
                   {item.productName}{" "}
                   <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                 </span>
-                <Button size="sm" onClick={() => setPicking(item)}>
+                <Button size="lg" className="min-h-touchlg shrink-0" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
                 </Button>
               </li>
@@ -286,7 +298,7 @@ export default function NewOrderPage() {
               turned on for {channel === "2" ? "WhatsApp" : isDelivery ? "delivery" : "takeaway"}.
             </p>
           ) : null}
-          <p className="mt-3 text-xs text-muted">
+          <p className="mt-3 text-sm text-muted">
             Only food offered for the chosen kind of order is shown, at this branch&apos;s published
             prices. The final total is set when saved. Tap Add to choose size, extras, quantity
             and a note.
@@ -357,6 +369,31 @@ export default function NewOrderPage() {
                   />
                 </Suspense>
                 {pinMissing ? <p className="mt-1 text-sm font-medium text-warning">Mark the delivery place on the map to save this order.</p> : null}
+                {deliveryCheck.isLoading && pin.latitude != null ? (
+                  <p role="status" className="mt-1 text-sm text-muted">Checking the delivery area…</p>
+                ) : deliveryCheck.data ? (
+                  deliveryCheck.data.isAvailable ? (
+                    <p className="mt-1 text-sm font-medium text-success" role="status">
+                      Inside the delivery area
+                      {deliveryCheck.data.distanceKm != null
+                        ? ` · about ${deliveryCheck.data.distanceKm} km away`
+                        : ""}
+                      {deliveryCheck.data.deliveryFeeAmount != null
+                        ? ` · delivery fee ${pkr(deliveryCheck.data.deliveryFeeAmount)}`
+                        : ""}
+                      .
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm font-medium text-warning" role="alert">
+                      {deliveryCheck.data.message ||
+                        "This place is outside the delivery area, so this order cannot be saved as delivery."}
+                    </p>
+                  )
+                ) : deliveryCheck.isError ? (
+                  <p className="mt-1 text-sm text-muted" role="note">
+                    The delivery area could not be checked just now. Saving will still check it.
+                  </p>
+                ) : null}
               </div>
             </>
           ) : null}
@@ -379,11 +416,11 @@ export default function NewOrderPage() {
                     <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Button size="sm" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                    <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
                       <Minus className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                    <Button size="sm" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                    <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
                       <Plus className="h-4 w-4" aria-hidden />
                     </Button>
                   </span>
@@ -420,7 +457,7 @@ export default function NewOrderPage() {
                 </Field>
               ) : null}
               {discProblem ? <p className="text-sm font-medium text-warning">{discProblem}</p> : null}
-              <p className="text-xs text-muted">
+              <p className="text-sm text-muted">
                 {threshold != null
                   ? `Discounts over ${threshold}% need manager approval.`
                   : "Large discounts may need approval from a manager."}
@@ -440,7 +477,7 @@ export default function NewOrderPage() {
             </Select>
           </Field>
 
-          <Button size="lg" className="mt-2 w-full" disabled={!canSave} onClick={() => void submit()}>
+          <Button size="lg" className="mt-2 min-h-touchxl w-full text-lg" disabled={!canSave} onClick={() => void submit()}>
             {busy ? "Please wait…" : "Save this order"}
           </Button>
           {!canSave && !busy ? (

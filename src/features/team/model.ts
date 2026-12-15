@@ -75,6 +75,37 @@ export function isOwnerRole(role: { name: string; isProtected?: boolean }): bool
   return role.isProtected ?? role.name === OWNER_ROLE_NAME;
 }
 
+/** Declared in the backend catalogue but enforced by NO endpoint
+ *  (01 §4.1): offering them as toggles would promise an effect that does
+ *  not exist, so the job editor never shows them. Existing grants are
+ *  preserved untouched on save (they are simply not editable here), and
+ *  the subset checks below still count them, because the backend subset
+ *  rule does — a job carrying one the caller lacks stays locked rather
+ *  than tickable-then-refused. */
+export const UNENFORCED_PERMISSIONS: ReadonlySet<string> = new Set([
+  "sales.create",
+  "sales.refund",
+  "products.view",
+  "products.manage",
+]);
+
+/** Permission names the job editor may offer, from the backend catalogue.
+ *  The catalogue row's isEnforced flag wins when the backend sends it
+ *  (billing.view is enforced now — it gates customers/reports — so it is
+ *  offerable again); the four-key list above is only the fallback for a
+ *  catalogue that predates the flag. */
+export function offerablePermissions(
+  catalogue: (string | { name: string; isEnforced?: boolean })[],
+): string[] {
+  const offerable = catalogue
+    .map((p) => (typeof p === "string" ? { name: p } : p))
+    .filter((p) =>
+      typeof p.isEnforced === "boolean" ? p.isEnforced : !UNENFORCED_PERMISSIONS.has(p.name),
+    )
+    .map((p) => p.name);
+  return [...new Set(offerable)].sort();
+}
+
 /** Escalation rule (T-4): you can only add OR remove a role whose
  *  permissions you fully hold yourself (AccessAssignmentService subset
  *  check). Roles failing this must not be offered as tickable. */

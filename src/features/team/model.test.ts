@@ -22,6 +22,7 @@ import {
   mobileWithheld,
   normalizeEmployeesResponse,
   offerableBranchRoles,
+  offerablePermissions,
   validateEmployeeDetails,
   validateEmployeeEdit,
   canAssignRole,
@@ -701,5 +702,36 @@ describe("last-owner count comes from the unfiltered list only", () => {
     expect(knownOwnerCount([{ isOwner: true }, { isOwner: false }])).toBe(1);
     expect(knownOwnerCount([{ isOwner: true }, { isOwner: true }])).toBe(2);
     expect(knownOwnerCount([])).toBe(0);
+  });
+});
+
+describe("unenforced permissions are never offered (01 §4.1)", () => {
+  it("hides sales/products, keeps enforced ones incl. billing.view, dedupes", () => {
+    expect(
+      offerablePermissions([
+        "orders.view",
+        "sales.create",
+        "sales.refund",
+        "products.view",
+        "products.manage",
+        "billing.view",
+        "catalog.view",
+        "orders.view",
+      ]),
+    ).toEqual(["billing.view", "catalog.view", "orders.view"]);
+  });
+
+  it("catalogue isEnforced flag wins over the fallback list", () => {
+    expect(
+      offerablePermissions([
+        { name: "billing.view", isEnforced: true },
+        { name: "sales.create", isEnforced: false },
+        // Flag absent: fallback list applies.
+        { name: "products.view" },
+        { name: "orders.view" },
+        // A future unenforced key the fallback list does not know.
+        { name: "future.legacy", isEnforced: false },
+      ]),
+    ).toEqual(["billing.view", "orders.view"]);
   });
 });

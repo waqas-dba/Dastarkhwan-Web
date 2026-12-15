@@ -12,15 +12,61 @@ import {
   setPlatformMustChangePassword,
   subscribeSession,
 } from "@/lib/auth/session";
-import { apiRequest, probePlatformSession } from "@/lib/api/client";
+import { probePlatformSession } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { PasswordInput, RememberMeField } from "@/features/auth/pages";
-import { CaptchaWidget, useCaptcha } from "@/features/auth/captcha";
-import { adoptPlatformSession, platformLogin, platformMfaConfirm, platformMfaSetup, type PlatformLoginResult } from "./api";
+import { CaptchaWidget, type CaptchaConfig } from "@/features/auth/captcha";
+import {
+  adoptPlatformSession,
+  getPlatformCaptchaConfig,
+  platformLogin,
+  platformMfaConfirm,
+  platformMfaSetup,
+  platformMfaSetupWithToken,
+  type PlatformLoginResult,
+} from "./api";
 import { Feedback } from "./shared";
 import { qrSvgPath } from "@/features/tables/qr";
 
 type View = "login" | "enroll" | "token" | "confirm";
+
+/**
+ * Platform captcha state. Config comes from getPlatformCaptchaConfig,
+ * which tries the platform-plane endpoint first and falls back to the
+ * tenant-plane config, so either backend generation works. Widget
+ * behaviour mirrors the tenant sign-in: "always" shows up front,
+ * "onSuspicious" after the server asks, spent tokens are never replayed.
+ */
+function usePlatformCaptcha() {
+  const [config, setConfig] = useState<CaptchaConfig | null>(null);
+  const [required, setRequired] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void getPlatformCaptchaConfig().then((c) => {
+      if (live) setConfig(c);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const enabled = !!config?.enabled && !!config.provider && !!config.siteKey;
+  const showWidget = enabled && (config?.mode === "always" || required);
+  return {
+    config,
+    showWidget,
+    token,
+    require: () => setRequired(true),
+    reset: () => {
+      setToken(null);
+      setResetKey((k) => k + 1);
+    },
+    setToken,
+    blocked: showWidget && !token,
+    resetKey,
+  };
+}
 
 /**
  * Platform staff sign-in — staff only, never linked from public pages.
@@ -89,7 +135,7 @@ export default function PlatformLoginPage() {
   /** Set when enrollmentUri came from platformLogin (MFA optional during sign-in),
    *  not from enroll/token flows where setup is required. */
   const [mfaOptionalFromLogin, setMfaOptionalFromLogin] = useState(false);
-  const captcha = useCaptcha();
+  const captcha = usePlatformCaptcha();
   const captchaToken = captcha.token ?? undefined;
 
   const genericError = "Sign-in failed. Check your email, password and code, then try again.";
@@ -217,23 +263,21 @@ export default function PlatformLoginPage() {
     }
   }
 
-  /** Redeem an enrollment token an admin issued for this account
-   *  (POST /platform/auth/mfa/setup-with-token, wrapped body). Success
-   *  answers with the same enrollment URI as ordinary setup, so it flows
-   *  into the same QR + confirm screen. Called directly rather than via
-   *  ./api, which the platform area owns. */
+  /** Redeem an enrollment token an admin issued for this account.
+   *  Success answers with the same enrollment URI as ordinary setup, so
+   *  it flows into the same QR + confirm screen. */
   async function onStartSetupWithToken(e: FormEvent) {
     e.preventDefault();
     if (!validate({ tokenRequired: true })) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup-with-token", {
-        auth: "platform",
-        body: {
-          auth: { email: email.trim(), password, captchaToken, rememberMe },
-          enrollmentToken: enrollmentToken.trim(),
-        },
+      const result = await platformMfaSetupWithToken({
+        email: email.trim(),
+        password,
+        captchaToken,
+        rememberMe,
+        enrollmentToken: enrollmentToken.trim(),
       });
       if (result?.enrollmentUri) {
         setEnrollmentUri(result.enrollmentUri);

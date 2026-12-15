@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { formatDateTime, pkr } from "@/lib/format";
-import { enumName } from "@/lib/utils";
-import { ORDER_CHANNEL, ORDER_TYPE } from "@/lib/enums";
+import { orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
 
 const PAGE_SIZE = 50;
@@ -22,6 +21,14 @@ export default function NotificationsPage() {
   const [page, setPage] = useState(1);
   const [marking, setMarking] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
+  const markOne = async (id: string) => {
+    try {
+      await ordersApi.markRead(id);
+      await queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+    } catch {
+      setMarkError("That alert could not be marked as seen. It will still show as not seen.");
+    }
+  };
   const list = useQuery({
     queryKey: ["orders", "notifications", page],
     queryFn: () => ordersApi.notifications(page),
@@ -74,7 +81,7 @@ export default function NotificationsPage() {
               <li key={n.id}>
                 <Link
                   to={`/app/orders/${n.orderId}`}
-                  onClick={() => void ordersApi.markRead(n.id).catch(() => undefined)}
+                  onClick={() => void markOne(n.id)}
                   className={`flex min-h-touchxl items-start gap-3 rounded-card border p-4 ${n.isRead ? "border-line bg-surface" : "border-2 border-brand bg-brand-soft/60"}`}
                 >
                   {isCancel ? (
@@ -91,8 +98,8 @@ export default function NotificationsPage() {
                     ) : null}
                     <span className="text-base text-muted">
                       {formatDateTime(n.createdAtUtc)}
-                      {n.channel != null ? ` · ${enumName(n.channel, ORDER_CHANNEL)}` : ""}
-                      {n.orderType != null ? ` · ${enumName(n.orderType, ORDER_TYPE)}` : ""}
+                      {n.channel != null ? ` · ${orderChannelLabel(n.channel)}` : ""}
+                      {n.orderType != null ? ` · ${orderTypeLabel(n.orderType)}` : ""}
                       {n.isRead ? "" : " · Not seen yet"}
                     </span>
                   </span>
@@ -105,7 +112,10 @@ export default function NotificationsPage() {
       {total > PAGE_SIZE ? (
         <div className="mt-4 flex items-center justify-between">
           <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="text-base text-muted">Page {page} of {Math.ceil(total / PAGE_SIZE)}</span>
+          <span className="text-base text-muted" role="status">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{(page - 1) * PAGE_SIZE + items.length} of{" "}
+            {total} alerts · page {page} of {Math.ceil(total / PAGE_SIZE)}
+          </span>
           <Button variant="outline" className="min-h-touchlg" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}

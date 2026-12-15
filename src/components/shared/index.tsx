@@ -37,7 +37,7 @@ export function Field({
     : children;
   return (
     <div className="mb-3">
-      <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-ink">
+      <label htmlFor={htmlFor} className="mb-1 block text-[15px] font-semibold text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
@@ -122,7 +122,7 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-line bg-surface p-5 text-center" role="alert">
+    <div className="rounded-card border border-line bg-surface p-5 text-center shadow-card" role="alert">
       <AlertTriangle className="mx-auto mb-2 h-8 w-8 text-warning" aria-hidden />
       <p className="mb-3 text-base text-ink">{message}</p>
       {onRetry ? (
@@ -145,7 +145,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
+    <div className="rounded-card border border-dashed border-strong/50 bg-surface p-6 text-center">
       <Info className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
       <p className="text-base font-semibold text-ink">{title}</p>
       {body ? <p className="mt-1 text-sm text-muted">{body}</p> : null}
@@ -156,7 +156,7 @@ export function EmptyState({
 
 export function SuccessNote({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-2 rounded-lg bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
+    <div className="flex items-start gap-2 rounded-control bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <span>{children}</span>
     </div>
@@ -200,7 +200,7 @@ export function ConfirmDialog({
             id="confirm-type"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-touch w-full rounded-lg border border-strong px-3"
+            className="min-h-touchlg w-full rounded-control border border-strong px-3"
             autoComplete="off"
           />
         </div>
@@ -256,7 +256,7 @@ export function SectionCard({
   ariaLabel?: string;
 }) {
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5 shadow-card" aria-label={ariaLabel ?? title}>
+    <section className="mb-6 rounded-card border border-line bg-surface p-5 shadow-card" aria-label={ariaLabel ?? title}>
       {title ? (
         <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-ink">
           {icon}
@@ -273,7 +273,7 @@ export function SectionCard({
  *  at the other level). */
 export function ScopeBanner({ scope }: { scope: "shop" | string }) {
   return (
-    <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+    <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
       {scope === "shop" ? "This changes your whole shop." : `Only for ${scope}. Other branches keep their own settings.`}
     </p>
   );

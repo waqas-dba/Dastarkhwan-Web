@@ -1,5 +1,5 @@
 import { visibleRefetchInterval } from "@/lib/polling";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -30,7 +30,7 @@ import {
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
-import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
+import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import {
   addLine,
   buildCartLine,
@@ -311,10 +311,16 @@ export default function TablePage() {
     mutationFn: () => {
       const taxRate = ctx?.taxRatePercent ?? profileQuery.data?.taxRatePercent;
       const serviceRate = ctx?.serviceChargeRatePercent ?? profileQuery.data?.serviceChargeRatePercent;
-      const expectedTotal =
-        taxRate != null || serviceRate != null
-          ? estimateTotals(cartDisplayTotal(lines), 0, taxRate ?? 0, serviceRate ?? 0).total
-          : null;
+      // Always sent: the backend validator requires expectedTotal, and a
+      // mismatch answers orders.price_changed for the reconfirm loop
+      // below — omitting it only failed validation. Unknown rates count
+      // as 0 in the estimate; price_changed then corrects the guest.
+      const expectedTotal = estimateTotals(
+        cartDisplayTotal(lines),
+        0,
+        taxRate ?? 0,
+        serviceRate ?? 0,
+      ).total;
       return placeTableOrder(token, toPublicOrderLines(lines), {
         customerName: guestName.trim(),
         customerPhone: guestPhone.trim(),
@@ -573,20 +579,13 @@ export default function TablePage() {
   };
 
   return (
-    <main
-      className="sf-root sf-journey w-full pb-28"
-      data-template={sanitizeConfig(profile?.theme).template}
-      style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}
-    >
+    <main className="sf-root sf-journey w-full pb-28" {...shopLookRootProps(profile)}>
+      <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Restaurant + table identity, in the shop's own colours: the guest
           always knows whose menu this is and which table the food goes to. */}
       <header
-        className="rounded-b-[2rem] text-white shadow-card"
-        style={{
-          backgroundImage:
-            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
-          backgroundSize: "18px 18px, auto",
-        }}
+        className="sf-journey-header text-white shadow-card"
+        style={journeyHeaderStyle(profile, shopLookOf(profile))}
       >
         <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-5 sm:px-7">
           {/* Identity wins at 360px: the name gets a 16rem basis and
@@ -989,6 +988,7 @@ export default function TablePage() {
         </Button>
         </form>
       </Dialog>
+      <ShopJourneyFooter profile={profile} branch={profileBranch} />
     </main>
   );
 }

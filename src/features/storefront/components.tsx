@@ -1,14 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
-  Banknote,
-  Bike,
-  Check,
-  ChevronDown,
   CircleSlash,
   Minus,
   Plus,
-  ShoppingBag,
   ShoppingBasket,
   Trash2,
 } from "lucide-react";
@@ -19,8 +14,6 @@ import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   buildCartLine,
-  cartDisplayTotal,
-  estimateTotals,
   mandatoryModifierMinimum,
   publicItemDisplayPrice,
   lineDisplayPrice,
@@ -29,11 +22,9 @@ import {
   type CartLine,
   type CartModifierSelection,
 } from "./cart";
-import { choiceLabel } from "./orderType";
-import type { OrderChoice, OrderOption } from "./orderType";
 import type { PublicMenuItem } from "./types";
 
-export function QtyStepper({
+function QtyStepper({
   quantity,
   onChange,
   label,
@@ -47,7 +38,7 @@ export function QtyStepper({
   return (
     <div
       role="group"
-      className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-white shadow-card"
+      className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-on-brand shadow-card"
       aria-label={label}
     >
       <button
@@ -137,14 +128,14 @@ export function ItemCard({
             </span>
           ) : null}
           {needsChoices && !soldOut ? (
-            <p className="mt-1 flex flex-wrap gap-1 text-[10px] font-bold text-brand-deep">
+            <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
               {item.variants.length > 0 ? (
-                <span className="rounded-full bg-brand-soft px-1.5 py-0.5">
+                <span className="rounded-full bg-brand-soft px-2 py-0.5">
                   {item.variants.length} sizes
                 </span>
               ) : null}
               {item.modifierGroups.length > 0 ? (
-                <span className="rounded-full bg-brand-soft px-1.5 py-0.5">
+                <span className="rounded-full bg-brand-soft px-2 py-0.5">
                   Extras
                 </span>
               ) : null}
@@ -167,9 +158,9 @@ export function ItemCard({
             type="button"
             disabled
             aria-label={`${item.name} is finished`}
-            className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-2 text-[10px] font-bold text-muted"
+            className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-3 text-xs font-bold text-muted"
           >
-            <CircleSlash className="h-3.5 w-3.5" aria-hidden /> Finished
+            <CircleSlash className="h-4 w-4" aria-hidden /> Finished
           </button>
         ) : plainQty > 0 && !needsChoices ? (
           <QtyStepper
@@ -184,9 +175,9 @@ export function ItemCard({
             onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
             disabled={addDisabled}
             aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
-            className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-2.5 text-[10px] font-bold text-white shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-4 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
+            <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
           </button>
         )}
       </div>
@@ -523,7 +514,7 @@ export function CartBar({
         type="button"
         onClick={onView}
         aria-label={`View order, ${count} ${count === 1 ? "item" : "items"}, ${money(total, currency)}`}
-        className="mx-auto flex min-h-[60px] w-full max-w-3xl items-center justify-between gap-3 rounded-full bg-brand py-2 pe-2 ps-5 text-white shadow-bar transition hover:bg-brand-deep active:scale-[0.99]"
+        className="mx-auto flex min-h-[60px] w-full max-w-3xl items-center justify-between gap-3 rounded-full bg-brand py-2 pe-2 ps-5 text-on-brand shadow-bar transition hover:bg-brand-deep active:scale-[0.99]"
       >
         <span className="flex items-center gap-2.5 text-base font-bold">
           <span className="relative">
@@ -543,7 +534,7 @@ export function CartBar({
   );
 }
 
-export function CartLinesList({
+function CartLinesList({
   lines,
   unavailableKeys,
   unavailableReasons,
@@ -710,219 +701,13 @@ export function CartDrawer({
   );
 }
 
-/* ---- Order-type popup + pill -------------------------------------------- */
-
-const CHOICE_META: Record<OrderChoice, { title: string; line: string }> = {
-  delivery: { title: "Delivery", line: "We bring it to your home" },
-  pickup: { title: "Pickup", line: "You come and take it" },
-};
-
-/* ---- Browse-first order-type segmented control ---------------------------
- * Sticky at the top of the menu: Delivery | Pickup, only the channels
- * this branch actually offers (closed = both, disabled, with the closed
- * reason). One source of truth — the same choice state drives the
- * ordering card above the menu and checkout. Dine-in is never a segment:
- * it exists only through the table QR (hint text lives in the ordering
- * card / hours section). No sheet interrupts browsing; the sheet is
- * only a prompt at cart/checkout when no valid choice exists yet. */
-export function OrderTypeSegmented({
-  options,
-  current,
-  onChoose,
-}: {
-  options: OrderOption[];
-  current: OrderChoice | null;
-  onChoose: (choice: OrderChoice) => void;
-}) {
-  if (options.length === 0) return null;
-  return (
-    <div
-      role="group"
-      aria-label="Delivery or pickup"
-      className="grid gap-1 rounded-full border border-line bg-warm p-1"
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-    >
-      {options.map((opt) => {
-        const selected = current === opt.choice;
-        const Icon = opt.choice === "delivery" ? Bike : ShoppingBag;
-        return (
-          <button
-            key={opt.choice}
-            type="button"
-            disabled={!opt.available}
-            aria-pressed={selected}
-            aria-label={
-              opt.available
-                ? `${CHOICE_META[opt.choice].title} — ${CHOICE_META[opt.choice].line}`
-                : `${CHOICE_META[opt.choice].title}${opt.reason ? ` — ${opt.reason}` : ""}`
-            }
-            onClick={() => onChoose(opt.choice)}
-            className={cn(
-              "flex min-h-[52px] items-center justify-center gap-2 rounded-full px-3 py-1.5 text-start transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 active:scale-[0.98]",
-              selected ? "bg-brand text-white shadow-card" : "text-ink hover:bg-brand-soft",
-              !opt.available && "cursor-not-allowed opacity-55",
-            )}
-          >
-            <Icon className="h-6 w-6 shrink-0" aria-hidden />
-            <span className="min-w-0">
-              <span className="block text-base font-extrabold leading-tight">
-                {CHOICE_META[opt.choice].title}
-              </span>
-              <span
-                className={cn(
-                  // Plain-language caption wraps instead of truncating:
-                  // at 360px "We bring it to y…" helped nobody, least of
-                  // all low-literacy customers. 13px floor, never cut.
-                  "block text-[13px] font-semibold leading-tight",
-                  selected ? "text-white/85" : "text-muted",
-                )}
-              >
-                {opt.available ? CHOICE_META[opt.choice].line : (opt.reason ?? "Not available")}
-              </span>
-            </span>
-            {selected ? (
-              <span aria-hidden className="ms-auto hidden h-2.5 w-2.5 shrink-0 rounded-full bg-white sm:block" />
-            ) : null}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The chosen type stays visible and switchable at all times. */
-export function OrderTypePill({
-  choice,
-  onClick,
-}: {
-  choice: OrderChoice | null;
-  onClick: () => void;
-}) {
-  const Icon = choice === "pickup" ? ShoppingBag : Bike;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex min-h-touch shrink-0 items-center gap-2 rounded-full px-4 text-sm font-extrabold shadow-card transition active:scale-95",
-        choice ? "bg-brand text-white" : "border-2 border-brand bg-surface text-brand-deep",
-      )}
-      aria-label={
-        choice
-          ? `Order type: ${choiceLabel(choice)}. Tap to change`
-          : "Choose delivery or pickup"
-      }
-    >
-      <Icon className="h-5 w-5" aria-hidden />
-      {choice ? choiceLabel(choice) : "Delivery or pickup?"}
-      <ChevronDown className="h-4 w-4" aria-hidden />
-    </button>
-  );
-}
-
-/* ---- Checkout stepper -------------------------------------------------------
- * Three big numbered steps (address → payment → confirm) so the form reads
- * as a short path, not a wall of fields. Back/next are always one thumb away. */
-
-export function Stepper({ current }: { current: number }) {
-  const steps = ["Address", "Payment", "Confirm"];
-  return (
-    <ol className="mb-4 flex items-center gap-2" aria-label="Order progress">
-      {steps.map((label, i) => {
-        const state = i < current ? "done" : i === current ? "now" : "todo";
-        return (
-          <li key={label} className="flex flex-1 items-center gap-2">
-            <span
-              aria-current={state === "now" ? "step" : undefined}
-              className={cn(
-                "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold",
-                state === "done" && "bg-brand text-white",
-                state === "now" && "bg-accent text-accent-foreground ring-2 ring-brand",
-                state === "todo" && "border-2 border-strong bg-surface text-muted",
-              )}
-            >
-              {state === "done" ? <Check className="h-5 w-5" aria-hidden /> : i + 1}
-            </span>
-            <span
-              className={cn(
-                "hidden text-sm font-bold sm:block",
-                state === "todo" ? "text-muted" : "text-ink",
-              )}
-            >
-              {label}
-            </span>
-            {i < steps.length - 1 ? <span aria-hidden className="h-0.5 flex-1 rounded bg-line" /> : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** A large radio card: whole row is tappable, thick border when picked. */
-export function BigRadioCard({
-  checked,
-  onSelect,
-  icon,
-  title,
-  hint,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  icon: ReactNode;
-  title: string;
-  hint?: string;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition active:scale-[0.99]",
-        checked ? "border-brand bg-brand-soft shadow-card" : "border-strong bg-surface",
-      )}
-    >
-      <input
-        type="radio"
-        className="sr-only"
-        checked={checked}
-        onChange={onSelect}
-      />
-      {icon ? (
-        <span
-          aria-hidden
-          className={cn(
-            "flex h-11 w-11 shrink-0 items-center justify-center rounded-full",
-            checked ? "bg-brand text-white" : "bg-brand-soft text-brand-deep",
-          )}
-        >
-          {icon}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1">
-        <span className="block text-[17px] font-extrabold leading-tight text-ink">{title}</span>
-        {hint ? <span className="mt-0.5 block text-sm font-medium text-muted">{hint}</span> : null}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2",
-          checked ? "border-brand bg-brand text-white" : "border-strong",
-        )}
-      >
-        {checked ? <Check className="h-4 w-4" /> : null}
-      </span>
-    </label>
-  );
-}
-
 /* ---- WhatsApp floating button ---------------------------------------------
  * Bottom-right WhatsApp chat button matching the reference design.
  */
 export function WhatsAppFloatingButton({
   phone,
-  position,
 }: {
   phone: string | null | undefined;
-  position?: { mobile?: string; desktop?: string };
 }) {
   if (!phone) return null;
   const waUrl = `https://wa.me/${phone.replace(/[^0-9]/g, "")}`;
@@ -932,11 +717,7 @@ export function WhatsAppFloatingButton({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp"
-      className={cn(
-        "fixed bottom-4 right-4 z-50 w-14 h-14 rounded-full bg-[#25D366] text-white p-4 shadow-lg hover:shadow-2xl hover:bg-[#20bd5a] transition-all duration-300 transform hover:scale-110 flex items-center justify-center",
-        position?.mobile && `bottom-[${position.mobile}]`,
-        !position?.mobile && "bottom-4",
-      )}
+className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] p-4 text-white shadow-lg transition hover:bg-[#20bd5a] lg:bottom-4"
     >
       <svg
         stroke="currentColor"
@@ -954,162 +735,3 @@ export function WhatsAppFloatingButton({
   );
 }
 
-/* ---- Desktop cart rail ---------------------------------------------------
- * Persistent order panel at >=lg beside the menu (GloriaFood desktop
- * pattern). Same cart state and same integer-paisa estimateTotals as
- * checkout — no duplicate cart logic. Totals are an ESTIMATE: the
- * backend total is authoritative (expectedTotal guards placement).
- * Discount is staff-only, so no discount row can appear here; tax /
- * service / delivery rows show only as the shop actually configures
- * them. Mobile keeps the sticky cart bar + drawer, unchanged. */
-export function CartRail({
-  lines,
-  choice,
-  deliveryFee,
-  taxRatePercent,
-  serviceChargeRatePercent,
-  currency,
-  unavailableKeys,
-  unavailableReasons,
-  checkoutBlockedReason,
-  onSetQty,
-  onRemove,
-  onEdit,
-  onCheckout,
-}: {
-  lines: CartLine[];
-  choice: OrderChoice | null;
-  deliveryFee: number | null;
-  taxRatePercent: number;
-  serviceChargeRatePercent: number;
-  currency?: string | null;
-  unavailableKeys?: ReadonlySet<string>;
-  unavailableReasons?: ReadonlyMap<string, string>;
-  checkoutBlockedReason?: string | null;
-  onSetQty: (key: string, qty: number) => void;
-  onRemove: (key: string) => void;
-  onEdit?: (line: CartLine) => void;
-  onCheckout: () => void;
-}) {
-  const subtotal = cartDisplayTotal(lines);
-  const fee = choice === "delivery" ? (deliveryFee ?? 0) : 0;
-  const estimate = estimateTotals(subtotal, fee, taxRatePercent, serviceChargeRatePercent);
-  const count = lines.reduce((sum, l) => sum + l.quantity, 0);
-  return (
-    <section
-      aria-label="Your order"
-      className="rounded-[24px] border border-line bg-surface p-5 shadow-card"
-    >
-      <div className="mb-1 flex items-center justify-between gap-3">
-        <h2 className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
-        {count > 0 ? (
-          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
-            {count} {count === 1 ? "item" : "items"}
-          </span>
-        ) : null}
-      </div>
-      {choice ? (
-        <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-brand-deep">
-          {choice === "delivery" ? (
-            <Bike className="h-4 w-4" aria-hidden />
-          ) : (
-            <ShoppingBag className="h-4 w-4" aria-hidden />
-          )}
-          {CHOICE_META[choice].title} — {CHOICE_META[choice].line}
-        </p>
-      ) : (
-        <p className="mb-2 text-sm font-semibold text-muted">
-          Pick Delivery or Pickup above the menu when you are ready — you can
-          look at the food first.
-        </p>
-      )}
-      {lines.length === 0 ? (
-        <div className="py-6 text-center">
-          <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-brand-soft text-brand-deep">
-            <ShoppingBasket className="h-7 w-7" aria-hidden />
-          </span>
-          <p className="text-base font-bold text-ink">Your order is empty.</p>
-          <p className="mt-1 text-sm text-muted">Tap Add on any food you like.</p>
-          <a
-            href="#menu"
-            className="mt-4 inline-flex min-h-touchlg items-center justify-center rounded-full bg-brand px-6 text-base font-extrabold text-white transition hover:bg-brand-deep active:scale-95"
-          >
-            See menu
-          </a>
-        </div>
-      ) : (
-        <>
-          <CartLinesList
-            lines={lines}
-            unavailableKeys={unavailableKeys}
-            unavailableReasons={unavailableReasons}
-            onSetQty={onSetQty}
-            onRemove={onRemove}
-            onEdit={onEdit}
-          />
-          <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
-            <div className="flex justify-between">
-              <dt className="text-muted">Food total</dt>
-              <dd className="font-semibold text-ink">{money(subtotal, currency)}</dd>
-            </div>
-            {choice === "delivery" ? (
-              <div className="flex justify-between">
-                <dt className="text-muted">Delivery fee</dt>
-                <dd className="font-semibold text-ink">
-                  {/* Unknown (null) fee is never "Free" — say where the
-                      customer will see it instead of inventing zero. */}
-                  {deliveryFee == null
-                    ? "Delivery fee shown at checkout"
-                    : fee === 0
-                      ? "Free"
-                      : money(fee, currency)}
-                </dd>
-              </div>
-            ) : null}
-            {serviceChargeRatePercent > 0 ? (
-              <div className="flex justify-between">
-                <dt className="text-muted">Service charge ({serviceChargeRatePercent}%)</dt>
-                <dd className="font-semibold text-ink">{money(estimate.serviceCharge, currency)}</dd>
-              </div>
-            ) : null}
-            {taxRatePercent > 0 ? (
-              <div className="flex justify-between">
-                <dt className="text-muted">Tax ({taxRatePercent}%)</dt>
-                <dd className="font-semibold text-ink">{money(estimate.tax, currency)}</dd>
-              </div>
-            ) : null}
-            <div className="flex items-baseline justify-between border-t-2 border-dashed border-line pt-3">
-              <dt className="text-lg font-extrabold text-ink">Total (estimate)</dt>
-              <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
-                {money(estimate.total, currency)}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-2 text-sm text-muted">
-            This is an estimate — the shop checks the prices and confirms your
-            final total.
-          </p>
-          {choice === "delivery" ? (
-            <p className="mt-2 flex items-center gap-2 text-base font-semibold text-ink">
-              <Banknote className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-              Cash on delivery — pay the rider when your order arrives.
-            </p>
-          ) : null}
-          {checkoutBlockedReason ? (
-            <p role="alert" className="mt-3 text-sm font-medium text-danger">
-              {checkoutBlockedReason}
-            </p>
-          ) : null}
-          <Button
-            size="lg"
-            className="mt-4 min-h-[56px] w-full rounded-full text-lg font-extrabold shadow-bar"
-            onClick={onCheckout}
-            disabled={!!checkoutBlockedReason}
-          >
-            Continue to checkout <ArrowRight className="h-5 w-5" aria-hidden />
-          </Button>
-        </>
-      )}
-    </section>
-  );
-}

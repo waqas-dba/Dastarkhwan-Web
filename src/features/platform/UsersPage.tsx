@@ -6,12 +6,12 @@ import { Dialog } from "@/components/ui/dialog";
 import { PasswordInput } from "@/features/auth/pages";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { apiRequest } from "@/lib/api/client";
-import { createUser, deleteUser, executeDeletion, listDeletionRequests, listUsers, resetUserMfa, updateUser, type PlatformUserDto } from "./api";
-import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { createUser, deleteUser, executeDeletion, getUser, listDeletionRequests, listUsers, resetUserMfa, updateUser, userMfaEnrollmentToken, type PlatformUserDto } from "./api";
+import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
 import { shortId } from "./contract";
 
 /** All user accounts (platform view). Support actions: reset a user's MFA, or
@@ -33,17 +33,41 @@ export default function UsersPage() {
 
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "deactivated">("all");
   const [page, setPage] = useState(1);
   const [deleteConfirm, setDeleteConfirm] = useState<PlatformUserDto | null>(null);
   const [deletionConfirm, setDeletionConfirm] = useState<string | null>(null);
   // Server-side search + paging (P-15): the list is never just page 1.
   const query = useQuery({
-    queryKey: ["platform", "users", search.trim(), page],
-    queryFn: () => listUsers({ search: search.trim() || undefined, page, pageSize: 50 }),
+    queryKey: ["platform", "users", search.trim(), statusFilter, page],
+    queryFn: () =>
+      listUsers({
+        search: search.trim() || undefined,
+        isActive: statusFilter === "all" ? undefined : statusFilter === "active",
+        page,
+        pageSize: 50,
+      }),
   });
   const deletions = useQuery({ queryKey: ["platform", "users", "deletion-requests"], queryFn: listDeletionRequests });
+  // Resolve who each deletion request belongs to, so execution is never
+  // confirmed against a bare id. A failed lookup falls back to short id.
+  const deletionUsers = useQuery({
+    queryKey: ["platform", "users", "deletion-request-users", (deletions.data ?? []).map((r) => r.userId).join(",")],
+    queryFn: async () => {
+      const entries = await Promise.all(
+        (deletions.data ?? []).map(async (r) => {
+          try {
+            return [r.userId, await getUser(r.userId)] as const;
+          } catch {
+            return [r.userId, null] as const;
+          }
+        }),
+      );
+      return new Map<string, PlatformUserDto | null>(entries);
+    },
+    enabled: (deletions.data ?? []).length > 0,
+  });
   const total = query.data?.totalCount ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / 50));
   function refreshUsers(msg: string) {
     setSuccess(msg); setError(null); setDeleteConfirm(null); setDeletionConfirm(null);
     void qc.invalidateQueries({ queryKey: ["platform", "users"] });
@@ -78,14 +102,9 @@ export default function UsersPage() {
   });
 
   const tokenMut = useMutation({
-    // The backend answers with a BARE JSON string (the raw token), not an
-    // object — typing it as a dict meant the issued token was never shown.
-    // Called directly rather than via ./api, which the platform area owns.
+    // The backend answers with a BARE JSON string (the raw token).
     mutationFn: (user: PlatformUserDto) =>
-      apiRequest<string>(`/platform/users/${user.id}/mfa/enrollment-token`, {
-        auth: "platform",
-        body: {},
-      }).then((token) => ({ user, token })),
+      userMfaEnrollmentToken(user.id).then((token) => ({ user, token })),
     onSuccess: ({ user, token }) => {
       if (typeof token === "string" && token) {
         setIssuedToken({ email: user.email, token });
@@ -111,8 +130,12 @@ export default function UsersPage() {
   // Validate-first, mirroring CreateUserRequestValidator/PasswordPolicy:
   // email shape, mobile required, password 10–256 and not the email.
   const formErrors: Record<string, string> = {};
-  if (isCreate && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fEmail.trim())) formErrors.email = "Write a valid email address.";
+  if (isCreate && (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fEmail.trim()) || fEmail.trim().length > 320))
+    formErrors.email = "Write a valid email address.";
+  if (fName.trim().length > 200) formErrors.name = "The display name is too long (max 200 characters).";
   if (!fMobile.trim()) formErrors.mobile = "A mobile number is required.";
+  else if (normalizeWhatsAppDigits(fMobile) === null)
+    formErrors.mobile = "Enter a valid Pakistani mobile number, for example 0300 1234567.";
   if ((isCreate || fPassword) && (fPassword.length < 10 || fPassword.length > 256))
     formErrors.password = "The password must be 10 to 256 characters long.";
   if (fPassword && fPassword.trim().toLowerCase() === (isCreate ? fEmail : (formOpen as PlatformUserDto)?.email ?? "").trim().toLowerCase())
@@ -139,7 +162,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Users" subtitle="Every account. Use MFA reset only when the person has lost their authenticator."
+      <PageHeader title="Users" subtitle="Every account. Reset an authenticator only when the person has lost it."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
       <Feedback success={success} error={error} />
       {issuedToken ? (
@@ -173,17 +196,25 @@ export default function UsersPage() {
         </div>
       ) : null}
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-        <Input aria-label="Search users" placeholder="Search by email, mobile or name" className="ps-9"
-          value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input aria-label="Search users" placeholder="Search by email, mobile or name" className="ps-9"
+            value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
+        <Select aria-label="Filter by account status" className="sm:w-48" value={statusFilter}
+          onChange={(e) => { setStatusFilter(e.target.value as typeof statusFilter); setPage(1); }}>
+          <option value="all">All accounts</option>
+          <option value="active">Active only</option>
+          <option value="deactivated">Deactivated only</option>
+        </Select>
       </div>
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError ? (
         <ErrorState message="Users could not be loaded." onRetry={() => void query.refetch()} />
       ) : (query.data?.items ?? []).length === 0 ? (
-        <EmptyState title="No users found" />
+        <EmptyState title="No users found" body="Try a different search or filter." />
       ) : (
         <TableShell>
           <thead>
@@ -192,7 +223,7 @@ export default function UsersPage() {
               <th className={thCls}>Email / mobile</th>
               <th className={thCls}>Account</th>
               <th className={thCls}>Platform member</th>
-              <th className={thCls}>Authenticator (MFA)</th>
+              <th className={thCls}>Authenticator</th>
               <th className={thCls}>Email confirmed</th>
               <th className={thCls}>Joined</th>
               <th className={thCls}>Actions</th>
@@ -222,7 +253,7 @@ export default function UsersPage() {
                         <KeyRound className="h-4 w-4" aria-hidden /> Enrollment token
                       </Button>
                       <Button size="sm" variant="destructive" disabled={!u.mfaEnrolled} title={u.mfaEnrolled ? undefined : "This user has no authenticator set up"} onClick={() => setConfirm({ user: u })}>
-                        <ShieldOff className="h-4 w-4" aria-hidden /> Reset MFA
+                        <ShieldOff className="h-4 w-4" aria-hidden /> Reset authenticator
                       </Button>
                     </>) : null}
                     {canUpdate ? (
@@ -245,13 +276,7 @@ export default function UsersPage() {
         </TableShell>
       )}
 
-      <div className="flex items-center justify-between text-sm text-muted">
-        <span>{total} user(s) · page {page} of {pageCount}</span>
-        <span className="flex gap-2">
-          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <Button size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
-        </span>
-      </div>
+      <Pager page={page} pageSize={50} totalCount={total} onPage={setPage} noun="users" />
 
       <Card title="Account deletion requests">
         {deletions.isLoading ? (
@@ -262,10 +287,16 @@ export default function UsersPage() {
           <p className="text-sm text-muted">No one is waiting for account deletion.</p>
         ) : (
           <ul className="space-y-2">
-            {(deletions.data ?? []).map((r) => (
+            {(deletions.data ?? []).map((r) => {
+              const who = deletionUsers.data?.get(r.userId);
+              return (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2 last:border-0">
                 <span className="text-sm text-ink">
-                  User <span className="font-mono text-xs">{shortId(r.userId)}</span>
+                  {who ? (
+                    <>{who.displayName?.trim() || who.email} <span className="text-muted">({who.email}{who.mobile ? ` · ${who.mobile}` : ""})</span></>
+                  ) : (
+                    <>User <span className="font-mono text-xs">{shortId(r.userId)}</span></>
+                  )}
                   <span className="block text-xs text-muted">Asked {formatDate(r.requestedAtUtc)} — account is deactivated until deletion is carried out.</span>
                 </span>
                 {canDelete ? (
@@ -274,7 +305,8 @@ export default function UsersPage() {
                   </Button>
                 ) : <span className="text-sm text-muted">Waiting</span>}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </Card>
@@ -292,7 +324,7 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!deletionConfirm}
         title="Carry out this account deletion?"
-        body="The user asked for their account to be deleted and it is already deactivated. Carrying this out deletes the account. This cannot be undone."
+        body={`${(() => { const who = deletionConfirm ? deletionUsers.data?.get(deletionConfirm) : null; return who ? `${who.displayName?.trim() || who.email} (${who.email})` : "This user"; })()} asked for their account to be deleted and it is already deactivated. Carrying this out deletes the account. This cannot be undone.`}
         confirmLabel="Delete account"
         destructive
         busy={executeDeletionMut.isPending}
@@ -301,9 +333,9 @@ export default function UsersPage() {
       />
       <ConfirmDialog
         open={!!confirm}
-        title="Reset this user's MFA?"
+        title="Reset this user's authenticator?"
         body={`MFA for ${confirm ? confirm.user.email : "this user"} will be removed. Where an authenticator is optional they sign in with email and password only; where this server requires one, they set it up again at sign-in. Only do this after confirming who they are.`}
-        confirmLabel="Reset MFA"
+        confirmLabel="Reset authenticator"
         destructive
         busy={resetMut.isPending}
         onClose={() => setConfirm(null)}
@@ -326,8 +358,8 @@ export default function UsersPage() {
               <Input id="us-email" type="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} required />
             </Field>
           ) : null}
-          <Field label="Display name" htmlFor="us-name" optional>
-            <Input id="us-name" value={fName} onChange={(e) => setFName(e.target.value)} />
+          <Field label="Display name" htmlFor="us-name" optional error={fName ? formErrors.name : undefined}>
+            <Input id="us-name" maxLength={200} value={fName} onChange={(e) => setFName(e.target.value)} />
           </Field>
           <Field label="Mobile" htmlFor="us-mobile" error={fMobile ? formErrors.mobile : undefined} helper="Required — also a login identifier, so it must be unique.">
             <Input id="us-mobile" inputMode="tel" value={fMobile} onChange={(e) => setFMobile(e.target.value)} required />

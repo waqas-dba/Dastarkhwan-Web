@@ -9,7 +9,8 @@ import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
+import { ORDER_STATUS } from "@/lib/enums";
+import { orderTypeLabel } from "./model";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
@@ -30,10 +31,11 @@ import { ordersApi } from "./api";
  */
 export default function KitchenPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const canReadStore = can(PERM.storeView);
-  const canAct = can(PERM.kitchenUpdate);
+  // Acting gates on the branch whose queue is shown, not any branch.
+  const canActFor = (branchId: string) => canInBranch(PERM.kitchenUpdate, branchId);
   const branches = useQuery({
     queryKey: ["store", "branches"],
     queryFn: storeApi.listBranches,
@@ -177,7 +179,7 @@ export default function KitchenPage() {
       {queue.data && queue.data.orders.length === 0 ? (
         <p className="rounded-card bg-white/10 p-8 text-center text-xl">No orders waiting. All caught up.</p>
       ) : null}
-      {!canAct && (queue.data?.orders.length ?? 0) > 0 ? (
+      {!canActFor(activeBranch) && (queue.data?.orders.length ?? 0) > 0 ? (
         <p className="mb-4 rounded-card bg-white/10 p-4 text-center">
           You can see the queue, but your access does not include starting or finishing orders.
         </p>
@@ -213,7 +215,7 @@ export default function KitchenPage() {
               </div>
               <p className="mb-2 flex flex-wrap items-center gap-2 text-base text-muted">
                 <span>
-                  {o.customerName} · {enumName(o.orderType, ORDER_TYPE)}
+                  {o.customerName} · {orderTypeLabel(o.orderType)}
                 </span>
                 <OrderStatusBadge status={o.status} />
                 <span>{status === "Confirmed" ? "Not started yet" : "Cooking now"}</span>
@@ -232,7 +234,7 @@ export default function KitchenPage() {
                 ))}
               </ul>
               {o.notes ? <p className="mb-3 text-base text-muted">Order note: {o.notes}</p> : null}
-              {canAct ? (
+              {canActFor(activeBranch) ? (
                 status === "Confirmed" ? (
                   <Button
                     size="lg"

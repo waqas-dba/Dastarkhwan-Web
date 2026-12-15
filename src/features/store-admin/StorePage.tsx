@@ -50,7 +50,7 @@ type Form = Record<string, string>;
 /**
  * Shop details (redesign P2): whole-shop identity, contacts and pictures.
  * Money settings live in Orders & payments; slug/theme/domains live in
- * Your online shop — one home per setting. Profile and branding are
+ * Online shop — one home per setting. Profile and branding are
  * separate backend saves and are labelled as such.
  */
 export default function StorePage() {
@@ -230,7 +230,7 @@ export default function StorePage() {
           {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
           <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
           <Link className="font-semibold text-brand" to="/app/store/online">
-            Your online shop
+            Online shop
           </Link>
           .
         </p>

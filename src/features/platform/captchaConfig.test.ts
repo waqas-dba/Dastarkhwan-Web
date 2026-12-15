@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const apiRequestMock = vi.fn();
+vi.mock("@/lib/api/client", () => ({
+  apiRequest: (...args: unknown[]) => apiRequestMock(...args),
+  logoutSession: vi.fn(),
+}));
+
+import { getPlatformCaptchaConfig } from "./api";
+
+describe("platform captcha config (defensive across backend generations)", () => {
+  beforeEach(() => apiRequestMock.mockReset());
+
+  it("uses the platform-plane endpoint when it answers", async () => {
+    apiRequestMock.mockResolvedValueOnce({
+      enabled: true,
+      mode: "always",
+      provider: "turnstile",
+      siteKey: "site-1",
+    });
+    await expect(getPlatformCaptchaConfig()).resolves.toEqual({
+      enabled: true,
+      mode: "always",
+      provider: "turnstile",
+      siteKey: "site-1",
+    });
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
+    expect(apiRequestMock).toHaveBeenCalledWith("/platform/auth/captcha-config", { auth: "none" });
+  });
+
+  it("platform enabled:false is authoritative — no tenant fallback", async () => {
+    apiRequestMock.mockResolvedValueOnce({ enabled: false, mode: "off", provider: null, siteKey: null });
+    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({ enabled: false });
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the tenant-plane config when the platform endpoint is absent", async () => {
+    apiRequestMock
+      .mockRejectedValueOnce(new Error("404"))
+      .mockResolvedValueOnce({ enabled: true, mode: "onSuspicious", provider: "hcaptcha", siteKey: "site-2" });
+    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({
+      enabled: true,
+      provider: "hcaptcha",
+    });
+    expect(apiRequestMock).toHaveBeenNthCalledWith(2, "/identity/auth/captcha-config", { auth: "none" });
+  });
+
+  it("falls back when the platform answer has an unusable shape", async () => {
+    apiRequestMock
+      .mockResolvedValueOnce({ unexpected: true })
+      .mockResolvedValueOnce({ enabled: false, mode: "off" });
+    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({ enabled: false });
+    expect(apiRequestMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("both failing means no widget, never a throw", async () => {
+    apiRequestMock
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(getPlatformCaptchaConfig()).resolves.toEqual({
+      enabled: false,
+      mode: "off",
+      provider: null,
+      siteKey: null,
+    });
+  });
+});

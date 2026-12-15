@@ -7,8 +7,11 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  ChefHat,
   ChevronRight,
+  ClipboardCheck,
   Clock,
+  ConciergeBell,
   CreditCard,
   OctagonX,
   Plus,
@@ -21,8 +24,8 @@ import { Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, pkr } from "@/lib/format";
-import { cn, enumName } from "@/lib/utils";
-import { ORDER_TYPE } from "@/lib/enums";
+import { cn } from "@/lib/utils";
+import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
 import { ApiProblem } from "@/lib/api/problem";
@@ -31,7 +34,7 @@ import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
-import { zonedDayWindow } from "./model";
+import { orderTypeLabel, zonedDayWindow } from "./model";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -40,14 +43,6 @@ function shownCount(loading: boolean, failed: boolean, value: number | undefined
   if (loading || value === undefined) return "…";
   return String(value);
 }
-
-/** Plain words for the order kind (backend enum names are not plain). */
-const TYPE_LABEL: Record<string, string> = {
-  Delivery: "Delivery",
-  Takeaway: "Takeaway",
-  WalkIn: "Walk-in",
-  DineIn: "Dine-in",
-};
 
 /** Refuse reasons a person can tap instead of typing. The backend takes a
  *  free-text reason (required, ≤500 chars — OrderStatusTransitions.
@@ -91,16 +86,19 @@ export default function DashboardPage() {
   // is for people who run the shop or menu; sales totals are for billing /
   // manager eyes, not every orders.view holder (waiter, kitchen). Queries
   // are gated the same way so unassigned roles never fire calls that 403.
-  // Pre-setup (no access answer yet) the store probe still runs once a
-  // tenant scope exists — its not-found answer drives the "finish setup"
-  // card. Before any scope exists it must not run at all.
-  const canSeeShopCard = canTenant(PERM.storeManage) || canTenant(PERM.catalogManage);
+  // The store read waits until access is known AND store.view is held:
+  // firing it earlier sent staff without store.view into a doomed
+  // GET /store on every Home load (02 §4.9). Pre-setup owners hold
+  // store.view, so its not-found answer still drives the setup card;
+  // a brand-new user with no business is driven by membership instead.
+  const canSeeShopCard =
+    can(PERM.storeView) && (canTenant(PERM.storeManage) || canTenant(PERM.catalogManage));
   const canSeeSales = can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
   const canAnswer = can(PERM.ordersUpdate);
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
-    enabled: hasScope && (!access || can(PERM.storeView)),
+    enabled: hasScope && !!access && can(PERM.storeView),
   });
   const branches = useQuery({
     queryKey: ["store", "branches"],
@@ -232,7 +230,6 @@ export default function DashboardPage() {
     }
   };
 
-  const onboardingIncomplete = noTenantYet || store.isError || (store.data && !store.data.slug);
   // A brand-new user has no tenant yet, and a tenant who finished step 1 has
   // no store yet: GET /store answers access.scope_required / store.not_found
   // for those NORMAL pre-setup states. They must render as "not set up yet"
@@ -242,6 +239,14 @@ export default function DashboardPage() {
     (store.isError &&
       store.error instanceof ApiProblem &&
       (store.error.code === "access.scope_required" || store.error.code === "store.not_found"));
+  // Setup checklist shows ONLY while setup is genuinely incomplete for
+  // someone who can act on it (no business yet, or no shop / no shop
+  // address yet). A finished shop never sees it; staff without store.view
+  // are not nagged about setup that is not their job.
+  const onboardingIncomplete =
+    noTenantYet ||
+    (can(PERM.storeView) && (storeNotSetUp || (!!store.data && !store.data.slug)));
+  const menuNotLive = canSeeShopCard && !!menu.data && !menu.data.isPublished;
 
   if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
@@ -291,14 +296,33 @@ export default function DashboardPage() {
         ) : null}
       </header>
 
-      {onboardingIncomplete ? (
-        <div className="mb-4 border border-warning/50 bg-warning/10 p-5 rounded-card">
-          <h2 className="mb-1 text-lg font-bold">Finish setting up your restaurant</h2>
-          <p className="mb-3 text-base">A few steps are left before customers can order.</p>
-          <Link to="/onboarding">
-            <Button size="lg" className="min-h-touchxl">Continue setup</Button>
-          </Link>
-        </div>
+      {onboardingIncomplete || menuNotLive ? (
+        <section
+          aria-label="Finish setting up"
+          className="mb-4 border border-warning/50 bg-warning/10 p-5 rounded-card"
+        >
+          <h2 className="mb-2 text-lg font-bold">Finish setting up your restaurant</h2>
+          <ul className="mb-3 space-y-1 text-base">
+            {onboardingIncomplete ? (
+              <li>A few steps are left before customers can order.</li>
+            ) : null}
+            {menuNotLive ? <li>Your menu is not live yet — customers cannot see it.</li> : null}
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            {onboardingIncomplete ? (
+              <Link to="/onboarding">
+                <Button size="lg" className="min-h-touchxl">Continue setup</Button>
+              </Link>
+            ) : null}
+            {menuNotLive && canTenant(PERM.catalogManage) ? (
+              <Link to="/app/menu/builder">
+                <Button size="lg" variant="outline" className="min-h-touchxl">
+                  Put menu live
+                </Button>
+              </Link>
+            ) : null}
+          </div>
+        </section>
       ) : null}
 
       {msg ? (
@@ -315,8 +339,8 @@ export default function DashboardPage() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
           {can(PERM.ordersView) ? (
-            <section aria-label="New orders">
-              <h2 className="mb-2 text-section">New orders</h2>
+            <section aria-label="Needs you now">
+              <h2 className="mb-2 flex items-center gap-2 text-section"><BellRing className="h-6 w-6 text-warning" aria-hidden /> Needs you now</h2>
               {newOrders.isError ? (
                 <ErrorState
                   message={problemMessage(newOrders.error)}
@@ -372,18 +396,19 @@ export default function DashboardPage() {
                               </span>
                             </span>
                             <span className="mt-1 block text-base text-muted">
-                              {o.customerName} ·{" "}
-                              {TYPE_LABEL[enumName(o.orderType, ORDER_TYPE)] ??
-                                enumName(o.orderType, ORDER_TYPE)}
+                              {o.customerName} · {orderTypeLabel(o.orderType)}
                               {itemCount !== undefined
                                 ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`
                                 : detail?.isError
                                   ? ""
                                   : " · … items"}
                             </span>
-                            <span className="mt-1 flex items-center gap-1 text-base font-medium text-warning">
-                              <Clock className="h-5 w-5" aria-hidden />
-                              Waiting {elapsedLabel(o.createdAtUtc)}
+                            <span className="mt-2 flex flex-wrap items-center gap-2">
+                              <OrderStatusBadge status={o.status} />
+                              <span className="flex items-center gap-1 text-base font-medium text-warning">
+                                <Clock className="h-5 w-5" aria-hidden />
+                                Waiting {elapsedLabel(o.createdAtUtc)}
+                              </span>
                             </span>
                           </Link>
                           {canAnswer ? (
@@ -448,7 +473,7 @@ export default function DashboardPage() {
                     className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touchlg rounded-control"
                   >
                     {newCount > answerable.length
-                      ? `See all ${newCount} new orders`
+                      ? `Showing ${answerable.length} of ${newCount} new orders — see all`
                       : "See all new orders"}
                     <ChevronRight className="h-5 w-5" aria-hidden />
                   </Link>
@@ -460,13 +485,14 @@ export default function DashboardPage() {
 
         <div className="min-w-0 space-y-4">
           {can(PERM.ordersView) ? (
-            <section aria-label="Orders being worked on">
+            <section aria-label="Working orders">
+              <h2 className="mb-2 text-section">Working orders</h2>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { label: "Accepted", value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
-                    { label: "Preparing", value: counts.data?.preparing, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
-                    { label: "Ready", value: counts.data?.ready, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
+                    { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
+                    { label: "Preparing", icon: ChefHat, value: counts.data?.preparing, to: kitchenTo ?? `/app/orders?status=2${branchParam}` },
+                    { label: "Ready", icon: ConciergeBell, value: counts.data?.ready, to: kitchenTo ?? `/app/orders?status=3${branchParam}` },
                   ] as const
                 ).map((tile) => {
                   const c = countTile(tile.value);
@@ -480,7 +506,9 @@ export default function DashboardPage() {
                       <span className="text-[28px] font-extrabold leading-none">
                         {shownCount(c.loading, c.failed, c.value)}
                       </span>
-                      <span className="mt-1 text-base font-medium text-muted">{tile.label}</span>
+                      <span className="mt-1 flex items-center gap-1 text-base font-medium text-muted">
+                        <tile.icon className="h-5 w-5" aria-hidden /> {tile.label}
+                      </span>
                     </Link>
                   );
                 })}
@@ -522,7 +550,7 @@ export default function DashboardPage() {
 
           {canSeeSales ? (
             <section
-              aria-label="Today's sales"
+              aria-label="Today's money"
               className="border border-line bg-surface p-4 rounded-card"
             >
               {summary.isError ? (
@@ -537,14 +565,21 @@ export default function DashboardPage() {
                   </button>
                 </p>
               ) : summary.data ? (
-                <p className="text-base">
-                  Today so far:{" "}
-                  <span className="font-extrabold text-price">
-                    {pkr(Number(s.salesTotal ?? 0))}
-                  </span>{" "}
-                  · {String(s.totalOrders ?? 0)} order
-                  {Number(s.totalOrders ?? 0) === 1 ? "" : "s"}
-                </p>
+                <>
+                  <h2 className="mb-1 text-section">Today&apos;s money</h2>
+                  <p className="text-base">
+                    Today so far:{" "}
+                    <span className="font-extrabold text-price">
+                      {pkr(Number(s.salesTotal ?? 0))}
+                    </span>{" "}
+                    · {String(s.totalOrders ?? 0)} order
+                    {Number(s.totalOrders ?? 0) === 1 ? "" : "s"}
+                  </p>
+                  <p className="mt-1 text-base text-muted">
+                    Collected {pkr(Number(s.collectedAmount ?? 0))} · still to collect{" "}
+                    {pkr(Number(s.outstandingAmount ?? 0))}
+                  </p>
+                </>
               ) : (
                 <p className="text-base text-muted" role="status">
                   Today so far: …
@@ -553,7 +588,7 @@ export default function DashboardPage() {
             </section>
           ) : null}
 
-          {canSeeShopCard || !access ? (
+          {canSeeShopCard ? (
             <section
               aria-label="Your shop"
               className="border border-line bg-surface p-4 rounded-card"
@@ -624,14 +659,15 @@ export default function DashboardPage() {
             </Link>
           ) : null}
 
-          {canTenant(PERM.subscriptionView) ? (
+          {canTenant(PERM.subscriptionView) &&
+          (subAlerts.isError || (subAlerts.data ?? 0) > 0) ? (
             <Link
               to="/app/subscription"
               className="flex items-center gap-3 border border-line bg-surface px-4 py-2 hover:border-brand min-h-touchxl rounded-card"
             >
               <CreditCard className="h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span className="flex-1 text-base">
-                Billing messages not read:{" "}
+                Plan &amp; bills: messages not read:{" "}
                 <strong>
                   {shownCount(subAlerts.isLoading, subAlerts.isError, subAlerts.data)}
                 </strong>

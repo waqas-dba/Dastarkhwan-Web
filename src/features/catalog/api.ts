@@ -637,8 +637,3 @@ export async function publishAffectedMenusForProducts(
   return publishAffectedMenus({ onlyMenuIds: [...menuIds] });
 }
 
-/** @deprecated Scoped publish only — kept so nothing breaks. */
-export async function publishDefaultMenuBestEffort(): Promise<boolean> {
-  const outcome = await publishAffectedMenus();
-  return outcome.failed.length === 0 && outcome.published.length > 0;
-}

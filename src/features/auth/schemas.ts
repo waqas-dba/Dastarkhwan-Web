@@ -86,9 +86,33 @@ export const registerSchema = z
   });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
+/** Sign-in identifier: an email address OR a Pakistani mobile, checked at
+ *  the field with the same rules the backend applies (email ≤320 with a
+ *  dotted host; mobile in any of its three spellings) so a typo is caught
+ *  here in plain words instead of as a generic sign-in failure. */
+export function isValidLoginIdentifier(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes("@")) return emailFieldSchema.safeParse(trimmed).success;
+  return isValidPakistaniMobile(trimmed);
+}
+
 export const loginSchema = z.object({
-  identifier: z.string().trim().min(1, "Please write your email or mobile number"),
-  password: z.string().min(1, "Please write your password"),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, "Please write your email or mobile number")
+    .max(320, "That email address is too long")
+    .refine(
+      isValidLoginIdentifier,
+      "Write your email address, or a Pakistani mobile number like 0300 1234567",
+    ),
+  // No minimum here (an existing password is whatever it is), but the
+  // backend policy caps passwords at 256, so longer cannot be right.
+  password: z
+    .string()
+    .min(1, "Please write your password")
+    .max(PASSWORD_MAX_LENGTH, PASSWORD_TOO_LONG),
   // "Remember me on this device" — default checked in the form (owner
   // login-persistence ruling 2026-12-12): checked asks the server for a
   // persistent refresh cookie, unchecked for a session-only one.

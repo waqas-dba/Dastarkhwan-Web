@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { CircleCheck, CircleX, Clock, ConciergeBell, Plus, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -18,7 +18,8 @@ import {
 } from "@/components/shared";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { ORDER_STATUS, PAYMENT_STATUS, SESSION_STATUS } from "@/lib/enums";
+import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { StaffLineDialog, type StaffLine } from "@/features/orders/StaffLineDialog";
 import { discountProblem, isPakistaniMobile } from "@/features/orders/model";
 import type { MenuItemDto } from "@/features/catalog/api";
@@ -57,7 +58,7 @@ const STATE_CARD: Record<TableState, string> = {
 };
 
 export function TablesPage() {
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const { user } = useTenantSession();
   const navigate = useNavigate();
@@ -73,7 +74,7 @@ export function TablesPage() {
   // Permission-true UI (owner directive 2026-12-10): visibility is driven
   // by backend-reported permissions only — never role names. Floor staff
   // are simply users without table-management permission.
-  const isFloorStaff = !canManageTables;
+  const isFloorStaff = !canManageTables; // view default only; actions gate per-branch below
 
   const branches = useQuery({
     queryKey: ["store", "branches"],
@@ -86,18 +87,27 @@ export function TablesPage() {
         branchCtx.branches.some((x) => x.branchId === b.id),
       )
     : (branches.data?.items ?? []);
+  // Without store.view the branch list cannot be read, but the branch
+  // context still names this person's branches and the floor reads
+  // (tables.view / orders.view) work for them — do not hard-block.
+  const ctxBranchOptions = branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name }));
+  const floorBranchOptions = branchOptions.length > 0 ? branchOptions : ctxBranchOptions;
   const activeBranch =
-    (branchId && branchOptions.some((b) => b.id === branchId) ? branchId : "") ||
+    (branchId && floorBranchOptions.some((b) => b.id === branchId) ? branchId : "") ||
     (branchCtx.selectedBranchId &&
-    branchOptions.some((b) => b.id === branchCtx.selectedBranchId)
+    floorBranchOptions.some((b) => b.id === branchCtx.selectedBranchId)
       ? branchCtx.selectedBranchId
       : "") ||
-    branchOptions[0]?.id ||
-    (branchCtx.isBranchOnly ? (branchCtx.selectedBranchId ?? "") : "");
+    floorBranchOptions[0]?.id ||
+    "";
   const activeBranchName =
-    branchOptions.find((b) => b.id === activeBranch)?.name ??
+    floorBranchOptions.find((b) => b.id === activeBranch)?.name ??
     branchCtx.selectedBranch?.name ??
     "";
+  const canManageHere =
+    canInBranch(PERM.tablesManage, activeBranch) ||
+    canInBranch(PERM.storeManage, activeBranch);
+  const canCreateHere = canInBranch(PERM.ordersCreate, activeBranch);
 
   const sessions = useQuery({
     queryKey: ["orders", "table-sessions", activeBranch],
@@ -194,18 +204,18 @@ export function TablesPage() {
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
 
-      {!canReadStore ? (
+      {!activeBranch && !branches.isLoading ? (
         <EmptyState
           title="Your access cannot show the table floor yet"
-          body="Seeing tables and branches needs the “view shop” permission, which your role does not include. Ask the owner or manager to add it — table bills you already have a link to still open."
+          body="No branch could be found for your access. Ask the owner or manager to check your branch job — table bills you already have a link to still open."
         />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            {branchOptions.length > 1 ? (
+            {floorBranchOptions.length > 1 ? (
               <div className="w-56">
                 <Select aria-label="Branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
-                  {branchOptions.map((b) => (
+                  {floorBranchOptions.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </Select>
@@ -263,8 +273,8 @@ export function TablesPage() {
             <EmptyState
               title="No tables yet"
               body={
-                canManageTables
-                  ? "Add your tables below — it takes one minute — then print a QR code for each table."
+                canManageHere
+                  ? "Add your tables in table setup — it takes one minute — then print a QR code for each table."
                   : "The owner has not added any tables yet."
               }
             />
@@ -295,7 +305,20 @@ export function TablesPage() {
                     <>
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-lg font-bold text-ink">{table.name}</p>
-                        <Badge tone={STATE_TONE[state]}>{TABLE_STATE_LABEL[state]}</Badge>
+                        <Badge tone={STATE_TONE[state]}>
+                          {state === "free" ? (
+                            <CircleCheck className="h-4 w-4" aria-hidden />
+                          ) : state === "eating" ? (
+                            <UtensilsCrossed className="h-4 w-4" aria-hidden />
+                          ) : state === "bill-asked" ? (
+                            <ConciergeBell className="h-4 w-4" aria-hidden />
+                          ) : state === "off" ? (
+                            <CircleX className="h-4 w-4" aria-hidden />
+                          ) : (
+                            <Clock className="h-4 w-4" aria-hidden />
+                          )}
+                          {TABLE_STATE_LABEL[state]}
+                        </Badge>
                       </div>
                       <p className="text-sm text-muted">
                         {[
@@ -328,9 +351,9 @@ export function TablesPage() {
                       ) : (
                         <div className={`rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
-                          {state === "free" && can(PERM.ordersCreate) &&
+                          {state === "free" && canCreateHere &&
                           branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
-                            <Button size="sm" className="mt-3 min-h-touchlg" onClick={() => startOpen(table)}>
+                            <Button size="lg" className="mt-3 min-h-touchxl w-full" onClick={() => startOpen(table)}>
                               <Plus className="h-4 w-4" aria-hidden /> Open table
                             </Button>
                           ) : null}
@@ -343,7 +366,7 @@ export function TablesPage() {
             </section>
           ))}
 
-          {canManageTables && activeBranch ? (
+          {canManageHere && activeBranch ? (
             <p className="mt-4 text-sm text-muted">
               Need to add tables or print QR codes?{" "}
               <Link className="inline-flex min-h-touchlg items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
@@ -404,7 +427,7 @@ export function TablesPage() {
 
 export function SessionDetailPage() {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
   const { sessionId: id = "" } = useParams();
   const detail = useQuery({
     queryKey: ["orders", "table-sessions", "detail", id],
@@ -480,6 +503,8 @@ export function SessionDetailPage() {
   const guestPhoneOk =
     (!needsGuestPhone || isPakistaniMobile(guestPhone)) &&
     (!needsGuestName || guestName.trim().length > 0);
+  const canUpdateHere = canInBranch(PERM.ordersUpdate, session.branchId);
+  const canCreateHere = canInBranch(PERM.ordersCreate, session.branchId);
   const discProblem = can(PERM.ordersDiscount)
     ? discountProblem(discountType, discountValue, discountReason, pendingLine ? (pendingLine.unitPrice ?? 0) * pendingLine.quantity : Number.MAX_SAFE_INTEGER)
     : null;
@@ -561,8 +586,9 @@ export function SessionDetailPage() {
                   </Link>
                   <span className={excluded ? "text-muted line-through" : ""}>
                     {pkr(o.total)}{" "}
-                    <span className="text-sm text-muted">
-                      ({oStatus === "PendingConfirmation" ? "New" : oStatus} · {enumName(o.paymentStatus, PAYMENT_STATUS)})
+                    <span className="ms-1 inline-flex flex-wrap gap-1 align-middle">
+                      <OrderStatusBadge status={o.status} />
+                      <PaymentStatusBadge status={o.paymentStatus} />
                     </span>
                     {excluded ? <span className="block text-sm text-muted no-underline">not counted in the total</span> : null}
                   </span>
@@ -590,17 +616,21 @@ export function SessionDetailPage() {
             <div className="flex justify-between font-semibold"><dt>Still to pay</dt><dd>{pkr(bill.outstandingAmount)}</dd></div>
           </dl>
 
-          {isLive && can(PERM.ordersUpdate) ? (
+          {isLive && canUpdateHere ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {status === "Open" ? (
                 <Button
                   variant="outline"
+                  size="lg"
+                  className="min-h-touchxl"
                   onClick={() => void run(() => tablesApi.requestBill(session.id), "Bill marked as asked for. Guests can still see their bill; new QR orders stop until the table is settled.")}
                 >
                   Guests asked for the bill
                 </Button>
               ) : null}
               <Button
+                size="lg"
+                className="min-h-touchxl"
                 onClick={() => void run(() => tablesApi.close(session.id, session.concurrencyStamp), "Table closed. It is free for the next guests.")}
                 disabled={blockers.length > 0}
               >
@@ -636,7 +666,20 @@ export function SessionDetailPage() {
             </div>
           ) : null}
 
-          {isLive && can(PERM.ordersUpdate) ? (
+          {!isLive ? (
+            <p className="mt-4 text-base text-muted" role="note">
+              {status === "Closed"
+                ? "This table is closed and free for the next guests."
+                : "This table was cancelled and is free again."}
+            </p>
+          ) : !canUpdateHere ? (
+            <p className="mt-4 text-base text-muted" role="note">
+              You can see this bill, but your job does not include closing the table or asking
+              for the bill. Ask a team member who can update orders.
+            </p>
+          ) : null}
+
+          {isLive && canUpdateHere ? (
             <div className="mt-6 border-t border-line pt-4">
               <Field label="Waiter" htmlFor="waiterId" optional helper="Pick one of your team members, or choose “No waiter”.">
                 <TeamMemberPicker id="waiterId" value={waiterValue} onChange={setWaiterId} nobodyLabel="No waiter" />
@@ -659,7 +702,7 @@ export function SessionDetailPage() {
               the table to finish.
             </p>
           </section>
-        ) : status === "Open" && can(PERM.ordersCreate) && canReadCatalog ? (
+        ) : status === "Open" && canCreateHere && canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
             {menuNotPublished ? (
@@ -771,7 +814,7 @@ export function SessionDetailPage() {
               </>
             )}
           </section>
-        ) : status === "Open" && can(PERM.ordersCreate) && !canReadCatalog ? (
+        ) : status === "Open" && canCreateHere && !canReadCatalog ? (
           <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
             <h2 className="mb-2 text-lg font-semibold">Add food to this table</h2>
             <p className="text-sm text-muted">

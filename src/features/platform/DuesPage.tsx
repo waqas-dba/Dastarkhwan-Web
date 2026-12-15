@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle } from "lucide-react";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
@@ -7,18 +8,21 @@ import { formatDate } from "@/lib/format";
 import { money } from "@/features/subscription/model";
 import { listDues } from "./api";
 import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
-import { TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
 
 /** Outstanding dues (all pages — P-15). WhatsApp reminder is a manual send
  *  by the admin personally; nothing is sent automatically. */
 export default function DuesPage() {
   const query = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues });
   const items = query.data?.items ?? [];
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
+  const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const totals = duesTotalsByCurrency(items).map((t) => money(t.total, t.currency)).join(" + ");
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Dues"
+        title="Dues to chase"
         subtitle={items.length > 0 ? `${items.length} open due(s) — ${totals} outstanding in total. A due date is 14 days after the bill was sent; the shop's grace deadline can differ.` : "Who owes what, and since when."}
       />
       {query.isLoading ? (
@@ -28,6 +32,7 @@ export default function DuesPage() {
       ) : items.length === 0 ? (
         <EmptyState title="No dues" body="Every tenant is paid up." />
       ) : (
+        <>
         <TableShell>
           <thead>
             <tr className="border-b border-line">
@@ -36,7 +41,7 @@ export default function DuesPage() {
             </tr>
           </thead>
           <tbody>
-            {items.map((d) => {
+            {pageItems.map((d) => {
               const wa = duesWhatsAppUrl(d as unknown as Record<string, unknown>);
               return (
                 <tr key={d.invoiceId} className="border-b border-line/60 last:border-0">
@@ -58,6 +63,8 @@ export default function DuesPage() {
             })}
           </tbody>
         </TableShell>
+        <Pager page={page} pageSize={PAGE_SIZE} totalCount={items.length} onPage={setPage} noun="open dues" />
+        </>
       )}
     </div>
   );

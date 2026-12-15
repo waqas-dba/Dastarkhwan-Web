@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Pencil, Printer, QrCode } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Pencil, Printer, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -11,6 +11,7 @@ import {
   type BranchTableDto,
   type TableQrIssued,
 } from "./api";
+import { downloadQrPng } from "@/features/store-admin/api";
 import { missingTableNames } from "./model";
 import { qrSvgPath } from "./qr";
 
@@ -120,6 +121,7 @@ export function TableSetup({
   const [editNotes, setEditNotes] = useState("");
 
   const [confirmRotate, setConfirmRotate] = useState<BranchTableDto | null>(null);
+  const [confirmDownload, setConfirmDownload] = useState<BranchTableDto | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<BranchTableDto | null>(null);
 
   const run = async (fn: () => Promise<string>) => {
@@ -200,6 +202,19 @@ export function TableSetup({
       if (!result.url) return "QR code made, but its link could not be read. Make a new one.";
       setIssued((prev) => [...prev.filter((c) => c.table.id !== table.id), { table, issued: result }]);
       return `New QR code for ${table.name} is ready below. Print it now — the link is shown only once, and any old printed code for this table has stopped working.`;
+    });
+
+  // Downloading the QR picture makes a NEW code (issue-or-rotate, same as
+  // shop/branch QR): the confirm dialog warns first, and any card made
+  // earlier in this visit for the table is now dead, so it leaves the
+  // print list.
+  const downloadQr = (table: BranchTableDto) =>
+    run(async () => {
+      await downloadQrPng("table", branchId, table);
+      setIssued((prev) => prev.filter((c) => c.table.id !== table.id));
+      return table.hasActiveQr
+        ? `New QR picture for ${table.name} downloaded. The old printed card for this table has stopped working — print the new picture and replace it.`
+        : `QR picture for ${table.name} downloaded. Print it and put it on the table.`;
     });
 
   const sortedSections = [...sections].sort(
@@ -417,6 +432,12 @@ export function TableSetup({
                   >
                     <QrCode className="h-4 w-4" aria-hidden /> {t.hasActiveQr ? "New QR" : "Make QR"}
                   </Button>
+                  <Button
+                    size="sm" variant="outline" disabled={busy || !t.isActive}
+                    onClick={() => setConfirmDownload(t)}
+                  >
+                    <Download className="h-4 w-4" aria-hidden /> Download QR picture
+                  </Button>
                   {t.hasActiveQr ? (
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmRevoke(t)}>
                       Stop QR
@@ -551,6 +572,23 @@ export function TableSetup({
           const table = confirmRotate!;
           setConfirmRotate(null);
           void issueQr(table);
+        }}
+      />
+      <ConfirmDialog
+        open={!!confirmDownload}
+        title={`Download a new QR picture for ${confirmDownload?.name ?? "this table"}?`}
+        body={
+          confirmDownload?.hasActiveQr
+            ? "Downloading makes a NEW QR code for this table. The printed card already on this table will stop working right away, so you will need to print the new picture and replace the old card."
+            : "Downloading makes a QR code for this table and saves its picture. Print the picture and put it on the table."
+        }
+        confirmLabel="Yes, download new QR"
+        busy={busy}
+        onClose={() => setConfirmDownload(null)}
+        onConfirm={() => {
+          const table = confirmDownload!;
+          setConfirmDownload(null);
+          void downloadQr(table);
         }}
       />
       <ConfirmDialog

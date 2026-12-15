@@ -46,16 +46,18 @@ test("storefront + checkout smoke: location popup, add, place pickup order", asy
   await mockApi(page, s);
   await page.goto("/s/shop");
   // Location first (2026-12-14): popup, pick Pickup + branch, confirm.
-  await expect(page.getByText("Where should we send your food?")).toBeVisible();
+  await expect(page.getByText("Choose delivery or pickup, then select your location.")).toBeVisible();
   await page.getByRole("button", { name: "Pickup", exact: true }).click();
-  await page.getByLabel(/Main/).first().check();
-  await page.getByRole("button", { name: /Order pickup from/ }).click();
+  await page.getByLabel("Branch", { exact: true }).selectOption("main");
+  await page.getByRole("button", { name: "Confirm location" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Ordering: Pickup · Main/ })).toBeVisible();
   await page.getByRole("button", { name: "Add Zinger Burger to cart" }).first().click();
   const width = page.viewportSize()?.width ?? 0;
   if (width >= 1024) {
-    // Desktop: persistent cart rail, no drawer needed.
-    await page.getByRole("button", { name: /Continue to checkout/ }).click();
+    // Desktop: navbar Cart opens the order drawer.
+    await page.getByRole("button", { name: /Cart/ }).first().click();
+    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
   } else {
     await page.getByRole("button", { name: /View order/ }).first().click();
     await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();

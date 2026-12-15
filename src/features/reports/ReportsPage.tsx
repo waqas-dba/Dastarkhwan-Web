@@ -5,7 +5,8 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
+import { EmptyState, Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
 import { formatDate, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -31,8 +32,21 @@ import {
 
 const Charts = lazy(() => import("./ReportCharts"));
 
+/**
+ * Who may see reports. The server enforces this same rule: "see orders"
+ * (orders.view) AND (billing.view OR tenants.members.read) — in
+ * practice the owner, managers and cashiers (cashiers pass via
+ * billing.view), not every waiter/kitchen job that can see orders.
+ * Branch-scoped holders see only their branches' numbers. This gate
+ * mirrors the server exactly.
+ */
+export function canSeeReports(can: (permission: string) => boolean): boolean {
+  return can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
+}
+
 export default function ReportsPage() {
   const { can, canTenant } = usePermissions();
+  const allowed = canSeeReports(can);
   const branchCtx = useBranch();
   const [downloadErr, setDownloadErr] = useState<string | null>(null);
   const [preset, setPreset] = useState("week");
@@ -67,32 +81,32 @@ export default function ReportsPage() {
   const summary = useQuery({
     queryKey: ["orders", "reports", "summary", from, to, branch ?? ""],
     queryFn: () => ordersApi.summary(from, to, branch) as Promise<unknown> as Promise<SummaryDto>,
-    enabled: rangeValid,
+    enabled: rangeValid && allowed,
   });
   const daily = useQuery({
     queryKey: ["orders", "reports", "daily", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("daily", from, to, branch) as Promise<DailyRow[]>,
-    enabled: rangeValid,
+    enabled: rangeValid && allowed,
   });
   const branchReport = useQuery({
     queryKey: ["orders", "reports", "branches", from, to],
     queryFn: () => ordersApi.report("branches", from, to) as Promise<BranchRow[]>,
-    enabled: rangeValid && !branch,
+    enabled: rangeValid && allowed && !branch,
   });
   const payMethods = useQuery({
     queryKey: ["orders", "reports", "payment-methods", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("payment-methods", from, to, branch) as Promise<PaymentMethodRow[]>,
-    enabled: rangeValid,
+    enabled: rangeValid && allowed,
   });
   const topProducts = useQuery({
     queryKey: ["orders", "reports", "top-products", from, to, branch ?? ""],
-    queryFn: () => ordersApi.report("top-products", from, to, branch) as Promise<TopProductRow[]>,
-    enabled: rangeValid,
+    queryFn: () => ordersApi.report("top-products", from, to, branch, 10) as Promise<TopProductRow[]>,
+    enabled: rangeValid && allowed,
   });
   const staff = useQuery({
     queryKey: ["orders", "reports", "staff-activity", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("staff-activity", from, to, branch) as Promise<StaffRow[]>,
-    enabled: rangeValid,
+    enabled: rangeValid && allowed,
   });
   // B7: staff-activity rows carry displayName from the server; the team
   // list join stays as fallback, then the short id.
@@ -125,11 +139,22 @@ export default function ReportsPage() {
       ].filter((b) => b.amount !== 0)
     : [];
 
+  if (!allowed)
+    return (
+      <div>
+        <PageHeader title="Reports" />
+        <EmptyState
+          title="Reports are for the owner, managers and cashiers"
+          body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
+        />
+      </div>
+    );
+
   return (
     <div>
       <PageHeader
         title="Reports"
-        subtitle="How your shop is doing. All numbers come from your real orders, counted in Pakistan time."
+        subtitle="How your shop is doing — shown only to the owner, managers and cashiers. All numbers come from your real orders, counted in Pakistan time."
         action={
           can(PERM.ordersView) && rangeValid ? (
             <Button
@@ -139,7 +164,12 @@ export default function ReportsPage() {
                 const params = new URLSearchParams({ fromUtc: from, toUtc: to });
                 if (branch) params.set("branchId", branch);
                 void downloadCsv(`/orders/export.csv?${params.toString()}`, "dastarkhwan-orders.csv").catch(
-                  (e: unknown) => setDownloadErr(problemMessage(e)),
+                  (e: unknown) =>
+                    setDownloadErr(
+                      e instanceof ApiProblem && e.code === "orders.export_limit_exceeded"
+                        ? "Too many orders to download at once (over 10,000). Choose a smaller time period, then try again."
+                        : problemMessage(e),
+                    ),
                 );
               }}
             >
@@ -258,7 +288,11 @@ export default function ReportsPage() {
             <Suspense fallback={<p className="text-muted">Loading chart…</p>}>
               <Charts daily={dailyRows} />
             </Suspense>
-            <div className="mt-3 max-h-56 overflow-auto">
+            <p className="mt-3 text-sm text-muted" role="status">
+              Showing all {dailyRows.length} day{dailyRows.length === 1 ? "" : "s"} in this
+              period, newest first. Scroll inside the table for older days.
+            </p>
+            <div className="mt-2 max-h-56 overflow-auto">
               <table className="w-full min-w-[560px] text-sm">
                 <caption className="sr-only">Sales for each day in the chosen period</caption>
                 <thead>

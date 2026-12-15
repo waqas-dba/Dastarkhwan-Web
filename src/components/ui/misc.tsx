@@ -38,7 +38,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold",
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold",
         tones[tone],
         className,
       )}
@@ -49,7 +49,7 @@ export function Badge({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div aria-hidden className={cn("animate-pulse rounded-lg bg-line/70", className)} />;
+  return <div aria-hidden className={cn("animate-pulse rounded-control bg-line/70", className)} />;
 }
 
 export function SkeletonPage() {

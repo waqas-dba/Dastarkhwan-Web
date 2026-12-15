@@ -138,7 +138,7 @@ export default function InstructionsPage() {
       )}
       <ConfirmDialog
         open={!!deleting}
-        title={`Delete the ${deleting?.method ?? ""} payment instruction?`}
+        title={`Delete the ${deleting ? paymentMethodLabel(deleting.method) : ""} payment instruction?`}
         body="Tenants will no longer see this account. This cannot be undone — hiding it instead keeps it for later."
         confirmLabel="Delete instruction"
         destructive

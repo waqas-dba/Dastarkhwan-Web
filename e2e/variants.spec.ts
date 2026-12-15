@@ -72,7 +72,7 @@ const productDetail = {
     modifiers: [{ id: "mod1", groupId: "g1", name: "Extra cheese", priceDelta: 50, displayOrder: 0, isActive: true, concurrencyStamp: "d" }] }],
 };
 
-test("menu builder Edit: Sizes/variants and Add-ons editors with prices", async ({ page }) => {
+test("menu builder Edit: Sizes and Add-ons editors with prices", async ({ page }) => {
   const state: MockState = { permissions: OWNER, placedOrders: [] };
   await mockApi(page, state);
   await page.route("**/subscription/**", async (route) => {
@@ -97,9 +97,12 @@ test("menu builder Edit: Sizes/variants and Add-ons editors with prices", async 
   await signIn(page);
   await page.goto("/app/menu/builder");
   await page.getByRole("button", { name: /Edit/ }).first().click();
-  await expect(page.getByText("Sizes / variants")).toBeVisible();
-  await expect(page.getByText("Add-ons (extras)")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sizes", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add-ons (extras)", exact: true })).toBeVisible();
+  // Both size rows with their own prices, and the add-on choice.
+  await expect(page.getByText(/Small — .*350/).first()).toBeVisible();
+  await expect(page.getByText(/Large — .*550/).first()).toBeVisible();
   await expect(page.getByText(/Extra cheese/).first()).toBeVisible();
-  await page.getByText("Sizes / variants").scrollIntoViewIfNeeded();
+  await page.getByRole("heading", { name: "Sizes", exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${SHOTS}/builder-variants-addons-360.png` });
 });

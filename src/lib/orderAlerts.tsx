@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, X } from "lucide-react";
 import { ordersApi, type OrderSummary } from "@/features/orders/api";
 import { enumName } from "@/lib/utils";
+import { ApiProblem } from "@/lib/api/problem";
 import { ORDER_STATUS } from "@/lib/enums";
 
 /**
@@ -111,6 +112,11 @@ export function useOrderAlerts(enabled: boolean) {
             const key = `${item.id}:${status}`;
             if (seenRef.current.has(key)) continue;
             seenRef.current.add(key);
+            // Keep the dedupe memory bounded on a long shift.
+            if (seenRef.current.size > 500) {
+              const oldest = seenRef.current.values().next().value;
+              if (oldest) seenRef.current.delete(oldest);
+            }
             if (status === "PendingConfirmation") {
               fresh.push({
                 id: key,
@@ -136,9 +142,20 @@ export function useOrderAlerts(enabled: boolean) {
           for (const item of feed.items)
             void queryClient.invalidateQueries({ queryKey: ["orders", item.id] });
           if (fresh.length > 0) {
-            setToasts((prev) => [...fresh, ...prev].slice(0, 4));
+            // Never silently drop alerts past the visible stack: the
+            // overflow becomes one honest summary toast.
+            const shown = fresh.slice(0, 4);
+            if (fresh.length > shown.length) {
+              shown.push({
+                id: `more-${Date.now()}`,
+                orderId: fresh[shown.length]!.orderId,
+                title: `${fresh.length - shown.length} more order alerts`,
+                body: "Open Orders to see them all.",
+              });
+            }
+            setToasts((prev) => [...shown, ...prev].slice(0, 5));
             if (soundRef.current === "on") beep();
-            for (const toast of fresh)
+            for (const toast of shown)
               window.setTimeout(() => dismiss(toast.id), 30_000);
           }
         }
@@ -147,9 +164,22 @@ export function useOrderAlerts(enabled: boolean) {
           void poll();
           return;
         }
-      } catch {
-        /* offline/auth-refresh in flight: next tick retries; cursor kept,
-           so nothing is missed and nothing double-alerts */
+      } catch (e) {
+        // An invalid/expired cursor is rejected by the server: keeping
+        // it would silently kill alerting for the whole shift. Drop it
+        // and resync — the next poll seeds fresh (no toast flood) and
+        // list/count caches refresh from the server truth.
+        if (
+          e instanceof ApiProblem &&
+          (e.code.includes("cursor") || e.status === 400)
+        ) {
+          cursorRef.current = null;
+          void queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
+          void queryClient.invalidateQueries({ queryKey: ["orders", "counts"] });
+          void queryClient.invalidateQueries({ queryKey: ["orders", "notifications"] });
+        }
+        /* otherwise offline/auth-refresh in flight: next tick retries;
+           cursor kept, so nothing is missed and nothing double-alerts */
       } finally {
         inFlight = false;
       }
@@ -203,7 +233,7 @@ export function OrderAlertToasts({
               className="min-h-touch min-w-0 flex-1 text-start"
             >
               <span className="block text-base font-extrabold text-ink">{toast.title}</span>
-              <span className="block text-sm text-muted">{toast.body}</span>
+              <span className="block text-base text-muted">{toast.body}</span>
             </button>
             <button
               type="button"

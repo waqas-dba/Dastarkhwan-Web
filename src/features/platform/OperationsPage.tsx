@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity } from "lucide-react";
-import { ErrorState, PageHeader } from "@/components/shared";
+import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
+import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
@@ -16,7 +17,15 @@ export default function OperationsPage() {
   const life = data?.subscriptionLifecycle;
   return (
     <div className="space-y-4">
-      <PageHeader title="Operations" subtitle="Are background messages stuck, and is the subscription lifecycle keeping up?" />
+      <PageHeader
+        title="Operations"
+        subtitle="Are background messages stuck, and is the subscription lifecycle keeping up? Counts only — message contents are never shown here."
+        action={
+          <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>
+            {query.isFetching ? "Refreshing…" : "Refresh"}
+          </Button>
+        }
+      />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError || !data ? (
@@ -30,6 +39,9 @@ export default function OperationsPage() {
             </p>
           </Card>
           <Card title="Background messages (outboxes)">
+            {(data.outboxes ?? []).length === 0 ? (
+              <EmptyState title="No background message queues reported" />
+            ) : (
             <TableShell>
               <thead><tr className="border-b border-line">
                 <th className={thCls}>Module</th><th className={thCls}>Waiting</th><th className={thCls}>Failed</th>
@@ -44,6 +56,7 @@ export default function OperationsPage() {
                 ))}
               </tbody>
             </TableShell>
+            )}
           </Card>
           <Card title="Subscription lifecycle">
             <dl className="space-y-1 text-sm">

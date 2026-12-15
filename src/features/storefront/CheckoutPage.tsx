@@ -36,8 +36,7 @@ import {
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
-import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
-import type { CSSProperties } from "react";
+import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
 import {
   channelName,
@@ -1489,21 +1488,14 @@ function CheckoutInner({
     .join(", ");
 
   return (
-    <main
-      className="sf-root sf-journey w-full pb-4"
-      data-template={sanitizeConfig(profile?.theme).template}
-      style={themeCssVars(sanitizeConfig(profile?.theme)) as CSSProperties}
-    >
+    <main className="sf-root sf-journey w-full" {...shopLookRootProps(profile)}>
+      <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Journey header: the restaurant's own colours and name stay on
           screen from menu to confirmation, so checkout never feels like
           leaving the restaurant for an admin form. */}
       <header
-        className="rounded-b-[2rem] text-white shadow-card"
-        style={{
-          backgroundImage:
-            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
-          backgroundSize: "18px 18px, auto",
-        }}
+        className="sf-journey-header text-white shadow-card"
+        style={journeyHeaderStyle(profile, shopLookOf(profile))}
       >
         <div className="mx-auto w-full max-w-6xl px-4 pb-6 pt-3 sm:px-7">
           <div className="flex items-center justify-between gap-3">
@@ -1546,8 +1538,8 @@ function CheckoutInner({
                 {branch ? ` · ${branch.name}` : ""}
                 {area ? ` · ${area}` : ""}
               </span>
-              {branch?.availability ? (
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-extrabold text-white">
+              {shopLookOf(profile).showHours && branch?.availability ? (
+                <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-extrabold text-white">
                   {branch.availability.isOpen ? "Open now" : closedReason(branch)}
                 </span>
               ) : null}
@@ -1621,6 +1613,7 @@ function CheckoutInner({
           </CartProvider>
         )}
       </div>
+      <ShopJourneyFooter profile={profile} branch={branch} />
     </main>
   );
 }

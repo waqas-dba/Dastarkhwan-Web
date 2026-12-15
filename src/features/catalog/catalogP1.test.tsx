@@ -379,7 +379,7 @@ describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => 
     state.deleteVariant.mockResolvedValue({});
     renderPage(<MenuBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
-    expect(await screen.findByText("Sizes / variants")).toBeInTheDocument();
+    expect(await screen.findByText("Sizes")).toBeInTheDocument();
     expect(screen.getByText("Add-ons (extras)")).toBeInTheDocument();
     expect(screen.getAllByText(/Large/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Extra cheese/).length).toBeGreaterThan(0);

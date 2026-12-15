@@ -1,6 +1,55 @@
 /** Pure helpers mirroring backend order rules (contract audit 04).
  *  Display/validation only — the server remains the authority. */
 
+import { enumName } from "@/lib/utils";
+import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_TYPE, PAYMENT_STATUS } from "@/lib/enums";
+
+/** Plain words for backend enum values — staff never see raw enum names
+ *  like "WalkIn" or "AwaitingDispatch". Unknown values pass through. */
+const TYPE_LABELS: Record<string, string> = {
+  Takeaway: "Takeaway",
+  WalkIn: "Walk-in",
+  Delivery: "Delivery",
+  DineIn: "Dine-in",
+};
+const CHANNEL_LABELS: Record<string, string> = {
+  Website: "Website",
+  Staff: "Counter / phone",
+  WhatsApp: "WhatsApp",
+};
+const PAYMENT_LABELS: Record<string, string> = {
+  Unpaid: "Not paid yet",
+  Pending: "Payment pending",
+  Paid: "Paid",
+  Failed: "Payment failed",
+  Refunded: "Refunded",
+};
+const FULFILLMENT_LABELS: Record<string, string> = {
+  AwaitingPickup: "Waiting for pickup",
+  HandedOver: "Handed over",
+  AwaitingDispatch: "Waiting to send out",
+  Dispatched: "On its way",
+  Delivered: "Delivered",
+  DeliveryFailed: "Delivery failed",
+};
+
+export function orderTypeLabel(value: unknown): string {
+  const name = enumName(value, ORDER_TYPE);
+  return TYPE_LABELS[name] ?? name;
+}
+export function orderChannelLabel(value: unknown): string {
+  const name = enumName(value, ORDER_CHANNEL);
+  return CHANNEL_LABELS[name] ?? name;
+}
+export function paymentStatusLabel(value: unknown): string {
+  const name = enumName(value, PAYMENT_STATUS);
+  return PAYMENT_LABELS[name] ?? name;
+}
+export function fulfillmentLabel(value: unknown): string {
+  const name = enumName(value, FULFILLMENT_STATUS);
+  return FULFILLMENT_LABELS[name] ?? name;
+}
+
 /** Pakistani mobile exactly as the backend normalizer (OrdersPhone)
  *  accepts it: 03xxxxxxxxx, 923xxxxxxxxx or +923xxxxxxxxx, with spaces,
  *  dashes, parentheses or dots ignored. 0092… and a bare 3xxxxxxxxx are

@@ -26,8 +26,9 @@ describe("platform contract helpers (audit 06)", () => {
 
   it("domain numeric status maps 0/1/2, not always Waiting (P-14)", () => {
     expect(domainStatusView(0).label).toMatch(/Waiting/);
-    expect(domainStatusView(1).label).toMatch(/Verified/);
-    expect(domainStatusView(2).label).toBe("Live");
+    // Verified is not live: serving needs primary + entitlement + active shop.
+    expect(domainStatusView(1).label).toMatch(/Verified — not main yet/);
+    expect(domainStatusView(2).label).toMatch(/Main address/);
   });
 
   it("only newest published+effective version is assignable (P-5)", () => {

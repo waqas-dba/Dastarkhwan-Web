@@ -27,6 +27,9 @@ vi.mock("./api", () => ({
 }));
 
 vi.mock("../platform/api", () => ({
+  // Platform login reads its captcha config on mount (L5); disabled here
+  // so no widget renders, matching the captchaOff mock below.
+  getPlatformCaptchaConfig: vi.fn(async () => ({ enabled: false, mode: "off", provider: null, siteKey: null })),
   platformLogin: vi.fn(async () => ({ accessToken: "platform-token" })),
   platformMfaSetup: vi.fn(async () => ({})),
   platformMfaConfirm: vi.fn(async () => ({ accessToken: "platform-token" })),

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   emailSchema,
+  isValidLoginIdentifier,
   isValidPakistaniMobile,
+  loginSchema,
   registerSchema,
   resetSchema,
 } from "./schemas";
@@ -93,5 +95,30 @@ describe("register/email field rules", () => {
     ).toBe(false);
     expect(emailSchema.safeParse({ email: "a@localhost" }).success).toBe(false);
     expect(emailSchema.safeParse({ email: " a@example.com " }).success).toBe(true);
+  });
+});
+
+describe("login identifier (email or Pakistani mobile)", () => {
+  it("accepts a dotted-host email and all mobile spellings", () => {
+    for (const ok of ["ahmed@example.com", "0300 1234567", "+923001234567", "923001234567"]) {
+      expect(isValidLoginIdentifier(ok), ok).toBe(true);
+    }
+  });
+  it("rejects dot-less hosts, landlines and plain words at the field", () => {
+    for (const bad of ["a@localhost", "02134567890", "ahmed", "0300 123", ""]) {
+      expect(isValidLoginIdentifier(bad), bad).toBe(false);
+    }
+  });
+  it("login schema keeps rememberMe and caps the password at 256", () => {
+    expect(
+      loginSchema.safeParse({ identifier: "0300 1234567", password: "x", rememberMe: true }).success,
+    ).toBe(true);
+    expect(
+      loginSchema.safeParse({
+        identifier: "ahmed@example.com",
+        password: "x".repeat(257),
+        rememberMe: false,
+      }).success,
+    ).toBe(false);
   });
 });

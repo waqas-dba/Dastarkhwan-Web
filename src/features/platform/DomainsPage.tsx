@@ -7,9 +7,8 @@ import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { listAllPlatformDomains } from "./api";
-import { Button } from "@/components/ui/button";
 import { domainStatusView, shortId } from "./contract";
-import { TableShell, tdCls, thCls } from "./shared";
+import { Pager, TableShell, tdCls, thCls } from "./shared";
 
 /** Platform oversight of tenant custom domains — read-only. Row carries
  *  storeSlug + tenantId (no store/tenant names) and a NUMERIC status (P-14);
@@ -78,15 +77,13 @@ export default function PlatformDomainsPage() {
           </tbody>
         </TableShell>
       )}
-      {filtered.length > PAGE ? (
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-muted">
-            Showing {(safePage - 1) * PAGE + 1}–{Math.min(safePage * PAGE, filtered.length)} of {filtered.length} domains
+      {!domains.isLoading && !domains.isError ? (
+        <div className="mt-3">
+          <Pager page={safePage} pageSize={PAGE} totalCount={filtered.length} onPage={setPage} noun="domains" />
+          <p className="mt-1 text-xs text-muted">
+            "Verified" alone does not mean the address is serving the shop — it must also be the
+            main address on an entitled, active, public shop.
           </p>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</Button>
-            <Button size="sm" variant="outline" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>Next</Button>
-          </div>
         </div>
       ) : null}
     </div>

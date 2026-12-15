@@ -31,8 +31,7 @@ import {
   preOpenWhatsAppWindow,
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
-import { sanitizeConfig, themeCssVars } from "@/features/storefront-theme/theme";
-import type { CSSProperties } from "react";
+import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { isValidPkMobile } from "./orderType";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 
@@ -502,20 +501,13 @@ export default function OrderStatusPage() {
     fulfillmentName === "DeliveryFailed";
 
   return (
-    <main
-      className="sf-root sf-journey w-full pb-10"
-      data-template={sanitizeConfig(profileQuery.data?.theme).template}
-      style={themeCssVars(sanitizeConfig(profileQuery.data?.theme)) as CSSProperties}
-    >
+    <main className="sf-root sf-journey w-full" {...shopLookRootProps(profile)}>
+      <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Same restaurant journey header as checkout: shop identity and the
           order number stay in view; this page is the order's home. */}
       <header
-        className="rounded-b-[2rem] text-white shadow-card"
-        style={{
-          backgroundImage:
-            "radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px), linear-gradient(130deg, var(--sf-deep), var(--sf-primary))",
-          backgroundSize: "18px 18px, auto",
-        }}
+        className="sf-journey-header text-white shadow-card"
+        style={journeyHeaderStyle(profile, shopLookOf(profile))}
       >
         <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-3 sm:px-7">
           <div className="flex items-center justify-between gap-3">
@@ -854,6 +846,7 @@ export default function OrderStatusPage() {
         onConfirm={() => cancelMutation.mutate()}
         onClose={() => setConfirmCancel(false)}
       />
+      <ShopJourneyFooter profile={profile} />
     </main>
   );
 }

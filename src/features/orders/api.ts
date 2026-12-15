@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api/client";
+import { apiRequest, apiRequestWithHeaders } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 import type { CodPaymentDto } from "./cod";
 
@@ -249,17 +249,23 @@ export const ordersApi = {
   recordPayment: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments`, { method: "POST", body }),
   /** GET /payments/cod/orders/{orderId} (orders.view) — the COD row for
-   *  one delivery order; a not-yet-created row answers synthetic Pending. */
+   *  one delivery order; a not-yet-created row answers synthetic Pending.
+   *  The POST …/ensure endpoint is a WRITE gated on a read permission
+   *  (01 §4.5): it is deliberately never called here — reads use this
+   *  synthetic answer, and collect/fail create/settle the real row. */
   getCod: (orderId: string) =>
     apiRequest<CodPaymentDto>(`/payments/cod/orders/${orderId}`),
   /** GET /payments/cod?branchId=&status= (orders.view) — COD rows for
-   *  the delivery board, newest first, bounded by the server. */
-  listCod: (branchId?: string, status?: string): Promise<CodPaymentDto[]> => {
+   *  the delivery board, bounded by the server. Truncation is signalled
+   *  only in the X-Cod-List-Total / X-Cod-List-Truncated headers, so
+   *  they are read and surfaced — never silently dropped. */
+  listCod: async (branchId?: string, status?: string): Promise<CodList> => {
     const qs = new URLSearchParams();
     if (branchId) qs.set("branchId", branchId);
     if (status) qs.set("status", status);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return apiRequest<CodPaymentDto[]>(`/payments/cod${suffix}`);
+    const { data, headers } = await apiRequestWithHeaders<unknown>(`/payments/cod${suffix}`);
+    return normalizeCodList(data, headers);
   },
   /** POST /payments/cod/orders/{orderId}/collect — collect the exact
    *  outstanding cash. payments.confirm is checked fresh by the server;
@@ -312,8 +318,27 @@ export const ordersApi = {
     apiRequest<Record<string, unknown>>(
       `${base}/summary?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,
     ),
-  report: (kind: string, fromUtc: string, toUtc: string, branchId?: string) =>
+  report: (kind: string, fromUtc: string, toUtc: string, branchId?: string, limit?: number) =>
     apiRequest<unknown>(
-      `${base}/reports/${kind}?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}`,
+      `${base}/reports/${kind}?fromUtc=${encodeURIComponent(fromUtc)}&toUtc=${encodeURIComponent(toUtc)}${branchId ? `&branchId=${branchId}` : ""}${limit != null ? `&limit=${limit}` : ""}`,
     ),
 };
+
+/** COD list read: bare-array body + truncation headers (see listCod). */
+export interface CodList {
+  items: CodPaymentDto[];
+  total: number;
+  truncated: boolean;
+}
+
+export function normalizeCodList(raw: unknown, headers?: Headers): CodList {
+  const items = (Array.isArray(raw) ? raw : []) as CodPaymentDto[];
+  const headerTotal = Number(headers?.get("X-Cod-List-Total"));
+  const total =
+    Number.isFinite(headerTotal) && headerTotal >= items.length ? headerTotal : items.length;
+  return {
+    items,
+    total,
+    truncated: headers?.get("X-Cod-List-Truncated") === "true" || total > items.length,
+  };
+}

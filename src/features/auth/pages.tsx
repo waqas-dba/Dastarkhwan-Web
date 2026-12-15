@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff, MailCheck } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, SuccessNote } from "@/components/shared";
@@ -98,8 +98,9 @@ export const RememberMeField = forwardRef<
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mb-4 rounded-lg bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
-      {message}
+    <p role="alert" className="mb-4 flex items-start gap-2 rounded-control bg-danger/10 px-3 py-2.5 text-[15px] font-medium text-danger">
+      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+      <span>{message}</span>
     </p>
   );
 }
@@ -221,7 +222,7 @@ export function RegisterPage() {
     handleSubmit,
     getValues,
     formState: { errors, isSubmitting, submitCount },
-  } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema) });
+  } = useForm<RegisterInput>({ resolver: zodResolver(registerSchema), mode: "onBlur" });
 
   const onSubmit = async (values: RegisterInput) => {
     setServerError(null);
@@ -229,7 +230,14 @@ export function RegisterPage() {
       await registerApi(values);
       setDone(true);
     } catch (e) {
-      setServerError(e instanceof ApiProblem ? e.detail : "Something went wrong. Please try again.");
+      // True cause, plain words: a validation refusal says what to fix, a
+      // rate limit says wait, a network failure says so — never a raw
+      // server string for anything else.
+      if (e instanceof ApiProblem && e.code.includes("validation")) setServerError(e.detail);
+      else if (e instanceof ApiProblem && e.isRateLimited)
+        setServerError("Too many tries. Please wait a few minutes and try again.");
+      else if (e instanceof ApiProblem && e.code.startsWith("network.")) setServerError(e.detail);
+      else setServerError("We could not create your account just now. Please try again in a moment.");
     }
   };
 
@@ -312,6 +320,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting, submitCount },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
+    mode: "onBlur",
     // Remember-me starts ticked: staying signed in is the norm, signing
     // out on browser close is the deliberate untick.
     defaultValues: { identifier: "", password: "", rememberMe: true },
@@ -365,6 +374,14 @@ export function LoginPage() {
           captcha.config?.enabled
             ? "Please complete the security check below, then sign in again."
             : "Sign-in needs an extra security check that could not load here. Please reload this page, or contact support for help signing in.",
+        );
+      } else if (e instanceof ApiProblem && e.code.includes("account_locked")) {
+        setServerError(
+          "This account is locked for a little while after too many wrong tries. Please wait, then try again — or use “Forgot your password?” below.",
+        );
+      } else if (e instanceof ApiProblem && e.code.includes("account_inactive")) {
+        setServerError(
+          "This account is not active. If you work at a restaurant, ask the owner to check your account; otherwise contact support.",
         );
       } else if (e instanceof ApiProblem && e.isRateLimited) {
         setServerError("Too many tries. Please wait a few minutes and try again.");
@@ -529,7 +546,7 @@ export function ForgotPasswordPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting, submitCount },
-  } = useForm<{ email: string }>({ resolver: zodResolver(emailSchema) });
+  } = useForm<{ email: string }>({ resolver: zodResolver(emailSchema), mode: "onBlur" });
   const onSubmit = async (v: { email: string }) => {
     setSendError(null);
     try {
@@ -543,7 +560,9 @@ export function ForgotPasswordPage() {
       setSendError(
         e instanceof ApiProblem && e.isRateLimited
           ? "Too many tries. Please wait a few minutes and try again."
-          : "We could not send the email just now. Please try again in a moment.",
+          : e instanceof ApiProblem && e.code.startsWith("network.")
+            ? e.detail
+            : "We could not send the email just now. Please try again in a moment.",
       );
     }
   };
@@ -600,7 +619,7 @@ export function ResetPasswordPage() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting, submitCount },
-  } = useForm<{ newPassword: string; confirm: string }>({ resolver: zodResolver(resetSchema) });
+  } = useForm<{ newPassword: string; confirm: string }>({ resolver: zodResolver(resetSchema), mode: "onBlur" });
   const onSubmit = async (v: { newPassword: string }) => {
     setServerError(null);
     try {
@@ -702,7 +721,11 @@ export function ChangePasswordPage() {
       setServerError(
         e instanceof ApiProblem && e.code.startsWith("network.")
           ? e.detail
-          : "That did not work. Check the password you were given and try again.",
+          : e instanceof ApiProblem && e.code.includes("wrong_current_password")
+            ? "The password you were given is not correct. Please check it and try again."
+            : e instanceof ApiProblem && e.code.includes("validation")
+              ? e.detail
+              : "That did not work. Check the password you were given and try again.",
       );
       setBusy(false);
     }
@@ -724,13 +747,13 @@ export function ChangePasswordPage() {
         }}
       >
         <Field label="Password you were given" htmlFor="cp-current" error={errors.currentPw}>
-          <PasswordInput label="Password you were given" id="cp-current" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+          <PasswordInput label="Password you were given" id="cp-current" maxLength={256} value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
         </Field>
         <Field label="Your new password" htmlFor="cp-new" helper={PASSWORD_HELPER} error={errors.newPw}>
-          <PasswordInput label="Your new password" id="cp-new" autoComplete="new-password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+          <PasswordInput label="Your new password" id="cp-new" autoComplete="new-password" maxLength={256} value={newPw} onChange={(e) => setNewPw(e.target.value)} />
         </Field>
         <Field label="Write the new password again" htmlFor="cp-confirm" error={errors.confirmPw}>
-          <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+          <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" maxLength={256} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
         </Field>
         <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy}>
           {busy ? "Please wait…" : "Change my password"}
@@ -772,6 +795,7 @@ export function ActivateEmployeePage() {
     formState: { errors, isSubmitting, submitCount },
   } = useForm<{ newPassword: string; confirm: string }>({
     resolver: zodResolver(resetSchema),
+    mode: "onBlur",
   });
   const onSubmit = async (v: { newPassword: string }) => {
     setServerError(null);

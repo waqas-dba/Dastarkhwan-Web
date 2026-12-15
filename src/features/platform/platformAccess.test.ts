@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   P,
+  UNENFORCED_PERMISSIONS,
   firstAllowedPath,
+  isEnforcedPermission,
   isGuid,
+  permissionPlainName,
   platformRouteAllowed,
   roleNameError,
   tenantNameError,
@@ -70,9 +73,10 @@ describe("platform route guard", () => {
     expect(platformRouteAllowed("/platform/tenants", canFor([P.supportRead]))).toBe(false);
   });
 
-  it("audit opens with either audit permission", () => {
+  it("audit opens with either audit permission or users.read (identity tab)", () => {
     expect(platformRouteAllowed("/platform/audit", canFor([P.accessAuditRead]))).toBe(true);
     expect(platformRouteAllowed("/platform/audit", canFor([P.subscriptionsAudit]))).toBe(true);
+    expect(platformRouteAllowed("/platform/audit", canFor([P.usersRead]))).toBe(true);
     expect(platformRouteAllowed("/platform/audit", canFor(BILLING))).toBe(false);
   });
 });
@@ -94,5 +98,34 @@ describe("validate-first helpers mirror backend rules", () => {
     expect(roleNameError("")).toMatch(/required/);
     expect(roleNameError("x".repeat(101))).toMatch(/100/);
     expect(roleNameError("Billing helper")).toBeNull();
+  });
+});
+
+describe("unenforced permissions are hidden from role editors", () => {
+  it("the four declared-but-unenforced permissions are exactly the known set", () => {
+    expect([...UNENFORCED_PERMISSIONS].sort()).toEqual([
+      "products.manage",
+      "products.view",
+      "sales.create",
+      "sales.refund",
+    ]);
+    for (const p of UNENFORCED_PERMISSIONS) expect(isEnforcedPermission(p)).toBe(false);
+    // billing.view is enforced now (customers/reports gate) — offerable.
+    expect(isEnforcedPermission("billing.view")).toBe(true);
+    expect(isEnforcedPermission(P.supportRead)).toBe(true);
+    expect(isEnforcedPermission(P.subscriptionsManage)).toBe(true);
+  });
+
+  it("catalogue isEnforced flag wins over the fallback list", () => {
+    expect(isEnforcedPermission("billing.view", true)).toBe(true);
+    expect(isEnforcedPermission("future.legacy", false)).toBe(false);
+    expect(isEnforcedPermission("sales.create", false)).toBe(false);
+    expect(isEnforcedPermission("orders.view", undefined)).toBe(true);
+  });
+
+  it("plain names come from the catalogue, raw key as fallback", () => {
+    expect(permissionPlainName(P.supportRead)).toMatch(/read-only/);
+    expect(permissionPlainName("access.roles.read", "Custom description")).toBe("Custom description");
+    expect(permissionPlainName("unknown.key")).toBe("unknown.key");
   });
 });
