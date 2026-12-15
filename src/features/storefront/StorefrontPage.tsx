@@ -597,16 +597,16 @@ function StorefrontInner({
                                 <h4 className="mb-1 line-clamp-2 text-sm font-bold leading-tight text-ink sm:text-lg">
                                   {item.name}
                                 </h4>
+                                <ChoiceChips item={item} />
+                                {item.description ? (
+                                  <p className="mb-2 mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted sm:text-xs">
+                                    {item.description}
+                                  </p>
+                                ) : null}
                                 <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
                                   {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                   {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
-                                {item.description ? (
-                                  <p className="mb-2 line-clamp-2 text-[11px] leading-relaxed text-muted sm:text-xs">
-                                    {item.description}
-                                  </p>
-                                ) : null}
-                                <ChoiceChips item={item} />
                               </div>
                               <div className="relative shrink-0">
                                 <div className="relative flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-xl bg-warm sm:h-[160px] sm:w-[160px]">
