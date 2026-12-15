@@ -515,12 +515,9 @@ function StorefrontInner({
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
                       <div className="mb-1 mt-5 flex items-center gap-2.5">
                         <span aria-hidden className="h-5 w-1 rounded-full bg-brand" />
-                        <h3 className="sf-section-title text-[17px] font-extrabold leading-tight tracking-tight text-ink">
+                        <h3 className="sf-section-title text-[15px] font-extrabold uppercase leading-tight tracking-wide text-brand-deep">
                           {section.name ?? "Menu"}
                         </h3>
-                        <span className="rounded-full bg-warm px-2 py-0.5 text-xs font-bold tabular-nums text-muted ring-1 ring-line">
-                          {section.items.length} {section.items.length === 1 ? "item" : "items"}
-                        </span>
                         <span aria-hidden className="h-px flex-1 bg-line" />
                       </div>
                       {viewMode === "compact" ? (
