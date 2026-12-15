@@ -59,7 +59,7 @@ export function ShopInfoNav({
   }
   if (layout === "inline") {
     return (
-      <nav aria-label="Shop pages" className="flex flex-wrap items-center justify-center gap-0.5 rounded-full bg-warm p-1 ring-1 ring-line">
+      <nav aria-label="Shop pages" className="flex flex-nowrap items-center justify-center gap-0.5 rounded-full bg-warm p-1 ring-1 ring-line">
         {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
           const isActive = active === key;
           return (
@@ -71,11 +71,11 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 rounded-full px-2.5 align-middle text-[13px] font-bold leading-none transition active:scale-95 sm:gap-1.5 sm:px-3.5 sm:text-sm",
+                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-3.5 sm:text-sm",
                 isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-surface",
               )}
             >
-              <Icon className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden />
+              <Icon className="hidden h-5 w-5 shrink-0 min-[480px]:block" aria-hidden />
               <span className="sm:hidden">{shortLabel}</span>
               <span className="hidden sm:inline">{label}</span>
             </Link>
@@ -197,7 +197,7 @@ export function ShopNavbar({
             "linear-gradient(90deg, var(--sf-primary, #145A46), var(--sf-accent, #D99A2B))",
         }}
       />
-      <div className="mx-auto flex min-h-[64px] max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 sm:gap-x-3 sm:px-6 lg:min-h-[72px] lg:flex-nowrap">
+      <div className="mx-auto flex min-h-[64px] max-w-7xl flex-nowrap items-center gap-2 px-3 py-2 sm:gap-4 sm:px-6 lg:min-h-[72px] lg:gap-6">
         {/* The shop name has priority: it takes all leftover width and the
             location button (capped below) truncates instead. Before this
             the location's fixed width squeezed the name to "M.." at 360px. */}
@@ -218,16 +218,16 @@ export function ShopNavbar({
             {profile.name}
           </span>
         </a>
-        <div className="order-3 flex w-full justify-center pb-1 lg:order-2 lg:w-auto lg:flex-[0_1_auto] lg:pb-0">
+        <div className="order-2 flex min-w-0 flex-1 justify-center">
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
-        <div className="order-2 ms-auto flex shrink-0 items-center justify-end gap-1 lg:order-3 lg:flex-[1_1_0]">
+        <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3 lg:flex-[1_1_0]">
         <div className="hidden min-w-0 max-w-[240px] items-center justify-end sm:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
             onClick={onCart}
-            className="relative inline-flex min-h-[48px] items-center gap-1.5 rounded-full bg-brand px-4 text-sm font-extrabold text-on-brand shadow-card transition hover:brightness-[1.05] active:scale-95"
+            className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand px-3 text-sm font-extrabold text-on-brand shadow-card transition hover:brightness-[1.05] active:scale-95 sm:min-h-[48px] sm:px-4"
           >
             <span className="relative flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
