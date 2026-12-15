@@ -107,6 +107,35 @@ export function ShopInfoNav({
   );
 }
 
+/** All shop pages in the header nav (owner ruling 2026-12-15): inline
+ *  in the header bar on desktop; below that a labelled Menu button in
+ *  the bar opens the same links as a dropdown from the header. Never a
+ *  separate row above the hero/page content, on any shop page. The
+ *  parent header container must be relative for the dropdown. */
+export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <ShopInfoNav slug={slug} active={active} layout="inline" />
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-label="Shop pages menu"
+        className="flex min-h-touch shrink-0 items-center gap-1.5 rounded-full bg-warm px-3 text-sm font-extrabold text-ink ring-1 ring-line transition hover:bg-brand-soft active:scale-95 lg:hidden"
+      >
+        {open ? <X className="h-5 w-5" aria-hidden /> : <MenuIcon className="h-5 w-5" aria-hidden />}
+        Menu
+      </button>
+      {open ? (
+        <div className="absolute inset-x-3 top-full z-20 mt-1 rounded-2xl border border-line bg-surface shadow-pop lg:hidden">
+          <ShopInfoNav slug={slug} active={active} layout="menu" onNavigate={() => setOpen(false)} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
  *  button. Every control is a real 44px target with readable labels, and
  *  colours come from the theme tokens .sf-root remaps to the shop's
@@ -131,7 +160,6 @@ export function ShopNavbar({
   method?: "delivery" | "pickup" | null;
   onChangeLocation: () => void;
 }) {
-  const [pagesOpen, setPagesOpen] = useState(false);
   const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
   const logo = profile.logoUrl ? (
     <img
@@ -190,7 +218,6 @@ export function ShopNavbar({
             {profile.name}
           </span>
         </a>
-        <ShopInfoNav slug={profile.slug} active="menu" layout="inline" />
         <nav className="hidden items-center gap-1 rounded-full bg-warm p-1 md:flex" aria-label="Primary">
           <button
             type="button"
@@ -209,22 +236,8 @@ export function ShopNavbar({
           </button>
         </nav>
         <div className="flex w-full max-w-[46%] min-w-0 items-center justify-end sm:max-w-[240px]">{locationButton}</div>
-        <button
-          type="button"
-          onClick={() => setPagesOpen((open) => !open)}
-          aria-expanded={pagesOpen}
-          aria-label="Shop pages menu"
-          className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-xl text-ink transition hover:bg-brand-soft active:scale-95 lg:hidden"
-        >
-          {pagesOpen ? <X className="h-6 w-6" aria-hidden /> : <MenuIcon className="h-6 w-6" aria-hidden />}
-        </button>
+        <ShopHeaderNav slug={profile.slug} active="menu" />
       </div>
-      {/* Phone: shop page links drop down from inside the header. */}
-      {pagesOpen ? (
-        <div className="border-t border-line lg:hidden">
-          <ShopInfoNav slug={profile.slug} active="menu" layout="menu" onNavigate={() => setPagesOpen(false)} />
-        </div>
-      ) : null}
     </nav>
   );
 }

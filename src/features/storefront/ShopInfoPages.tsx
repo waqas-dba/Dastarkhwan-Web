@@ -18,7 +18,7 @@ import { getBranches, getProfile, whatsAppLink } from "./api";
 import { areaOf, branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
 import { shopLookRootProps } from "./shopLook";
 import { mergeBranches } from "./location";
-import { ShopInfoNav, type InfoPageKey } from "./ShopHeader";
+import { ShopHeaderNav, type InfoPageKey } from "./ShopHeader";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 
@@ -85,8 +85,8 @@ function ShopInfoShell({
 
   return (
     <main className="sf-root w-full pb-16" {...shopLookRootProps(profile)}>
-      <div className="bg-surface">
-        <div className="mx-auto flex min-h-[64px] w-full max-w-6xl items-center px-4 py-1 sm:px-6">
+      <div className="relative bg-surface">
+        <div className="mx-auto flex min-h-[64px] w-full max-w-6xl items-center justify-between gap-2 px-4 py-1 sm:px-6">
           <Link
             to={`/s/${slug}`}
             className="flex min-h-touch min-w-0 items-center gap-2.5"
@@ -110,9 +110,7 @@ function ShopInfoShell({
               {profile.name}
             </span>
           </Link>
-        </div>
-        <div className="border-t border-line">
-          <ShopInfoNav slug={slug} active={active} />
+          <ShopHeaderNav slug={slug} active={active} />
         </div>
       </div>
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
