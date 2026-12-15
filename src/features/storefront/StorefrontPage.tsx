@@ -562,7 +562,7 @@ function StorefrontInner({
                                         else cart.add(buildCartLine(item, { quantity: 1 }));
                                       }}
                                       aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                      className="mt-auto self-start rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                      className="mt-auto self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95"
                                     >
                                       Add to Cart
                                     </button>
