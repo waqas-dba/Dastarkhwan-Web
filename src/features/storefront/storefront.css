@@ -1,0 +1,65 @@
+/* Storefront-scoped shop-look styles (L4). L1 owns index.css/tokens; this
+   file only carries what the published Classic/Modern template needs on
+   the public shop, checkout, order-status and table pages. Colours come
+   from the --sf-* vars themeCssVars() sets inline from the shop's
+   published config; fallbacks match the default brand look. */
+
+.sf-root {
+  --sf-primary: #145a46;
+  --sf-deep: #0f4435;
+  --sf-soft: #e7f0eb;
+  --sf-accent: #d99a2b;
+  --sf-accent-fg: #17211c;
+}
+
+/* Journey header (checkout / status / table): Modern is a rounded,
+   patterned banner; Classic is a squared, centred masthead band. */
+.sf-root .sf-journey-header {
+  background-image:
+    radial-gradient(rgb(255 255 255 / 0.14) 1.2px, transparent 1.3px),
+    linear-gradient(130deg, var(--sf-deep), var(--sf-primary));
+  background-size: 18px 18px, auto;
+  background-position: center;
+  border-radius: 0 0 2rem 2rem;
+}
+.sf-root[data-template="classic"] .sf-journey-header {
+  background-image: linear-gradient(180deg, var(--sf-deep), var(--sf-deep));
+  border-radius: 0;
+  text-align: center;
+}
+.sf-root[data-template="classic"] .sf-journey-header h1 {
+  text-align: center;
+}
+
+/* Classic shop page: squared cards, centred section titles, single-column
+   menu list at every width, plain ruled category tabs. Modern keeps the
+   rounded cards / multi-column grid the utility classes describe. */
+.sf-root[data-template="classic"] .sf-item-card,
+.sf-root[data-template="classic"] .sf-info-card,
+.sf-root[data-template="classic"] .sf-hero {
+  border-radius: 4px;
+}
+.sf-root[data-template="classic"] .sf-section-title {
+  text-align: center;
+}
+.sf-root[data-template="classic"] .sf-menu-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sf-root[data-template="classic"] .sf-category-tab[aria-current="true"] {
+  box-shadow: inset 0 -3px 0 var(--sf-primary);
+}
+.sf-root[data-template="modern"] .sf-category-tab[aria-current="true"] {
+  box-shadow: inset 0 -3px 0 var(--sf-accent);
+}
+
+/* The shop's own colours theme the footer, never a fixed near-black. */
+.sf-root .sf-shop-footer {
+  background: var(--sf-deep);
+  color: #fff;
+}
+.sf-root .sf-shop-footer a {
+  color: rgb(255 255 255 / 0.88);
+}
+.sf-root .sf-shop-footer a:hover {
+  color: #fff;
+}

@@ -252,12 +252,12 @@ export default function SettingsPage() {
       </section>
 
       {canTenant(PERM.storeManage) && store.data ? (
-        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your online shop">
-          <h2 className="mb-2 text-lg font-semibold">Your online shop</h2>
+        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Online shop">
+          <h2 className="mb-2 text-lg font-semibold">Online shop</h2>
           <p className="text-base text-muted">
             Your shop address, look and sharing live in one place:{" "}
             <Link className="font-semibold text-brand" to="/app/store/online">
-              Your online shop
+              Online shop
             </Link>
             .
           </p>
@@ -269,8 +269,9 @@ export default function SettingsPage() {
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </h2>
         <p className="mb-3 text-sm text-muted">
-          This closes your account straight away: you will be signed out now and will not be able to sign back in.
-          It cannot be undone.
+          This asks for your account to be deleted and closes it straight away: you will be
+          signed out now and will not be able to sign back in. The Dastarkhwan team then
+          completes the deletion. You cannot undo this yourself.
         </p>
         {deletionPending ? (
           <div className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
@@ -288,10 +289,11 @@ export default function SettingsPage() {
         </Button>
       </section>
 
-      <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Delete your account now?">
+      <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Ask to delete your account?">
         <p className="mb-3 text-base text-ink">
-          Your account will be closed straight away. You will be signed out now, on every
-          device, and you will not be able to sign back in. This cannot be undone.
+          Your account will be closed straight away and a deletion request will be sent. You
+          will be signed out now, on every device, and you will not be able to sign back in.
+          The Dastarkhwan team completes the deletion; you cannot undo this yourself.
         </p>
         <p className="mb-3 text-sm text-muted">
           Write your password to prove it is really you asking.

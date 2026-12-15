@@ -23,11 +23,17 @@ import {
 } from "./contract";
 import { featureTypeName, planStatusName } from "./planContract";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
+import { Card, Feedback, Pager, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
+import { knownFeatureKey } from "./featureKeys";
 
 const LIFECYCLE_LABEL: Record<string, string> = {
   activate: "Activate", suspend: "Suspend", archive: "Archive", restore: "Restore", delete: "Delete tenant",
 };
+
+/** Plain name for a feature key, raw key kept beside it — never key alone. */
+function featurePlainName(key: string, catalogueName?: string | null): string {
+  return catalogueName?.trim() || knownFeatureKey(key)?.name || key;
+}
 
 interface OverrideRow { on: boolean; booleanValue: string; numericValue: string; unlimited: boolean }
 const emptyRow = (): OverrideRow => ({ on: false, booleanValue: "", numericValue: "", unlimited: false });
@@ -84,7 +90,12 @@ export default function TenantDetailPage() {
   const canLifecycle = can(P.tenantsManageStatus);
   const canDeleteTenant = can(P.tenantsDelete);
   const detail = useQuery({ queryKey: ["platform", "tenant", id], queryFn: () => getTenant(id), enabled: !!id });
-  const orders = useQuery({ queryKey: ["platform", "tenant", id, "orders"], queryFn: () => getTenantOrders(id), enabled: !!id });
+  const [ordersPage, setOrdersPage] = useState(1);
+  const orders = useQuery({
+    queryKey: ["platform", "tenant", id, "orders", ordersPage],
+    queryFn: () => getTenantOrders(id, ordersPage, 20),
+    enabled: !!id,
+  });
   const invoices = useQuery({ queryKey: ["platform", "tenant", id, "invoices"], queryFn: () => getTenantInvoices(id), enabled: !!id && canSubs });
   const plans = useQuery({ queryKey: ["platform", "plans"], queryFn: () => listPlans(), enabled: canSubs });
   const features = useQuery({ queryKey: ["platform", "features"], queryFn: () => listFeatures(), enabled: canSubs });
@@ -233,7 +244,7 @@ export default function TenantDetailPage() {
   }
   const overridesMut = useMutation({
     mutationFn: (entitlements: EntitlementOverride[]) => setOverrides(id, entitlements, overrideReason),
-    onSuccess: () => { preloadedFor.current = null; done("Entitlement overrides saved."); },
+    onSuccess: () => { preloadedFor.current = null; done("Custom feature overrides saved."); },
     onError: failed,
   });
   function saveOverrides() {
@@ -243,7 +254,7 @@ export default function TenantDetailPage() {
     if (removed.length > 0) {
       setConfirm({
         title: "Remove existing overrides?",
-        body: `Saving replaces all overrides. These will be removed and the plan value will apply again: ${removed.map((e) => e.featureKey).join(", ")}.`,
+        body: `Saving replaces all overrides. These will be removed and the plan value will apply again: ${removed.map((e) => `${featurePlainName(e.featureKey)} (${e.featureKey})`).join(", ")}.`,
         label: "Save overrides",
         destructive: true,
         run: () => overridesMut.mutate(built),
@@ -290,10 +301,15 @@ export default function TenantDetailPage() {
       </Link>
       <PageHeader
         title={tenant.name}
-        subtitle="Support view — details, subscription, store, recent orders and every platform action for this business."
+        subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
       <Feedback success={success} error={error} />
+      <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+        {canSubs || canLifecycle || canDeleteTenant
+          ? "You are viewing this business with platform support access (read-only). The action cards below appear only where your role also holds the matching admin permission — each action is checked again by the server."
+          : "You are viewing this business with platform support access only: everything here is read-only for your role. Subscription and lifecycle changes need the matching admin permissions."}
+      </p>
 
       <Card title="Business details">
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -307,6 +323,7 @@ export default function TenantDetailPage() {
 
       <Card title="Subscription">
         {subscription ? (
+          <>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Plan</dt><dd className="font-medium">{subscription.planName} v{subscription.planVersion} · {billingCycleName(subscription.billingCycle)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status</dt><dd><Badge tone="brand">{subscriptionStatusName(subscription.status)}</Badge></dd></div>
@@ -320,11 +337,43 @@ export default function TenantDetailPage() {
               <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Pending plan change</dt><dd className="font-medium">{subscription.pendingPlanName ?? "—"} · {billingCycleName(subscription.pendingBillingCycle ?? 0)} from {formatDate(subscription.pendingChangeAtUtc ?? undefined)} <Badge tone="brand">{subscription.pendingPlanChangeStatus}</Badge></dd></div>
             ) : null}
             {(subscription.entitlements ?? []).some((e) => e.source === "Override") ? (
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Entitlement overrides</dt><dd className="font-medium">{(subscription.entitlements ?? []).filter((e) => e.source === "Override").map((e) => e.featureKey).join(", ")} <Badge tone="brand">Override</Badge></dd></div>
+              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Custom overrides for this business</dt><dd className="text-end font-medium">{(subscription.entitlements ?? []).filter((e) => e.source === "Override").map((e) => `${featurePlainName(e.featureKey)} (${e.featureKey})`).join(", ")} <Badge tone="brand">Override</Badge></dd></div>
             ) : null}
           </dl>
+          {(subscription.entitlements ?? []).length > 0 ? (
+            <div className="mt-3">
+              <h3 className="mb-1 text-sm font-semibold text-ink">What their plan includes</h3>
+              <ul className="space-y-1 text-sm">
+                {(subscription.entitlements ?? []).map((e) => (
+                  <li key={e.featureKey} className="flex flex-wrap justify-between gap-2 border-b border-line/60 pb-1">
+                    <span>
+                      {featurePlainName(e.featureKey)}{" "}
+                      <span className="font-mono text-xs text-muted">{e.featureKey}</span>
+                      {e.source === "Override" ? <> <Badge tone="brand">Custom override</Badge></> : null}
+                    </span>
+                    <span className="font-medium">
+                      {e.unlimited
+                        ? "Unlimited"
+                        : e.numericValue != null
+                          ? e.numericValue
+                          : e.booleanValue != null
+                            ? e.booleanValue
+                              ? "On"
+                              : "Off"
+                            : "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          </>
         ) : (
-          <p className="text-sm text-muted">No subscription yet — assign a plan below.</p>
+          <p className="text-sm text-muted">
+            {canSubs
+              ? "No subscription yet — assign a plan below."
+              : "No subscription yet. Assigning a plan needs the subscription admin permission."}
+          </p>
         )}
       </Card>
 
@@ -348,11 +397,56 @@ export default function TenantDetailPage() {
         )}
       </Card>
 
-      <Card title="Recent orders">
+      {canSubs ? (
+        <Card title="Invoices">
+          {invoices.isLoading ? (
+            <Skeleton className="h-16 w-full" />
+          ) : invoices.isError ? (
+            <ErrorState message="Invoices could not be loaded." onRetry={() => void invoices.refetch()} />
+          ) : (invoices.data?.items ?? []).length === 0 ? (
+            <EmptyState title="No invoices yet" />
+          ) : (
+            <>
+              <TableShell>
+                <thead>
+                  <tr className="border-b border-line">
+                    <th className={thCls}>Invoice</th>
+                    <th className={thCls}>Status</th>
+                    <th className={thCls}>Total</th>
+                    <th className={thCls}>Still owed</th>
+                    <th className={thCls}>Due</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(invoices.data?.items ?? []).map((inv) => (
+                    <tr key={inv.id} className="border-b border-line/60 last:border-0">
+                      <td className={tdCls}>
+                        <span className="font-mono text-xs">{inv.number}</span>
+                        <span className="block text-xs text-muted">
+                          {formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}
+                        </span>
+                      </td>
+                      <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
+                      <td className={tdCls}>{money(inv.total, inv.currency)}</td>
+                      <td className={tdCls}>{money(inv.outstanding, inv.currency)}</td>
+                      <td className={tdCls}>{formatDate(inv.dueAtUtc)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </TableShell>
+              <p className="mt-2 text-sm text-muted" role="status">
+                All {invoices.data?.totalCount ?? 0} invoice(s) for this business.
+              </p>
+            </>
+          )}
+        </Card>
+      ) : null}
+
+      <Card title="Orders (support view)">
         {orders.isLoading ? (
           <Skeleton className="h-16 w-full" />
         ) : orders.isError ? (
-          <p className="text-sm text-muted">Orders could not be loaded.</p>
+          <ErrorState message="Orders could not be loaded." onRetry={() => void orders.refetch()} />
         ) : (orders.data?.items ?? []).length === 0 ? (
           <EmptyState title="No orders yet" />
         ) : (
@@ -363,7 +457,7 @@ export default function TenantDetailPage() {
                 <th className={thCls}>Total</th><th className={thCls}>Placed</th><th className={thCls}>Open</th>
               </tr></thead>
               <tbody>
-                {(orders.data?.items ?? []).slice(0, 10).map((o, i) => {
+                {(orders.data?.items ?? []).map((o, i) => {
                   const oid = str(pick(o, "id"));
                   return (
                     <tr key={oid !== "—" ? oid : i} className="border-b border-line/60 last:border-0">
@@ -383,6 +477,9 @@ export default function TenantDetailPage() {
                 })}
               </tbody>
             </TableShell>
+            <div className="mt-3">
+              <Pager page={ordersPage} pageSize={20} totalCount={orders.data?.totalCount ?? 0} onPage={setOrdersPage} noun="orders" />
+            </div>
             {openOrderId ? (
               <div className="mt-3 rounded-lg border border-line p-3">
                 {orderDetail.isLoading ? <Skeleton className="h-16 w-full" />
@@ -543,7 +640,7 @@ export default function TenantDetailPage() {
         </div>
       </Card>
 
-      <Card title="Entitlement overrides">
+      <Card title="Custom feature overrides for this business">
         {!subscription ? (
           <p className="text-sm text-muted">Assign a plan first — overrides belong to a subscription.</p>
         ) : ["Expired", "Cancelled"].includes(subscriptionStatusName(subscription.status)) ? (

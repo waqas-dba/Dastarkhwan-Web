@@ -121,8 +121,9 @@ export default function DomainsPage() {
       </p>
       {entitled === false ? (
         <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Your plan does not include your own web address, so a new address cannot be added and
-          an existing one will not open your shop.{" "}
+          Your plan does not include your own web address yet. You can still add an address and
+          prove it is yours, but it will not open your shop for customers until your plan
+          includes it.{" "}
           <Link className="font-semibold text-brand" to="/app/subscription">
             See plans that include it
           </Link>
@@ -180,7 +181,7 @@ export default function DomainsPage() {
                 />
               </Field>
             </div>
-            <Button className="mt-6" disabled={busy || !host.trim() || entitled === false} onClick={add}>
+            <Button className="mt-6" disabled={busy || !host.trim()} onClick={add}>
               Add address
             </Button>
           </div>
@@ -292,6 +293,9 @@ function DomainCard({
 }) {
   const view = domainStatusView(d.status);
   const showProof = view.key === "waiting" && verification;
+  // The proof line is shown once: make the owner say they saved it before
+  // Check now, so a lost token is a choice, not an accident.
+  const [savedProof, setSavedProof] = useState(false);
   return (
     <li className="rounded-xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -340,15 +344,27 @@ function DomainCard({
           </p>
           <RecordRow label="Name" value={verification.recordName} />
           <RecordRow label="Value" value={verification.recordValue} />
+          <label className="mb-3 flex min-h-touchlg items-center gap-2 text-sm font-medium text-ink">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={savedProof}
+              onChange={(e) => setSavedProof(e.target.checked)}
+            />
+            I have copied and saved this line — I understand it will not be shown again.
+          </label>
           <h3 className="mb-1 mt-4 font-semibold text-ink">Step 3 — check</h3>
           <p className="mb-3 text-sm text-muted">
             After saving the line, wait a few minutes, then press this button.
             {justChecked ? " We checked just now and could not find it yet — proof lines can take a little time. Try again soon." : ""}
           </p>
           {canManage ? (
-            <Button disabled={busy} onClick={onVerify}>
+            <Button disabled={busy || !savedProof} onClick={onVerify}>
               <SearchCheck className="h-5 w-5" aria-hidden /> Check now
             </Button>
+          ) : null}
+          {canManage && !savedProof ? (
+            <p className="mt-2 text-sm text-muted">Tick the box above once you have saved the line.</p>
           ) : null}
         </div>
       ) : null}

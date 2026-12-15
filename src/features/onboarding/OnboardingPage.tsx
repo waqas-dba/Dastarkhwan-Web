@@ -37,6 +37,19 @@ const MapPicker = lazy(() =>
 );
 
 const TOTAL_STEPS = 9;
+/** Plain step names shown with the progress bar, so the person always
+ *  knows where they are and what is left. */
+const STEP_NAMES = [
+  "Your business",
+  "Your restaurant",
+  "Contact numbers",
+  "Choose your plan",
+  "Your main branch",
+  "Opening hours",
+  "Ways to order",
+  "Your first food",
+  "Open your shop",
+];
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
   Cafe: "Café",
@@ -476,16 +489,56 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto w-full max-w-xl">
-      <div className="mb-6" aria-label={`Step ${step} of ${TOTAL_STEPS}`}>
-        <div className="mb-1 flex justify-between text-sm text-muted">
-          <span>
+      <div className="mb-6">
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+          <span className="font-semibold text-ink">
             Step {step} of {TOTAL_STEPS}
+            <span className="font-normal text-muted"> — {STEP_NAMES[step - 1]}</span>
           </span>
-          <span>{Math.round((step / TOTAL_STEPS) * 100)}%</span>
+          <span className="text-sm text-muted">{Math.round((step / TOTAL_STEPS) * 100)}% done</span>
         </div>
-        <div className="h-2 rounded-full bg-line">
-          <div className="h-2 rounded-full bg-brand transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%` }} />
+        <div
+          className="h-2.5 rounded-full bg-line"
+          role="progressbar"
+          aria-label={`Setup progress: step ${step} of ${TOTAL_STEPS}, ${STEP_NAMES[step - 1]}`}
+          aria-valuemin={1}
+          aria-valuemax={TOTAL_STEPS}
+          aria-valuenow={step}
+        >
+          <div className="h-2.5 rounded-full bg-brand transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%` }} />
         </div>
+        <ol className="mt-3 flex items-center gap-1" aria-label="Setup steps">
+          {STEP_NAMES.map((name, i) => (
+            <li
+              key={name}
+              aria-current={i + 1 === step ? "step" : undefined}
+              title={name}
+              className={
+                i + 1 < step
+                  ? "flex h-7 w-7 items-center justify-center rounded-full bg-brand text-on-brand"
+                  : i + 1 === step
+                    ? "flex h-7 w-7 items-center justify-center rounded-full border-2 border-brand bg-brand-soft text-sm font-bold text-brand-deep"
+                    : "flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-sm font-semibold text-muted"
+              }
+            >
+              {i + 1 < step ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : i + 1}
+              <span className="sr-only">{name}{i + 1 < step ? " (done)" : ""}</span>
+            </li>
+          ))}
+        </ol>
+        {step < TOTAL_STEPS ? (
+          <p className="mt-3 text-sm text-muted">
+            Everything you saved so far stays saved.{" "}
+            <button
+              type="button"
+              className="inline-flex min-h-touch items-center font-semibold text-brand underline"
+              onClick={() => navigate(existingBusiness ? "/app" : "/")}
+            >
+              Finish later
+            </button>{" "}
+            — this step is only saved when you press Continue.
+          </p>
+        ) : null}
       </div>
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 

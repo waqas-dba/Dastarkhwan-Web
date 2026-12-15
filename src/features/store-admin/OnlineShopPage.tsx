@@ -27,7 +27,7 @@ import { normalizeSlug, slugError } from "./validate";
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
 /**
- * Your online shop (redesign P5 hub): the single home for the public web
+ * Online shop (redesign P5 hub): the single home for the public web
  * address (slug), with shop look (theme) and own web address (domain)
  * linked as their own screens. Internal admin vs public appearance stay
  * clearly separated.
@@ -78,7 +78,7 @@ export default function OnlineShopPage() {
   return (
     <div>
       <PageHeader
-        title="Your online shop"
+        title="Online shop"
         subtitle="The shop page customers see — its web address, look and sharing."
       />
       <ScopeBanner scope="shop" />

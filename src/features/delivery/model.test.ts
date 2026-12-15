@@ -9,7 +9,7 @@ import {
   isOrderReady,
   mapsLink,
 } from "./model";
-import { normalizeDeliveryBoard, type DeliveryOrderDetail } from "./api";
+import { normalizeDeliveryBoard } from "./api";
 
 describe("canReadDeliverySettings (M2)", () => {
   it("store.manage OR orders.view may read; neither may not", () => {
@@ -24,59 +24,6 @@ describe("canReadDeliverySettings (M2)", () => {
   });
 });
 
-describe("delivery order detail contract (M4)", () => {
-  it("is { job, history, order } — the backend DeliveryOrderDetailDto shape", () => {
-    // Typed fixture: tsc fails if api.ts drifts from the backend DTO.
-    const detail: DeliveryOrderDetail = {
-      job: {
-        orderId: "o1",
-        branchId: "b1",
-        status: 3,
-        assignedRiderUserId: "r1",
-        assignedRiderAtUtc: "2026-12-12T10:05:00Z",
-        assignedRiderByUserId: "u1",
-        dispatchedAtUtc: "2026-12-12T10:10:00Z",
-        deliveredAtUtc: null,
-        createdAtUtc: "2026-12-12T10:00:00Z",
-        updatedAtUtc: "2026-12-12T10:10:00Z",
-        concurrencyStamp: "c1",
-      },
-      history: [
-        {
-          id: "h1",
-          orderId: "o1",
-          fromStatus: 2,
-          toStatus: 3,
-          reason: null,
-          actorUserId: "u1",
-          createdAtUtc: "2026-12-12T10:10:00Z",
-        },
-      ],
-      order: {
-        orderId: "o1",
-        tenantId: "t1",
-        branchId: "b1",
-        orderNumber: "1001",
-        orderType: "Delivery",
-        orderStatus: "Ready",
-        isTerminal: false,
-        customerName: "Ali",
-        customerPhone: "03001234567",
-        deliveryAddress: "House 4",
-        deliveryInstructions: null,
-        deliveryLatitude: 31.51,
-        deliveryLongitude: 74.31,
-        total: 1250,
-        currency: "PKR",
-        deliveryCharge: 150,
-        createdAtUtc: "2026-12-12T10:00:00Z",
-      },
-    };
-    expect(detail.job.status).toBe(3);
-    expect(detail.history[0]?.toStatus).toBe(3);
-    expect(detail.order.orderNumber).toBe("1001");
-  });
-});
 
 describe("deliveryPinRequired", () => {
   it("mirrors the backend geo-validation opt-in", () => {

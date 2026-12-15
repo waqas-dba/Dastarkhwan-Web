@@ -7,7 +7,7 @@ import { money } from "@/features/subscription/model";
 import { Select } from "@/components/ui/input";
 import { listTenantSubscriptions } from "./api";
 import { billingCycleName, subscriptionStatusName } from "./contract";
-import { TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
 
 /** Every subscription EPISODE (current and past — the backend list is not
  *  one row per business); tenantName rides the DTO (D-146C). Lane D. */
@@ -17,12 +17,15 @@ export default function SubscriptionsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const all = query.data?.items ?? [];
   const items = statusFilter ? all.filter((s) => subscriptionStatusName(s.status) === statusFilter) : all;
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 50;
+  const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return (
     <div className="space-y-4">
       <PageHeader title="Subscriptions" subtitle="Every subscription episode, newest first — a business that subscribed again appears more than once. Open a tenant to assign plans, overrides and payments." />
       <label className="flex items-center gap-2 text-sm">
         Status
-        <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
           <option value="">All statuses</option>
           {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
         </Select>
@@ -34,6 +37,7 @@ export default function SubscriptionsPage() {
       ) : items.length === 0 ? (
         <EmptyState title={statusFilter ? "No subscriptions with this status" : "No subscriptions yet"} />
       ) : (
+        <>
         <TableShell>
           <thead>
             <tr className="border-b border-line">
@@ -42,7 +46,7 @@ export default function SubscriptionsPage() {
             </tr>
           </thead>
           <tbody>
-            {items.map((s) => (
+            {pageItems.map((s) => (
               <tr key={s.id} className="border-b border-line/60 last:border-0">
                 <td className={tdCls}><TenantCell tenantId={s.tenantId} tenantName={s.tenantName} /></td>
                 <td className={tdCls}>{s.planName} <span className="text-muted">v{s.planVersion} · {billingCycleName(s.billingCycle)}</span></td>
@@ -60,6 +64,8 @@ export default function SubscriptionsPage() {
             ))}
           </tbody>
         </TableShell>
+        <Pager page={page} pageSize={PAGE_SIZE} totalCount={items.length} onPage={setPage} noun="subscriptions" />
+        </>
       )}
     </div>
   );

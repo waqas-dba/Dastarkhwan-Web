@@ -18,6 +18,7 @@ const fixture = vi.hoisted(() => ({
   availabilityUnknown: false,
   soldOut: false,
   sizedItem: false,
+  menuFails: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -43,6 +44,7 @@ vi.mock("@/lib/api/client", () => ({
                 phone: "+923001234567", whatsAppNumber: fixture.branchWhatsApp,
                 availability: fixture.availabilityUnknown ? null : { isOpen: true, todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }], nextOpeningUtc: null, nextClosingUtc: null },
                 channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+                weeklyHours: { timezone: "Asia/Karachi", days: [{ day: 1, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }] },
               }]
             : []),
           {
@@ -60,6 +62,7 @@ vi.mock("@/lib/api/client", () => ({
               nextClosingUtc: null,
             },
             channels: fixture.channels,
+            weeklyHours: { timezone: "Asia/Karachi", days: [{ day: 1, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }] },
             deliveryFeeAmount: 150,
             deliveryRadiusKm: 10,
           },
@@ -76,6 +79,7 @@ vi.mock("@/lib/api/client", () => ({
               phone: "+923001234567", whatsAppNumber: fixture.branchWhatsApp,
               availability: fixture.availabilityUnknown ? null : { isOpen: true, todayIntervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }], nextOpeningUtc: null, nextClosingUtc: null },
               channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+                weeklyHours: { timezone: "Asia/Karachi", days: [{ day: 1, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }] },
             }]
           : []),
         {
@@ -89,10 +93,12 @@ vi.mock("@/lib/api/client", () => ({
             nextClosingUtc: null,
           },
           channels: fixture.channels, deliveryFeeAmount: 150, deliveryRadiusKm: 10,
+                weeklyHours: { timezone: "Asia/Karachi", days: [{ day: 1, isClosed: false, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }] }] },
         },
       ];
     }
     if (path.includes("/menu")) {
+      if (fixture.menuFails) throw new Error("network down");
       return {
         storeName: "Shop",
         branchCode: "main",
@@ -184,6 +190,7 @@ describe("browse-first order type (GloriaFood)", () => {
     fixture.availabilityUnknown = false;
     fixture.soldOut = false;
     fixture.sizedItem = false;
+    fixture.menuFails = false;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
@@ -259,6 +266,32 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").method).toBe("pickup");
   });
 
+  it("sticky strip: Delivery|Pickup + branch visible, switching keeps branch", async () => {
+    localStorage.setItem(
+      "dk.location.shop",
+      JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
+    );
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    const delivery = screen.getByRole("button", { name: "Delivery — We bring it to your home" });
+    const pickup = screen.getByRole("button", { name: "Pickup — You come and take it" });
+    expect(delivery.getAttribute("aria-pressed")).toBe("true");
+    expect(pickup.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeTruthy();
+    fireEvent.click(pickup);
+    await waitFor(() =>
+      expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
+    );
+    expect(pickup.getAttribute("aria-pressed")).toBe("true");
+    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
+      method: "pickup",
+      branchCode: "main",
+    });
+    // Branch control reopens the location popup.
+    fireEvent.click(screen.getByRole("button", { name: /Branch Main, Cantt, Mirpur/ }));
+    expect(await screen.findByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
+  });
+
   it("closed shop: menu browsable, closed words shown, no add buttons", async () => {
     fixture.isOpen = false;
     localStorage.setItem(
@@ -326,6 +359,43 @@ describe("browse-first order type (GloriaFood)", () => {
     fireEvent.click(screen.getByText(/Extra cheese/));
     fireEvent.click(screen.getByText(/Spicy sauce/));
     expect((await screen.findAllByText(/630/)).length).toBeGreaterThan(0);
+  });
+
+  it("menu load failure offers Try again (not only call us) and retry recovers", async () => {
+    fixture.menuFails = true;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    renderShop();
+    expect(await screen.findByText(/could not load the menu/)).toBeTruthy();
+    fixture.menuFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Zinger Burger")).toBeTruthy();
+  });
+
+  it("published classic look + toggles + section order reach the customer", async () => {
+    fixture.theme = {
+      template: "classic", primaryColor: "maroon", accentColor: "charcoal",
+      showCover: false, showAbout: true, showHours: false, showBranches: false,
+      sectionOrder: ["about", "menu", "hours", "branches", "contact"],
+    };
+    fixture.coverUrl = "https://example.com/cover.jpg";
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    const { container } = renderShop();
+    await screen.findByText("Zinger Burger");
+    const root = container.querySelector(".sf-root") as HTMLElement;
+    expect(root.getAttribute("data-template")).toBe("classic");
+    expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
+    expect(container.querySelector('[data-shop-hero="classic"]')).toBeTruthy();
+    // Cover hidden as published; about before menu as ordered; hours/branches hidden.
+    expect(container.querySelector('img[src="https://example.com/cover.jpg"]')).toBeNull();
+    const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
+      el.getAttribute("data-shop-section-order"),
+    );
+    expect(order).toEqual(["about", "menu", "contact"]);
+    expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
+    expect(screen.queryByText("Opening hours")).toBeNull();
+    // No invented hero copy.
+    expect(screen.queryByText(/Fresh food, delivered fast/)).toBeNull();
+    expect(screen.queryByText(/satisfy every craving/)).toBeNull();
   });
 
   it("sized food in picture view still shows its starting price", async () => {

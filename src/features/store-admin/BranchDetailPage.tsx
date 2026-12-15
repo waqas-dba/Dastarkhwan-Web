@@ -816,13 +816,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
           setConfirmRemoveSpecial(null);
           if (date)
             void run(async () => {
-              // Explicit clear: isClosed:false + no intervals (backend rule).
-              await storeApi.addSpecialDate(branchId, {
-                date,
-                isClosed: false,
-                intervals: [],
-                reason: null,
-              });
+              await storeApi.removeSpecialDate(branchId, date);
               await hours.refetch();
             }, "Special day removed. Normal hours apply on that day.");
         }}

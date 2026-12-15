@@ -294,6 +294,68 @@ export function platformMfaConfirm(body: { email: string; password: string; code
   return apiRequest<PlatformLoginResult>("/platform/auth/mfa/confirm", { auth: "platform", body });
 }
 
+/** Redeem an admin-issued enrollment token (wrapped auth body). */
+export function platformMfaSetupWithToken(body: {
+  email: string; password: string; captchaToken?: string; rememberMe: boolean; enrollmentToken: string;
+}) {
+  return apiRequest<PlatformLoginResult>("/platform/auth/mfa/setup-with-token", {
+    auth: "platform",
+    body: {
+      auth: { email: body.email, password: body.password, captchaToken: body.captchaToken, rememberMe: body.rememberMe },
+      enrollmentToken: body.enrollmentToken,
+    },
+  });
+}
+
+export interface PlatformCaptchaConfig {
+  enabled: boolean;
+  mode: string;
+  provider?: string | null;
+  siteKey?: string | null;
+}
+
+function asCaptchaConfig(raw: unknown): PlatformCaptchaConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Dict;
+  if (typeof d.enabled !== "boolean") return null;
+  return {
+    enabled: d.enabled,
+    mode: typeof d.mode === "string" ? d.mode : d.enabled ? "always" : "off",
+    provider: typeof d.provider === "string" ? d.provider : null,
+    siteKey: typeof d.siteKey === "string" ? d.siteKey : null,
+  };
+}
+
+/**
+ * Captcha config for platform sign-in, defensively across backend
+ * generations: try the platform-plane endpoint first
+ * (GET /platform/auth/captcha-config); if it is absent or answers an
+ * unusable shape, fall back to the tenant-plane config
+ * (GET /identity/auth/captcha-config), which is where the config lived
+ * before. A platform answer that parses is authoritative — including
+ * enabled:false — and never falls through. Both failing = no widget;
+ * the server still enforces its gate and says so on submit.
+ */
+export async function getPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
+  try {
+    const platform = asCaptchaConfig(
+      await apiRequest<unknown>("/platform/auth/captcha-config", { auth: "none" }),
+    );
+    if (platform) return platform;
+  } catch {
+    // Older backend without the platform endpoint — fall through.
+  }
+  try {
+    const tenant = asCaptchaConfig(
+      await apiRequest<unknown>("/identity/auth/captcha-config", { auth: "none" }),
+    );
+    if (tenant) return tenant;
+  } catch {
+    // Config unreadable either way.
+  }
+  return { enabled: false, mode: "off", provider: null, siteKey: null };
+}
+
 /** Adopt a platform sign-in result (login / MFA confirm / setup):
  *  memory-only token + expiry for proactive refresh, and the
  *  non-sensitive hint stored to match the remember-me choice
@@ -320,6 +382,20 @@ export function adoptPlatformSession(
   return true;
 }
 
+/** Signed-in platform member's own profile (display name is the only
+ *  self-editable field; email/mobile are read-only). */
+export function getPlatformMe() {
+  return apiRequest<PlatformUserDto>("/platform/auth/me", { auth: "platform" });
+}
+
+export function updatePlatformProfile(displayName: string) {
+  return apiRequest<PlatformUserDto>("/platform/auth/me/profile", {
+    auth: "platform",
+    method: "PUT",
+    body: { displayName: displayName.trim() },
+  });
+}
+
 /** Platform logout: cookie-based, generation-invalidating, retried
  *  once on transient failure, local sign-out always. Returns whether
  *  the server confirmed — false must be surfaced and leaves the
@@ -343,11 +419,6 @@ export async function listTenants(params: ListTenantsParams = {}): Promise<Page<
   );
 }
 
-/** Every tenant (paged through) — for name joins on DTOs with only tenantId (P-7). */
-export function listAllTenants(): Promise<Page<TenantDto>> {
-  return allPages((page) => listTenants({ page, pageSize: PAGE_SIZE }));
-}
-
 /** P-18: CreateTenantRequest {name, activateImmediately, ownerUserId?}. */
 export function createTenant(body: { name: string; activateImmediately: boolean; ownerUserId?: string }) {
   return apiRequest<TenantDto>("/platform/tenants", { auth: "platform", body });
@@ -357,9 +428,11 @@ export function getTenant(id: string) {
   return apiRequest<TenantDetailDto>(`/platform/tenants/${id}`, { auth: "platform" });
 }
 
-export async function getTenantOrders(id: string): Promise<Page<Dict>> {
+/** One server page of a tenant's orders (support read). The caller pages
+ *  with the returned totalCount — never a silent first-20 cap. */
+export async function getTenantOrders(id: string, page = 1, pageSize = 20): Promise<Page<Dict>> {
   return list<Dict>(
-    await apiRequest<unknown>(`/platform/tenants/${id}/orders?page=1&pageSize=20`, { auth: "platform" }),
+    await apiRequest<unknown>(`/platform/tenants/${id}/orders?page=${page}&pageSize=${pageSize}`, { auth: "platform" }),
   );
 }
 
@@ -687,10 +760,14 @@ export async function savePaymentInstructions(rows: PaymentInstructionDto[]): Pr
   }
 }
 
-export function listSubscriptionAudit(): Promise<Page<SubscriptionAuditDto>> {
-  return allPages(async (page) =>
-    list<SubscriptionAuditDto>(
-      await apiRequest<unknown>(`/platform/subscriptions/audit?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+/** One server page of subscription audit; optional tenant filter. */
+export async function listSubscriptionAuditPage(
+  page = 1, pageSize = 50, tenantId?: string,
+): Promise<Page<SubscriptionAuditDto>> {
+  return list<SubscriptionAuditDto>(
+    await apiRequest<unknown>(
+      `/platform/subscriptions/audit${qs({ page, pageSize, tenantId })}`,
+      { auth: "platform" },
     ),
   );
 }
@@ -699,14 +776,31 @@ export function listSubscriptionAudit(): Promise<Page<SubscriptionAuditDto>> {
 // Platform access: permissions, roles, members
 // ---------------------------------------------------------------------------
 
-export async function listPlatformPermissions(): Promise<string[]> {
+export interface PlatformPermissionDto {
+  name: string;
+  description?: string | null;
+  /** Backend catalogue truth: false = declared but enforced by no
+   *  endpoint, so role editors must not offer it. Absent on an older
+   *  backend — the four-key fallback list then applies. */
+  isEnforced?: boolean;
+}
+
+/** Permission catalogue for the platform scope, keeping the catalogue's
+ *  plain-language description when the backend sends one. */
+export async function listPlatformPermissions(): Promise<PlatformPermissionDto[]> {
   const raw = await apiRequest<unknown>("/platform/access/permissions", { auth: "platform" });
   const page = list<unknown>(raw);
-  return page.items.map((p) => {
-    if (typeof p === "string") return p;
-    const d = (p ?? {}) as Dict;
-    return String(d.name ?? "");
-  }).filter(Boolean);
+  return page.items
+    .map((p): PlatformPermissionDto => {
+      if (typeof p === "string") return { name: p };
+      const d = (p ?? {}) as Dict;
+      return {
+        name: String(d.name ?? ""),
+        description: typeof d.description === "string" ? d.description : null,
+        isEnforced: typeof d.isEnforced === "boolean" ? d.isEnforced : undefined,
+      };
+    })
+    .filter((p) => p.name);
 }
 
 export async function listRoles(): Promise<Page<RoleDto>> {
@@ -735,11 +829,19 @@ export function setRolePermissions(id: string, permissionNames: string[], concur
   });
 }
 
-export function listAccessAudit(): Promise<Page<AccessAuditDto>> {
-  return allPages(async (page) =>
-    list<AccessAuditDto>(
-      await apiRequest<unknown>(`/platform/access/audit?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
-    ),
+/** One server page of access audit. */
+export async function listAccessAuditPage(page = 1, pageSize = 50): Promise<Page<AccessAuditDto>> {
+  return list<AccessAuditDto>(
+    await apiRequest<unknown>(`/platform/access/audit?page=${page}&pageSize=${pageSize}`, { auth: "platform" }),
+  );
+}
+
+/** One server page of identity audit (login/lockout/password/MFA/admin
+ *  actions; identity.users.read). Rows render defensively — the audit
+ *  vocabulary is identity.* action names. */
+export async function listIdentityAuditPage(page = 1, pageSize = 50): Promise<Page<Dict>> {
+  return list<Dict>(
+    await apiRequest<unknown>(`/platform/users/audit?page=${page}&pageSize=${pageSize}`, { auth: "platform" }),
   );
 }
 

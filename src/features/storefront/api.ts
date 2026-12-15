@@ -108,11 +108,11 @@ export interface TableGuestDetails {
   /** One key per attempt content; edited retries mint a new key (S-6). */
   idempotencyKey: string;
   notes?: string | null;
-  /** The total the guest saw (food + tax + service charge). The backend
-   *  honours it exactly like public placement: a mismatch answers
-   *  orders.price_changed and creates nothing. Omitted only when the
-   *  rates could not be read. */
-  expectedTotal?: number | null;
+  /** The total the guest saw (food + tax + service charge). Required:
+   *  the backend validator rejects a missing expectedTotal, and a
+   *  mismatch answers orders.price_changed and creates nothing, so the
+   *  guest reconfirms the corrected total. */
+  expectedTotal: number;
 }
 
 /** POST /qr/table/orders — adds an order to the table session staff already
@@ -132,7 +132,7 @@ export function placeTableOrder(
       customerName: guest.customerName,
       customerPhone: guest.customerPhone,
       idempotencyKey: guest.idempotencyKey,
-      ...(guest.expectedTotal != null ? { expectedTotal: guest.expectedTotal } : {}),
+      expectedTotal: guest.expectedTotal,
       ...(guest.notes?.trim() ? { notes: guest.notes.trim() } : {}),
     },
   });

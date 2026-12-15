@@ -76,7 +76,7 @@ export const PERMISSIONS: PermissionInfo[] = [
   { name: "tables.view", label: "See tables", group: "Tables" },
   { name: "tables.manage", label: "Manage tables", group: "Tables" },
   { name: "payments.confirm", label: "Take payment for orders", group: "Orders" },
-  { name: "billing.view", label: "See bills and totals", group: "Orders" },
+  { name: "billing.view", label: "See customers and sales reports", group: "Orders" },
   { name: "sales.create", label: "Counter sale (old — use Take new orders)", group: "Orders", legacy: true },
   { name: "sales.refund", label: "Refund (old — use Take payment for orders)", group: "Orders", legacy: true },
   { name: "products.view", label: "See menu items (old)", group: "Menu", legacy: true },

@@ -16,7 +16,12 @@ vi.mock("./api", () => ({
   getMember: vi.fn(),
   getUserRoles: vi.fn(async () => []),
   listPlatformMembers: (...args: unknown[]) => listPlatformMembersMock(...args),
-  listPlatformPermissions: vi.fn(async () => ["access.roles.read"]),
+  listPlatformPermissions: vi.fn(async () => [
+    { name: "access.roles.read", description: "View roles and the permission list" },
+    { name: "sales.create", description: "Ring up a sale", isEnforced: false },
+    { name: "billing.view", description: "See customers and sales reports", isEnforced: true },
+  ]),
+  listUsers: vi.fn(async () => ({ items: [], totalCount: 0, page: 1, pageSize: 10 })),
   listRoles: vi.fn(async () => ({
     items: [
       { id: "r1", name: "Helpdesk", description: "", permissions: ["access.roles.read"], memberCount: 1 },
@@ -43,6 +48,11 @@ vi.mock("./platformAccess", () => ({
     usersCreate: "identity.users.create",
   },
   isGuid: (v: string) => /^[0-9a-f-]{36}$/i.test(v.trim()),
+  isEnforcedPermission: (p: string, flag?: boolean) =>
+    typeof flag === "boolean"
+      ? flag
+      : !["sales.create", "sales.refund", "products.view", "products.manage"].includes(p),
+  permissionPlainName: (p: string, d?: string | null) => d?.trim() || p,
   roleNameError: () => null,
   roleDescriptionError: () => null,
   usePlatformAccess: () => ({ can: (p: string) => granted.has(p) }),

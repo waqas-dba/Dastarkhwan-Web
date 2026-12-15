@@ -29,27 +29,27 @@ const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label
 
 describe("permission-true nav", () => {
   it("owner sees everything", () => {
-    expect(visibleNav(() => true)).toHaveLength(21);
+    expect(visibleNav(() => true)).toHaveLength(24);
   });
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Import menu",
-      "Customers", "Reports", "Branches", "Tables & QR", "Manage employees", "Settings", "Guide",
+      "Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "Menu builder", "All foods", "Import menu",
+      "Branches", "Tables & QR", "Manage employees", "Customers", "Reports", "Settings", "Guide",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings", "Guide"]);
+    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "All foods", "Branches", "Settings", "Guide"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Branches", "Settings", "Guide"]);
+    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Alerts", "Branches", "Settings", "Guide"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "All foods", "Customers", "Reports", "Branches", "Settings", "Guide",
+      "Home", "Orders", "New order", "Delivery", "Alerts", "All foods", "Branches", "Customers", "Reports", "Settings", "Guide",
     ]);
   });
 
@@ -59,7 +59,7 @@ describe("permission-true nav", () => {
 
   it("mobile bottom bar stays within what the role may open", () => {
     expect(mobileBarTabs(canFor(WAITER)).map((i) => i.label)).toEqual([
-      "Home", "Orders", "Menu", "New order",
+      "Home", "Orders", "New order", "Menu",
     ]);
     expect(mobileBarTabs(canFor(KITCHEN)).map((i) => i.label)).toEqual([
       "Home", "Orders", "Kitchen", "Delivery",
@@ -122,14 +122,18 @@ describe("route guards", () => {
 
 
 describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
-  it("owner: bottom bar is four daily tabs, More carries Plan & bills and the rest", () => {
+  it("owner: bottom bar is Home/Orders/New order/Menu, More carries Plan & bills and the rest", () => {
     const bar = mobileBarTabs(() => true);
-    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "Team"]);
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
     const more = mobileMoreNav(() => true);
     const menu = more.map((i) => i.label);
     expect(menu).toContain("Plan & bills");
     expect(menu).toContain("Overview");
-    expect(menu).toContain("Your online shop");
+    expect(menu).toContain("Online shop");
+    expect(menu).toContain("Shop look");
+    expect(menu).toContain("Own web address");
+    expect(menu).toContain("Alerts");
+    expect(menu).toContain("Manage employees");
     // No destination is in both, and together they cover the whole nav
     // (bar tabs clone nav items, two with short bar labels).
     const barTos = bar.map((i) => i.to);
@@ -149,6 +153,28 @@ describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
       const labels = [...mobileBarTabs(canFor(perms)), ...mobileMoreNav(canFor(perms))].map((i) => i.label);
       expect(labels).not.toContain("Plan & bills");
     }
+  });
+});
+
+describe("redesign IA groups and new nav entries", () => {
+  it("owner groups run Today / Menu / Shop / People & money / Account in order", () => {
+    const groups = visibleNav(() => true).map((i) => i.group);
+    expect([...new Set(groups)]).toEqual(["Today", "Menu", "Shop", "People & money", "Account"]);
+  });
+
+  it("Alerts needs orders.view; Shop look and Own web address need whole-business store.manage", () => {
+    expect(labels(["orders.view"])).toContain("Alerts");
+    expect(labels([])).not.toContain("Alerts");
+    expect(labels(["store.manage"])).toEqual(
+      expect.arrayContaining(["Online shop", "Shop look", "Own web address"]),
+    );
+    // Nav gate and route guard agree for the new entries.
+    for (const path of ["/app/store/storefront", "/app/store/domains"]) {
+      expect(meetsRequirement(canFor(["store.manage"]), routeRequirement(path) ?? undefined)).toBe(true);
+      expect(meetsRequirement(canFor(["store.view"]), routeRequirement(path) ?? undefined)).toBe(false);
+    }
+    expect(meetsRequirement(canFor(["orders.view"]), routeRequirement("/app/notifications") ?? undefined)).toBe(true);
+    expect(meetsRequirement(canFor([]), routeRequirement("/app/notifications") ?? undefined)).toBe(false);
   });
 });
 
@@ -172,7 +198,10 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).not.toContain("Shop details");
     expect(labels).not.toContain("Menu builder");
     expect(labels).not.toContain("Plan & bills");
-    expect(labels).not.toContain("Your online shop");
+    expect(labels).not.toContain("Online shop");
+    expect(labels).not.toContain("Shop look");
+    expect(labels).not.toContain("Own web address");
+    expect(labels).toContain("Alerts");
     // R-03: branch tenants.members.read opens branch Reports, never the
     // whole-business Customers book.
     expect(labels).toContain("Reports");

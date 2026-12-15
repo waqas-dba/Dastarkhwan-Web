@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
-import { createTenant, listTenants } from "./api";
+import { createTenant, listTenants, type PlatformUserDto } from "./api";
+import { UserPicker, userLabel } from "./pickers";
 import { TENANT_STATUS } from "./contract";
-import { P, isGuid, tenantNameError, usePlatformAccess } from "./platformAccess";
-import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { P, tenantNameError, usePlatformAccess } from "./platformAccess";
+import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const s = status.toLowerCase();
@@ -25,6 +26,7 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
 export default function TenantsPage() {
   const { can } = usePlatformAccess();
   const canCreate = can(P.tenantsCreate);
+  const canPickOwner = can(P.usersRead);
   const canOpenDetail = can(P.supportRead);
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -35,7 +37,7 @@ export default function TenantsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [activate, setActivate] = useState(true);
-  const [ownerId, setOwnerId] = useState("");
+  const [owner, setOwner] = useState<PlatformUserDto | null>(null);
 
   const query = useQuery({
     queryKey: ["platform", "tenants", search.trim(), status, page],
@@ -43,15 +45,13 @@ export default function TenantsPage() {
   });
   const rows = query.data?.items ?? [];
   const total = query.data?.totalCount ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / 50));
 
   const nameError = tenantNameError(newName);
-  const ownerError = ownerId.trim() && !isGuid(ownerId) ? "Owner user ID must be the exact id from the Users page." : null;
   const createMut = useMutation({
-    mutationFn: () => createTenant({ name: newName.trim(), activateImmediately: activate, ownerUserId: ownerId.trim() || undefined }),
+    mutationFn: () => createTenant({ name: newName.trim(), activateImmediately: activate, ownerUserId: owner?.id }),
     onSuccess: (t) => {
-      setSuccess(`Tenant "${t.name}" created.`);
-      setError(null); setShowCreate(false); setNewName(""); setOwnerId("");
+      setSuccess(owner ? `Tenant "${t.name}" created with ${userLabel(owner)} (${owner.email}) as owner.` : `Tenant "${t.name}" created with no owner yet.`);
+      setError(null); setShowCreate(false); setNewName(""); setOwner(null);
       void qc.invalidateQueries({ queryKey: ["platform", "tenants"] });
     },
     onError: (e) => setError(errText(e)),
@@ -69,13 +69,26 @@ export default function TenantsPage() {
               <Field label="Business name" htmlFor="tn-name" error={newName ? nameError ?? undefined : undefined}>
                 <Input id="tn-name" value={newName} onChange={(e) => setNewName(e.target.value)} required maxLength={200} />
               </Field>
-              <Field label="Owner user ID" htmlFor="tn-owner" optional helper="This user becomes the first owner and member." error={ownerError ?? undefined}>
-                <Input id="tn-owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} />
-              </Field>
+              {canPickOwner ? (
+                <UserPicker
+                  idPrefix="tn-owner"
+                  label="Owner"
+                  optional
+                  helper="Search and pick the person — they become the first owner and member. Leave empty to create with no owner yet."
+                  value={owner}
+                  onChange={setOwner}
+                />
+              ) : (
+                <p className="text-sm text-muted">
+                  Owner (optional): your role cannot search user accounts, so this tenant will be
+                  created with no owner. An administrator who can view users can add the owner
+                  afterwards.
+                </p>
+              )}
             </div>
             <Switch checked={activate} onChange={setActivate} label="Activate immediately (off = created as Pending)" />
             <div className="mt-3">
-              <Button size="sm" type="submit" disabled={createMut.isPending || !!nameError || !!ownerError}>
+              <Button size="sm" type="submit" disabled={createMut.isPending || !!nameError}>
                 {createMut.isPending ? "Creating…" : "Create tenant"}
               </Button>
             </div>
@@ -122,13 +135,7 @@ export default function TenantsPage() {
               ))}
             </tbody>
           </TableShell>
-          <div className="flex items-center justify-between text-sm text-muted">
-            <span>{total} tenant(s) · page {page} of {pageCount}</span>
-            <span className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-              <Button size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
-            </span>
-          </div>
+          <Pager page={page} pageSize={50} totalCount={total} onPage={setPage} noun="tenants" />
         </>
       )}
     </div>

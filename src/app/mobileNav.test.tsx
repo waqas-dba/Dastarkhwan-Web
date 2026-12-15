@@ -43,16 +43,17 @@ beforeEach(() => {
 
 describe("TenantShell mobile More menu (G1)", () => {
   it("owner reaches Plan & bills from the mobile More menu", async () => {
-    state.permissions = ["orders.view", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
+    state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
     renderShell();
     const button = await screen.findByRole("button", { name: "More" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    // Locked bottom bar for the owner: Home / Orders / Menu / Team + More.
+    // Bottom bar: Home / Orders / New order (centre) / Menu + More.
     expect((await screen.findByRole("link", { name: "Menu" })).getAttribute("href")).toBe("/app/menu/builder");
-    expect(screen.getByRole("link", { name: "Team" }).getAttribute("href")).toBe("/app/team");
+    const newOrder = screen.getAllByRole("link", { name: /New order/ });
+    expect(newOrder.some((l) => l.getAttribute("href") === "/app/orders/new")).toBe(true);
     fireEvent.click(button);
-    // The More sheet carries the Appearance (Light/Dark) control.
-    expect(await screen.findByText("Appearance")).toBeInTheDocument();
+    // The More sheet carries the grouped destinations (Alerts included).
+    expect((await screen.findAllByRole("link", { name: /Alerts/ })).length).toBeGreaterThan(0);
     expect(button.getAttribute("aria-expanded")).toBe("true");
     // Desktop sidebar is also in the DOM; the mobile menu entry is last.
     const links = await screen.findAllByRole("link", { name: /Plan & bills/ });

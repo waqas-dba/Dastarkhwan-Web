@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
-import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
+import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge, orderStatusName } from "@/components/shared/StatusBadge";
+import { fulfillmentLabel, orderChannelLabel, orderTypeLabel, paymentStatusLabel } from "./model";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
+import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT } from "@/lib/enums";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ordersApi } from "./api";
@@ -85,7 +86,7 @@ function dialablePhone(phone: string | null | undefined): string | null {
 export default function OrderDetailPage() {
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
-  const { can, canInBranch } = usePermissions();
+  const { canInBranch } = usePermissions();
   const order = useQuery({ queryKey: ["orders", id], queryFn: () => ordersApi.get(id) });
   // Cash state lives in Payments, not on the order DTO.
   const codQuery = useQuery({
@@ -133,8 +134,11 @@ export default function OrderDetailPage() {
   const statusName = enumName(o.status, ORDER_STATUS);
   const typeName = enumName(o.orderType, ORDER_TYPE);
   const outstanding = Math.max(0, o.total - o.amountPaid + o.amountRefunded);
-  const canUpdate = can(PERM.ordersUpdate);
-  const canKitchen = can(PERM.kitchenUpdate);
+  // Actions gate on THIS order's branch (like money below): a deep-linked
+  // order from a branch where the person holds no job must not offer
+  // buttons the backend branch-guard would refuse.
+  const canUpdate = canInBranch(PERM.ordersUpdate, o.branchId);
+  const canKitchen = canInBranch(PERM.kitchenUpdate, o.branchId);
   // Money controls gate on THIS order's branch, not the selected one:
   // a deep-linked order from another branch must not offer collect /
   // fail / refund controls the backend branch-guard would refuse.
@@ -154,8 +158,11 @@ export default function OrderDetailPage() {
   const callPhone = dialablePhone(o.customerPhone);
   const whatsAppAvailable = !!o.customerWhatsAppUrl || hasUsableWhatsAppNumber(o.customerPhone);
 
+  const codDue =
+    typeName === "Delivery" ? codState(o, codQuery.data ?? null).due : 0;
   const renderAction = (a: NextAction) => {
-    const completeBlocked = a.to === 4 && !fulfillmentDone;
+    // Completed needs fulfilment finished AND (delivery) COD collected.
+    const completeBlocked = a.to === 4 && (!fulfillmentDone || codDue > 0);
     // Backend refuses refuse/cancel while collected money is
     // unrefunded (orders.refund_required) — do not offer a
     // button that must fail; the hint below names the step.
@@ -164,8 +171,8 @@ export default function OrderDetailPage() {
       <Button
         key={a.to}
         variant={a.danger ? "destructive" : "primary"}
-        size={a.danger ? "default" : "lg"}
-        className="w-full"
+        size="lg"
+        className="min-h-touchxl w-full"
         disabled={completeBlocked || refundBlocked}
         onClick={() => {
           if (a.danger) {
@@ -192,7 +199,7 @@ export default function OrderDetailPage() {
       </Link>
       <PageHeader
         title={`Order ${o.orderNumber}`}
-        subtitle={`${o.customerName} · ${o.customerPhone} · ${typeName} · ${enumName(o.channel, ORDER_CHANNEL)} · ${formatDateTime(o.createdAtUtc)}`}
+        subtitle={`${o.customerName} · ${o.customerPhone} · ${orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}`}
         action={
           <Link to={`/app/orders/${o.id}/receipt`}>
             <Button variant="outline">
@@ -226,17 +233,33 @@ export default function OrderDetailPage() {
             the item list (order-first). From lg up it is the right-hand
             column again. */}
         <div className="contents lg:block lg:space-y-4">
+          {actions.length === 0 ? (
+            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
+              <h2 className="mb-1 text-lg font-semibold">What to do now</h2>
+              <p className="text-base text-muted">
+                {terminal
+                  ? statusName === "Completed"
+                    ? "This order is finished. Nothing more to do."
+                    : statusName === "Rejected"
+                      ? "This order was refused. Nothing more to do."
+                      : "This order was cancelled. Nothing more to do."
+                  : "You can see this order, but your job does not include changing it. Ask a team member who can update orders."}
+              </p>
+            </section>
+          ) : null}
           {actions.length > 0 ? (
             <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
               <h2 className="mb-1 text-lg font-semibold">What to do now</h2>
               {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
               <div className="space-y-2">
                 {mainActions.map(renderAction)}
-                {statusName === "Ready" && !fulfillmentDone && canUpdate ? (
-                  <p className="text-sm text-muted">
-                    {typeName === "Delivery"
-                      ? "Mark the order delivered in the Delivery area first, then it can be completed."
-                      : "Hand the food to the customer below first, then the order can be completed."}
+                {statusName === "Ready" && (!fulfillmentDone || codDue > 0) && canUpdate ? (
+                  <p className="text-base text-muted">
+                    {typeName === "Delivery" && codDue > 0
+                      ? `Collect the ${pkr(codDue)} cash on delivery first — the order cannot be completed while cash is still to collect.`
+                      : typeName === "Delivery"
+                        ? "Mark the order delivered in the Delivery area first, then it can be completed."
+                        : "Hand the food to the customer below first, then the order can be completed."}
                   </p>
                 ) : null}
                 {stopActions.length > 0 ? (
@@ -262,7 +285,7 @@ export default function OrderDetailPage() {
           fulfillmentName === "AwaitingPickup" ? (
             <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Hand over">
               <h2 className="mb-3 text-lg font-semibold">Hand over</h2>
-              <Button className="w-full" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
+              <Button className="min-h-touchxl w-full" size="lg" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
                 Handed to customer
               </Button>
             </section>
@@ -298,6 +321,19 @@ export default function OrderDetailPage() {
           {typeName === "Delivery" && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Cash on delivery">
               <h2 className="mb-2 text-lg font-semibold">Cash on delivery</h2>
+              {codQuery.isError ? (
+                <p className="mb-3 text-base text-muted" role="note">
+                  Cash details could not be loaded, so the amounts below come from the order
+                  total.{" "}
+                  <button
+                    type="button"
+                    className="min-h-touchlg font-semibold text-brand underline"
+                    onClick={() => void codQuery.refetch()}
+                  >
+                    Try again
+                  </button>
+                </p>
+              ) : null}
               {(() => {
                 const cod = codState(o, codQuery.data ?? null);
                 return (
@@ -378,14 +414,18 @@ export default function OrderDetailPage() {
           {typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-xl border border-line bg-surface p-5" aria-label="Take payment">
               <h2 className="mb-2 text-lg font-semibold">Take payment</h2>
-              <p className="mb-3 text-sm text-muted">
-                The full amount still to collect is <bdi className="font-semibold text-ink">{pkr(outstanding)}</bdi>. Part payments are not supported — collect it all at once.
+              <p className="mb-3 text-base text-muted">
+                Still to collect: <bdi className="font-semibold text-ink">{pkr(outstanding)}</bdi>.
+                You can take it all, or take part now and the rest later.
               </p>
               <PaymentForm
+                key={outstanding}
                 amount={outstanding}
-                onSubmit={(method, reference) =>
+                editableAmount
+                amountLabel="How much cash did you take?"
+                onSubmit={(method, reference, amount) =>
                   void run(async () => {
-                    await ordersApi.recordPayment(o.id, { amount: outstanding, method, idempotencyKey: paymentKey.current, reference });
+                    await ordersApi.recordPayment(o.id, { amount, method, idempotencyKey: paymentKey.current, reference });
                     paymentKey.current = newIdempotencyKey();
                   }, "Payment recorded. Thank you.")
                 }
@@ -421,8 +461,8 @@ export default function OrderDetailPage() {
                 <li key={h.id} className="border-s-2 border-brand-soft ps-3">
                   <span className="font-medium">
                     {Number(h.kind ?? 0) === 1
-                      ? `Delivery step: ${enumName(h.toFulfillmentStatus ?? "", FULFILLMENT_STATUS)}`
-                      : enumName(h.toStatus, ORDER_STATUS)}
+                      ? `Delivery step: ${fulfillmentLabel(h.toFulfillmentStatus ?? "")}`
+                      : orderStatusName(h.toStatus)}
                   </span>{" "}
                   <span className="text-muted">{formatDateTime(h.createdAtUtc)}</span>
                   {h.reason ? <span className="block text-muted">Reason: {h.reason}</span> : null}
@@ -435,7 +475,7 @@ export default function OrderDetailPage() {
                 <ul className="space-y-1 text-sm">
                   {o.payments.map((p) => (
                     <li key={p.id}>
-                      {pkr(p.amount)} — {Number(p.method) === 0 ? "Cash" : "Bank transfer"} · {enumName(p.status, PAYMENT_STATUS)} · {formatDateTime(p.createdAtUtc)}
+                      {pkr(p.amount)} — {Number(p.method) === 0 ? "Cash" : "Bank transfer"} · {paymentStatusLabel(p.status)} · {formatDateTime(p.createdAtUtc)}
                       {p.collectedByName || p.recordedByName ? ` · by ${p.collectedByName ?? p.recordedByName}` : ""}
                       {p.reference ? ` · Ref: ${p.reference}` : ""}
                     </li>

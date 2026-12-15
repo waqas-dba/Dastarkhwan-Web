@@ -24,6 +24,7 @@ import {
   canChangePlan,
   canRequestRenewalBill,
   daysLeftText,
+  displaySubscriptionStatus,
   deriveStatusPanel,
   effectivePaymentMethod,
   invoiceStatusLabel,
@@ -163,13 +164,13 @@ export default function SubscriptionPage() {
   });
   const noSubscription = current.isError && isNoCurrentSubscription(current.error);
   const sub = noSubscription ? null : (current.data ?? null);
-  const status = sub ? subscriptionStatusName(sub.status) : "";
+  const status = sub ? subscriptionStatusName(displaySubscriptionStatus(sub)) : "";
 
   const plans = useQuery({
     queryKey: qk.plans,
     queryFn: subscriptionApi.plans,
     // Only fetched where cards can actually be offered (G14).
-    enabled: !current.isLoading && (noSubscription || (!!sub && canChangePlan(sub.status) && !sub.cancelAtUtc)),
+    enabled: !current.isLoading && (noSubscription || (!!sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc)),
   });
   const invoices = useQuery({
     queryKey: qk.subscriptionInvoices,
@@ -563,7 +564,7 @@ export default function SubscriptionPage() {
           <dt>Status</dt>
           <dd>
             <Badge tone={status === "Active" || status === "Trialing" ? "success" : status === "PastDue" || status === "Pending" ? "warning" : "danger"}>
-              {subscriptionStatusLabel(sub.status)}
+              {subscriptionStatusLabel(displaySubscriptionStatus(sub))}
             </Badge>
           </dd>
         </div>
@@ -678,7 +679,7 @@ export default function SubscriptionPage() {
       {canManage && !sub.cancelAtUtc ? (
         <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            {canRequestRenewalBill(sub.status) ? (
+            {canRequestRenewalBill(displaySubscriptionStatus(sub)) ? (
               <Button
                 variant="outline"
                 disabled={busy !== null}
@@ -696,7 +697,7 @@ export default function SubscriptionPage() {
               Cancel my plan
             </Button>
           </div>
-          {canRequestRenewalBill(sub.status) ? (
+          {canRequestRenewalBill(displaySubscriptionStatus(sub)) ? (
             <p className="text-sm text-muted">
               The renewal bill is priced at the plan&apos;s current price, which may differ from the
               price shown above. Nothing renews until the bill is paid and we confirm it.
@@ -708,7 +709,7 @@ export default function SubscriptionPage() {
   ) : null;
 
   const changePlanSection =
-    sub && canChangePlan(sub.status) && !sub.cancelAtUtc ? (
+    sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
       <section id="change-plan" className="mt-4 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Change your plan">
         <h2 className="mb-2 text-lg font-semibold">Change your plan</h2>
         <p className="mb-3 text-sm text-muted">

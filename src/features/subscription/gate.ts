@@ -22,7 +22,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { subscriptionApi, type CurrentSubscription } from "./api";
 import { useHasTenantScope } from "@/lib/auth/useSession";
-import { isNoCurrentSubscription, subscriptionStatusName } from "./model";
+import { displaySubscriptionStatus, isNoCurrentSubscription, subscriptionStatusName } from "./model";
 
 export type PlanGateState =
   | "loading"
@@ -45,7 +45,7 @@ export function planGateState(
   if (Number.isFinite(startsAt) && startsAt > now.getTime()) return "pending-payment";
   const cancelAt = sub.cancelAtUtc ? new Date(sub.cancelAtUtc).getTime() : NaN;
   if (Number.isFinite(cancelAt) && cancelAt <= now.getTime()) return "ended";
-  switch (subscriptionStatusName(sub.status)) {
+  switch (subscriptionStatusName(displaySubscriptionStatus(sub))) {
     case "Trialing":
     case "Active":
       // Past the trial/period end the backend still entitles through the

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import {
   canAssignRole,
   canEditRole,
   isOwnerRole,
+  offerablePermissions,
   personLabel,
   roleIdsFromResponse,
   toggleRoleId,
@@ -223,14 +224,22 @@ export default function TeamPage() {
 
 /** "Who changed what" — the tenant-visible audit trails. */
 function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: string; showAccess: boolean; showTenant: boolean }) {
-  const access = useQuery({
-    queryKey: ["access", "audit"],
-    queryFn: teamApi.accessAudit,
+  // Real paging (50/page per source) — Show older fetches the next page
+  // instead of silently slicing page 1.
+  const access = useInfiniteQuery({
+    queryKey: ["access", "audit", "pages"],
+    queryFn: ({ pageParam }) => teamApi.accessAudit(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      pages.reduce((n, pg) => n + pg.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
     enabled: showAccess,
   });
-  const tenant = useQuery({
-    queryKey: ["tenants", tenantId, "audit"],
-    queryFn: () => teamApi.tenantAudit(tenantId),
+  const tenant = useInfiniteQuery({
+    queryKey: ["tenants", tenantId, "audit", "pages"],
+    queryFn: ({ pageParam }) => teamApi.tenantAudit(tenantId, pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      pages.reduce((n, pg) => n + pg.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
     enabled: showTenant,
   });
   const rows: { id: string; what: string; when: string; who: string; details: string; source: string }[] = [];
@@ -246,8 +255,8 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
       });
     }
   };
-  push(access.data?.items, "Team & jobs");
-  push(tenant.data?.items, "Business");
+  push(access.data?.pages.flatMap((pg) => pg.items), "Team & jobs");
+  push(tenant.data?.pages.flatMap((pg) => pg.items), "Business");
   rows.sort((a, b) => (a.when < b.when ? 1 : -1));
   const loadFailed = (showAccess && access.isError) || (showTenant && tenant.isError);
   const loading = (showAccess && access.isLoading) || (showTenant && tenant.isLoading);
@@ -270,7 +279,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
         <p className="text-sm text-muted">Nothing to show yet.</p>
       ) : (
         <ul className="divide-y divide-line">
-          {rows.slice(0, 30).map((r) => (
+          {rows.map((r) => (
             <li key={r.id} className="py-2 text-sm">
               <span className="font-medium">{r.what}</span>{" "}
               <span className="text-muted">
@@ -283,6 +292,21 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
           ))}
         </ul>
       )}
+      {(showAccess && access.hasNextPage) || (showTenant && tenant.hasNextPage) ? (
+        <Button
+          variant="outline"
+          className="mt-3 min-h-touchlg"
+          disabled={access.isFetchingNextPage || tenant.isFetchingNextPage}
+          onClick={() => {
+            if (showAccess && access.hasNextPage) void access.fetchNextPage();
+            if (showTenant && tenant.hasNextPage) void tenant.fetchNextPage();
+          }}
+        >
+          {access.isFetchingNextPage || tenant.isFetchingNextPage ? "Loading…" : "Show older activity"}
+        </Button>
+      ) : rows.length > 0 && !loading ? (
+        <p className="mt-3 text-sm text-muted">That is all the activity we have.</p>
+      ) : null}
     </section>
   );
 }
@@ -314,14 +338,12 @@ function RoleEditor({
   // loads, offer exactly it (a static union could offer a permission the
   // server will refuse). The static labels only name/group them; before
   // load / on error the editor says so and Save stays closed.
+  // Unenforced permissions (catalogue isEnforced:false; sales.*/products.*
+  // in the fallback list) are never offered as working toggles; existing
+  // grants stay in `perms` and are preserved on save, just not shown or
+  // editable here. billing.view is enforced (customers/reports) and shows.
   const allPerms = useMemo(
-    () =>
-      [...new Set((catalogue.data ?? []).map((p) => p.name))]
-        // G-16: legacy grants are not offered; keep one visible only if
-        // this role already has it, so it can be unticked.
-        .filter((name_) => !PERMISSIONS.find((p) => p.name === name_)?.legacy || perms.includes(name_))
-        .sort(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => offerablePermissions(catalogue.data ?? []),
     [catalogue.data],
   );
   const catalogueReady = catalogue.isSuccess;

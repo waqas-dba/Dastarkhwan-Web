@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   permissions: ["orders.view", "orders.update", "store.view", "store.manage"] as string[],
   board: [] as unknown[],
   boardHeaders: {} as Record<string, string>,
+  codHeaders: {} as Record<string, string>,
   fee: 150,
   codCollected: false,
   calls: [] as { path: string; options?: { method?: string; body?: unknown } }[],
@@ -29,6 +30,18 @@ vi.mock("@/lib/api/client", () => ({
   apiRequestWithHeaders: vi.fn(async (path: string) => {
     if (path.startsWith("/delivery/board"))
       return { data: state.board, headers: new Headers(state.boardHeaders) };
+    if (path.startsWith("/payments/cod")) {
+      return {
+        data: [{
+          id: "c1", orderId: "o1", branchId: "b1", status: state.codCollected ? 1 : 0,
+          expectedAmount: 1250, collectedAmount: state.codCollected ? 1250 : null,
+          currency: "PKR", collectedByUserId: null, collectedAtUtc: null,
+          failureReason: null, createdAtUtc: "2026-12-12T08:00:00Z",
+          updatedAtUtc: null, concurrencyStamp: "cod-stamp", isSynthetic: false,
+        }],
+        headers: new Headers(state.codHeaders),
+      };
+    }
     throw new Error(`unexpected ${path}`);
   }),
   apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
@@ -140,6 +153,7 @@ beforeEach(() => {
   state.permissions = ["orders.view", "orders.update", "store.view", "store.manage"];
   state.board = [];
   state.boardHeaders = {};
+  state.codHeaders = {};
   state.fee = 150;
   state.codCollected = false;
   state.calls = [];
@@ -184,6 +198,9 @@ describe("delivery board", () => {
   });
 
   it("assign rider and send out call the delivery endpoints", async () => {
+    // The rider picker reads the team list only with tenants.members.read
+    // (branch staff is the fallback for branch jobs).
+    state.permissions = [...state.permissions, "tenants.members.read"];
     state.board = [item()];
     renderPage();
     const picker = await screen.findByLabelText(/Who will deliver/);
@@ -261,6 +278,15 @@ describe("delivery board", () => {
     };
     renderPage();
     expect(await screen.findByText(/Showing the oldest 1 of 250 delivery orders/)).toBeInTheDocument();
+  });
+
+  it("truncated COD list shows the showing-X-of-Y notice", async () => {
+    state.board = [item()];
+    state.codHeaders = { "X-Cod-List-Total": "250", "X-Cod-List-Truncated": "true" };
+    renderPage();
+    expect(
+      await screen.findByText(/Cash list is long: showing 1 of 250 cash records/),
+    ).toBeInTheDocument();
   });
 
   it("empty tab is honest", async () => {

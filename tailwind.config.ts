@@ -7,7 +7,7 @@ import type { Config } from "tailwindcss";
  *   - the user's custom app colour = the theme provider re-pointing the
  *     --color-brand* variables (derived in src/lib/theme/color.ts),
  *   - opacity modifiers (bg-brand-soft/60) keep working via <alpha-value>.
- *  Saffron is NEVER small text on white (2.44:1 fails AA) — decoration /
+ *  Saffron is NEVER small text on a light surface (2.40:1 fails AA) — decoration /
  *  large / dark-text-on-saffron only; on dark surfaces it passes as text
  *  (6.73:1) but the rule stays for consistency.
  *  Input borders use the `strong` token, measured ≥3:1 in both modes. */
@@ -61,17 +61,22 @@ export default {
       },
       minHeight: { touch: "44px", touchlg: "48px", touchxl: "56px" },
       borderRadius: { control: "14px", card: "20px", sheet: "28px" },
+      // Type scale (tokens v2): body 16px base in index.css; these are
+      // the named steps above it. Prefer them over ad-hoc text-[..px].
       fontSize: {
+        caption: ["13px", { lineHeight: "18px", fontWeight: "600" }],
         title: ["24px", { lineHeight: "30px", fontWeight: "800" }],
         section: ["18px", { lineHeight: "24px", fontWeight: "700" }],
         price: ["20px", { lineHeight: "24px", fontWeight: "700" }],
+        display: ["clamp(2.1rem, 5vw, 3.2rem)", { lineHeight: "1.05", fontWeight: "800" }],
       },
-      // Lane J storefront depth scale (shared: tenant/platform cards may
-      // adopt the same two elevations instead of inventing their own).
+      // ONE elevation system (tokens v2): the CSS variables in
+      // src/index.css are the single source, so light/dark and every
+      // surface share card / float(pop) / bar and nothing invents its own.
       boxShadow: {
-        card: "0 1px 2px rgb(31 41 51 / 0.05), 0 8px 24px -12px rgb(31 41 51 / 0.18)",
-        pop: "0 2px 6px rgb(31 41 51 / 0.08), 0 20px 40px -16px rgb(15 68 53 / 0.35)",
-        bar: "0 10px 30px -8px rgb(15 68 53 / 0.55)",
+        card: "var(--shadow-card)",
+        pop: "var(--shadow-float)",
+        bar: "var(--shadow-bar)",
       },
       minWidth: { touch: "44px", touchlg: "48px", touchxl: "56px" },
     },

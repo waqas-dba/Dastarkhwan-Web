@@ -8,23 +8,51 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
-import { enumName } from "@/lib/utils";
-import { ORDER_STATUS } from "@/lib/enums";
+import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { usePermissions } from "@/lib/auth/useSession";
 import { customersApi } from "./api";
 import type { OrderSummary } from "@/features/orders/api";
 import type { CustomerAddress } from "./api";
 
+/**
+ * Who may see the customer book. The server enforces this same rule:
+ * "see orders" (orders.view) AND (billing.view OR tenants.members.read),
+ * all at whole-business scope — in practice the owner, managers and
+ * cashiers (cashiers pass via billing.view), not every waiter/kitchen
+ * job that can see orders. This gate mirrors the server exactly.
+ */
+export function canSeeCustomers(
+  canTenant: (permission: string) => boolean,
+): boolean {
+  return (
+    canTenant(PERM.ordersView) &&
+    (canTenant(PERM.billingView) || canTenant(PERM.tenantsMembersRead))
+  );
+}
+
+const CUSTOMERS_GATE_COPY =
+  "The customer book is shown only to the owner, managers and cashiers, because it holds customer names, phone numbers and addresses. Your job can see orders, but not this list. Ask the owner or a manager if you need a customer's details.";
+
 export function CustomersPage() {
+  const { canTenant } = usePermissions();
+  const allowed = canSeeCustomers(canTenant);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const customers = useQuery({
     queryKey: ["orders", "customers", search, page],
     queryFn: () => customersApi.list(search, page),
+    enabled: allowed,
   });
+  if (!allowed)
+    return (
+      <div>
+        <PageHeader title="Customers" />
+        <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
+      </div>
+    );
   return (
     <div>
-      <PageHeader title="Customers" subtitle="People who have ordered from you. Only your team can see this." />
+      <PageHeader title="Customers" subtitle="People who have ordered from you. Shown only to the owner, managers and cashiers." />
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
@@ -38,7 +66,7 @@ export function CustomersPage() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="ps-10"
+          className="min-h-touchlg ps-10"
         />
       </div>
       {customers.isLoading ? <SkeletonPage /> : null}
@@ -68,7 +96,11 @@ export function CustomersPage() {
       {customers.data && customers.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
           <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="text-sm text-muted">Page {page}</span>
+          <span className="text-base text-muted" role="status">
+            Showing {(page - 1) * 30 + 1}–{(page - 1) * 30 + customers.data.items.length} of{" "}
+            {customers.data.totalCount} customers · page {page} of{" "}
+            {Math.ceil(customers.data.totalCount / 30)}
+          </span>
           <Button variant="outline" className="min-h-touchlg" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
@@ -79,13 +111,21 @@ export function CustomersPage() {
 export function CustomerDetailPage() {
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const canEdit = can(PERM.ordersUpdate);
-  const customer = useQuery({ queryKey: ["orders", "customers", id], queryFn: () => customersApi.get(id) });
+  const { canTenant } = usePermissions();
+  const allowed = canSeeCustomers(canTenant);
+  // Customer writes are whole-business only on the server (tenant-scope
+  // orders.update): a branch-only grant must not offer edits that 403.
+  const canEdit = canTenant(PERM.ordersUpdate);
+  const customer = useQuery({
+    queryKey: ["orders", "customers", id],
+    queryFn: () => customersApi.get(id),
+    enabled: allowed,
+  });
   const [ordersPage, setOrdersPage] = useState(1);
   const orders = useQuery({
     queryKey: ["orders", "customers", id, "orders", ordersPage],
     queryFn: () => customersApi.orders(id, ordersPage),
+    enabled: allowed,
   });
   const [notes, setNotes] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<string | null>(null);
@@ -100,6 +140,13 @@ export function CustomerDetailPage() {
   const [editDefault, setEditDefault] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
+  if (!allowed)
+    return (
+      <div>
+        <PageHeader title="Customer" />
+        <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
+      </div>
+    );
   if (customer.isLoading) return <SkeletonPage />;
   if (customer.isError || !customer.data)
     return <ErrorState message={problemMessage(customer.error)} onRetry={() => void customer.refetch()} />;
@@ -143,7 +190,13 @@ export function CustomerDetailPage() {
           <Field label="What they like" htmlFor="cPrefs" optional helper="For example: less spicy, extra raita.">
             <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
-          {canEdit ? <Button className="min-h-touchlg" onClick={() => void save()}>Save notes</Button> : null}
+          {canEdit ? (
+            <Button className="min-h-touchlg" onClick={() => void save()}>Save notes</Button>
+          ) : (
+            <p className="text-base text-muted" role="note">
+              You can read these notes, but your job does not include changing them.
+            </p>
+          )}
 
           <h3 className="mb-2 mt-6 font-semibold">Saved addresses</h3>
           <ul className="space-y-2">
@@ -291,7 +344,8 @@ export function CustomerDetailPage() {
                 <Link to={`/app/orders/${o.id}`} className="flex items-center justify-between rounded-lg border border-line px-3 py-2">
                   <span>
                     Order <bdi className="font-semibold">{o.orderNumber}</bdi>{" "}
-                    <span className="text-sm text-muted">{enumName(o.status, ORDER_STATUS)} · {formatDateTime(o.createdAtUtc)}</span>
+                    <span className="ms-1 inline-flex align-middle"><OrderStatusBadge status={o.status} /></span>{" "}
+                    <span className="text-sm text-muted">{formatDateTime(o.createdAtUtc)}</span>
                   </span>
                   <bdi className="font-semibold">{pkr(o.total)}</bdi>
                 </Link>
@@ -303,7 +357,11 @@ export function CustomerDetailPage() {
           {orders.data && orders.data.totalCount > 20 ? (
             <div className="mt-4 flex items-center justify-between">
               <Button variant="outline" disabled={ordersPage <= 1} onClick={() => setOrdersPage((p) => p - 1)}>Previous</Button>
-              <span className="text-sm text-muted">Page {ordersPage} of {Math.ceil(orders.data.totalCount / 20)}</span>
+              <span className="text-base text-muted" role="status">
+                Showing {(ordersPage - 1) * 20 + 1}–
+                {(ordersPage - 1) * 20 + orders.data.items.length} of {orders.data.totalCount}{" "}
+                orders
+              </span>
               <Button variant="outline" disabled={ordersPage * 20 >= orders.data.totalCount} onClick={() => setOrdersPage((p) => p + 1)}>Next</Button>
             </div>
           ) : null}

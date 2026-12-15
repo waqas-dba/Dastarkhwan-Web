@@ -195,8 +195,6 @@ export const tablesApi = {
       `${storeBase}/branches/${branchId}/tables/${tableId}/${active ? "activate" : "deactivate"}`,
       { method: "POST", body: {} },
     ),
-  getTableQr: (branchId: string, tableId: string) =>
-    apiRequest<Record<string, unknown>>(`${storeBase}/branches/${branchId}/tables/${tableId}/qr`),
   issueTableQr: async (branchId: string, tableId: string): Promise<TableQrIssued> =>
     qrFromResponse(
       await apiRequest<Record<string, unknown>>(

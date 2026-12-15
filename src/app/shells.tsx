@@ -61,25 +61,39 @@ export function PublicShell() {
       <SkipLink />
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4">
-          <Link to="/" className="flex min-w-0 items-center gap-2 text-lg font-bold text-brand-deep">
-            <StoreIcon className="h-6 w-6 shrink-0" aria-hidden /> Dastarkhwan
+          {/* Brand never truncates: it is shrink-0 and the theme toggle
+              moves into the mobile menu below sm, where brand + toggle +
+              CTA + hamburger cannot all fit at 360px ("Dasta…" before). */}
+          <Link to="/" className="flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap text-base font-bold text-brand-deep sm:gap-2 sm:text-lg">
+            <StoreIcon className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" aria-hidden /> Dastarkhwan
           </Link>
-          <nav className="hidden items-center gap-5 text-base md:flex" aria-label="Main">
+          <nav className="hidden items-center gap-1 text-base md:flex" aria-label="Main">
             {links.map((l) => (
-              <Link key={l.to} to={l.to} className="hover:text-brand">{l.label}</Link>
+              <NavLink
+                key={l.to}
+                to={l.to}
+                className={({ isActive }) =>
+                  cn(
+                    "flex min-h-touchlg items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
+                    isActive && "bg-brand-soft font-bold text-brand-deep",
+                  )
+                }
+              >
+                {l.label}
+              </NavLink>
             ))}
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <ThemeToggle className="px-2 text-xs sm:px-3 sm:text-sm" />
+            <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
             <Link to="/login" className="hidden min-h-touchlg items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
               Sign in
             </Link>
-            <Link to="/register" className="inline-flex min-h-touchlg items-center rounded-control bg-brand px-3 font-semibold text-on-brand sm:px-4">
+            <Link to="/register" className="inline-flex min-h-touchlg items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-[15px] font-semibold text-on-brand sm:px-4 sm:text-base">
               Get started
             </Link>
             <button
               type="button"
-              className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-control text-brand-deep md:hidden"
+              className="flex min-h-touchlg min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -108,6 +122,11 @@ export function PublicShell() {
             >
               Sign in
             </Link>
+            {/* Below sm the header has no room for the toggle beside the
+                brand, so it lives here with its plain Dark/Light label. */}
+            <div className="flex min-h-touchlg items-center px-0 py-1 sm:hidden">
+              <ThemeToggle className="text-base" />
+            </div>
           </nav>
         ) : null}
       </header>
@@ -115,12 +134,16 @@ export function PublicShell() {
         <Outlet />
       </main>
       <footer className="border-t border-line bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-muted">
-          <span>© Dastarkhwan</span>
-          <nav className="flex gap-4" aria-label="Footer">
-            <Link to="/privacy">Privacy</Link>
-            <Link to="/terms">Terms</Link>
-            <Link to="/contact">Contact</Link>
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-5 text-[15px] text-muted">
+          <span className="flex items-center gap-2 font-semibold text-ink">
+            <StoreIcon className="h-5 w-5 text-brand" aria-hidden /> Dastarkhwan
+          </span>
+          <nav className="flex flex-wrap gap-x-2" aria-label="Footer">
+            {[...links, { to: "/privacy", label: "Privacy" }, { to: "/terms", label: "Terms" }].map((l) => (
+              <Link key={l.to} to={l.to} className="flex min-h-touch items-center rounded-control px-2 hover:text-brand-deep">
+                {l.label}
+              </Link>
+            ))}
           </nav>
         </div>
       </footer>
@@ -137,7 +160,10 @@ export function AuthShell() {
   return (
     <div className="auth-shell flex min-h-screen items-center justify-center bg-warm px-4 py-6">
       <div className="w-full max-w-md">
-        <div className="mb-2 flex justify-end">
+        <div className="mb-2 flex items-center justify-between">
+          <Link to="/" className="flex min-h-touchlg items-center rounded-control px-2 font-semibold text-brand">
+            ← Back to home
+          </Link>
           <ThemeToggle />
         </div>
         <div className="mb-4 flex items-center justify-center gap-3">
@@ -276,7 +302,7 @@ function TenantShellInner() {
   // Branch/permission scoping is server-side; targeted cache updates only.
   const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
   const visible = visibleNav(can, canTenant);
-  // Phone navigation: Home / Orders / Menu / role tab in the bottom bar
+  // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
   // plus a labelled "More" button that opens a sheet with everything else
   // the person may open (permission-true, same rules as the sidebar).
   const barItems = mobileBarTabs(can, canTenant);
@@ -423,7 +449,7 @@ function TenantShellInner() {
               >
                 <item.icon className="h-5 w-5" aria-hidden />
                 {item.label}
-                {item.to === "/app/orders" && unreadCount > 0 ? (
+                {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
                   <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unreadCount}</span>
                 ) : null}
               </NavLink>
@@ -449,17 +475,15 @@ function TenantShellInner() {
               <p className="text-xs text-muted">Your day, made easier</p>
             </div>
             <div className="flex items-center gap-2">
-              {branchCtx.branches.length > 0 ? <BranchSelector compact /> : null}
               {can(PERM.ordersCreate) ? (
-                <Link to="/app/orders/new" className="inline-flex min-h-touchlg items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-sm transition hover:bg-brand-deep">
+                <Link to="/app/orders/new" className="inline-flex min-h-touchlg items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
                   <Plus className="h-4 w-4" aria-hidden /> New order
                 </Link>
               ) : null}
-              <ThemeToggle />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative flex min-h-touchlg min-w-touchlg items-center justify-center rounded-control text-ink hover:bg-brand-soft" aria-label="Order alerts">
-                  <Bell className="h-5 w-5" aria-hidden />
-                  {unreadCount > 0 ? <span className="absolute right-0.5 top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
+                <Link to="/app/notifications" className="relative inline-flex min-h-touchlg items-center gap-2 rounded-control px-3 font-semibold text-ink hover:bg-brand-soft">
+                  <Bell className="h-5 w-5" aria-hidden /> Alerts
+                  {unreadCount > 0 ? <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
                 </Link>
               ) : null}
             </div>
@@ -474,10 +498,10 @@ function TenantShellInner() {
             <div className="flex shrink-0 items-center gap-1">
               <ThemeToggle />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative flex min-h-touchlg min-w-touchlg items-center justify-center rounded-control" aria-label="New order alerts">
-                  <Bell className="h-6 w-6" aria-hidden />
+                <Link to="/app/notifications" className="relative inline-flex min-h-touchlg items-center gap-1.5 rounded-control px-2 font-semibold">
+                  <Bell className="h-6 w-6" aria-hidden /> Alerts
                   {unreadCount > 0 ? (
-                    <span className="absolute end-0.5 top-0.5 rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
+                    <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
                   ) : null}
                 </Link>
               ) : null}
@@ -575,13 +599,12 @@ function TenantShellInner() {
                       >
                         <item.icon className="h-5 w-5 shrink-0" aria-hidden />
                         {item.label}
+                        {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
+                          <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">{unreadCount}</span>
+                        ) : null}
                       </NavLink>
                     </Fragment>
                   ))}
-                  <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">Appearance</p>
-                  <div className="px-3 pb-1">
-                    <ThemeToggle className="min-h-touchlg w-full justify-start px-3 text-base" />
-                  </div>
                   <button
                     type="button"
                     onClick={() => void signOut()}
@@ -609,24 +632,34 @@ function TenantShellInner() {
                   end={item.to === "/app"}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-[13px]",
-                    isActive ? "font-semibold text-brand-deep" : "text-muted",
+                    "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
+                    item.prominent
+                      ? "font-bold text-white"
+                      : isActive
+                        ? "font-semibold text-brand-deep"
+                        : "text-muted",
                   )}
                 >
                   <span
                     className={cn(
-                      "relative flex h-7 w-12 items-center justify-center rounded-full",
-                      isActive && "bg-brand-soft",
+                      "relative flex items-center justify-center rounded-full",
+                      item.prominent
+                        ? "-mt-6 h-14 w-14 border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar"
+                        : "h-7 w-12",
+                      item.prominent && isActive && "ring-4 ring-white/80",
+                      !item.prominent && isActive && "bg-brand-soft",
                     )}
                   >
-                    <item.icon className="h-5 w-5" aria-hidden />
-                    {item.to === "/app/orders" && unreadCount > 0 ? (
+                    <item.icon className={item.prominent ? "h-7 w-7" : "h-5 w-5"} aria-hidden />
+                    {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
                       <span className="absolute -end-0.5 -top-1 rounded-full bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
                         {unreadCount}
                       </span>
                     ) : null}
                   </span>
-                  <span>{item.label}</span>
+                  <span className={item.prominent && isActive ? "underline underline-offset-4" : undefined}>
+                    {item.label}
+                  </span>
                 </NavLink>
               );
             })}
@@ -636,7 +669,7 @@ function TenantShellInner() {
               aria-controls="tenant-mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
               className={cn(
-                "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-[13px]",
+                "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
                 menuOpen ? "font-semibold text-brand-deep" : "text-muted",
               )}
             >

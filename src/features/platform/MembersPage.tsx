@@ -19,7 +19,17 @@ import {
   setUserRoles,
   updateRole,
 } from "./api";
-import { P, isGuid, roleDescriptionError, roleNameError, usePlatformAccess } from "./platformAccess";
+import {
+  P,
+  isEnforcedPermission,
+  isGuid,
+  permissionPlainName,
+  roleDescriptionError,
+  roleNameError,
+  usePlatformAccess,
+} from "./platformAccess";
+import { UserPicker, userLabel } from "./pickers";
+import type { PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
 
@@ -142,18 +152,37 @@ export default function MembersPage() {
     setChecked(new Set(current.map(String)));
     setPermRoleId(roleId);
   }
+  // Unenforced permissions (catalogue isEnforced:false; sales.*/products.*
+  // in the fallback list) are never offered as toggles here. billing.view
+  // is enforced now (customers/reports) and is offerable again. The
+  // catalogue flag wins wherever the backend sends it.
+  const catalogueFlags = useMemo(
+    () => new Map((permissions.data ?? []).map((p) => [p.name, p.isEnforced])),
+    [permissions.data],
+  );
+  const enforced = (name: string) => isEnforcedPermission(name, catalogueFlags.get(name));
   const permGroups = useMemo(() => {
-    const groups = new Map<string, string[]>();
+    const groups = new Map<string, { name: string; description?: string | null }[]>();
     for (const p of permissions.data ?? []) {
-      const g = groupOf(p);
+      if (!isEnforcedPermission(p.name, p.isEnforced)) continue;
+      const g = groupOf(p.name);
       groups.set(g, [...(groups.get(g) ?? []), p]);
     }
     return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [permissions.data]);
+  const hiddenUnenforced = (permissions.data ?? []).filter(
+    (p) => !isEnforcedPermission(p.name, p.isEnforced),
+  ).length;
   const savePermsMut = useMutation({
     mutationFn: () => {
       if (!permRole?.concurrencyStamp) throw new Error("This role changed — reload and try again.");
-      return setRolePermissions(permRoleId, [...checked], permRole.concurrencyStamp);
+      // Strip any legacy unenforced permissions the role still carries:
+      // they grant nothing, and saving is how they leave the role.
+      return setRolePermissions(
+        permRoleId,
+        [...checked].filter(enforced),
+        permRole.concurrencyStamp,
+      );
     },
     onSuccess: () => done("Role permissions saved."),
     onError: (e) => { failed(e); void qc.invalidateQueries({ queryKey: ["platform", "access", "roles"] }); },
@@ -234,6 +263,8 @@ export default function MembersPage() {
 
   // --- Members ------------------------------------------------------------------
   const [memberUserId, setMemberUserId] = useState("");
+  const [memberPicked, setMemberPicked] = useState<PlatformUserDto | null>(null);
+  const [assignPicked, setAssignPicked] = useState<PlatformUserDto | null>(null);
   const [memberInfo, setMemberInfo] = useState<{ userId: string; isMember: boolean } | null>(null);
   const addMemberMut = useMutation({
     mutationFn: () => addMember(memberUserId.trim()),
@@ -327,7 +358,7 @@ export default function MembersPage() {
                   <td className={tdCls}>
                     <div className="flex flex-wrap gap-2">
                       {canAssignmentsRead ? (
-                        <Button size="sm" variant="outline" onClick={() => { setAssignUserId(m.userId); setLoadedFor(null); }}>
+                        <Button size="sm" variant="outline" onClick={() => { setAssignUserId(m.userId); setAssignPicked(null); setLoadedFor(null); }}>
                           Roles
                         </Button>
                       ) : null}
@@ -484,7 +515,11 @@ export default function MembersPage() {
                   <tr key={r.id} className="border-b border-line/60 last:border-0">
                     <td className={`${tdCls} font-medium`}>{r.name}{isBuiltIn ? <span className="block text-xs font-normal text-muted">Built-in — managed by the system</span> : null}</td>
                     <td className={tdCls}>{r.description ?? "—"}</td>
-                    <td className={tdCls}>{perms.length}{r.memberCount != null ? <span className="block text-xs text-muted">{r.memberCount} member(s)</span> : null}</td>
+                    <td className={tdCls}>{perms.filter(enforced).length}
+                        {perms.some((perm) => !enforced(perm)) ? (
+                          <span className="block text-xs text-muted">plus legacy permissions that grant nothing</span>
+                        ) : null}
+                        {r.memberCount != null ? <span className="block text-xs text-muted">{r.memberCount} member(s)</span> : null}</td>
                     <td className={tdCls}>
                       {canRolesManage && !isBuiltIn ? (
                       <div className="flex flex-wrap gap-2">
@@ -583,8 +618,8 @@ export default function MembersPage() {
           title={`Permissions: ${permRole.name}`}
           action={
             <Button size="sm"
-              disabled={savePermsMut.isPending || [...checked].some((p) => !can(p)) || (permRole.permissions ?? []).some((p) => !can(p))}
-              title={[...checked].some((p) => !can(p)) || (permRole.permissions ?? []).some((p) => !can(p)) ? "This role holds permissions outside your own role — only an administrator holding them can change it" : undefined}
+              disabled={savePermsMut.isPending || [...checked].filter(enforced).some((p) => !can(p)) || (permRole.permissions ?? []).filter(enforced).some((p) => !can(p))}
+              title={[...checked].filter(enforced).some((p) => !can(p)) || (permRole.permissions ?? []).filter(enforced).some((p) => !can(p)) ? "This role holds permissions outside your own role — only an administrator holding them can change it" : undefined}
               onClick={() => savePermsMut.mutate()}>
               Save permissions
             </Button>
@@ -596,8 +631,17 @@ export default function MembersPage() {
             <p className="text-sm text-muted">The permission list could not be loaded.</p>
           ) : (
             <div className="space-y-4">
-              <p className="text-sm text-muted">You can only give permissions you hold yourself. Greyed-out permissions are outside your own role.</p>
-              {(permRole.permissions ?? []).some((p) => !can(p)) ? (
+              <p className="text-sm text-muted">
+                You can only give permissions you hold yourself. Greyed-out permissions are outside
+                your own role.
+                {hiddenUnenforced > 0
+                  ? ` ${hiddenUnenforced} legacy permission(s) that grant nothing are not shown.`
+                  : ""}
+                {(permRole.permissions ?? []).some((perm) => !enforced(perm))
+                  ? " This role still carries some of those legacy permissions; saving removes them."
+                  : ""}
+              </p>
+              {(permRole.permissions ?? []).filter(enforced).some((p) => !can(p)) ? (
                 <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
                   This role already holds permission(s) outside your own role, so you cannot change it — the
                   backend refuses the whole save. Ask an administrator who holds them.
@@ -608,22 +652,25 @@ export default function MembersPage() {
                   <legend className="mb-1 text-sm font-semibold text-ink">{group}</legend>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                     {perms.map((p) => (
-                      <label key={p} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
+                      <label key={p.name} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
                         <input
                           type="checkbox"
                           className="h-4 w-4 shrink-0"
-                          disabled={!can(p)}
-                          checked={checked.has(p)}
+                          disabled={!can(p.name)}
+                          checked={checked.has(p.name)}
                           onChange={(e) =>
                             setChecked((prev) => {
                               const next = new Set(prev);
-                              if (e.target.checked) next.add(p);
-                              else next.delete(p);
+                              if (e.target.checked) next.add(p.name);
+                              else next.delete(p.name);
                               return next;
                             })
                           }
                         />
-                        <span className="font-mono text-xs">{p}</span>
+                        <span>
+                          {permissionPlainName(p.name, p.description)}
+                          <span className="block font-mono text-xs text-muted">{p.name}</span>
+                        </span>
                       </label>
                     ))}
                   </div>
@@ -635,17 +682,32 @@ export default function MembersPage() {
       ) : null}
 
       {canMembersManage || canAssignmentsRead ? (
-      <Card title="Member by user ID (support)">
+      <Card title="Add or check a platform member">
+        {canUsersRead ? (
+          <UserPicker
+            idPrefix="mb-member"
+            label="Person"
+            helper="Search by name, email or mobile and pick the exact person."
+            value={memberPicked}
+            onChange={(u) => {
+              setMemberPicked(u);
+              setMemberUserId(u?.id ?? "");
+              setMemberInfo(null);
+            }}
+          />
+        ) : null}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
-          <Field label="User ID" htmlFor="mb-user-id" helper="The account's user id from the Users page."
-            error={memberUserId.trim() && !isGuid(memberUserId) ? "Enter the exact user id from the Users page." : undefined}>
+          {!canUsersRead ? (
+          <Field label="User ID" htmlFor="mb-user-id" helper="Your role cannot search user accounts, so paste the exact user id. The identity cannot be checked here — double-check it first."
+            error={memberUserId.trim() && !isGuid(memberUserId) ? "Enter the exact user id." : undefined}>
             <Input id="mb-user-id" value={memberUserId} onChange={(e) => setMemberUserId(e.target.value)} />
           </Field>
+          ) : <span />}
           {canMembersManage ? (
           <Button disabled={!isGuid(memberUserId) || addMemberMut.isPending}
             onClick={() => setConfirm({
-              title: "Add this platform member?",
-              body: "They will be able to sign in to the platform portal. Give them a role below so they can do their work — membership alone opens no screens.",
+              title: memberPicked ? `Add ${userLabel(memberPicked)} as a platform member?` : "Add this platform member?",
+              body: `${memberPicked ? `${userLabel(memberPicked)} (${memberPicked.email})` : "This user"} will be able to sign in to the platform portal. Give them a role below so they can do their work — membership alone opens no screens.`,
               label: "Add member",
               run: () => addMemberMut.mutate(),
             })}>
@@ -663,8 +725,8 @@ export default function MembersPage() {
             disabled={!isGuid(memberUserId)}
             onClick={() =>
               setConfirm({
-                title: "Remove this platform member?",
-                body: "They will immediately lose platform access. Their account itself is not deleted.",
+                title: memberPicked ? `Remove ${userLabel(memberPicked)} from the platform?` : "Remove this platform member?",
+                body: `${memberPicked ? `${userLabel(memberPicked)} (${memberPicked.email})` : "They"} will immediately lose platform access. Their account itself is not deleted.`,
                 label: "Remove member",
                 destructive: true,
                 run: () => removeMemberMut.mutate(),
@@ -678,8 +740,8 @@ export default function MembersPage() {
         {memberInfo ? (
           <p className="mt-3 text-sm text-ink" role="status">
             {memberInfo.isMember
-              ? "This user is a platform member."
-              : "This user is not a platform member."}
+              ? `${memberPicked ? userLabel(memberPicked) : "This user"} is a platform member.`
+              : `${memberPicked ? userLabel(memberPicked) : "This user"} is not a platform member.`}
           </p>
         ) : null}
       </Card>
@@ -687,11 +749,34 @@ export default function MembersPage() {
 
       {canAssignmentsRead || canAssignmentsManage ? (
       <Card title="Roles for one user">
+        {canUsersRead ? (
+          <UserPicker
+            idPrefix="mb-assign"
+            label="Person"
+            helper="Search and pick the person, then load their current roles — saving replaces the whole set."
+            value={assignPicked}
+            onChange={(u) => {
+              setAssignPicked(u);
+              setAssignUserId(u?.id ?? "");
+              setLoadedFor(null);
+            }}
+          />
+        ) : null}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-          <Field label="User ID" htmlFor="mb-assign-user" helper="Load their current roles first — saving replaces the whole set."
-            error={assignUserId.trim() && !isGuid(assignUserId) ? "Enter the exact user id from the Users page." : undefined}>
+          {!canUsersRead ? (
+          <Field label="User ID" htmlFor="mb-assign-user" helper="Your role cannot search user accounts, so paste the exact user id (or use Roles beside a person in the staff list). Load their current roles first — saving replaces the whole set."
+            error={assignUserId.trim() && !isGuid(assignUserId) ? "Enter the exact user id." : undefined}>
             <Input id="mb-assign-user" value={assignUserId} onChange={(e) => { setAssignUserId(e.target.value); setLoadedFor(null); }} />
           </Field>
+          ) : (
+            <p className="text-sm text-muted">
+              {assignPicked
+                ? `Roles for ${userLabel(assignPicked)} (${assignPicked.email}).`
+                : assignUserId
+                  ? "A person was chosen from the staff list above."
+                  : "Pick a person first."}
+            </p>
+          )}
           {canAssignmentsRead ? (
           <Button variant="outline" disabled={!isGuid(assignUserId) || loadUserRolesMut.isPending} onClick={() => loadUserRolesMut.mutate()}>
             Load their roles
@@ -724,8 +809,8 @@ export default function MembersPage() {
           disabled={loadedFor !== assignUserId.trim() || saveUserRolesMut.isPending}
           title={loadedFor !== assignUserId.trim() ? "Load their current roles first" : undefined}
           onClick={() => setConfirm({
-            title: "Save this user's roles?",
-            body: "Their platform permissions become exactly the ticked roles, from their next request.",
+            title: assignPicked ? `Save roles for ${userLabel(assignPicked)}?` : "Save this user's roles?",
+            body: `${assignPicked ? `${userLabel(assignPicked)}'s` : "Their"} platform permissions become exactly the ticked roles, from their next request.`,
             label: "Save roles",
             run: () => saveUserRolesMut.mutate(),
           })}>

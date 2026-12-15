@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, History, Trash2 } from "lucide-react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ConfirmDialog, Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
 
 /**
  * "Shop settings" extras that live under My shop (there is no separate
- * business-settings route yet): the business (tenant) name, the business's
- * named settings, store + menu activity, and CSV downloads. Every block is
+ * business-settings route yet): the business (tenant) name, store + menu
+ * activity, and CSV downloads. (No tenant key/value settings editor: the
+ * backend store has zero consumers, so it would imply an effect that does
+ * not exist — 01 §4.2.) Every block is
  * permission-gated with the same permission the backend enforces — a block
  * the signed-in person may not use is not rendered at all.
  */
@@ -24,9 +26,6 @@ export function BusinessSettings() {
   return (
     <>
       {can(PERM.tenantsRead) ? <BusinessProfile tenantId={tenantId} canUpdate={can(PERM.tenantsUpdate)} /> : null}
-      {can(PERM.tenantsSettingsRead) ? (
-        <BusinessSettingRows tenantId={tenantId} canUpdate={can(PERM.tenantsSettingsUpdate)} />
-      ) : null}
       {canTenant(PERM.catalogManage) ? <Downloads /> : null}
       {can(PERM.storeView) || can(PERM.catalogView) ? (
         <ShopActivity showStore={can(PERM.storeView)} showCatalog={can(PERM.catalogView)} />
@@ -96,152 +95,6 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
   );
 }
 
-const settingProblem = (key: string, value: string): string | null => {
-  const k = key.trim().toLowerCase();
-  if (!k) return "Please write the setting name.";
-  if (k.length > 100) return "The setting name is too long — at most 100 characters.";
-  if (!/^[a-z0-9]+([._-][a-z0-9]+)*$/.test(k))
-    return "The setting name may only use small letters, numbers and . _ - between them, like general.timezone.";
-  if (value.length > 4000) return "The setting value is too long — at most 4000 characters.";
-  return null;
-};
-
-function BusinessSettingRows({ tenantId, canUpdate }: { tenantId: string; canUpdate: boolean }) {
-  const queryClient = useQueryClient();
-  const { busy, guard } = useBusyGuard();
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const settings = useQuery({
-    queryKey: ["tenants", tenantId, "settings"],
-    queryFn: () => tenantApi.listSettings(tenantId),
-  });
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [newKey, setNewKey] = useState("");
-  const [newValue, setNewValue] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  const run = (fn: () => Promise<unknown>, ok: string) =>
-    guard(async () => {
-      setErr(null);
-      setMsg(null);
-      try {
-        await fn();
-        setMsg(ok);
-        await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "settings"] });
-      } catch (e) {
-        setErr(problemMessage(e));
-      }
-    });
-
-  return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Advanced business settings">
-      <details>
-      <summary className="min-h-touchlg cursor-pointer text-lg font-semibold">Advanced business settings</summary>
-      <p className="mb-4 text-sm text-muted">
-        Named settings saved on your business account. Only change these if Dastarkhwan support asks you to — most
-        shops never need them.
-      </p>
-      {msg ? <div className="mb-3"><SuccessNote>{msg}</SuccessNote></div> : null}
-      {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-      {settings.isError ? (
-        <ErrorState message={problemMessage(settings.error)} onRetry={() => void settings.refetch()} />
-      ) : (settings.data ?? []).length === 0 ? (
-        <p className="mb-3 text-sm text-muted">No settings saved yet.</p>
-      ) : (
-        <ul className="mb-4 space-y-3">
-          {(settings.data ?? []).map((s) => (
-            <li key={s.key} className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1">
-                <Field label={s.key} htmlFor={`setting-${s.key}`}>
-                  <Input
-                    id={`setting-${s.key}`}
-                    value={drafts[s.key] ?? s.value}
-                    onChange={(e) => setDrafts((d) => ({ ...d, [s.key]: e.target.value }))}
-                    disabled={!canUpdate}
-                  />
-                </Field>
-              </div>
-              {canUpdate ? (
-                <>
-                  <Button
-                    variant="outline"
-                    disabled={busy || (drafts[s.key] ?? s.value) === s.value}
-                    onClick={() => {
-                      const problem = settingProblem(s.key, drafts[s.key] ?? s.value);
-                      if (problem) {
-                        setErr(problem);
-                        return;
-                      }
-                      void run(() => tenantApi.setSetting(tenantId, s.key, drafts[s.key] ?? s.value), "Setting saved.");
-                    }}
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={`Remove setting ${s.key}`}
-                    disabled={busy}
-                    onClick={() => setConfirmDelete(s.key)}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden /> Remove
-                  </Button>
-                </>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canUpdate ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[160px] flex-1">
-            <Field label="New setting name" htmlFor="newSettingKey">
-              <Input id="newSettingKey" value={newKey} onChange={(e) => setNewKey(e.target.value)} />
-            </Field>
-          </div>
-          <div className="min-w-[160px] flex-1">
-            <Field label="Value" htmlFor="newSettingValue">
-              <Input id="newSettingValue" value={newValue} onChange={(e) => setNewValue(e.target.value)} />
-            </Field>
-          </div>
-          <Button
-            variant="outline"
-            disabled={busy || !newKey.trim()}
-            onClick={() => {
-              const problem = settingProblem(newKey, newValue);
-              if (problem) {
-                setErr(problem);
-                return;
-              }
-              void run(async () => {
-                await tenantApi.setSetting(tenantId, newKey.trim(), newValue);
-                setNewKey("");
-                setNewValue("");
-              }, "Setting saved.");
-            }}
-          >
-            Add setting
-          </Button>
-        </div>
-      ) : null}
-      </details>
-      <ConfirmDialog
-        open={confirmDelete !== null}
-        title="Remove this setting?"
-        body={`The setting “${confirmDelete ?? ""}” will be removed from your business account.`}
-        confirmLabel="Remove setting"
-        destructive
-        busy={busy}
-        onClose={() => setConfirmDelete(null)}
-        onConfirm={() => {
-          const key = confirmDelete;
-          setConfirmDelete(null);
-          if (key) void run(() => tenantApi.deleteSetting(tenantId, key), "Setting removed.");
-        }}
-      />
-    </section>
-  );
-}
-
 function Downloads() {
   const [err, setErr] = useState<string | null>(null);
   const { busy, guard } = useBusyGuard();
@@ -273,12 +126,30 @@ function Downloads() {
 }
 
 function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCatalog: boolean }) {
-  const store = useQuery({ queryKey: ["store", "audit"], queryFn: auditApi.storeAudit, enabled: showStore });
-  const catalog = useQuery({ queryKey: ["catalog", "audit"], queryFn: auditApi.catalogAudit, enabled: showCatalog });
+  // Real paging (50/page per source) with an honest Show more — never a
+  // silent slice of page 1 presented as the whole history.
+  const store = useInfiniteQuery({
+    queryKey: ["store", "audit", "pages"],
+    queryFn: ({ pageParam }) => auditApi.storeAudit(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      pages.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
+    enabled: showStore,
+  });
+  const catalog = useInfiniteQuery({
+    queryKey: ["catalog", "audit", "pages"],
+    queryFn: ({ pageParam }) => auditApi.catalogAudit(pageParam),
+    initialPageParam: 1,
+    getNextPageParam: (last, pages) =>
+      pages.reduce((n, p) => n + p.items.length, 0) < last.totalCount ? pages.length + 1 : undefined,
+    enabled: showCatalog,
+  });
   const rows: { entry: AuditEntry; source: string }[] = [
-    ...(showStore ? (store.data?.items ?? []).map((entry) => ({ entry, source: "Shop" })) : []),
-    ...(showCatalog ? (catalog.data?.items ?? []).map((entry) => ({ entry, source: "Menu" })) : []),
+    ...(showStore ? (store.data?.pages.flatMap((p) => p.items) ?? []).map((entry) => ({ entry, source: "Shop" })) : []),
+    ...(showCatalog ? (catalog.data?.pages.flatMap((p) => p.items) ?? []).map((entry) => ({ entry, source: "Menu" })) : []),
   ].sort((a, b) => (a.entry.occurredAtUtc < b.entry.occurredAtUtc ? 1 : -1));
+  const hasMore = (showStore && store.hasNextPage) || (showCatalog && catalog.hasNextPage);
+  const loadingMore = store.isFetchingNextPage || catalog.isFetchingNextPage;
 
   return (
     <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Recent shop and menu activity">
@@ -298,7 +169,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
         <p className="text-sm text-muted">Nothing to show yet.</p>
       ) : (
         <ul className="divide-y divide-line">
-          {rows.slice(0, 30).map(({ entry, source }) => (
+          {rows.map(({ entry, source }) => (
             <li key={`${source}-${entry.id}`} className="py-2 text-sm">
               <span className="font-medium">{plainOperation(entry.operation)}</span>{" "}
               <span className="text-muted">
@@ -310,6 +181,21 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
           ))}
         </ul>
       )}
+      {hasMore ? (
+        <Button
+          variant="outline"
+          className="mt-3 min-h-touchlg"
+          disabled={loadingMore}
+          onClick={() => {
+            if (showStore && store.hasNextPage) void store.fetchNextPage();
+            if (showCatalog && catalog.hasNextPage) void catalog.fetchNextPage();
+          }}
+        >
+          {loadingMore ? "Loading…" : "Show older activity"}
+        </Button>
+      ) : rows.length > 0 ? (
+        <p className="mt-3 text-sm text-muted">That is all the activity we have.</p>
+      ) : null}
     </section>
   );
 }

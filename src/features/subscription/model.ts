@@ -52,6 +52,16 @@ const METHOD_LABELS: Record<string, string> = {
 export function subscriptionStatusName(status: string | number): string {
   return enumName(status, SUB_STATUS);
 }
+/** The status to show and gate on: effectiveStatus when the backend
+ *  sends it (it already accounts for period/grace ends the sweep has not
+ *  stored yet), else the stored status. */
+export function displaySubscriptionStatus(sub: {
+  status: string | number;
+  effectiveStatus?: string | number | null;
+}): string | number {
+  return sub.effectiveStatus ?? sub.status;
+}
+
 export function subscriptionStatusLabel(status: string | number): string {
   const name = subscriptionStatusName(status);
   return SUB_STATUS_LABELS[name] ?? name;
@@ -334,6 +344,7 @@ export interface StatusPanel {
 export interface StatusPanelSubscription {
   planName: string;
   status: string | number;
+  effectiveStatus?: string | number | null;
   agreedPrice?: number;
   currency?: string;
   currentPeriodEndsAtUtc?: string | null;
@@ -463,7 +474,7 @@ export function deriveStatusPanel(input: StatusPanelInput): StatusPanel {
     };
   }
 
-  const status = subscriptionStatusName(sub.status);
+  const status = subscriptionStatusName(displaySubscriptionStatus(sub));
   const plan = sub.planName;
 
   if (status === "Suspended") {

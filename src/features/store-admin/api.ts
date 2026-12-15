@@ -166,6 +166,13 @@ export const storeApi = {
     apiRequest(`${base}/branches/${id}/hours`, { method: "PUT", body: { days } }),
   addSpecialDate: (id: string, body: Record<string, unknown>) =>
     apiRequest(`${base}/branches/${id}/special-hours`, { method: "PUT", body }),
+  /** Remove one special date (yyyy-MM-dd in the route, no body). Answers
+   *  the same BranchHoursDto as the PUTs; idempotent when the date has
+   *  no override. Normal weekly hours apply on that date again. */
+  removeSpecialDate: (id: string, date: string) =>
+    apiRequest<BranchHours>(`${base}/branches/${id}/special-hours/${date}`, {
+      method: "DELETE",
+    }),
   updateChannels: (id: string, body: Record<string, boolean>) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/channels`, { method: "PUT", body }),
   updatePaymentMethods: (id: string, body: Record<string, boolean>) =>
@@ -205,10 +212,26 @@ function saveBlob(blob: Blob, filename: string): void {
  *  X-Requested-With: XMLHttpRequest header. Note the retry replays the
  *  POST only after a 401 (the first attempt was refused before any
  *  rotation could happen), so it cannot rotate twice. */
-export async function downloadQrPng(kind: "store" | "branch", branchId?: string): Promise<void> {
-  const path = kind === "store" ? `${base}/qr/image` : `${base}/branches/${branchId}/qr/image`;
+export async function downloadQrPng(
+  kind: "store" | "branch" | "table",
+  branchId?: string,
+  table?: { id: string; name: string },
+): Promise<void> {
+  const path =
+    kind === "store"
+      ? `${base}/qr/image`
+      : kind === "branch"
+        ? `${base}/branches/${branchId}/qr/image`
+        : `${base}/branches/${branchId}/tables/${table?.id}/qr/image`;
   const blob = await apiDownload(path, "tenant", { method: "POST" });
-  saveBlob(blob, kind === "store" ? "dastarkhwan-store-qr.png" : "dastarkhwan-branch-qr.png");
+  saveBlob(
+    blob,
+    kind === "store"
+      ? "dastarkhwan-store-qr.png"
+      : kind === "branch"
+        ? "dastarkhwan-branch-qr.png"
+        : `dastarkhwan-table-qr-${(table?.name ?? "table").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`,
+  );
 }
 
 export type { Page };
@@ -226,44 +249,27 @@ export interface AuditEntry {
 
 export const auditApi = {
   /** GET /store/audit (store.view) */
-  storeAudit: (): Promise<Page<AuditEntry>> =>
-    apiRequest(`${base}/audit?page=1&pageSize=50`).then(toPage<AuditEntry>),
+  storeAudit: (page = 1): Promise<Page<AuditEntry>> =>
+    apiRequest(`${base}/audit?page=${page}&pageSize=50`).then(toPage<AuditEntry>),
   /** GET /catalog/audit (catalog.view) */
-  catalogAudit: (): Promise<Page<AuditEntry>> =>
-    apiRequest(`/catalog/audit?page=1&pageSize=50`).then(toPage<AuditEntry>),
+  catalogAudit: (page = 1): Promise<Page<AuditEntry>> =>
+    apiRequest(`/catalog/audit?page=${page}&pageSize=50`).then(toPage<AuditEntry>),
 };
 
-/** Tenant (business) profile + settings. TenantDto { id, name, status, … };
- *  update is PUT /tenants/{id} { name } (tenants.update). Settings are
- *  key/value rows under /tenants/{id}/settings (tenants.settings.read/update). */
+/** Tenant (business) profile. TenantDto { id, name, status, … };
+ *  update is PUT /tenants/{id} { name } (tenants.update). The backend's
+ *  free-form tenant key/value settings have zero consumers (01 §4.2), so
+ *  no settings editor is offered — it would imply an effect none exists. */
 export interface TenantProfile {
   id: string;
   name: string;
   status?: string;
   createdAt?: string;
 }
-export interface TenantSetting {
-  key: string;
-  value: string;
-  updatedAt?: string;
-}
-
 export const tenantApi = {
   getTenant: (tenantId: string) => apiRequest<TenantProfile>(`/tenants/${tenantId}`),
   updateTenant: (tenantId: string, name: string) =>
     apiRequest<TenantProfile>(`/tenants/${tenantId}`, { method: "PUT", body: { name } }),
-  listSettings: async (tenantId: string): Promise<TenantSetting[]> => {
-    const raw = await apiRequest<unknown>(`/tenants/${tenantId}/settings`);
-    if (Array.isArray(raw)) return raw as TenantSetting[];
-    return toPage<TenantSetting>((raw ?? {}) as Record<string, unknown>).items;
-  },
-  setSetting: (tenantId: string, key: string, value: string) =>
-    apiRequest<TenantSetting>(`/tenants/${tenantId}/settings/${encodeURIComponent(key)}`, {
-      method: "PUT",
-      body: { value },
-    }),
-  deleteSetting: (tenantId: string, key: string) =>
-    apiRequest(`/tenants/${tenantId}/settings/${encodeURIComponent(key)}`, { method: "DELETE" }),
 };
 
 /** Authenticated CSV download (GET /catalog/export.csv needs catalog.manage;

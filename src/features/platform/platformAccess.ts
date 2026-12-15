@@ -132,7 +132,7 @@ export const PLATFORM_NAV: PlatformNavGroup[] = [
         anyOf: [P.rolesRead, P.assignmentsRead, P.membersManage],
       },
       { to: "/platform/users", label: "Users", anyOf: [P.usersRead] },
-      { to: "/platform/audit", label: "Audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead] },
+      { to: "/platform/audit", label: "Audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead] },
       { to: "/platform/operations", label: "Operations", anyOf: [P.supportRead] },
     ],
   },
@@ -171,7 +171,7 @@ const ROUTE_REQUIREMENTS: { prefix: string; anyOf: string[] }[] = [
   { prefix: "/platform/instructions", anyOf: [P.subscriptionsManage] },
   { prefix: "/platform/members", anyOf: [P.rolesRead, P.assignmentsRead, P.membersManage] },
   { prefix: "/platform/users", anyOf: [P.usersRead] },
-  { prefix: "/platform/audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead] },
+  { prefix: "/platform/audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead] },
   { prefix: "/platform/operations", anyOf: [P.supportRead] },
   { prefix: "/platform/erasure", anyOf: [P.dataErasure] },
 ];
@@ -224,4 +224,78 @@ export function roleDescriptionError(description: string): string | null {
   return description.trim().length > 500
     ? "The description is too long (max 500 characters)."
     : null;
+}
+
+// ---------------------------------------------------------------------------
+// Permission truth (backend inventory §2.1/§4.1): four declared permissions
+// enforce nothing anywhere. A role editor must never offer them as toggles
+// that do nothing, so they are hidden there (and stripped on save).
+// billing.view is enforced now (it gates customers/reports), so it is
+// offerable again. The catalogue row's isEnforced flag wins when the
+// backend sends it; this list is only the fallback for a catalogue that
+// predates the flag.
+// ---------------------------------------------------------------------------
+
+export const UNENFORCED_PERMISSIONS: ReadonlySet<string> = new Set([
+  "sales.create",
+  "sales.refund",
+  "products.view",
+  "products.manage",
+]);
+
+export function isEnforcedPermission(permission: string, catalogueFlag?: boolean): boolean {
+  if (typeof catalogueFlag === "boolean") return catalogueFlag;
+  return !UNENFORCED_PERMISSIONS.has(permission);
+}
+
+/** Plain names from the backend permission catalogue descriptions (§2.1).
+ *  The raw key is always shown beside the plain name in the editor. */
+const PERMISSION_PLAIN_NAMES: Record<string, string> = {
+  "access.roles.read": "View roles and the permission list",
+  "access.roles.manage": "Create, change and delete roles",
+  "access.assignments.read": "View which roles a person holds",
+  "access.assignments.manage": "Give and remove roles",
+  "access.audit.read": "View history of role and permission changes",
+  "platform.members.manage": "Add or remove platform members",
+  "identity.users.read": "View user accounts",
+  "identity.users.create": "Create user accounts",
+  "identity.users.update": "Edit user accounts",
+  "identity.users.delete": "Delete user accounts",
+  "tenants.read": "View tenants",
+  "tenants.create": "Create tenants",
+  "tenants.update": "Edit tenants",
+  "tenants.manage_status": "Activate, suspend, archive and restore tenants",
+  "tenants.delete": "Permanently delete archived tenants",
+  "tenants.settings.read": "View tenant settings",
+  "tenants.settings.update": "Change tenant settings",
+  "tenants.members.read": "View tenant members",
+  "tenants.members.manage": "Add and remove tenant members",
+  "tenants.audit.read": "View tenant audit log",
+  "tenants.platform": "Act across all tenants",
+  "subscription.view": "View plans and billing history",
+  "subscription.manage": "Request subscription changes and renewals",
+  "subscription.payments.submit": "Submit a manual subscription payment",
+  "platform.subscriptions.manage": "Manage plans and tenant agreements",
+  "platform.subscriptions.audit": "View subscription admin audit",
+  "platform.orders.data_erasure": "Erase tenant customer order data",
+  "platform.support.read": "Read tenant, store and orders for support (read-only)",
+  "store.view": "View store profile and audit",
+  "store.manage": "Create and manage the store",
+  "catalog.view": "View products, menus and catalog audit",
+  "catalog.manage": "Manage products, menus, prices and publishing",
+  "orders.view": "See orders",
+  "orders.create": "Create orders",
+  "orders.update": "Change orders",
+  "orders.discount": "Apply an order discount",
+  "discounts.approve": "Approve discounts above the standard limit",
+  "kitchen.view": "See the kitchen queue",
+  "kitchen.update": "Update kitchen item status",
+  "tables.view": "See tables",
+  "tables.manage": "Create and edit tables",
+  "payments.confirm": "Confirm payment received",
+  "billing.view": "See customers and sales reports",
+};
+
+export function permissionPlainName(permission: string, catalogueDescription?: string | null): string {
+  return catalogueDescription?.trim() || PERMISSION_PLAIN_NAMES[permission] || permission;
 }

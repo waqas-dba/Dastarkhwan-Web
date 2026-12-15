@@ -1,5 +1,5 @@
 import { env } from "../env";
-import { networkFailureProblem, parseProblem } from "./problem";
+import { ApiProblem, networkFailureProblem, parseProblem } from "./problem";
 import {
   beginLogout,
   endPlatformSession,
@@ -30,6 +30,10 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   auth?: AuthKind;
   /** Skip the 401 → refresh → retry dance (used by the refresh call itself). */
   noRefreshRetry?: boolean;
+  /** Per-request timeout override in ms; null disables the timeout.
+   *  Defaults: REQUEST_TIMEOUT_MS, longer for FormData uploads. A caller
+   *  supplied `signal` always wins over the timeout signal. */
+  timeoutMs?: number | null;
 }
 
 /** Refresh outcome, distinguished because callers must react differently:
@@ -60,6 +64,32 @@ const CONCURRENT_RETRY_DELAY_MS = 250;
 export const AUTH_FETCH_TIMEOUT_MS = 10_000;
 function authTimeoutSignal(): AbortSignal {
   return AbortSignal.timeout(AUTH_FETCH_TIMEOUT_MS);
+}
+
+/** Bounded wait for ordinary API calls (redesign 2026-12-14, inventory
+ *  defect: no timeout meant a hung connection = infinite skeleton,
+ *  compounded by query retries). 30s is generous for a slow mobile
+ *  connection yet finite; file uploads and downloads get longer because
+ *  they legitimately move more bytes. A timeout surfaces as its own
+ *  honest error kind (network.timeout) — never dressed up as "no
+ *  internet" and never as a server refusal. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const UPLOAD_TIMEOUT_MS = 120_000;
+export const DOWNLOAD_TIMEOUT_MS = 120_000;
+
+export function timeoutProblem(): ApiProblem {
+  return new ApiProblem(
+    0,
+    "network.timeout",
+    "The server took too long to answer. Please check your connection and try again.",
+  );
+}
+
+/** True when a fetch rejection is our own timeout abort (AbortSignal
+ *  .timeout rejects with a TimeoutError DOMException), as opposed to a
+ *  network failure or a caller-initiated abort. */
+function isTimeoutAbort(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "TimeoutError";
 }
 
 const refreshInFlight: Partial<Record<SessionKind, Promise<RefreshOutcome>>> = {};
@@ -471,7 +501,7 @@ export async function apiRequestWithHeaders<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<{ data: T; headers: Headers }> {
-  const { body, auth = "tenant", noRefreshRetry, headers, ...rest } = options;
+  const { body, auth = "tenant", noRefreshRetry, timeoutMs, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   // Custom header on every call: the CSRF guard the cookie session flow
   // requires — cookie-based refresh/logout demand this exact header, and a
@@ -502,6 +532,10 @@ export async function apiRequestWithHeaders<T>(
     if (t) finalHeaders.set("Authorization", `Bearer ${t}`);
   }
 
+  const effectiveTimeout =
+    timeoutMs === null
+      ? null
+      : (timeoutMs ?? (body instanceof FormData ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS));
   let res: Response;
   try {
     res = await fetch(`${env.apiBaseUrl}${path}`, {
@@ -510,9 +544,11 @@ export async function apiRequestWithHeaders<T>(
       headers: finalHeaders,
       body: payload,
       credentials: "include",
+      // A caller-supplied signal (in ...rest) wins; otherwise bound the wait.
+      signal: rest.signal ?? (effectiveTimeout === null ? undefined : AbortSignal.timeout(effectiveTimeout)),
     });
-  } catch {
-    throw networkFailureProblem();
+  } catch (err) {
+    throw isTimeoutAbort(err) ? timeoutProblem() : networkFailureProblem();
   }
 
   if (
@@ -557,7 +593,7 @@ export async function apiRequestWithHeaders<T>(
 export async function apiDownload(
   path: string,
   auth: AuthKind = "tenant",
-  options: { method?: string; headers?: HeadersInit } = {},
+  options: { method?: string; headers?: HeadersInit; timeoutMs?: number | null } = {},
 ): Promise<Blob> {
   const attempt = async (): Promise<Response> => {
     const headers = new Headers(options.headers);
@@ -578,9 +614,13 @@ export async function apiDownload(
         method: options.method ?? "GET",
         headers,
         credentials: "include",
+        signal:
+          options.timeoutMs === null
+            ? undefined
+            : AbortSignal.timeout(options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS),
       });
-    } catch {
-      throw networkFailureProblem();
+    } catch (err) {
+      throw isTimeoutAbort(err) ? timeoutProblem() : networkFailureProblem();
     }
   };
   let res = await attempt();

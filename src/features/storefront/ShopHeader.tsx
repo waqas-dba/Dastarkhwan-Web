@@ -1,14 +1,16 @@
-import { ChevronDown, MapPin, ShoppingBasket, ShoppingCart, UtensilsCrossed } from "lucide-react";
-import type { StoreProfile } from "./types";
+import { ChevronDown, MapPin, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import type { StorefrontConfig } from "@/features/storefront-theme/theme";
+import { cn } from "@/lib/utils";
+import { areaOf, heroStatusText, OpenDot } from "./shopInfo";
+import type { PublicBranch, StoreProfile } from "./types";
+import "./storefront.css";
 
-/** Navbar matching the reference storefront: a gradient top edge, a 52px
- *  bar on phones (logo + name, "Delivering to" on the right) and a 68px
- *  bar on desktop (logo + name, pill nav, "Delivering to"). Only real
- *  controls: the location button opens the location sheet and the pills
- *  scroll to the menu or open the cart. */
+/** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
+ *  button. Every control is a real 44px target with readable labels, and
+ *  colours come from the theme tokens .sf-root remaps to the shop's
+ *  published palette — no fixed stone/white chrome. */
 export function ShopNavbar({
   profile,
-  phone: _phone,
   cartCount,
   onCart,
   homeHref,
@@ -17,7 +19,6 @@ export function ShopNavbar({
   onChangeLocation,
 }: {
   profile: StoreProfile;
-  phone: string | null;
   cartCount: number;
   onCart: () => void;
   homeHref: string;
@@ -28,187 +29,189 @@ export function ShopNavbar({
   method?: "delivery" | "pickup" | null;
   onChangeLocation: () => void;
 }) {
-  const hasLogo = !!profile.logoUrl;
   const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
+  const logo = profile.logoUrl ? (
+    <img
+      src={profile.logoUrl}
+      alt=""
+      className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-line sm:h-10 sm:w-10"
+    />
+  ) : (
+    <span
+      aria-hidden
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
+    >
+      {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
   const locationButton = (
     <button
       type="button"
       onClick={onChangeLocation}
       aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
       title={locationLabel ?? undefined}
-      className="flex cursor-pointer flex-col items-start text-right"
+      className="flex min-h-touch w-full min-w-0 cursor-pointer flex-col items-end justify-center rounded-xl px-1.5 py-1 text-end transition hover:bg-brand-soft active:scale-[0.99] sm:px-2"
     >
-      <span className="ml-0.5 block text-[10px] font-medium uppercase tracking-wide text-stone-400">
+      <span className="block max-w-full truncate text-[11px] font-semibold uppercase tracking-wide text-muted sm:text-xs">
         {smallLabel}
       </span>
-      <span className="mt-0.5 inline-flex max-w-full items-center justify-end gap-1">
-        <MapPin className="h-3.5 w-3.5 shrink-0 text-stone-400" aria-hidden />
-        <span className="truncate text-[10px] font-bold uppercase tracking-wide text-stone-700">
+      <span className="inline-flex w-full min-w-0 items-center justify-end gap-1">
+        <MapPin className="h-4 w-4 shrink-0 text-brand-deep" aria-hidden />
+        <span className="min-w-0 truncate text-sm font-extrabold text-ink">
           {locationLabel ?? "Select location"}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-stone-400" aria-hidden />
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       </span>
     </button>
   );
   return (
-    <nav className="relative z-10 bg-white">
+    <nav className="relative z-10 bg-surface">
       <div
         className="h-[3px] w-full"
         aria-hidden
         style={{
           background:
-            "linear-gradient(90deg, var(--sf-primary, #145A46), color-mix(in srgb, var(--sf-primary, #145A46) 40%, white))",
+            "linear-gradient(90deg, var(--sf-primary, #145A46), var(--sf-accent, #D99A2B))",
         }}
       />
-      <div className="mx-auto max-w-7xl px-4 sm:px-6">
-        {/* Phone: logo + name, delivering-to on the right */}
-        <div className="flex h-[52px] items-center justify-between md:hidden">
-          <a href={homeHref} className="flex min-w-0 items-center gap-2.5">
-            {hasLogo ? (
-              <img
-                src={profile.logoUrl ?? ""}
-                alt=""
-                className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-stone-200"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm font-extrabold text-on-brand"
-              >
-                {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
-              </span>
-            )}
-            <div className="min-w-0">
-              <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-stone-900">
-                {profile.name}
-              </p>
-            </div>
+      <div className="mx-auto flex min-h-[64px] max-w-7xl items-center justify-between gap-2 px-4 py-1 sm:gap-3 sm:px-6">
+        {/* The shop name has priority: it takes all leftover width and the
+            location button (capped below) truncates instead. Before this
+            the location's fixed width squeezed the name to "M.." at 360px. */}
+        <a
+          href={homeHref}
+          className="flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 md:flex-[0_1_auto]"
+        >
+          {logo}
+          <span className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg">
+            {profile.name}
+          </span>
+        </a>
+        <nav className="hidden items-center gap-1 rounded-full bg-warm p-1 md:flex" aria-label="Primary">
+          <button
+            type="button"
+            onClick={onCart}
+            className="relative inline-flex min-h-touch items-center gap-1.5 rounded-full px-4 text-sm font-bold text-ink transition hover:bg-surface"
+          >
+            <span className="relative flex shrink-0 items-center justify-center">
+              <ShoppingCart className="h-5 w-5" aria-hidden />
+              {cartCount > 0 ? (
+                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-extrabold text-on-brand">
+                  {cartCount}
+                </span>
+              ) : null}
+            </span>
+            <span>Cart</span>
+          </button>
+          <a
+            href="#menu"
+            aria-current="page"
+            className="relative inline-flex min-h-touch items-center gap-1.5 rounded-full bg-surface px-4 text-sm font-bold text-ink shadow-sm transition"
+          >
+            <UtensilsCrossed className="h-5 w-5" strokeWidth={2.35} aria-hidden />
+            <span>Menu</span>
           </a>
-          <div className="max-w-[176px]">{locationButton}</div>
-        </div>
-
-        {/* Desktop: logo + name, pill nav, delivering-to on the right */}
-        <div className="hidden h-[68px] items-center justify-between gap-6 md:flex">
-          <a href={homeHref} className="flex shrink-0 items-center gap-3">
-            {hasLogo ? (
-              <img
-                src={profile.logoUrl ?? ""}
-                alt=""
-                className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-stone-200"
-              />
-            ) : (
-              <span
-                aria-hidden
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-sm font-extrabold text-on-brand"
-              >
-                {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
-              </span>
-            )}
-            <div className="min-w-0">
-              <p className="truncate text-lg font-extrabold leading-tight tracking-tight text-stone-900">
-                {profile.name}
-              </p>
-            </div>
-          </a>
-          <nav className="flex items-center gap-0.5 rounded-full bg-stone-100 p-1" aria-label="Primary">
-            <button
-              type="button"
-              onClick={onCart}
-              className="relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium text-stone-600 transition hover:bg-white/70 hover:text-stone-900"
-            >
-              <span className="relative flex shrink-0 items-center justify-center">
-                <ShoppingCart className="h-4 w-4" aria-hidden />
-                {cartCount > 0 ? (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-0.5 text-[9px] font-bold text-on-brand">
-                    {cartCount}
-                  </span>
-                ) : null}
-              </span>
-              <span>Cart</span>
-            </button>
-            <a
-              href="#menu"
-              aria-current="page"
-              className="relative inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-medium text-stone-900 shadow-sm transition"
-            >
-              <span className="relative flex shrink-0 items-center justify-center">
-                <UtensilsCrossed className="h-4 w-4" strokeWidth={2.35} aria-hidden />
-              </span>
-              <span>Menu</span>
-            </a>
-          </nav>
-          <div className="flex max-w-[220px] shrink-0 items-center justify-end">{locationButton}</div>
-        </div>
+        </nav>
+        <div className="flex w-full max-w-[46%] min-w-0 items-center justify-end sm:max-w-[240px]">{locationButton}</div>
       </div>
     </nav>
   );
 }
 
-/** Hero section matching the reference: full-bleed image with gradient overlay,
- *  catchy headline and description. */
+/**
+ * Hero, in the owner's published template. Only shop-provided words:
+ * the shop's own short description, its name, and real branch facts
+ * (open state when hours are shown, branch area). Nothing is invented —
+ * a shop that wrote no description gets its name and facts, never a
+ * delivery/quality promise it never made.
+ *
+ * Modern: name + description over the cover (or the themed panel when
+ * the cover is hidden/absent). Classic: cover strip, then a centred
+ * masthead below it; cover hidden = masthead only.
+ */
 export function ShopHero({
   profile,
+  branch,
+  config,
 }: {
   profile: StoreProfile;
+  branch?: PublicBranch;
+  config: StorefrontConfig;
 }) {
-  return (
-    <div className="relative mx-auto max-w-6xl overflow-hidden rounded-2xl min-h-[min(200px,36vh)] md:min-h-[min(280px,42vh)]">
-      {profile.coverUrl ? (
-        <img
-          src={profile.coverUrl ?? ""}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover object-top"
-        />
-      ) : (
-        <div
-          aria-hidden
-          className="absolute inset-0 h-full w-full bg-brand"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), linear-gradient(135deg, var(--sf-primary) 0%, var(--sf-deep) 100%)",
-          }}
-        />
+  const description = profile.descriptionShort?.trim() || null;
+  const area = areaOf(branch);
+  const showStatus = config.showHours && !!branch?.availability;
+  const statusPill = showStatus ? (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold",
+        config.template === "modern"
+          ? "bg-black/45 text-white"
+          : "bg-brand-soft text-brand-deep",
       )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
-      <div className="absolute inset-0 flex items-start pt-5 md:pt-8 lg:pt-10 justify-start">
-        <div className="w-full px-4 md:px-6 lg:px-8">
-          <div className="max-w-full text-left">
-            <h2 className="text-balance text-2xl font-extrabold leading-tight tracking-tight text-white md:text-4xl lg:text-5xl break-words">
-              {profile.descriptionShort ?? "Fresh food, delivered fast."}
-            </h2>
-            <p className="mt-2 text-pretty text-sm leading-relaxed text-white/90 md:mt-3 md:text-base lg:text-lg max-w-full">
-              Order from {profile.name} — fresh, tasty, made to satisfy every craving.
-            </p>
+    >
+      <OpenDot open={!!branch?.availability?.isOpen} />
+      {heroStatusText(branch)}
+    </span>
+  ) : null;
+  const facts = [branch?.name, area].filter(Boolean).join(" · ");
+
+  if (config.template === "classic") {
+    return (
+      <div data-shop-hero="classic">
+        {config.showCover && profile.coverUrl ? (
+          <div aria-hidden className="h-36 w-full overflow-hidden sm:h-48">
+            <img src={profile.coverUrl} alt="" className="h-full w-full object-cover" />
           </div>
+        ) : null}
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
+          {profile.logoUrl ? (
+            <img src={profile.logoUrl} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line" />
+          ) : null}
+          {statusPill}
+          <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">
+            {profile.name}
+          </h1>
+          {description ? (
+            <p className="max-w-2xl text-pretty text-base leading-relaxed text-muted md:text-lg">{description}</p>
+          ) : null}
+          {facts ? <p className="text-sm font-semibold text-muted">{facts}</p> : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-shop-hero="modern" className="mx-auto w-full max-w-6xl px-4 pt-3">
+      <div className="sf-hero relative overflow-hidden rounded-[24px] bg-brand-deep text-white">
+        {config.showCover && profile.coverUrl ? (
+          <img
+            src={profile.coverUrl}
+            alt=""
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="absolute inset-0"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 85% -10%, rgb(255 255 255 / 0.22) 0 120px, transparent 121px), linear-gradient(135deg, var(--sf-primary, #145A46) 0%, var(--sf-deep, #0F4435) 100%)",
+            }}
+          />
+        )}
+        <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/20 to-transparent" />
+        <div className="relative flex min-h-[min(220px,42vh)] flex-col items-start justify-end gap-2 px-4 py-5 md:min-h-[min(300px,48vh)] md:px-8 md:py-8">
+          {statusPill}
+          <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight md:text-5xl">
+            {profile.name}
+          </h1>
+          {description ? (
+            <p className="max-w-2xl text-pretty text-base leading-relaxed text-white/90 md:text-lg">{description}</p>
+          ) : null}
+          {facts ? <p className="text-sm font-semibold text-white/85">{facts}</p> : null}
         </div>
       </div>
     </div>
-  );
-}
-
-/** Sticky cart button on mobile (replaces the old ShopBar cart). */
-export function ShopCartButton({
-  cartCount,
-  onCart,
-}: {
-  cartCount: number;
-  onCart: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onCart}
-      aria-label={cartCount > 0 ? `View order, ${cartCount} items` : "Your order is empty"}
-      className="fixed bottom-4 right-4 z-50 relative flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-white shadow-card transition active:scale-95"
-    >
-      <ShoppingBasket className="h-6 w-6" aria-hidden />
-      {cartCount > 0 ? (
-        <span
-          className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[11px] font-extrabold text-brand ring-2 ring-brand"
-        >
-          {cartCount}
-        </span>
-      ) : null}
-    </button>
   );
 }

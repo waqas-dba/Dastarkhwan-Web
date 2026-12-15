@@ -31,6 +31,10 @@ export interface CurrentSubscription {
   planName: string;
   planVersion: number;
   status: string | number;
+  /** Backend-computed status for display: may differ from the stored
+   *  status between period end and the lifecycle sweep (01 §3). Always
+   *  show this when present. */
+  effectiveStatus?: string | number | null;
   billingCycle: string | number;
   agreedPrice: number;
   currency: string;

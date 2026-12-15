@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CartBar, CartDrawer, CartRail, ItemCard, ItemSheet, OrderTypeSegmented, itemNeedsChoices, itemSoldOut } from "./components";
+import { CartBar, CartDrawer, ItemCard, ItemSheet, itemNeedsChoices, itemSoldOut } from "./components";
 import { LocationSheet } from "./LocationSheet";
-import { estimateTotals, type CartLine } from "./cart";
+import type { CartLine } from "./cart";
 import type { PublicMenuItem } from "./types";
 import { Switch } from "@/components/ui/misc";
 
@@ -320,96 +320,7 @@ describe("touch targets (PS-11)", () => {
   });
 });
 
-describe("GloriaFood browse-first + desktop rail", () => {
-  const line: CartLine = {
-    key: "k1", orderCode: "ZINGER", name: "Zinger Burger", imageUrl: null,
-    unitPrice: 450, quantity: 2, variantOrderCode: null, variantName: null,
-    modifiers: [], currency: "PKR",
-  };
-
-  it("segmented control offers only eligible channels, plain captions, no dine-in", () => {
-    const onChoose = vi.fn();
-    render(
-      <OrderTypeSegmented
-        options={[{ choice: "delivery", available: true }]}
-        current={null}
-        onChoose={onChoose}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Delivery — We bring it to your home" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Pickup|Dine-in|Eat here/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Delivery/ }));
-    expect(onChoose).toHaveBeenCalledWith("delivery");
-  });
-
-  it("segmented control greys both types with the closed reason", () => {
-    render(
-      <OrderTypeSegmented
-        options={[
-          { choice: "delivery", available: false, reason: "Closed now · Opens 5:00 pm" },
-          { choice: "pickup", available: false, reason: "Closed now · Opens 5:00 pm" },
-        ]}
-        current={null}
-        onChoose={vi.fn()}
-      />,
-    );
-    const buttons = screen.getAllByRole("button") as HTMLButtonElement[];
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((b) => b.disabled)).toBe(true);
-    expect(screen.getAllByText(/Closed now · Opens/).length).toBeGreaterThan(0);
-  });
-
-  it("cart rail totals reuse the checkout estimate (subtotal/fee/tax/service)", () => {
-    render(
-      <CartRail
-        lines={[line]}
-        choice="delivery"
-        deliveryFee={150}
-        taxRatePercent={10}
-        serviceChargeRatePercent={5}
-        currency="PKR"
-        onSetQty={vi.fn()}
-        onRemove={vi.fn()}
-        onCheckout={vi.fn()}
-      />,
-    );
-    const estimate = estimateTotals(900, 150, 10, 5);
-    expect(screen.getByText("Food total")).toBeTruthy();
-    expect(screen.getByText("Delivery fee")).toBeTruthy();
-    expect(screen.getByText(/Tax \(10%\)/)).toBeTruthy();
-    expect(screen.getByText(/Service charge \(5%\)/)).toBeTruthy();
-    expect(screen.getByText("Total (estimate)")).toBeTruthy();
-    expect(screen.getByText(new RegExp(estimate.total.toLocaleString("en-PK")))).toBeTruthy();
-    expect(screen.getByText(/Cash on delivery/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Continue to checkout/ })).toBeTruthy();
-  });
-
-  it("cart rail empty state + sold-out line flagged, never silently removed", () => {
-    const { unmount } = render(
-      <CartRail lines={[]} choice={null} deliveryFee={150} taxRatePercent={0} serviceChargeRatePercent={0} onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
-    );
-    expect(screen.getByText("Your order is empty.")).toBeTruthy();
-    unmount();
-    render(
-      <CartRail
-        lines={[line]}
-        choice="pickup"
-        deliveryFee={150}
-        taxRatePercent={0}
-        serviceChargeRatePercent={0}
-        unavailableKeys={new Set(["k1"])}
-        unavailableReasons={new Map([["k1", "Sold out — please remove this item"]])}
-        checkoutBlockedReason="Remove the sold-out item from your order to continue."
-        onSetQty={vi.fn()}
-        onRemove={vi.fn()}
-        onCheckout={vi.fn()}
-      />,
-    );
-    expect(screen.getByText("Zinger Burger")).toBeTruthy(); // still there
-    expect(screen.getByText(/Sold out — please remove/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Continue to checkout/ }) as HTMLButtonElement).disabled).toBe(true);
-  });
-
+describe("item sheet edit mode", () => {
   it("item sheet edit mode prefills the line and says Update order", () => {
     const item: PublicMenuItem = {
       name: "Burger", price: 300, currency: "PKR", orderCode: "BURGER",
@@ -449,47 +360,17 @@ describe("review fix cycle 1 lows", () => {
     modifiers: [], currency: "PKR",
   };
 
-  it("rail: unknown delivery fee is never Free; empty state has See menu", () => {
-    const { unmount } = render(
-      <CartRail lines={[line]} choice="delivery" deliveryFee={null} taxRatePercent={0} serviceChargeRatePercent={0} currency="PKR" onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
-    );
-    expect(screen.getByText("Delivery fee shown at checkout")).toBeTruthy();
-    expect(screen.queryByText("Free")).toBeNull();
-    unmount();
-    render(
-      <CartRail lines={[]} choice={null} deliveryFee={null} taxRatePercent={0} serviceChargeRatePercent={0} onSetQty={vi.fn()} onRemove={vi.fn()} onCheckout={vi.fn()} />,
-    );
-    const seeMenu = screen.getByRole("link", { name: "See menu" });
-    expect(seeMenu.getAttribute("href")).toBe("#menu");
-  });
-
-  it("segmented captions wrap at 13px instead of truncating", () => {
-    render(
-      <OrderTypeSegmented
-        options={[
-          { choice: "delivery", available: true },
-          { choice: "pickup", available: true },
-        ]}
-        current={null}
-        onChoose={vi.fn()}
-      />,
-    );
-    for (const caption of ["We bring it to your home", "You come and take it"]) {
-      const el = screen.getByText(caption);
-      expect(el.className).not.toContain("truncate");
-      expect(el.className).toContain("text-[13px]");
-    }
-  });
-
   it("sold-out line: Change disabled with the plain reason, never a dead tap", () => {
     const onEdit = vi.fn();
     render(
-      <CartRail
-        lines={[line]} choice={null} deliveryFee={150} taxRatePercent={0}
-        serviceChargeRatePercent={0} currency="PKR"
+      <CartDrawer
+        open
+        onClose={vi.fn()}
+        lines={[line]}
         unavailableKeys={new Set(["k1"])}
         unavailableReasons={new Map([["k1", "Sold out — please remove this item"]])}
         onSetQty={vi.fn()} onRemove={vi.fn()} onEdit={onEdit} onCheckout={vi.fn()}
+        checkoutLabel="Place order"
       />,
     );
     const change = screen.getByRole("button", {

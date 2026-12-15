@@ -771,3 +771,93 @@ describe("cycle-2 recheck residuals (N-01, REV-B-04, O-01)", () => {
     otherTab.close();
   });
 });
+
+describe("request timeout (redesign 2026-12-14)", () => {
+  /** AbortSignal.timeout driven by fake timers; records requested bounds. */
+  function fakeTimeoutSignal(): { requested: number[]; restore: () => void } {
+    const requested: number[] = [];
+    const original = AbortSignal.timeout;
+    (AbortSignal as { timeout: (ms: number) => AbortSignal }).timeout = (ms: number) => {
+      requested.push(ms);
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return controller.signal;
+    };
+    return {
+      requested,
+      restore: () => {
+        (AbortSignal as { timeout: typeof original }).timeout = original;
+      },
+    };
+  }
+  function neverResolving(init: RequestInit): Promise<Response> {
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () =>
+        reject(new DOMException("aborted", "TimeoutError")),
+      );
+    });
+  }
+
+  it("ordinary request times out at 30s with the honest network.timeout kind", async () => {
+    vi.useFakeTimers();
+    const fake = fakeTimeoutSignal();
+    try {
+      session.setTenantSession({ accessToken: "tok", user });
+      stubFetch((_url, init) => neverResolving(init));
+      const pending = client.apiRequest("/orders");
+      const assertion = expect(pending).rejects.toMatchObject({
+        status: 0,
+        code: "network.timeout",
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await assertion;
+      expect(fake.requested).toEqual([30_000]);
+      // A timeout says nothing about the session: it is kept.
+      expect(session.getTenantSession()?.accessToken).toBe("tok");
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("FormData uploads get the longer bound; timeoutMs null disables it", async () => {
+    const fake = fakeTimeoutSignal();
+    try {
+      stubFetch(() => jsonResponse(200, { ok: true }));
+      const form = new FormData();
+      form.append("file", new Blob(["x"]), "x.png");
+      await client.apiRequest("/media/upload", { body: form });
+      expect(fake.requested).toEqual([120_000]);
+      await client.apiRequest("/orders", { timeoutMs: null });
+      expect(fake.requested).toEqual([120_000]); // no second timeout signal
+      const init = callsTo("/orders")[0]?.[1];
+      expect(init?.signal).toBeUndefined();
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("download times out with network.timeout, not a bare network failure", async () => {
+    vi.useFakeTimers();
+    const fake = fakeTimeoutSignal();
+    try {
+      stubFetch((_url, init) => neverResolving(init));
+      const pending = client.apiDownload("/orders/export.csv");
+      const assertion = expect(pending).rejects.toMatchObject({ code: "network.timeout" });
+      await vi.advanceTimersByTimeAsync(120_000);
+      await assertion;
+      expect(fake.requested).toEqual([120_000]);
+    } finally {
+      fake.restore();
+    }
+  });
+
+  it("a plain network failure is still network.*, never network.timeout", async () => {
+    stubFetch(() => {
+      throw new TypeError("fetch failed");
+    });
+    await expect(client.apiRequest("/orders", { auth: "none" })).rejects.toMatchObject({
+      status: 0,
+      code: expect.stringMatching(/^network\.(offline|server_unreachable)$/),
+    });
+  });
+});

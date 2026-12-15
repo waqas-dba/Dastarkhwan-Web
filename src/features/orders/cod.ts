@@ -116,6 +116,3 @@ export function codState(raw: unknown, codRow?: CodPaymentDto | null): CodState 
   };
 }
 
-export function isDeliveryOrder(orderType: unknown): boolean {
-  return orderType === 2 || orderType === "2" || String(orderType).toLowerCase() === "delivery";
-}

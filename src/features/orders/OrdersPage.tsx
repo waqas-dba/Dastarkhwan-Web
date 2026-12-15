@@ -12,14 +12,13 @@ import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/compon
 import { ApiProblem } from "@/lib/api/problem";
 import { apiDownload } from "@/lib/api/client";
 import { formatDateTime, pkr } from "@/lib/format";
-import { cn, enumName } from "@/lib/utils";
-import { ORDER_CHANNEL, ORDER_STATUS, ORDER_TYPE } from "@/lib/enums";
+import { cn } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { dateRangeWindow } from "./model";
+import { dateRangeWindow, orderChannelLabel, orderTypeLabel } from "./model";
 
 const TABS = [
   { label: "All", status: "" },
@@ -298,7 +297,7 @@ export default function OrdersPage() {
                 <span className="ms-auto font-extrabold text-price">{pkr(o.total)}</span>
               </div>
               <p className="mt-1 text-base text-muted">
-                {o.customerName} · {enumName(o.orderType, ORDER_TYPE)} · {enumName(o.channel, ORDER_CHANNEL)} · {formatDateTime(o.createdAtUtc)}
+                {o.customerName} · {orderTypeLabel(o.orderType)} · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={o.status} />
@@ -312,10 +311,14 @@ export default function OrdersPage() {
           </li>
         ))}
       </ul>
-      {orders.data && orders.data.totalCount > 30 ? (
-        <div className="mt-4 flex items-center justify-between">
+      {orders.data && orders.data.totalCount > 0 ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" className="min-h-touchlg" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
-          <span className="text-base text-muted">Page {filters.page}</span>
+          <span className="text-base text-muted" role="status">
+            Showing {(filters.page! - 1) * 30 + 1}–
+            {(filters.page! - 1) * 30 + orders.data.items.length} of {orders.data.totalCount}{" "}
+            orders · page {filters.page} of {Math.ceil(orders.data.totalCount / 30)}
+          </span>
           <Button variant="outline" className="min-h-touchlg" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
         </div>
       ) : null}
@@ -334,7 +337,6 @@ export default function OrdersPage() {
           )}
         </div>
       ) : null}
-      <span className="sr-only">{ORDER_STATUS.length} statuses</span>
     </div>
   );
 }

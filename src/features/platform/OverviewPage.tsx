@@ -30,10 +30,11 @@ export default function OverviewPage() {
   const duesTotal = duesTotalsByCurrency(dues.data?.items ?? []).map((t) => money(t.total, t.currency)).join(" + ") || money(0, "PKR");
   const summary = operationsSummary(health.data);
   const overdueCount = (dues.data?.items ?? []).filter((d) => d.isOverdue).length;
+  // A failed load must never read as zero: error cards say so plainly.
   const stats = [
-    canMoney && { label: "Payments waiting for review", hint: (pending.data?.totalCount ?? 0) > 0 ? "Review these first — verifying starts the paid period." : "Nothing waiting. New submissions appear here.", value: pending.isLoading ? null : String(pending.data?.totalCount ?? 0), icon: CreditCard, to: "/platform/payments" },
-    canMoney && { label: "Total dues outstanding", hint: overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : duesTotal, icon: Wallet, to: "/platform/dues" },
-    canTenants && { label: "Businesses (tenants)", hint: "Open one for support detail and actions.", value: tenants.isLoading ? null : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
+    canMoney && { label: "Payments waiting for review", hint: pending.isError ? "Could not load — open Payments to review to try again." : (pending.data?.totalCount ?? 0) > 0 ? "Review these first — verifying starts the paid period." : "Nothing waiting. New submissions appear here.", value: pending.isLoading ? null : pending.isError ? "—" : String(pending.data?.totalCount ?? 0), icon: CreditCard, to: "/platform/payments" },
+    canMoney && { label: "Total dues outstanding", hint: dues.isError ? "Could not load — open Dues to chase to try again." : overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : dues.isError ? "—" : duesTotal, icon: Wallet, to: "/platform/dues" },
+    canTenants && { label: "Businesses (tenants)", hint: tenants.isError ? "Could not load — open Tenants to try again." : "Open one for support detail and actions.", value: tenants.isLoading ? null : tenants.isError ? "—" : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
   ].filter(Boolean) as { label: string; hint: string; value: string | null; icon: typeof CreditCard; to: string }[];
   return (
     <div className="platform-overview">
@@ -41,7 +42,7 @@ export default function OverviewPage() {
       {canMoney && (pending.data?.totalCount ?? 0) > 0 ? (
         <Link to="/platform/payments" className="platform-priority" aria-label={`${pending.data?.totalCount} payments need review`}>
           <span>
-            <span className="platform-priority-label"><CreditCard className="h-4 w-4" aria-hidden /> Payment review</span>
+            <span className="platform-priority-label"><CreditCard className="h-4 w-4" aria-hidden /> Payments to review</span>
             <h2>{pending.data?.totalCount} payment submission{pending.data?.totalCount === 1 ? "" : "s"} need a decision</h2>
             <p>Check the reference and proof before marking any payment as received.</p>
           </span>

@@ -37,14 +37,17 @@ function SizesAddonsSummary({ p }: { p: ProductDto }) {
 
 export default function ProductsPage() {
   const queryClient = useQueryClient();
-  const { canTenant } = usePermissions();
+  const { can, canTenant } = usePermissions();
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const planBlocked = useMenuPlanBlocked();
   // Writes pause without the plan's online-menu feature (D-146F); saving
   // a copy (export) is exempt server-side and stays available.
   const canManage = canTenant(PERM.catalogManage) && !planBlocked;
-  const canExport = canTenant(PERM.catalogManage);
+  // Export is a read: the backend gates it on catalog.view at effective
+  // scope (a branch-only grant passes), so view-only and branch staff
+  // can save a copy too (manage alone does not pass that gate).
+  const canExport = can(PERM.catalogView);
   // Search/filter/sort/page live in the URL (back-button safe, shareable);
   // the view choice is a device preference.
   const [params, setParams] = useSearchParams();
@@ -213,6 +216,12 @@ export default function ProductsPage() {
         }
       />
       <PlanMenuNote />
+      {!canExport ? (
+        <p className="mb-4 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
+          You can see these foods, but saving a copy of the menu needs permission to see the
+          menu. Ask the shop owner if you need a copy.
+        </p>
+      ) : null}
       <div className="mb-4"><SeeAsCustomerLink /></div>
       {canExport ? (
         <details className="mb-4 rounded-2xl border border-line bg-surface p-4 text-sm text-muted">

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Bike, CheckCircle2, ClipboardList, MessageCircle, QrCode, Store, UtensilsCrossed, XCircle } from "lucide-react";
+import { AlertTriangle, Bike, CheckCircle2, ClipboardList, Mail, MessageCircle, Phone, QrCode, Store, UtensilsCrossed, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/misc";
 import { subscriptionApi, type PlanDto } from "@/features/subscription/api";
@@ -22,7 +22,7 @@ export function HomePage() {
             <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
             <Link to="/pricing"><Button size="lg" variant="outline">See plans and prices</Button></Link>
           </div>
-          <p className="marketing-reassurance"><CheckCircle2 className="h-4 w-4" aria-hidden /> Works on your phone · Pay a clear monthly price</p>
+          <p className="marketing-reassurance"><CheckCircle2 className="h-4 w-4" aria-hidden /> No app for customers to install · One clear plan price</p>
         </div>
         <aside className="marketing-flow-panel" aria-label="A restaurant order journey">
           <p className="section-kicker">A clear path from menu to handoff</p>
@@ -53,14 +53,17 @@ export function HomePage() {
         ].map((f) => (
           <div key={f.title} className="marketing-feature-card">
             <span className="marketing-feature-icon"><f.icon className="h-5 w-5" aria-hidden /></span>
-            <h2 className="mb-1 font-semibold">{f.title}</h2>
+            <h3 className="mb-1 font-semibold">{f.title}</h3>
             <p className="text-muted">{f.body}</p>
           </div>
         ))}
       </section>
       <section className="marketing-local-note">
-        <div><span className="marketing-eyebrow">Phones and payments</span><h2>Works on the phone you have.</h2><p>Works on any phone, even on a slow connection. Pay by bank transfer, JazzCash, Easypaisa — or cash.</p></div>
-        <Link to="/how-it-works"><Button variant="outline">See how it works</Button></Link>
+        <div><span className="marketing-eyebrow">Phones and payments</span><h2>Works on the phone you have.</h2><p>Everything runs in the phone browser — nothing to install for you or your customers. Pay for your plan by bank transfer, JazzCash, Easypaisa — or cash, confirmed by our team.</p></div>
+        <span className="marketing-actions" style={{ marginTop: 0 }}>
+          <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
+          <Link to="/how-it-works"><Button size="lg" variant="outline">See how it works</Button></Link>
+        </span>
       </section>
     </div>
   );
@@ -73,19 +76,27 @@ export function FeaturesPage() {
     { icon: QrCode, title: "Table QR codes", body: "One QR code per table. Guests order from their seat; the bill collects everything they ordered." },
     { icon: Bike, title: "Delivery with your fee and area", body: "Choose your delivery charge and how far you go. Assign orders to your riders." },
     { icon: Store, title: "More than one branch", body: "Run all your branches from one account. One shared menu for every branch — and a branch can have its own price for an item, or not sell it, when you need that. Each branch has its own hours and delivery area." },
-    { icon: MessageCircle, title: "Simple for everyone", body: "Big buttons and plain words. If you can use WhatsApp, you can use Dastarkhwan." },
+    { icon: MessageCircle, title: "Simple for everyone", body: "Big buttons, plain words and pictures of your food on every screen, made for busy hands and small phones." },
   ];
   return (
     <div>
-      <h1 className="mb-6 text-3xl font-bold text-brand-deep">What Dastarkhwan does</h1>
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">Features</p>
+        <h1>What Dastarkhwan does</h1>
+        <p>Your menu, your orders and your branches in one clear place — on the phone you already have.</p>
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         {features.map((f) => (
-          <div key={f.title} className="rounded-xl border border-line bg-surface p-5">
-            <f.icon className="mb-2 h-8 w-8 text-brand" aria-hidden />
-            <h2 className="mb-1 font-semibold">{f.title}</h2>
+          <div key={f.title} className="marketing-card">
+            <span className="marketing-feature-icon"><f.icon className="h-6 w-6" aria-hidden /></span>
+            <h2 className="mb-1 text-lg font-semibold">{f.title}</h2>
             <p className="text-muted">{f.body}</p>
           </div>
         ))}
+      </div>
+      <div className="marketing-actions">
+        <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
+        <Link to="/pricing"><Button size="lg" variant="outline">See plans and prices</Button></Link>
       </div>
     </div>
   );
@@ -93,7 +104,7 @@ export function FeaturesPage() {
 
 export function HowItWorksPage() {
   const steps = [
-    { n: 1, title: "Create your account", body: "Your name, email and mobile number. It takes two minutes." },
+    { n: 1, title: "Create your account", body: "Your name, email and mobile number. We email you a link to confirm your email — you can sign in with your email or your mobile number." },
     { n: 2, title: "Choose your plan", body: "You choose a plan when you set up your shop. Some plans start with a free trial; on other plans your shop opens after your first payment is confirmed. See Prices for what each plan includes." },
     { n: 3, title: "Add your restaurant and menu", body: "We guide you step by step. Add your food, press Publish, and make your shop public — then customers can see your menu and order." },
     { n: 4, title: "Share your link and QR codes", body: "Send your menu link on WhatsApp and put QR codes on your tables." },
@@ -101,11 +112,15 @@ export function HowItWorksPage() {
   ];
   return (
     <div>
-      <h1 className="mb-6 text-3xl font-bold text-brand-deep">How it works</h1>
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">How it works</p>
+        <h1>From sign-up to first order</h1>
+        <p>Five steps, in plain words. We guide you through setup one small step at a time, and you can finish later — what you saved stays saved.</p>
+      </div>
       <ol className="space-y-4">
         {steps.map((s) => (
-          <li key={s.n} className="flex gap-4 rounded-xl border border-line bg-surface p-5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand text-lg font-bold text-white">{s.n}</span>
+          <li key={s.n} className="marketing-card flex gap-4">
+            <span className="marketing-step-number" aria-hidden>{s.n}</span>
             <span>
               <h2 className="font-semibold">{s.title}</h2>
               <p className="text-muted">{s.body}</p>
@@ -113,10 +128,9 @@ export function HowItWorksPage() {
           </li>
         ))}
       </ol>
-      <div className="mt-6">
-        <Link to="/register">
-          <Button size="lg">Choose your plan and start</Button>
-        </Link>
+      <div className="marketing-actions">
+        <Link to="/register"><Button size="lg">Choose your plan and start</Button></Link>
+        <Link to="/pricing"><Button size="lg" variant="outline">See plans first</Button></Link>
       </div>
     </div>
   );
@@ -126,11 +140,11 @@ function PlanCard({ plan }: { plan: PlanDto }) {
   const buyable = isBuyable(plan);
   const entitlements = publicEntitlements(plan);
   return (
-    <div className="flex flex-col rounded-xl border border-line bg-surface p-5">
+    <div className="marketing-card flex flex-col">
       <h2 className="text-xl font-semibold">
         {plan.name}
         {plan.recommended ? (
-          <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-semibold text-brand-deep">Recommended</span>
+          <span className="ms-2 rounded-full bg-accent px-2.5 py-0.5 align-middle text-[13px] font-bold text-accent-foreground">Recommended</span>
         ) : null}
       </h2>
       {plan.description ? <p className="mb-3 text-muted">{plan.description}</p> : null}
@@ -184,8 +198,11 @@ export function PricingPage() {
   const plans = useQuery({ queryKey: ["public", "plans"], queryFn: subscriptionApi.plans });
   return (
     <div>
-      <h1 className="mb-2 text-3xl font-bold text-brand-deep">Simple prices</h1>
-      <p className="mb-6 text-muted">Monthly (30 days) or yearly (365 days) price. No commission on your orders, ever. Free trial on eligible plans, once per shop.</p>
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">Prices</p>
+        <h1>Simple prices</h1>
+        <p>Monthly (30 days) or yearly (365 days) price, shown live from our plans — the price here is the price you pay. No commission on your orders. Free trial on eligible plans, once per shop.</p>
+      </div>
       {plans.isLoading ? <Skeleton className="h-48 w-full" /> : null}
       {plans.isError ? (
         <div>
@@ -201,9 +218,10 @@ export function PricingPage() {
           <PlanCard key={p.id} plan={p} />
         ))}
       </div>
-      <p className="mt-6 text-sm text-muted">
-        Pay by bank transfer, JazzCash or Easypaisa — send the payment from your account page and we confirm it. Cash payment can be
-        arranged with our team.
+      <p className="mt-6 max-w-2xl text-muted">
+        There is no online card payment. Pay by bank transfer, JazzCash or Easypaisa, tell us the reference from your
+        account page, and our team confirms it. Cash payment can be arranged with our team. Your customers pay cash —
+        at the counter, or to the rider on delivery.
       </p>
     </div>
   );
@@ -213,102 +231,90 @@ export function FaqPage() {
   const faqs = [
     ["Do I need a computer?", "No. Everything works on your phone."],
     ["Do customers need an app?", "No. They open your link or scan a QR code in their phone's browser."],
-    ["Do you take a percentage of my sales?", "Never. You pay one monthly price only."],
+    ["Do you take a percentage of my sales?", "No. There is no commission on orders — you pay one plan price, monthly or yearly."],
     ["How do I pay?", "There is no online payment. You pay for your plan by bank transfer, JazzCash, Easypaisa or cash, tell us the reference, and our team checks and confirms it. Your customers pay cash — at the counter, or to the rider on delivery."],
     ["What if I have more than one branch?", "You can run many branches from one account, with one shared menu. A branch can have its own price for an item, and each branch has its own hours and delivery area. How many branches you can add depends on your plan — see the prices above."],
     ["I cannot read English well. Can I still use it?", "The screens use plain, simple English with big buttons and pictures of your food, so most people can use it easily."],
-    ["What happens when my free trial ends?", "We send you a bill for your plan and give you extra time (a grace period) to pay. If payment is still not confirmed after that, online ordering pauses until you pay. Your menu and data stay safe either way."],
+    ["What happens when my free trial ends?", "A bill for your plan appears in your account, with extra time (a grace period) to pay. If payment is still not confirmed after that, ordering pauses until you pay. Your menu and orders stay saved either way."],
   ];
   return (
-    <div>
-      <h1 className="mb-6 text-3xl font-bold text-brand-deep">Common questions</h1>
+    <div className="max-w-3xl">
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">Questions</p>
+        <h1>Common questions</h1>
+        <p>Tap a question to see the answer. Anything else, talk to us — the contact page says how.</p>
+      </div>
       <div className="space-y-3">
         {faqs.map(([q, a]) => (
-          <details key={q} className="rounded-xl border border-line bg-surface p-4">
-            <summary className="cursor-pointer font-semibold">{q}</summary>
-            <p className="mt-2 text-muted">{a}</p>
+          <details key={q} className="marketing-faq marketing-card" style={{ paddingTop: "0.5rem", paddingBottom: "0.5rem" }}>
+            <summary>{q}</summary>
+            <p className="pb-3 text-muted">{a}</p>
           </details>
         ))}
+      </div>
+      <div className="marketing-actions">
+        <Link to="/contact"><Button size="lg" variant="outline">Talk to us</Button></Link>
+        <Link to="/register"><Button size="lg">Set up your restaurant</Button></Link>
       </div>
     </div>
   );
 }
 
 export function ContactPage() {
+  const hasPhoneChannels = Boolean(SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp);
   return (
     <div className="max-w-xl">
-      <h1 className="mb-4 text-3xl font-bold text-brand-deep">Talk to us</h1>
-      {SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp ? (
-        <p className="mb-4 text-muted">The fastest way to reach the Dastarkhwan team is WhatsApp or a phone call during working hours.</p>
-      ) : (
-        <p className="mb-4 text-muted">Email us and we will reply as soon as we can during working hours.</p>
-      )}
-      <ul className="mb-4 space-y-2 text-base">
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">Contact</p>
+        <h1>Talk to us</h1>
+        <p>
+          {hasPhoneChannels
+            ? "Reach the Dastarkhwan team in whichever way is easiest for you:"
+            : "Email is the way to reach the Dastarkhwan team right now. Write to us and we will reply to your email."}
+        </p>
+      </div>
+      <ul className="mb-6 space-y-3">
         <li>
-          Email:{" "}
-          <a className="font-semibold text-brand underline" href={`mailto:${SUPPORT_CONTACT.email}`}>
-            <bdi>{SUPPORT_CONTACT.email}</bdi>
+          <a className="marketing-channel" href={`mailto:${SUPPORT_CONTACT.email}`}>
+            <Mail aria-hidden />
+            <span>
+              <span className="block font-bold">Email</span>
+              <bdi className="text-brand">{SUPPORT_CONTACT.email}</bdi>
+            </span>
           </a>
         </li>
         {SUPPORT_CONTACT.phone ? (
           <li>
-            Phone:{" "}
-            <a className="font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
-              <bdi>{SUPPORT_CONTACT.phone}</bdi>
+            <a className="marketing-channel" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
+              <Phone aria-hidden />
+              <span>
+                <span className="block font-bold">Phone</span>
+                <bdi className="text-brand">{SUPPORT_CONTACT.phone}</bdi>
+              </span>
             </a>
           </li>
         ) : null}
         {SUPPORT_CONTACT.whatsApp ? (
           <li>
-            WhatsApp:{" "}
-            <a className="font-semibold text-brand underline" href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`} target="_blank" rel="noreferrer">
-              Message us on WhatsApp
+            <a
+              className="marketing-channel"
+              href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <MessageCircle aria-hidden />
+              <span>
+                <span className="block font-bold">WhatsApp</span>
+                <span className="text-brand">Message us on WhatsApp</span>
+              </span>
             </a>
           </li>
         ) : null}
       </ul>
-      <p className="text-muted">If you already have an account, sign in and use “Plan &amp; bills” for payment questions.</p>
-    </div>
-  );
-}
-
-/** Design-system showcase (planning package Phase 1): every shared component
- *  on one page so visual regressions are obvious. Not linked from nav. */
-export function DesignSystemPage() {
-  return (
-    <div className="space-y-8">
-      <h1 className="text-3xl font-bold text-brand-deep">Design system</h1>
-      <section>
-        <h2 className="mb-3 font-semibold">Buttons (min 44px touch target)</h2>
-        <div className="flex flex-wrap gap-2">
-          <Button>Primary</Button>
-          <Button variant="deep">Deep</Button>
-          <Button variant="accent">Accent (dark on saffron)</Button>
-          <Button variant="outline">Outline</Button>
-          <Button variant="ghost">Ghost</Button>
-          <Button variant="destructive">Delete</Button>
-          <Button size="lg">Large primary</Button>
-        </div>
-      </section>
-      <section>
-        <h2 className="mb-3 font-semibold">Colours</h2>
-        <div className="flex flex-wrap gap-2 text-sm">
-          <span className="rounded-lg bg-brand px-3 py-2 text-on-brand">Brand #145A46</span>
-          <span className="rounded-lg bg-brand-deep px-3 py-2 text-on-brand-deep">Deep #0F4435</span>
-          <span className="rounded-lg bg-accent px-3 py-2 text-accent-foreground">Saffron #D99A2B</span>
-          <span className="rounded-lg bg-brand-soft px-3 py-2">Brand soft</span>
-          <span className="rounded-lg bg-warm px-3 py-2">Warm background</span>
-        </div>
-        <p className="mt-2 text-sm text-muted">
-          Saffron is never small text on white (2.44:1 fails AA) — decoration, large shapes, or dark text on saffron only.
-          Input borders use the strong border token (≥3:1), not the hairline divider colour.
-        </p>
-      </section>
-      <section>
-        <h2 className="mb-3 font-semibold">Type</h2>
-        <p className="text-2xl font-semibold">Heading — Inter</p>
-        <p>Body text is 16px minimum so it stays readable on small phones.</p>
-      </section>
+      <p className="text-muted">
+        Already have an account? Sign in and use “Plan &amp; bills” for payment questions, or the Guide inside your
+        account for step-by-step help.
+      </p>
     </div>
   );
 }
@@ -417,10 +423,20 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const sections = kind === "privacy" ? PRIVACY_SECTIONS : TERMS_SECTIONS;
   return (
     <div className="max-w-2xl">
-      <h1 className="mb-4 text-3xl font-bold text-brand-deep">{kind === "privacy" ? "Privacy policy" : "Terms of use"}</h1>
-      <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-warning" role="note">
-        Draft — to be reviewed before launch.
-      </p>
+      <div className="marketing-page-head">
+        <p className="marketing-eyebrow">Legal</p>
+        <h1>{kind === "privacy" ? "Privacy policy" : "Terms of use"}</h1>
+      </div>
+      <div className="legal-draft-notice mb-6" role="note">
+        <AlertTriangle aria-hidden />
+        <p>
+          <strong>Draft — to be reviewed before launch.</strong>
+          <span>
+            This text describes how Dastarkhwan works today, in plain words. It has not yet had a final legal
+            review, so treat it as a draft, not the final word.
+          </span>
+        </p>
+      </div>
       <div className="space-y-6">
         {sections.map((s) => (
           <section key={s.title}>

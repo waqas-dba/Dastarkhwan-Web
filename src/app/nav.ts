@@ -1,7 +1,9 @@
 import {
+  Bell,
   Bike,
   BookOpen,
   ChefHat,
+  Globe,
   MapPin,
   UtensilsCrossed,
   ClipboardList,
@@ -14,6 +16,7 @@ import {
   Plus,
   QrCode,
   ReceiptText,
+  ShoppingBag,
   Settings as SettingsIcon,
   Store as StoreIcon,
   TrendingUp,
@@ -39,11 +42,10 @@ import { PERM } from "@/lib/permissions";
  *   permission catalog writes enforce; products.manage is enforced by no
  *   endpoint). The foods list is viewable with catalog.view so branch staff
  *   can see the menu; every change action on it stays catalog.manage.
- * - Customers and Reports: the backend enforces only orders.view, which every
- *   role holds — that would show sales reports and the customer book to
- *   waiters and kitchen staff. They additionally require billing.view
- *   (cashier, owner) or tenants.members.read (manager, owner — the manager
- *   template has no billing.view, a backend gap). Direct URLs are guarded by
+ * - Customers and Reports: the backend gate is orders.view AND
+ *   (billing.view OR tenants.members.read) — billing.view is enforced and
+ *   offerable in role editors, so sales reports and the customer book stay
+ *   away from waiters and kitchen staff. Direct URLs are guarded by
  *   the same rule, so the screens are unreachable, not just unlisted.
  *   Customers is tenantOnly (R-03): the customer directory is whole-business
  *   only on the backend, so a branch job's tenants.members.read must not
@@ -101,31 +103,38 @@ export interface NavItem {
   requirement?: PermissionRequirement;
   /** Sidebar / More-sheet group heading. A heading is drawn whenever an
    *  item's group differs from the previous visible item's group, so items
-   *  of one group must stay next to each other in NAV. Home has no group
-   *  (no heading above it). */
+   *  of one group must stay next to each other in NAV. */
   group?: string;
   /** Extra route prefixes that light this item up (the mobile "Menu" tab
    *  is active on every /app/menu/* screen, whichever menu screen it
    *  opens). Only set on mobile-bar clones, never on NAV itself. */
   activePrefixes?: string[];
+  /** Mobile bar only: the centre job tab, drawn raised and filled so the
+   *  day's main action is findable by thumb and by eye. Only set on
+   *  mobile-bar clones, never on NAV itself. */
+  prominent?: boolean;
 }
 
 export const NAV: NavItem[] = [
-  { to: "/app", label: "Home", icon: Home },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] } },
+  // IA (redesign 2026-12-14): jobs, not modules — Today / Menu / Shop /
+  // People & money / Account. Alerts, Shop look and Own web address are
+  // first-class entries here (previously bell-only / hub-only), gated
+  // exactly as their routes are.
+  { to: "/app", label: "Home", icon: Home, group: "Today" },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Today", requirement: { allOf: [PERM.ordersView] } },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    group: "Daily work",
+    group: "Today",
     requirement: { anyOf: [PERM.ordersCreate] },
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] } },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Today", requirement: { allOf: [PERM.kitchenView] } },
   {
     to: "/app/delivery",
     label: "Delivery",
     icon: Bike,
-    group: "Daily work",
+    group: "Today",
     // Board needs orders.view; delivery settings need store.manage.
     // Either one opens the Delivery area (the other tab stays hidden).
     requirement: { anyOf: [PERM.ordersView, PERM.storeManage] },
@@ -134,8 +143,15 @@ export const NAV: NavItem[] = [
     to: "/app/tables",
     label: "Tables",
     icon: LayoutGrid,
-    group: "Daily work",
+    group: "Today",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
+  },
+  {
+    to: "/app/notifications",
+    label: "Alerts",
+    icon: Bell,
+    group: "Today",
+    requirement: { allOf: [PERM.ordersView] },
   },
   {
     to: "/app/menu/builder",
@@ -160,31 +176,29 @@ export const NAV: NavItem[] = [
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
   },
-  { to: "/app/customers", label: "Customers", icon: Users, group: "Sales & customers", requirement: CUSTOMERS },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Sales & customers", requirement: REPORTS },
-  // Store redesign IA (Phase 0 §8.1): one "My shop" group — Overview,
-  // Shop details, Branches, Tables & QR, Orders & payments, Your online
-  // shop. Slug/domain/theme live under Your online shop (single home);
-  // /app/store/domains stays routable from there.
-  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "My shop", requirement: { allOf: [PERM.storeView] } },
-  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "My shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
-  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/online", label: "Your online shop", icon: Palette, group: "My shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] } },
+  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
+  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/online", label: "Online shop", icon: ShoppingBag, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/storefront", label: "Shop look", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store/domains", label: "Own web address", icon: Globe, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     to: "/app/team",
     label: "Manage employees",
     icon: Users,
-    group: "Team & account",
+    group: "People & money",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
   },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Team & account", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Team & account" },
+  { to: "/app/customers", label: "Customers", icon: Users, group: "People & money", requirement: CUSTOMERS },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "People & money", requirement: REPORTS },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "People & money", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Account" },
   // Store Guide: visual help for every signed-in person; the page itself
   // permission-gates its sections, so no requirement here (kitchen-only
   // staff still get their orders section).
-  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Team & account" },
+  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Account" },
 ];
 
 export function visibleNav(
@@ -200,43 +214,47 @@ export function visibleNav(
 export const MOBILE_BAR_SLOTS = 4;
 
 /**
- * Phone bottom bar tabs (locked layout): Home, Orders, Menu, then the first
- * permitted of Team / Kitchen / New order / Tables. "Menu" opens the menu
- * builder for whole-business catalog.manage and the foods list for
- * catalog.view-only staff, and lights up on every /app/menu/* screen.
- * "Team" is the Manage employees screen under its short bar label. When an
- * earlier slot is not permitted (e.g. kitchen staff have no menu), the bar
- * fills from Kitchen / Tables / New order / Delivery / Settings so it is
- * never short while permitted destinations remain. Permission-true exactly
- * like the sidebar: tabs are clones of visible NAV items, so requirements
- * (including tenantOnly) are inherited, never re-decided here.
+ * Phone bottom bar (redesign 2026-12-14): Home · Orders · New order
+ * (centre, prominent) · Menu, plus the shell's labelled "More" button —
+ * five equal columns, the day's main action in the middle where the
+ * thumb rests. "Menu" opens the menu builder for whole-business
+ * catalog.manage and the foods list for catalog.view-only staff, and
+ * lights up on every /app/menu/* screen.
+ *
+ * Permission-true fallbacks: a role that cannot take orders still gets
+ * its own job in the centre slot — Kitchen for kitchen staff, Tables
+ * for floor staff without orders.create, then Manage employees (short
+ * label "Team"), Delivery, Alerts. Empty slots fill from the same job
+ * list, then Settings, so the bar is never short while permitted
+ * destinations remain. Tabs are clones of visible NAV items, so
+ * requirements (including tenantOnly) are inherited, never re-decided.
  */
 export function mobileBarTabs(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
   const visible = new Map(visibleNav(can, canTenant).map((i) => [i.to, i]));
+  const team = visible.get("/app/team");
+  const centreCandidates: (NavItem | undefined)[] = [
+    visible.get("/app/orders/new"),
+    visible.get("/app/kitchen"),
+    visible.get("/app/tables"),
+    team ? { ...team, label: "Team" } : undefined,
+    visible.get("/app/delivery"),
+    visible.get("/app/notifications"),
+  ];
+  const menu = visible.get("/app/menu/builder") ?? visible.get("/app/menu/products");
   const tabs: NavItem[] = [];
   const push = (item: NavItem | undefined) => {
     if (item && tabs.length < MOBILE_BAR_SLOTS && !tabs.some((t) => t.to === item.to)) tabs.push(item);
   };
   push(visible.get("/app"));
   push(visible.get("/app/orders"));
-  const menu = visible.get("/app/menu/builder") ?? visible.get("/app/menu/products");
+  const centre = centreCandidates.find((i) => i && !tabs.some((t) => t.to === i.to));
+  if (centre) push({ ...centre, prominent: true });
   if (menu) push({ ...menu, label: "Menu", activePrefixes: ["/app/menu"] });
-  const team = visible.get("/app/team");
-  // Role tab: first permitted of Team / Kitchen / New order / Tables.
-  const roleTab = [
-    team ? { ...team, label: "Team" } : undefined,
-    visible.get("/app/kitchen"),
-    visible.get("/app/orders/new"),
-    visible.get("/app/tables"),
-  ].find((i) => i && !tabs.some((t) => t.to === i.to));
-  push(roleTab);
   // Fill any still-empty slots so the bar is never short.
-  for (const to of ["/app/kitchen", "/app/tables", "/app/orders/new", "/app/delivery", "/app/settings"]) {
-    push(visible.get(to));
-  }
+  for (const item of [...centreCandidates, visible.get("/app/settings")]) push(item);
   return tabs;
 }
 
@@ -303,6 +321,11 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/menu", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/customers", requirement: CUSTOMERS },
   { prefix: "/app/reports", requirement: REPORTS },
+  // Shop look / Own web address: same whole-business store.manage gate
+  // as the blanket /app/store rule below, spelled out so the nav entry
+  // and the route guard visibly agree.
+  { prefix: "/app/store/storefront", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { prefix: "/app/store/domains", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   { prefix: "/app/store", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
   {
     prefix: "/app/team",

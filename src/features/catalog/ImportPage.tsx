@@ -583,7 +583,7 @@ export default function ImportPage() {
               {mapped.modifierGroupRowCount === 0 ? (
                 <p className="mb-2 text-sm text-muted">
                   Please note: extras and choices (like “Extra cheese +Rs 50”) are only brought in when the file
-                  carries them in the Modifiers column of a menu copy saved from here — otherwise set them up on
+                  carries them in the extras column (headed “Modifiers”) of a menu copy saved from here — otherwise set them up on
                   each food afterwards.
                 </p>
               ) : null}
@@ -598,7 +598,12 @@ export default function ImportPage() {
                   will be marked for you to fix or skip when you check the list.
                 </p>
               ) : null}
-              <p className="mb-3 text-sm text-muted">{mapped.rows.length} items found.</p>
+              <p className="mb-3 text-sm text-muted">
+                  {mapped.rows.length} items found.
+                  {mapped.rows.length > 20
+                    ? ` This preview shows only the first 20 — all ${mapped.rows.length} are sent, and you check every row on the next screen before anything is added to your menu.`
+                    : " You check every row on the next screen before anything is added to your menu."}
+                </p>
               <div className="max-h-64 overflow-auto rounded-lg border border-line">
                 <table className="w-full text-sm">
                   <thead>

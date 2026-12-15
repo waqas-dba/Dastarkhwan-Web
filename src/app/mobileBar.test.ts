@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isMobileBarTabActive, mobileBarTabs, mobileMoreNav, visibleNav } from "./nav";
 
 /**
- * Locked phone bottom bar: Home / Orders / Menu / role tab, plus a labelled
+ * Phone bottom bar: Home / Orders / New order (centre) / Menu, plus a labelled
  * More button in the shell. Permission fixtures mirror the backend role
  * templates (same sets as nav.test.ts); owner passes everything.
  */
@@ -29,22 +29,31 @@ const tabs = (perms: string[], tenant?: string[]) =>
   mobileBarTabs(canFor(perms), tenant ? canFor(tenant) : canFor(perms));
 
 describe("mobile bottom bar tabs", () => {
-  it("owner gets Home / Orders / Menu (builder) / Team", () => {
+  it("owner gets Home / Orders / New order (centre, prominent) / Menu (builder)", () => {
     const bar = mobileBarTabs(() => true);
-    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "Team"]);
-    expect(bar.map((i) => i.to)).toEqual(["/app", "/app/orders", "/app/menu/builder", "/app/team"]);
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
+    expect(bar.map((i) => i.to)).toEqual(["/app", "/app/orders", "/app/orders/new", "/app/menu/builder"]);
+    expect(bar[2]?.prominent).toBe(true);
+    expect(bar.filter((i) => i.prominent)).toHaveLength(1);
   });
 
   it("manager gets the same four, Menu opening the builder", () => {
     const bar = tabs(MANAGER);
-    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "Team"]);
-    expect(bar[2]?.to).toBe("/app/menu/builder");
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
+    expect(bar[3]?.to).toBe("/app/menu/builder");
   });
 
-  it("kitchen-only staff are filled from Kitchen, then Delivery", () => {
+  it("kitchen staff get Kitchen in the prominent centre slot, then Delivery fills", () => {
     const bar = tabs(KITCHEN);
     expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Kitchen", "Delivery"]);
+    expect(bar[2]?.prominent).toBe(true);
     expect(bar).toHaveLength(4);
+  });
+
+  it("floor staff without orders.create get Tables in the centre slot", () => {
+    const bar = tabs(["orders.view", "tables.view", "catalog.view"]);
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Tables", "Menu"]);
+    expect(bar[2]?.prominent).toBe(true);
   });
 
   it("view-only menu opens the foods list, still labelled Menu", () => {
@@ -52,8 +61,8 @@ describe("mobile bottom bar tabs", () => {
       const menu = tabs(perms).find((i) => i.label === "Menu");
       expect(menu?.to).toBe("/app/menu/products");
     }
-    expect(tabs(WAITER).map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "New order"]);
-    expect(tabs(CASHIER).map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "New order"]);
+    expect(tabs(WAITER).map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
+    expect(tabs(CASHIER).map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
   });
 
   it("branch-only catalog.manage never opens the builder tab", () => {
@@ -61,8 +70,8 @@ describe("mobile bottom bar tabs", () => {
     // whole-business set is empty, so Menu must fall back to the foods list.
     const effective = [...MANAGER, "kitchen.view"];
     const bar = tabs(effective, []);
-    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Menu", "Team"]);
-    expect(bar[2]?.to).toBe("/app/menu/products");
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "New order", "Menu"]);
+    expect(bar[3]?.to).toBe("/app/menu/products");
   });
 
   it("a person with no job yet gets Home and Settings only", () => {
@@ -90,7 +99,9 @@ describe("mobile More sheet destinations", () => {
     const more = mobileMoreNav(() => true);
     expect(more.filter((i) => bar.some((t) => t.to === i.to))).toEqual([]);
     expect(more.map((i) => i.label)).toContain("Plan & bills");
-    expect(more.map((i) => i.label)).toContain("New order");
+    expect(more.map((i) => i.label)).toContain("Alerts");
+    expect(more.map((i) => i.label)).toContain("Shop look");
+    expect(more.map((i) => i.label)).toContain("Own web address");
     expect(more.map((i) => i.label)).toContain("All foods");
     expect(more.map((i) => i.label)).toContain("Settings");
     // Bar + More together cover the whole visible nav exactly once.

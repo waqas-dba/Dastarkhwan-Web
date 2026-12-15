@@ -118,33 +118,6 @@ export function pick(obj: Dict | null | undefined, ...keys: string[]): unknown {
   return undefined;
 }
 
-function humanize(key: string): string {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/Utc$/, "")
-    .replace(/^./, (c) => c.toUpperCase());
-}
-
-/** Renders the scalar fields of an unknown-shaped object as a definition list.
- *  Nested objects/arrays are summarized, never dumped raw. */
-export function KeyValueGrid({ data, exclude = [] }: { data: Dict | null | undefined; exclude?: string[] }) {
-  if (!data) return null;
-  const entries = Object.entries(data).filter(([k, v]) => !exclude.includes(k) && v !== null && v !== undefined);
-  if (entries.length === 0) return null;
-  return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-      {entries.map(([k, v]) => (
-        <div key={k} className="flex items-baseline justify-between gap-3 border-b border-line/60 pb-1">
-          <dt className="text-sm text-muted">{humanize(k)}</dt>
-          <dd className="text-end text-sm font-medium text-ink">
-            {Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : typeof v === "object" ? "—" : str(v)}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function Card({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section className="rounded-xl border border-line bg-surface p-4">

@@ -34,13 +34,17 @@ const state = vi.hoisted(() => ({
   countsCalls: [] as (string | undefined)[],
   planBlocked: false,
   detailFails: false,
+  accessKnown: true,
+  storeCalls: 0,
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
-    access: { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: [] },
+    access: state.accessKnown
+      ? { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: [] }
+      : undefined,
   }),
   useHasTenantScope: () => true,
   useMyTenants: () => ({
@@ -99,7 +103,10 @@ vi.mock("./api", () => ({
 
 vi.mock("@/features/store-admin/api", () => ({
   storeApi: {
-    getStore: vi.fn(async () => ({ id: "s1", name: "Test Foods", slug: "test-foods", isPublic: true, status: 1 })),
+    getStore: vi.fn(async () => {
+      state.storeCalls += 1;
+      return { id: "s1", name: "Test Foods", slug: "test-foods", isPublic: true, status: 1 };
+    }),
     listBranches: vi.fn(async () => ({
       items: [{ id: "b1", name: "Main Branch", timezone: "Asia/Karachi", status: 1 }],
       totalCount: 1,
@@ -145,6 +152,8 @@ beforeEach(() => {
   state.countsCalls = [];
   state.planBlocked = false;
   state.detailFails = false;
+  state.accessKnown = true;
+  state.storeCalls = 0;
 });
 
 describe("Today home", () => {
@@ -251,6 +260,15 @@ describe("Today home", () => {
     expect(state.countsCalls).toEqual(["b1"]);
     // Only the new-orders list (status 0) is fetched; 1/2/3 lists are gone.
     expect(state.listCalls.every((f) => f.status === "0")).toBe(true);
+  });
+
+  it("does not fire GET /store before access is known (02 §4.9)", async () => {
+    state.accessKnown = false;
+    state.permissions = [];
+    renderToday();
+    // Give queries a chance to fire; the store read must stay gated.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(state.storeCalls).toBe(0);
   });
 
   it("hides Accept/Refuse without orders.update", async () => {

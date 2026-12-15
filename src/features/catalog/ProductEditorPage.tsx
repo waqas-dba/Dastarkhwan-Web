@@ -211,7 +211,7 @@ export default function ProductEditorPage() {
         onClose={() => setLeaveConfirm(false)}
         onConfirm={() => navigate("/app/menu/products")}
       />
-      <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Basics first, then sizes / variants, add-ons, and where it is sold." />
+      <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Basics first, then sizes, add-ons, and where it is sold." />
       <PlanMenuNote />
       <div className="mb-4"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -295,7 +295,7 @@ export default function ProductEditorPage() {
       ) : isNew ? (
         <>
           <section id="sizes" className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-            <h2 className="mb-1 text-lg font-bold">Sizes / variants</h2>
+            <h2 className="mb-1 text-lg font-bold">Sizes</h2>
             <p className="text-base text-muted">Save the food first — then add sizes here, each with its own price (for example Small and Large).</p>
           </section>
           <section id="add-ons" className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">

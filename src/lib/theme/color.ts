@@ -25,7 +25,7 @@ export interface Rgb {
 /** Page surfaces the brand colour must stay readable on, per mode.
  *  Keep in sync with the token values in src/index.css. */
 export const SURFACES: Record<ResolvedMode, { bg: string; surface: string }> = {
-  light: { bg: "#F7F6F2", surface: "#FFFFFF" },
+  light: { bg: "#F6F1E7", surface: "#FFFDF8" },
   dark: { bg: "#101613", surface: "#1A211D" },
 };
 
