@@ -16,7 +16,9 @@ if (!rootEl) throw new Error("Root element missing");
 ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
     <AppProviders>
-      <RouterProvider router={router} />
+      {/* v7_startTransition: opt into the React Router v7 behaviour now
+          (silences the future-flag console warning). */}
+      <RouterProvider router={router} future={{ v7_startTransition: true }} />
     </AppProviders>
   </React.StrictMode>,
 );

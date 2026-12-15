@@ -218,4 +218,10 @@ export const router = createBrowserRouter([
   },
   { path: "/home", element: <Navigate to="/" replace /> },
   { path: "*", element: <NotFoundPage /> },
-]);
+], {
+  // Opt into React Router v7 behaviours now (owner saw the future-flag
+  // console warning 2026-12-15): navigation state updates wrapped in
+  // React.startTransition, and relative splat-path resolution. Both are
+  // the v7 defaults, so the eventual upgrade changes nothing.
+  future: { v7_relativeSplatPath: true },
+});
