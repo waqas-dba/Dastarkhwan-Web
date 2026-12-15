@@ -10,11 +10,11 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 export type InfoPageKey = "hours" | "contact" | "branches";
 
-const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path: (slug: string) => string }[] = [
-  { key: "menu", label: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
-  { key: "hours", label: "Opening hours", icon: Clock, path: (slug) => `/s/${slug}/hours` },
-  { key: "contact", label: "Contact us", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
-  { key: "branches", label: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
+const NAV: { key: InfoPageKey | "menu"; label: string; shortLabel: string; icon: typeof Clock; path: (slug: string) => string }[] = [
+  { key: "menu", label: "Menu", shortLabel: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
+  { key: "hours", label: "Opening hours", shortLabel: "Hours", icon: Clock, path: (slug) => `/s/${slug}/hours` },
+  { key: "contact", label: "Contact us", shortLabel: "Contact", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
+  { key: "branches", label: "Branches", shortLabel: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
 ];
 
 /** Shop page links. Layouts: "inline" sits inside the header bar
@@ -60,12 +60,13 @@ export function ShopInfoNav({
   if (layout === "inline") {
     return (
       <nav aria-label="Shop pages" className="flex flex-wrap items-center justify-center gap-0.5">
-        {NAV.map(({ key, label, icon: Icon, path }) => {
+        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
+              aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
@@ -74,8 +75,9 @@ export function ShopInfoNav({
                 isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-brand-soft",
               )}
             >
-              <Icon className="h-5 w-5" aria-hidden />
-              {label}
+              <Icon className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden />
+              <span className="sm:hidden">{shortLabel}</span>
+              <span className="hidden sm:inline">{label}</span>
             </Link>
           );
         })}
@@ -85,12 +87,13 @@ export function ShopInfoNav({
   return (
     <nav aria-label="Shop pages" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
-        {NAV.map(({ key, label, icon: Icon, path }) => {
+        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
               key={key}
               to={path(slug)}
+              aria-label={label}
               onMouseEnter={() => void import("./ShopInfoPages")}
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
@@ -198,10 +201,18 @@ export function ShopNavbar({
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="order-1 flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 lg:flex-[1_1_0]"
+          className="order-1 flex min-h-touch min-w-0 items-center gap-2.5 lg:flex-[1_1_0]"
         >
           {logo}
-          <span className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg">
+          <span
+            className={cn(
+              "min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg",
+              // Owner ruling 2026-12-15: on a small device, when the
+              // shop has a logo the brand name is removed — logo only,
+              // so location/cart/nav get the width. No logo: name stays.
+              profile.logoUrl && "hidden sm:block",
+            )}
+          >
             {profile.name}
           </span>
         </a>
