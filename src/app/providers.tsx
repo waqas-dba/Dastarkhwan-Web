@@ -32,6 +32,16 @@ function makeClient(): QueryClient {
 export function AppProviders({ children }: { children: ReactNode }) {
   const [client] = useState(makeClient);
   const [booted, setBooted] = useState(false);
+  // Owner report 2026-12-15: stuck on the boot logo with no explanation
+  // (backend paused in the debugger; the session probe waits bounded
+  // retries). After a few seconds the loading screen says so plainly
+  // instead of sitting silent.
+  const [bootSlow, setBootSlow] = useState(false);
+  useEffect(() => {
+    if (booted) return;
+    const timer = window.setTimeout(() => setBootSlow(true), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [booted]);
 
   // G-01: cached server state must never outlive the identity it was
   // fetched for (shared shop phones). Clear the whole cache whenever the
@@ -197,8 +207,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
   if (!booted) {
     return (
       <ThemeProvider>
-        <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+        <div className="flex min-h-screen flex-col items-center justify-center gap-2 px-4 text-center" role="status" aria-label="Loading">
           <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+          {bootSlow ? (
+            <p className="max-w-sm text-sm font-medium text-muted">
+              This is taking longer than usual — the server is not answering yet. Please wait a
+              moment, or check the server is running, then refresh.
+            </p>
+          ) : null}
         </div>
       </ThemeProvider>
     );
