@@ -543,7 +543,7 @@ function StorefrontInner({
                                 </div>
                                 <div className="flex min-w-0 flex-1 flex-col self-stretch">
                                   <div className="flex w-full items-start justify-between gap-2">
-                                    <h3 className="min-w-0 text-lg font-medium leading-snug text-ink">{item.name}</h3>
+                                    <h3 className="min-w-0 text-lg font-bold leading-snug text-ink">{item.name}</h3>
                                     <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-brand-deep">
                                       {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                       {money(publicItemDisplayPrice(item), item.currency)}
@@ -594,7 +594,7 @@ function StorefrontInner({
                               )}
                             >
                               <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
-                                <h4 className="mb-1 line-clamp-2 text-sm font-bold leading-tight text-ink sm:text-lg">
+                                <h4 className="mb-1 line-clamp-2 text-lg font-bold leading-snug text-ink">
                                   {item.name}
                                 </h4>
                                 <ChoiceChips item={item} />
@@ -675,7 +675,7 @@ function StorefrontInner({
                                         )}
                                       </div>
                                       <div className="flex min-h-0 flex-1 flex-col items-center gap-1 px-1.5 pb-[60px] pt-2">
-                                        <h4 className="line-clamp-2 text-[15px] font-bold leading-snug tracking-tight text-ink" title={item.name}>
+                                        <h4 className="line-clamp-2 text-lg font-bold leading-snug text-ink" title={item.name}>
                                           {item.name}
                                         </h4>
                                         {item.description ? (
