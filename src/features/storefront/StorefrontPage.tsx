@@ -516,7 +516,7 @@ function StorefrontInner({
                         {section.name ?? "Menu"}
                       </h3>
                       {viewMode === "compact" ? (
-                        <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2 lg:grid-cols-3">
+                        <div className="flex flex-col">
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
@@ -543,7 +543,7 @@ function StorefrontInner({
                                   type="button"
                                   onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                   aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                  className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                  className="flex min-h-touch w-[104px] shrink-0 items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
                                 >
                                   <Plus className="h-4 w-4" aria-hidden /> Add
                                 </button>
@@ -615,7 +615,7 @@ function StorefrontInner({
                                       else cart.add(buildCartLine(item, { quantity: 1 }));
                                     }}
                                     aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
+                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch w-[104px] items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
                                   >
                                     <Plus className="h-4 w-4" aria-hidden /> Add
                                   </button>
@@ -675,7 +675,7 @@ function StorefrontInner({
                                         type="button"
                                         onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                        className="absolute bottom-2 end-2 z-10 flex min-h-touch items-center gap-1 rounded-full bg-brand px-3.5 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                                        className="absolute bottom-3 end-3 z-10 flex min-h-touch w-[104px] items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
                                       >
                                         <Plus className="h-4 w-4" aria-hidden /> Add
                                       </button>
