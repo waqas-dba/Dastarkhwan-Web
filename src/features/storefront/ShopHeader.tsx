@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock, MapPin, MessageCircle, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCart, UtensilsCrossed, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
@@ -116,11 +116,31 @@ export function ShopInfoNav({
 
 /** All shop pages in the header nav, centered (owner ruling
  *  2026-12-15): links always visible in the header — centered between
- *  shop name and location/cart on desktop, centered on the header's
- *  second line on a phone. No hamburger, no separate row above the
- *  hero/page content, on any shop page. */
+ *  shop name and location/cart; on too-small screens a hamburger in
+ *  the header opens the same links (owner ruling 2026-12-15). */
 export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
-  return <ShopInfoNav slug={slug} active={active} layout="inline" />;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <span className="hidden sm:block">
+        <ShopInfoNav slug={slug} active={active} layout="inline" />
+      </span>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-label="Shop pages menu"
+        className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-ink transition hover:bg-brand-soft active:scale-95 sm:hidden"
+      >
+        {open ? <X className="h-6 w-6" aria-hidden /> : <MenuIcon className="h-6 w-6" aria-hidden />}
+      </button>
+      {open ? (
+        <div className="absolute inset-x-3 top-full z-20 mt-1 rounded-2xl border border-line bg-surface shadow-pop sm:hidden">
+          <ShopInfoNav slug={slug} active={active} layout="menu" onNavigate={() => setOpen(false)} />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
@@ -171,11 +191,9 @@ export function ShopNavbar({
       onClick={onChangeLocation}
       aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
       title={locationLabel ?? undefined}
-      className="flex min-h-[48px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-full bg-surface py-1 pe-3 ps-1.5 text-start ring-1 ring-line transition hover:ring-brand active:scale-[0.99]"
+      className="flex min-h-touch w-full min-w-0 cursor-pointer items-center gap-1.5 px-1 py-1 text-start transition hover:opacity-80 active:scale-[0.99]"
     >
-      <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft">
-        <MapPin className="h-5 w-5 text-brand-deep" />
-      </span>
+      <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
@@ -222,7 +240,7 @@ export function ShopNavbar({
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3 lg:flex-[1_1_0]">
-        <div className="hidden min-w-0 max-w-[240px] items-center justify-end sm:flex">{locationButton}</div>
+        <div className="hidden min-w-0 max-w-[190px] items-center justify-end sm:flex">{locationButton}</div>
         <nav className="flex shrink-0 items-center" aria-label="Primary">
           <button
             type="button"
