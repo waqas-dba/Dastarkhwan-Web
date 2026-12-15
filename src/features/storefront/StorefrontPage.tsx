@@ -530,7 +530,7 @@ function StorefrontInner({
                               <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                                 <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[10px] bg-warm ring-1 ring-line min-[480px]:h-14 min-[480px]:w-14">
                                   {item.imageUrl ? (
-                                    <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" className="h-full w-full object-cover" />
+                                    <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                                   ) : (
                                     <span className="flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
                                       <UtensilsCrossed className="h-5 w-5" aria-hidden />
@@ -607,6 +607,7 @@ function StorefrontInner({
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
                                       alt=""
                                       loading="lazy"
+                                      referrerPolicy="no-referrer"
                                       className="pointer-events-none h-full w-full object-cover"
                                     />
                                   ) : (
@@ -656,6 +657,7 @@ function StorefrontInner({
                                             src={resolveMediaUrl(item.imageUrl) ?? undefined}
                                             alt=""
                                             loading="lazy"
+                                      referrerPolicy="no-referrer"
                                             className="absolute inset-0 h-full w-full object-cover object-top transition duration-500 hover:scale-105"
                                           />
                                         ) : (
