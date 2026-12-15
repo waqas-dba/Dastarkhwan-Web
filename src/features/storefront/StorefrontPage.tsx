@@ -569,13 +569,15 @@ function StorefrontInner({
                           ))}
                         </div>
                       ) : (
-                        <div className="-mx-4">
-                          <div className="overflow-x-auto pb-2 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                            <div className="flex w-max gap-2.5 pl-4 pr-4">
+                        <div>
+                            {/* Grid view wraps onto the next row when
+                                products exceed the row width (owner
+                                report 2026-12-15). */}
+                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
-                                  className="w-[calc((100vw-2.5rem)/2.35)] max-w-[12rem] shrink-0 sm:w-[11.5rem] sm:max-w-none"
+                                  className="min-w-0"
                                 >
                                   <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-xl bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col text-left">
@@ -626,7 +628,6 @@ function StorefrontInner({
                                 </div>
                               ))}
                             </div>
-                          </div>
                         </div>
                       )}
                     </section>
