@@ -39,18 +39,18 @@ function QtyStepper({
   return (
     <div
       role="group"
-      className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-on-brand shadow-card"
+      className="inline-flex items-stretch overflow-hidden rounded-none border border-brand bg-brand text-on-brand"
       aria-label={label}
     >
       <button
         type="button"
         onClick={() => onChange(quantity - 1)}
         aria-label={`Less ${label}`}
-        className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+        className="flex h-10 w-10 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95"
       >
         <Minus className="h-5 w-5" aria-hidden />
       </button>
-      <span className="min-w-8 text-center text-base font-extrabold" aria-live="polite">
+      <span className="flex min-w-9 items-center justify-center text-center text-[15px] font-extrabold tabular-nums" aria-live="polite">
         {quantity}
       </span>
       <button
@@ -58,7 +58,7 @@ function QtyStepper({
         onClick={() => onChange(quantity + 1)}
         disabled={quantity >= MAX_LINE_QUANTITY || incrementDisabled}
         aria-label={`More ${label}`}
-        className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-40"
+        className="flex h-10 w-10 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95 disabled:opacity-40"
       >
         <Plus className="h-5 w-5" aria-hidden />
       </button>
@@ -335,7 +335,7 @@ export function ItemSheet({
 
   return (
     <Dialog open={open} onClose={onClose} title={item.name} compact>
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {item.imageUrl ? (
           <img
             src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -344,7 +344,7 @@ export function ItemSheet({
             height={360}
             loading="lazy"
             decoding="async"
-            className="aspect-[16/9] w-full rounded-md object-cover"
+            className="aspect-[21/9] w-full rounded-none object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="text-sm text-muted">{item.description}</p> : null}
@@ -362,7 +362,7 @@ export function ItemSheet({
                 <label
                   key={v.orderCode}
                   className={cn(
-                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-1.5",
+                    "flex min-h-touch cursor-pointer items-center justify-between gap-3 rounded-none border px-2.5 py-1",
                     sel.variantOrderCode === v.orderCode
                       ? "border-brand bg-brand-soft"
                       : "border-strong bg-surface",
@@ -417,7 +417,7 @@ export function ItemSheet({
                     <label
                       key={m.orderCode}
                       className={cn(
-                        "flex min-h-touch items-center justify-between gap-3 rounded-md border px-3 py-1.5",
+                        "flex min-h-touch items-center justify-between gap-3 rounded-none border px-2.5 py-1",
                         checked ? "border-brand bg-brand-soft" : "border-strong bg-surface",
                         atMax ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
@@ -473,7 +473,7 @@ export function ItemSheet({
           </p>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-4 space-y-2 border-t border-line bg-surface px-4 pb-1 pt-2.5">
+        <div className="sticky bottom-0 -mx-3 space-y-2 border-t border-line bg-surface px-3 pb-1 pt-2 sm:-mx-4 sm:px-4">
           <div className="flex items-center justify-between gap-3">
             <QtyStepper
               quantity={sel.quantity}
@@ -487,7 +487,7 @@ export function ItemSheet({
               {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" data-dialog-initial className="min-h-touch w-full rounded-md text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
+          <Button size="lg" data-dialog-initial className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
@@ -690,7 +690,7 @@ export function CartDrawer({
           <Button
             size="lg"
             data-dialog-initial
-            className="min-h-touch w-full rounded-md text-base font-extrabold"
+            className="min-h-touch w-full rounded-none text-base font-extrabold"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
           >

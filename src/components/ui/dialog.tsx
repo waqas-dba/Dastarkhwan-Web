@@ -111,7 +111,7 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           compact
-            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-md bg-surface p-4 shadow-pop"
+            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-none bg-surface p-3 shadow-pop sm:p-4"
             : rounded
             ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-[24px] bg-surface p-4 shadow-pop sm:p-5"
             : "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
