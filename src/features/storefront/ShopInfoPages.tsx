@@ -86,10 +86,10 @@ function ShopInfoShell({
   return (
     <main className="sf-root w-full pb-16" {...shopLookRootProps(profile)}>
       <div className="relative bg-surface">
-        <div className="mx-auto flex min-h-[64px] w-full max-w-6xl items-center justify-between gap-2 px-4 py-1 sm:px-6">
+        <div className="mx-auto flex min-h-[64px] w-full max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1 sm:px-6 lg:flex-nowrap">
           <Link
             to={`/s/${slug}`}
-            className="flex min-h-touch min-w-0 items-center gap-2.5"
+            className="order-1 flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 lg:flex-[1_1_0]"
             aria-label={`${profile.name} — back to the shop`}
           >
             {profile.logoUrl ? (
@@ -110,7 +110,10 @@ function ShopInfoShell({
               {profile.name}
             </span>
           </Link>
-          <ShopHeaderNav slug={slug} active={active} />
+          <div className="order-2 flex w-full justify-center pb-1 lg:w-auto lg:flex-[0_1_auto] lg:pb-0">
+            <ShopHeaderNav slug={slug} active={active} />
+          </div>
+          <div className="order-3 hidden lg:block lg:flex-[1_1_0]" aria-hidden />
         </div>
       </div>
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">

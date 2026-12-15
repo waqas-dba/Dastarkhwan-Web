@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCart, UtensilsCrossed, X } from "lucide-react";
+import { ChevronDown, Clock, MapPin, MessageCircle, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
@@ -59,7 +59,7 @@ export function ShopInfoNav({
   }
   if (layout === "inline") {
     return (
-      <nav aria-label="Shop pages" className="hidden items-center gap-0.5 lg:flex">
+      <nav aria-label="Shop pages" className="flex flex-wrap items-center justify-center gap-0.5">
         {NAV.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
@@ -68,7 +68,7 @@ export function ShopInfoNav({
               to={path(slug)}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
+                "inline-flex min-h-touch shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-bold transition active:scale-95 sm:gap-1.5 sm:px-3 sm:text-sm",
                 isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-brand-soft",
               )}
             >
@@ -107,33 +107,13 @@ export function ShopInfoNav({
   );
 }
 
-/** All shop pages in the header nav (owner ruling 2026-12-15): inline
- *  in the header bar on desktop; below that a labelled Menu button in
- *  the bar opens the same links as a dropdown from the header. Never a
- *  separate row above the hero/page content, on any shop page. The
- *  parent header container must be relative for the dropdown. */
+/** All shop pages in the header nav, centered (owner ruling
+ *  2026-12-15): links always visible in the header — centered between
+ *  shop name and location/cart on desktop, centered on the header's
+ *  second line on a phone. No hamburger, no separate row above the
+ *  hero/page content, on any shop page. */
 export function ShopHeaderNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <ShopInfoNav slug={slug} active={active} layout="inline" />
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-label="Shop pages menu"
-        className="flex min-h-touch shrink-0 items-center gap-1.5 rounded-full bg-warm px-3 text-sm font-extrabold text-ink ring-1 ring-line transition hover:bg-brand-soft active:scale-95 lg:hidden"
-      >
-        {open ? <X className="h-5 w-5" aria-hidden /> : <MenuIcon className="h-5 w-5" aria-hidden />}
-        Pages
-      </button>
-      {open ? (
-        <div className="absolute inset-x-3 top-full z-20 mt-1 rounded-2xl border border-line bg-surface shadow-pop lg:hidden">
-          <ShopInfoNav slug={slug} active={active} layout="menu" onNavigate={() => setOpen(false)} />
-        </div>
-      ) : null}
-    </>
-  );
+  return <ShopInfoNav slug={slug} active={active} layout="inline" />;
 }
 
 /** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
@@ -205,20 +185,25 @@ export function ShopNavbar({
             "linear-gradient(90deg, var(--sf-primary, #145A46), var(--sf-accent, #D99A2B))",
         }}
       />
-      <div className="mx-auto flex min-h-[64px] max-w-7xl items-center justify-between gap-2 px-4 py-1 sm:gap-3 sm:px-6">
+      <div className="mx-auto flex min-h-[64px] max-w-7xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1 sm:gap-x-3 sm:px-6 lg:flex-nowrap">
         {/* The shop name has priority: it takes all leftover width and the
             location button (capped below) truncates instead. Before this
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 md:flex-[0_1_auto]"
+          className="order-1 flex min-h-touch min-w-0 flex-1 basis-0 items-center gap-2.5 lg:flex-[1_1_0]"
         >
           {logo}
           <span className="min-w-0 truncate text-base font-extrabold leading-tight tracking-tight text-ink min-[400px]:text-lg">
             {profile.name}
           </span>
         </a>
-        <nav className="hidden items-center gap-1 rounded-full bg-warm p-1 md:flex" aria-label="Primary">
+        <div className="order-3 flex w-full justify-center pb-1 lg:order-2 lg:w-auto lg:flex-[0_1_auto] lg:pb-0">
+          <ShopHeaderNav slug={profile.slug} active="menu" />
+        </div>
+        <div className="order-2 ms-auto flex shrink-0 items-center justify-end gap-1 lg:order-3 lg:flex-[1_1_0]">
+        <div className="flex min-w-0 max-w-[180px] items-center justify-end sm:max-w-[240px]">{locationButton}</div>
+        <nav className="flex items-center gap-1 rounded-full bg-warm p-1" aria-label="Primary">
           <button
             type="button"
             onClick={onCart}
@@ -232,11 +217,10 @@ export function ShopNavbar({
                 </span>
               ) : null}
             </span>
-            <span>Cart</span>
+            <span className="hidden sm:inline">Cart</span>
           </button>
         </nav>
-        <div className="flex w-full max-w-[46%] min-w-0 items-center justify-end sm:max-w-[240px]">{locationButton}</div>
-        <ShopHeaderNav slug={profile.slug} active="menu" />
+        </div>
       </div>
     </nav>
   );
