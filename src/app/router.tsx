@@ -38,6 +38,9 @@ const StorefrontPage = lazy(() => import("@/features/storefront/StorefrontPage")
 const CheckoutPage = lazy(() => import("@/features/storefront/CheckoutPage"));
 const OrderStatusPage = lazy(() => import("@/features/storefront/OrderStatusPage"));
 const TablePage = lazy(() => import("@/features/storefront/TablePage"));
+const ShopHoursPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopHoursPage");
+const ShopContactPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopContactPage");
+const ShopBranchesPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopBranchesPage");
 
 // Tenant workspace
 const OnboardingPage = lazy(() => import("@/features/onboarding/OnboardingPage"));
@@ -132,6 +135,12 @@ export const router = createBrowserRouter([
       // (backend D-146B); keep the old API-shaped path landing on the
       // shop too, for any already-printed material.
       { path: "/s/:slug/branches/:branchCode", element: wrap(<StorefrontPage />) },
+      // Separate shop info pages (owner directive 2026-12-15). The
+      // legacy /s/:slug/branches/:branchCode alias above keeps working:
+      // it has one more segment than /s/:slug/branches.
+      { path: "/s/:slug/hours", element: wrap(<ShopHoursPage />) },
+      { path: "/s/:slug/contact", element: wrap(<ShopContactPage />) },
+      { path: "/s/:slug/branches", element: wrap(<ShopBranchesPage />) },
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
       { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
       { path: "/t/:token", element: wrap(<TablePage />) },

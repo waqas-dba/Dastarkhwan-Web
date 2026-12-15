@@ -1,11 +1,50 @@
 import { useState } from "react";
-import { ChevronDown, MapPin, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, Clock, MapPin, MessageCircle, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
 import { areaOf, heroStatusText, OpenDot } from "./shopInfo";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+
+export type InfoPageKey = "hours" | "contact" | "branches";
+
+const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path: (slug: string) => string }[] = [
+  { key: "menu", label: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
+  { key: "hours", label: "Opening hours", icon: Clock, path: (slug) => `/s/${slug}/hours` },
+  { key: "contact", label: "Contact us", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
+  { key: "branches", label: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
+];
+
+/** The nav row shared by the shop navbar and these pages. */
+export function ShopInfoNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
+  return (
+    <nav aria-label="Shop pages" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
+        {NAV.map(({ key, label, icon: Icon, path }) => {
+          const isActive = active === key;
+          return (
+            <Link
+              key={key}
+              to={path(slug)}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition active:scale-95",
+                isActive
+                  ? "bg-brand text-on-brand shadow-card"
+                  : "bg-warm text-ink ring-1 ring-line hover:bg-brand-soft",
+              )}
+            >
+              <Icon className="h-5 w-5" aria-hidden />
+              {label}
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
 
 /** Navbar: logo + shop name, Cart/Menu pills (desktop) and the location
  *  button. Every control is a real 44px target with readable labels, and
@@ -105,16 +144,14 @@ export function ShopNavbar({
             </span>
             <span>Cart</span>
           </button>
-          <a
-            href="#menu"
-            aria-current="page"
-            className="relative inline-flex min-h-touch items-center gap-1.5 rounded-full bg-surface px-4 text-sm font-bold text-ink shadow-sm transition"
-          >
-            <UtensilsCrossed className="h-5 w-5" strokeWidth={2.35} aria-hidden />
-            <span>Menu</span>
-          </a>
         </nav>
         <div className="flex w-full max-w-[46%] min-w-0 items-center justify-end sm:max-w-[240px]">{locationButton}</div>
+      </div>
+      {/* Shop pages row (owner directive 2026-12-15): Menu, Opening
+          hours, Contact us, Branches — always visible, scrollable pills
+          on a phone. */}
+      <div className="border-t border-line">
+        <ShopInfoNav slug={profile.slug} active="menu" />
       </div>
     </nav>
   );

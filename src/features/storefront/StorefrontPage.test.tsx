@@ -381,7 +381,10 @@ describe("browse-first order type (GloriaFood)", () => {
     );
     expect(order).toEqual(["about", "menu", "contact"]);
     expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
-    expect(screen.queryByText("Opening hours")).toBeNull();
+    // Hours SECTION hidden as published (the navbar Opening hours link
+    // to the separate timetable page always shows — owner 2026-12-15).
+    expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Opening hours" }).getAttribute("href")).toBe("/s/shop/hours");
     // No invented hero copy.
     expect(screen.queryByText(/Fresh food, delivered fast/)).toBeNull();
     expect(screen.queryByText(/satisfy every craving/)).toBeNull();
