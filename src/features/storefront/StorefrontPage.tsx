@@ -657,9 +657,9 @@ function StorefrontInner({
                                   key={item.orderCode}
                                   className="min-w-0"
                                 >
-                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-xl bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
-                                    <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col text-left">
-                                      <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-warm">
+                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-[14px] bg-surface text-center ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
+                                    <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
+                                      <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] bg-warm">
                                         {item.imageUrl ? (
                                           <img
                                             src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -674,19 +674,19 @@ function StorefrontInner({
                                           </div>
                                         )}
                                       </div>
-                                      <div className="flex min-h-0 flex-1 flex-col gap-1 px-3 pb-[60px] pt-2.5">
-                                        <h4 className="line-clamp-2 text-[15px] font-bold leading-snug tracking-tight text-ink">
+                                      <div className="flex min-h-0 flex-1 flex-col items-center gap-1 px-1.5 pb-[60px] pt-2">
+                                        <h4 className="line-clamp-2 text-[15px] font-bold leading-snug tracking-tight text-ink" title={item.name}>
                                           {item.name}
                                         </h4>
-                                        <p className="truncate whitespace-nowrap text-[15px] font-extrabold tabular-nums text-brand-deep">
-                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}{money(publicItemDisplayPrice(item), item.currency)}
-                                        </p>
-                                        <ChoiceChips item={item} />
                                         {item.description ? (
-                                          <p className="line-clamp-1 text-sm font-normal leading-snug text-muted">
+                                          <p className="line-clamp-2 w-full px-2 text-left text-[13px] font-normal leading-snug text-ink">
                                             {item.description}
                                           </p>
                                         ) : null}
+                                        <ChoiceChips item={item} />
+                                        <p className="mt-auto flex h-[45px] items-center whitespace-nowrap text-[19px] font-bold tabular-nums text-brand-deep">
+                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}{money(publicItemDisplayPrice(item), item.currency)}
+                                        </p>
                                       </div>
                                     </button>
                                     {item.isAvailable === false ? (
@@ -700,7 +700,7 @@ function StorefrontInner({
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
                                         className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98]"
                                       >
-                                        <Plus className="h-4 w-4" aria-hidden /> Add
+                                        Add To Cart
                                       </button>
                                     ) : null}
                                   </div>
