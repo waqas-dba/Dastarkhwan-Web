@@ -545,8 +545,8 @@ function StorefrontInner({
                                 <ChoiceChips item={item} />
                                 </span>
                               </button>
-                              <span className="shrink-0 text-right text-sm font-extrabold tabular-nums text-brand-deep min-[480px]:text-[15px]">
-                                {item.variants.length > 0 ? "Starting " : ""}
+                              <span className="shrink-0 whitespace-nowrap text-right text-[13px] font-extrabold tabular-nums text-brand-deep min-[480px]:text-sm">
+                                {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                 {money(publicItemDisplayPrice(item), item.currency)}
                               </span>
                               {item.isAvailable === false ? (
@@ -589,8 +589,8 @@ function StorefrontInner({
                                 <h4 className="text-[17px] font-extrabold leading-snug tracking-tight text-ink">
                                   {item.name}
                                 </h4>
-                                <p className="mt-1 text-lg font-extrabold tabular-nums leading-none text-brand-deep">
-                                  {item.variants.length > 0 ? "Starting " : ""}
+                                <p className="mt-1 whitespace-nowrap text-base font-extrabold tabular-nums leading-none text-brand-deep">
+                                  {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                   {money(publicItemDisplayPrice(item), item.currency)}
                                 </p>
                                 {item.description ? (
@@ -670,8 +670,8 @@ function StorefrontInner({
                                         <h4 className="line-clamp-2 text-[15px] font-bold leading-snug tracking-tight text-ink">
                                           {item.name}
                                         </h4>
-                                        <p className="truncate text-base font-extrabold tabular-nums text-brand-deep">
-                                          {item.variants.length > 0 ? "Starting " : ""}{money(publicItemDisplayPrice(item), item.currency)}
+                                        <p className="truncate whitespace-nowrap text-[15px] font-extrabold tabular-nums text-brand-deep">
+                                          {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}{money(publicItemDisplayPrice(item), item.currency)}
                                         </p>
                                         <ChoiceChips item={item} />
                                         {item.description ? (
