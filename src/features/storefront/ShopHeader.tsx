@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock, MapPin, MessageCircle, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCart, UtensilsCrossed, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
@@ -17,8 +17,69 @@ const NAV: { key: InfoPageKey | "menu"; label: string; icon: typeof Clock; path:
   { key: "branches", label: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
 ];
 
-/** The nav row shared by the shop navbar and these pages. */
-export function ShopInfoNav({ slug, active }: { slug: string; active?: InfoPageKey | "menu" }) {
+/** Shop page links. Layouts: "inline" sits inside the header bar
+ *  (desktop), "menu" is the header dropdown list (phone), "row" is the
+ *  pill row the info pages use under their own header. Owner ruling
+ *  2026-12-15: on the shop page these live IN the header menu/nav,
+ *  never as a separate row above the hero. */
+export function ShopInfoNav({
+  slug,
+  active,
+  layout = "row",
+  onNavigate,
+}: {
+  slug: string;
+  active?: InfoPageKey | "menu";
+  layout?: "row" | "inline" | "menu";
+  onNavigate?: () => void;
+}) {
+  if (layout === "menu") {
+    return (
+      <nav aria-label="Shop pages" className="flex flex-col gap-1 p-2">
+        {NAV.map(({ key, label, icon: Icon, path }) => {
+          const isActive = active === key;
+          return (
+            <Link
+              key={key}
+              to={path(slug)}
+              onClick={onNavigate}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "flex min-h-touch items-center gap-2.5 rounded-xl px-3 text-base font-bold transition active:scale-[0.99]",
+                isActive ? "bg-brand text-on-brand" : "text-ink hover:bg-brand-soft",
+              )}
+            >
+              <Icon className="h-5 w-5 shrink-0" aria-hidden />
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    );
+  }
+  if (layout === "inline") {
+    return (
+      <nav aria-label="Shop pages" className="hidden items-center gap-0.5 lg:flex">
+        {NAV.map(({ key, label, icon: Icon, path }) => {
+          const isActive = active === key;
+          return (
+            <Link
+              key={key}
+              to={path(slug)}
+              aria-current={isActive ? "page" : undefined}
+              className={cn(
+                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
+                isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-brand-soft",
+              )}
+            >
+              <Icon className="h-5 w-5" aria-hidden />
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    );
+  }
   return (
     <nav aria-label="Shop pages" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
@@ -70,6 +131,7 @@ export function ShopNavbar({
   method?: "delivery" | "pickup" | null;
   onChangeLocation: () => void;
 }) {
+  const [pagesOpen, setPagesOpen] = useState(false);
   const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
   const logo = profile.logoUrl ? (
     <img
@@ -128,6 +190,7 @@ export function ShopNavbar({
             {profile.name}
           </span>
         </a>
+        <ShopInfoNav slug={profile.slug} active="menu" layout="inline" />
         <nav className="hidden items-center gap-1 rounded-full bg-warm p-1 md:flex" aria-label="Primary">
           <button
             type="button"
@@ -146,13 +209,22 @@ export function ShopNavbar({
           </button>
         </nav>
         <div className="flex w-full max-w-[46%] min-w-0 items-center justify-end sm:max-w-[240px]">{locationButton}</div>
+        <button
+          type="button"
+          onClick={() => setPagesOpen((open) => !open)}
+          aria-expanded={pagesOpen}
+          aria-label="Shop pages menu"
+          className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-xl text-ink transition hover:bg-brand-soft active:scale-95 lg:hidden"
+        >
+          {pagesOpen ? <X className="h-6 w-6" aria-hidden /> : <MenuIcon className="h-6 w-6" aria-hidden />}
+        </button>
       </div>
-      {/* Shop pages row (owner directive 2026-12-15): Menu, Opening
-          hours, Contact us, Branches — always visible, scrollable pills
-          on a phone. */}
-      <div className="border-t border-line">
-        <ShopInfoNav slug={profile.slug} active="menu" />
-      </div>
+      {/* Phone: shop page links drop down from inside the header. */}
+      {pagesOpen ? (
+        <div className="border-t border-line lg:hidden">
+          <ShopInfoNav slug={profile.slug} active="menu" layout="menu" onNavigate={() => setPagesOpen(false)} />
+        </div>
+      ) : null}
     </nav>
   );
 }
