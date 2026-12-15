@@ -168,6 +168,10 @@ async function refreshAttempt(
     // cookie first. The family is alive — never clear the session; the
     // caller waits briefly and retries once with the current cookie.
     const code = await problemCode(res);
+    // Name the refusal in the console (owner live diagnosis 2026-12-15):
+    // a bare 401 does not say whether the cookie was missing, expired
+    // or revoked. No token material is logged.
+    console.warn(`[auth] ${kind} refresh refused: HTTP ${res.status} ${code || "(no code)"}`);
     if (res.status === 409 && code.includes("auth.refresh_concurrent")) {
       return "concurrent";
     }
