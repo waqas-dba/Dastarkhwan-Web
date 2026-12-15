@@ -178,7 +178,7 @@ export function ShopMobileMenu({
               <X className="h-7 w-7" aria-hidden />
             </button>
           </div>
-          <nav aria-label="Shop pages" className="flex flex-1 flex-col justify-center gap-2 px-6 pb-16">
+          <nav aria-label="Shop pages" className="flex flex-1 flex-col px-6 pb-16 pt-4">
             {NAV.map(({ key, label, icon: Icon, path }) => {
               const isActive = active === key;
               return (
@@ -188,11 +188,13 @@ export function ShopMobileMenu({
                   onClick={() => setOpen(false)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex min-h-[64px] items-center gap-4 rounded-2xl px-5 text-2xl font-extrabold transition active:scale-[0.99]",
-                    isActive ? "bg-brand text-on-brand" : "bg-warm text-ink ring-1 ring-line",
+                    "relative flex min-h-[60px] items-center gap-4 border-b border-line px-1 text-xl font-extrabold transition active:scale-[0.99]",
+                    isActive
+                      ? "text-brand-deep after:absolute after:inset-y-3 after:start-0 after:w-[4px] after:rounded-full after:bg-brand"
+                      : "text-ink",
                   )}
                 >
-                  <Icon className="h-7 w-7 shrink-0" aria-hidden />
+                  <Icon className="ms-3 h-6 w-6 shrink-0" aria-hidden />
                   {label}
                 </Link>
               );
