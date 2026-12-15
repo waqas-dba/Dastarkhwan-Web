@@ -136,6 +136,13 @@ export function ImageUpload({
               ) : null}
             </p>
           )}
+          {imgBroken && !isProof ? (
+            <p role="alert" className="mt-2 text-sm font-medium text-danger">
+              This picture could not be loaded, so customers will not see it. Check the link opens the
+              picture itself (not a web page), starts with https://, and is not blocked by the other
+              website — or choose the picture from your phone instead.
+            </p>
+          ) : null}
         </div>
       ) : null}
 

@@ -52,6 +52,7 @@ describe("validatePastedUrl", () => {
   it("refuses nonsense, other schemes and over-long addresses", () => {
     expect(validatePastedUrl("not a url", "menu-item")).not.toBeNull();
     expect(validatePastedUrl("javascript:alert(1)", "menu-item")).not.toBeNull();
+    expect(validatePastedUrl("http://example.com/dish.jpg", "store-cover")).toContain("https");
     expect(validatePastedUrl(`https://example.com/${"a".repeat(500)}`, "menu-item")).not.toBeNull();
   });
 });

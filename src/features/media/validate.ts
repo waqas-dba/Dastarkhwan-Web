@@ -50,7 +50,14 @@ export function validatePastedUrl(value: string, purpose: UploadPurpose): string
       ? "That does not look like a web address. It should start with https://"
       : "That does not look like a picture's web address. It should start with https://";
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+  // https only (owner report 2026-12-15: pasted picture link not
+  // showing): the backend refuses http branding links and the page
+  // security policy blocks http images, so an http link can only ever
+  // render as a broken picture. Say so here, before saving.
+  if (parsed.protocol === "http:") {
+    return "That link starts with http:// — pictures need a secure https:// link. Please use the https version of the link, or choose the picture from your phone instead.";
+  }
+  if (parsed.protocol !== "https:") {
     return "That web address cannot be used here. It should start with https://";
   }
   return null;
