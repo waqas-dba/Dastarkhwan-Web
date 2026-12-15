@@ -60,7 +60,7 @@ export function ShopInfoNav({
   }
   if (layout === "inline") {
     return (
-      <nav aria-label="Shop pages" className="flex flex-nowrap items-center justify-center gap-0.5 rounded-full bg-warm p-1 ring-1 ring-line">
+      <nav aria-label="Shop pages" className="flex flex-nowrap items-center justify-center gap-1 xl:gap-2">
         {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
           const isActive = active === key;
           return (
@@ -72,8 +72,10 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 align-middle text-[12px] font-bold leading-none transition active:scale-95 min-[400px]:px-2.5 min-[400px]:text-[13px] sm:gap-1.5 sm:px-3 sm:text-[15px] xl:px-3.5",
-                isActive ? "bg-brand text-on-brand shadow-card" : "text-ink hover:bg-surface",
+                "relative inline-flex min-h-touch shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 align-middle text-[15px] font-bold leading-none transition active:scale-95 xl:px-3",
+                isActive
+                  ? "text-brand-deep after:absolute after:inset-x-2.5 after:bottom-1 after:h-[3px] after:rounded-full after:bg-brand"
+                  : "text-ink hover:text-brand-deep",
               )}
             >
               <Icon className="hidden h-5 w-5 shrink-0 min-[480px]:block" aria-hidden />
