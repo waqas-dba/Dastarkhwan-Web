@@ -147,7 +147,7 @@ function StorefrontInner({
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "grid" | "compact">("list");
+  const [viewMode, setViewMode] = useState<"list" | "grid" | "compact">("compact");
 
   useEffect(() => {
     if (!branch) return;
@@ -460,15 +460,16 @@ function StorefrontInner({
                         aria-pressed={viewMode === "grid"}
                         aria-label="Picture view"
                         className={cn(
-                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          "flex min-h-touch items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
                           viewMode === "grid"
-                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
                         )}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
                           <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
                         </svg>
+                        Picture
                       </button>
                       <button
                         type="button"
@@ -476,9 +477,9 @@ function StorefrontInner({
                         aria-pressed={viewMode === "list"}
                         aria-label="List view"
                         className={cn(
-                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          "flex min-h-touch items-center justify-center gap-1.5 rounded-full px-3 text-sm font-bold transition active:scale-95",
                           viewMode === "list"
-                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
                         )}
                       >
@@ -487,6 +488,7 @@ function StorefrontInner({
                           <line x1="3" y1="9" x2="21" y2="9" />
                           <line x1="3" y1="15" x2="21" y2="15" />
                         </svg>
+                        List
                       </button>
                       <button
                         type="button"
@@ -496,7 +498,7 @@ function StorefrontInner({
                         className={cn(
                           "flex min-h-touch items-center justify-center gap-1 rounded-full px-2.5 text-sm font-bold transition active:scale-95",
                           viewMode === "compact"
-                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
                         )}
                       >
@@ -512,9 +514,12 @@ function StorefrontInner({
 
                   {filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
-                      <h3 className="sf-section-title mb-1 mt-4 border-s-4 border-brand bg-warm px-3 py-2 text-xl font-extrabold leading-tight tracking-tight text-ink">
-                        {section.name ?? "Menu"}
-                      </h3>
+                      <div className="mb-2 mt-6 flex items-end justify-between gap-3">
+                        <h3 className="sf-section-title relative pb-2 text-[22px] font-extrabold leading-tight tracking-tight text-ink after:absolute after:bottom-0 after:start-0 after:h-[3px] after:w-10 after:rounded-full after:bg-accent">
+                          {section.name ?? "Menu"}
+                        </h3>
+                        <span className="pb-2 text-sm font-semibold text-muted">{section.items.length} items</span>
+                      </div>
                       {viewMode === "compact" ? (
                         <div className="flex flex-col">
                           {section.items.map((item) => (
@@ -544,7 +549,7 @@ function StorefrontInner({
                                 </span>
                               </button>
                               <span className="shrink-0 text-[15px] font-extrabold tabular-nums text-brand-deep">
-                                {item.variants.length > 0 ? "From " : ""}
+                                {item.variants.length > 0 ? "Starting " : ""}
                                 {money(publicItemDisplayPrice(item), item.currency)}
                               </span>
                               {item.isAvailable === false ? (
@@ -626,7 +631,7 @@ function StorefrontInner({
                                       else cart.add(buildCartLine(item, { quantity: 1 }));
                                     }}
                                     aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch w-[104px] items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
+                                    className="absolute -bottom-3 inset-x-0 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-[0.98]"
                                   >
                                     <Plus className="h-4 w-4" aria-hidden /> Add
                                   </button>
@@ -686,7 +691,7 @@ function StorefrontInner({
                                         type="button"
                                         onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                        className="absolute bottom-3 end-3 z-10 flex min-h-touch w-[104px] items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                        className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98]"
                                       >
                                         <Plus className="h-4 w-4" aria-hidden /> Add
                                       </button>
