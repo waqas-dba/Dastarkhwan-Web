@@ -212,13 +212,14 @@ describe("DescriptionField (optional, count, short guidance)", () => {
   it("labels optional, shows count /50 and 2-line guidance; empty is fine", () => {
     render(<DescriptionField id="d1" value="" onChange={vi.fn()} />);
     expect(screen.getByText(/Description/)).toHaveTextContent(/optional/);
-    expect(screen.getByText("0 / 50")).toBeTruthy();
+    expect(screen.getByText("0 / 100")).toBeTruthy();
     expect(screen.getByText(/first 2 lines on the card/)).toBeTruthy();
     expect(validateProductFields({ ...base, description: "" }).errors).toEqual({});
-    expect(CATALOG_LIMITS.description).toBe(50);
-    expect(CATALOG_LIMITS.placementDescription).toBe(50);
+    expect(CATALOG_LIMITS.description).toBe(100);
+    expect(CATALOG_LIMITS.placementDescription).toBe(100);
     expect(
-      validateProductFields({ ...base, description: "x".repeat(51) }).errors.description,
-    ).toMatch(/50 characters/);
+      validateProductFields({ ...base, description: "x".repeat(101) }).errors.description,
+    ).toMatch(/100 characters/);
+    expect(validateProductFields({ ...base, description: "x".repeat(100) }).errors).toEqual({});
   });
 });

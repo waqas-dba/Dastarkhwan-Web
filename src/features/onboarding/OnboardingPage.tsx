@@ -1229,6 +1229,8 @@ export default function OnboardingPage() {
                   discountEnabled: false,
                   discountType: null,
                   discountValue: null,
+                  isDeal: false,
+                  dealComponents: [],
                 };
                 if (!productId) {
                   const product = await catalogApi.createProduct(productBody);

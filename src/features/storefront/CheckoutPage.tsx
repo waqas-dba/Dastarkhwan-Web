@@ -37,7 +37,7 @@ import {
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
-import { CartProvider, useCart, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
+import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   channelName,
@@ -1278,6 +1278,9 @@ function CheckoutForm({
                         </span>
                       ) : null}
                     </p>
+                    {line.isDeal && dealComponentsLine(line.components) ? (
+                      <p className="mt-1 text-sm font-semibold text-brand-deep">{dealComponentsLine(line.components)}</p>
+                    ) : null}
                     {line.modifiers.length > 0 ? (
                       <ul className="mt-1 space-y-0.5 text-sm text-muted">
                         {line.modifiers.map((m) => (

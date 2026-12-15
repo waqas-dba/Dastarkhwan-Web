@@ -208,13 +208,43 @@ describe("where it's sold: branch override removal", () => {
       <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={onChanged} />,
     );
     const remove = await screen.findByRole("button", {
-      name: "Remove the branch difference for Burger at Second branch",
+      name: "Use the one price for Burger at Second branch",
     });
     fireEvent.click(remove);
     await waitFor(() =>
       expect(state.clearBranchOverride).toHaveBeenCalledWith("m1", "i1", "b2", "ostamp"),
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+});
+
+describe("one price + branch expander (owner directive)", () => {
+  it("branch prices sit behind a collapsed expander; different menu price can be cleared to one price", async () => {
+    state.listMenusContainingProduct.mockResolvedValue([menu(true)]);
+    state.getMenu.mockResolvedValue(detail(true)); // item price 450 on this menu
+    state.listBranchOverrides.mockResolvedValue([
+      { id: "o1", menuItemId: "i1", branchId: "b2", price: 500, isAvailable: true, concurrencyStamp: "ostamp" },
+    ]);
+    const onChanged = vi.fn(async () => undefined);
+    const { container } = renderPage(
+      <WhereSold productId="p1" productName="Burger" currency="PKR" foodPrice={400} canManage onChanged={onChanged} />,
+    );
+    const summary = await screen.findByText("Different price at a branch");
+    const details = summary.closest("details");
+    expect(details).toBeTruthy();
+    expect(details?.open).toBe(false);
+    expect(screen.getByText(/1 branch different/)).toBeInTheDocument();
+    // Plain warning + one-price button for the old different menu price.
+    expect(screen.getByText(/This menu had a different price/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use one price everywhere" }));
+    await waitFor(() =>
+      expect(state.updateItem).toHaveBeenCalledWith(
+        "m1",
+        "i1",
+        expect.objectContaining({ price: null }),
+      ),
+    );
+    expect(container.textContent).not.toMatch(/usual price|shared price/i);
   });
 });
 
@@ -243,7 +273,7 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
     );
     const price = await screen.findByLabelText("Price for Burger at Second branch");
     expect(price).toBeDisabled();
-    expect(screen.getByText(/customers pay the size price they pick/)).toBeInTheDocument();
+    expect(screen.getByText(/customer pays the size price/)).toBeInTheDocument();
     expect(screen.getByText(/Branches this menu does not show at are not listed/)).toBeInTheDocument();
   });
 
@@ -260,11 +290,11 @@ describe("where it's sold: honest states and guards (review cycle 1)", () => {
       <WhereSold productId="p1" productName="Burger" currency="PKR" canManage onChanged={onChanged} />,
     );
     fireEvent.click(
-      await screen.findByRole("button", { name: "Remove the branch difference for Burger at Second branch" }),
+      await screen.findByRole("button", { name: "Use the one price for Burger at Second branch" }),
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
-    expect(onChanged.mock.calls[0]?.[0]).toMatch(/sold out on the shared menu, so it is not selling at any branch/);
-    expect(onChanged.mock.calls[0]?.[0]).not.toMatch(/selling like everywhere else/);
+    expect(onChanged.mock.calls[0]?.[0]).toMatch(/sold out on the menu, so it is not sold at any branch/);
+    expect(onChanged.mock.calls[0]?.[0]).not.toMatch(/sold like everywhere else/);
   });
 });
 

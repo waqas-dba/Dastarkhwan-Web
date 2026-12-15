@@ -13,13 +13,20 @@ import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publi
 import { isArchivedMenu } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
-import { DeleteProductDialog, DiscountBadge } from "./productForm";
+import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 
 /** Sizes/add-ons summary from the list read + direct link into the
  *  editor sections, so functionality is visible from All foods. */
 function SizesAddonsSummary({ p }: { p: ProductDto }) {
+  if (p.isDeal) {
+    return (
+      <span className="mt-1 block">
+        <DealComponentsLine product={p} />
+      </span>
+    );
+  }
   const sizes = p.variantCount ?? 0;
   const groups = p.modifierGroupCount ?? 0;
   return (
@@ -208,6 +215,13 @@ export default function ProductsPage() {
               </>
             ) : null}
             {canManage ? (
+              <Link to="/app/menu/products/new?deal=1">
+                <Button size="lg" variant="outline" className="min-h-touchxl">
+                  <Plus className="h-5 w-5" aria-hidden /> Add deal
+                </Button>
+              </Link>
+            ) : null}
+            {canManage ? (
               <Link to="/app/menu/products/new">
                 <Button size="lg" className="min-h-touchxl">
                   <Plus className="h-5 w-5" aria-hidden /> Add food
@@ -246,7 +260,7 @@ export default function ProductsPage() {
             <li>where customers can order each food (table, takeaway, delivery, WhatsApp)</li>
             <li>kitchen notes and menu-only wording for a food</li>
             <li>sizes or extras that are turned off, and price changes to sizes/extras that already exist</li>
-            <li>whether a price was the usual price or a price on this menu only</li>
+            <li>whether a menu had a different price from the one price</li>
             <li>the currency (prices come back in the shop's usual currency)</li>
           </ul>
         </details>
@@ -389,7 +403,7 @@ export default function ProductsPage() {
               )}
               <div className="p-3">
                 <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 text-base font-bold text-ink">
-                  {p.name} <DiscountBadge product={p} />
+                  {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                 </Link>
                 {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
                 <p className="text-base text-muted">
@@ -417,7 +431,7 @@ export default function ProductsPage() {
             <thead>
               <tr className="border-b border-line text-muted">
                 <th className="p-3 text-start font-bold">Food</th>
-                <th className="p-3 text-start font-bold">Usual price</th>
+                <th className="p-3 text-start font-bold">Price</th>
                 <th className="p-3 text-start font-bold">Selling?</th>
                 <th className="p-3 text-start font-bold">Actions</th>
               </tr>
@@ -430,7 +444,7 @@ export default function ProductsPage() {
                       {p.imageUrl ? (
                         <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
                       ) : null}
-                      {p.name} <DiscountBadge product={p} />
+                      {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                     </Link>
                     {p.description ? <span className="line-clamp-1 text-sm text-muted">{p.description}</span> : null}
                   </td>
@@ -473,10 +487,11 @@ export default function ProductsPage() {
                   {p.name}
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
+                <DealBadge product={p} />
                 <DiscountBadge product={p} />
               </div>
               {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
-              <p className="text-base text-muted">{p.basePrice != null ? `Usual price ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No usual price — priced on its menu or by sizes"}</p>
+              <p className="text-base text-muted">{p.basePrice != null ? `${p.isDeal ? "Deal price" : "Price"} ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No price yet — priced by sizes"}</p>
               <SizesAddonsSummary p={p} />
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>

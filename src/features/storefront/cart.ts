@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { PublicMenu, PublicMenuItem, PublicMenuVariant, PublicOrderLineRequest } from "./types";
+import type { PublicDealComponent, PublicMenu, PublicMenuItem, PublicMenuVariant, PublicOrderLineRequest } from "./types";
 
 export interface CartModifierSelection {
   orderCode: string;
@@ -30,6 +30,20 @@ export interface CartLine {
   modifiers: CartModifierSelection[];
   notes?: string;
   currency?: string | null;
+  /** Deal contents copied from the public item, for display in the
+   *  cart/checkout. Display only — the server prices the deal itself. */
+  isDeal?: boolean;
+  components?: PublicDealComponent[];
+}
+
+/** "Burger ×1 · Chips ×1 · Soda ×1" from deal components. */
+export function dealComponentsLine(
+  components: readonly PublicDealComponent[] | null | undefined,
+): string {
+  return (components ?? [])
+    .filter((c) => c.name?.trim())
+    .map((c) => `${c.name.trim()} ×${c.quantity}`)
+    .join(" · ");
 }
 
 export function cartLineKey(
@@ -131,6 +145,12 @@ export function buildCartLine(
     modifiers,
     notes: opts.notes?.trim() ? opts.notes.trim() : undefined,
     currency: item.currency ?? null,
+    ...(item.isDeal
+      ? {
+          isDeal: true,
+          components: (item.components ?? []).map((c) => ({ name: c.name, quantity: c.quantity })),
+        }
+      : {}),
   };
 }
 

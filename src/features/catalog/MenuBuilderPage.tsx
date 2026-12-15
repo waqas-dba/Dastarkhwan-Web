@@ -33,7 +33,11 @@ import {
   discountDraftOf,
   discountWriteFields,
   NO_DISCOUNT,
+  onePricePlan,
+  plainPriceLabel,
+  shownOnePrice,
   validateProductFields,
+  type DealComponentDraft,
   type DiscountDraft,
   chunk,
   isArchivedMenu,
@@ -49,7 +53,6 @@ import {
   runBulkBatches,
   shouldAutoPublish,
   planBulkPrice,
-  priceLegLabel,
   primaryPublishedMenuId,
   publishBarState,
   publishFailureMessage,
@@ -60,7 +63,7 @@ import {
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
-import { DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
+import { DealBadge, DealComponentsEditor, DealComponentsLine, DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -513,6 +516,11 @@ function Builder({
 }) {
   const queryClient = useQueryClient();
   const [addFoodGroup, setAddFoodGroup] = useState<string | null | undefined>(undefined); // undefined = closed
+  const [addIsDeal, setAddIsDeal] = useState(false);
+  const openAdd = (group: string | null, deal: boolean) => {
+    setAddIsDeal(deal);
+    setAddFoodGroup(group);
+  };
   const [addGroupOpen, setAddGroupOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [branchEditOpen, setBranchEditOpen] = useState(false);
@@ -523,7 +531,6 @@ function Builder({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [bulkPrice, setBulkPrice] = useState("");
-  const [bulkScope, setBulkScope] = useState<"usual" | "menu">("usual");
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [panelDirty, setPanelDirty] = useState<Record<string, boolean>>({});
   const anyPanelDirty = Object.values(panelDirty).some(Boolean);
@@ -669,7 +676,7 @@ function Builder({
       let note = `Prices changed for ${changed} food${changed === 1 ? "" : "s"} by ${job.delta > 0 ? "+" : ""}${money(job.delta)}.`;
       if (job.scope === "usual" && otherMenus > 0) note += " Other menus showing these foods were updated too.";
       if (job.shadowedCount > 0) {
-        note += ` ${job.shadowedCount} ticked food${job.shadowedCount === 1 ? " has" : "s have"} its own price on this menu, so what customers pay here did not change for ${job.shadowedCount === 1 ? "it" : "them"}.`;
+        note += ` ${job.shadowedCount} ticked food${job.shadowedCount === 1 ? " has" : "s have"} a different price on this menu from before, so what customers pay here did not change for ${job.shadowedCount === 1 ? "it" : "them"} — open Edit on ${job.shadowedCount === 1 ? "it" : "them"} and save to make one price everywhere.`;
       }
       if (job.skipped.length > 0) {
         note += ` Not changed: ${job.skipped.map((x) => `${x.name} (${x.reason})`).join("; ")}.`;
@@ -857,8 +864,11 @@ function Builder({
       ) : null}
       {branchViewId === null && canManage ? (
         <div className="mb-5 flex flex-wrap gap-3">
-          <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => setAddFoodGroup(sectionsSorted.find((sec) => sec.isActive)?.id ?? null)}>
+          <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
             <Plus className="h-5 w-5" aria-hidden /> Add food
+          </Button>
+          <Button size="lg" variant="outline" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
+            <Plus className="h-5 w-5" aria-hidden /> Add deal
           </Button>
           <Button size="lg" variant="outline" className="min-h-touchxl flex-1 sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
             <Plus className="h-5 w-5" aria-hidden /> Add group
@@ -880,6 +890,8 @@ function Builder({
 
       {branchViewId === null && canManage && addFoodGroup !== undefined ? (
         <AddFoodPanel
+          key={addIsDeal ? "deal" : "food"}
+          isDealMode={addIsDeal}
           menuId={menuId}
           detail={detail}
           sections={sectionsSorted}
@@ -921,7 +933,7 @@ function Builder({
             ))}
           </div>
           <p className="mb-3 text-muted">Or go straight to your first food:</p>
-          <Button size="lg" onClick={() => setAddFoodGroup(null)}>
+          <Button size="lg" onClick={() => openAdd(null, false)}>
             <Plus className="h-5 w-5" aria-hidden /> Add your first food
           </Button>
         </div>
@@ -944,7 +956,7 @@ function Builder({
               onToggleCollapsed={() => toggleCollapsed(section.id)}
               foodCount={itemsOf(section.id).length}
               soldOutCount={soldOutCount}
-              onAddFood={() => setAddFoodGroup(section.id)}
+              onAddFood={() => openAdd(section.id, false)}
             />
             {isCollapsed ? null : (
             <>
@@ -998,7 +1010,7 @@ function Builder({
                     <button
                       type="button"
                       className="font-semibold text-brand underline"
-                      onClick={() => setAddFoodGroup(section.id)}
+                      onClick={() => openAdd(section.id, false)}
                     >
                       Add a food to {section.name}
                     </button>
@@ -1135,29 +1147,9 @@ function Builder({
           </div>
           <div className="mt-4 border-t border-line pt-3">
             <p className="mb-2 font-medium">Change prices by an amount</p>
-            <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label="Which price to change">
-              <button
-                type="button"
-                aria-pressed={bulkScope === "usual"}
-                onClick={() => setBulkScope("usual")}
-                className={`min-h-touch rounded-full border px-4 py-2 font-medium ${bulkScope === "usual" ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
-              >
-                Usual price (every menu)
-              </button>
-              <button
-                type="button"
-                aria-pressed={bulkScope === "menu"}
-                onClick={() => setBulkScope("menu")}
-                className={`min-h-touch rounded-full border px-4 py-2 font-medium ${bulkScope === "menu" ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
-              >
-                Price on this menu only
-              </button>
-            </div>
             <p className="mb-2 text-sm text-muted">
-              {bulkScope === "usual"
-                ? "Changes each food's usual price, so every menu showing it changes too. A food with its own price on a menu keeps that menu price."
-                : "Changes only what customers pay on this menu. Foods without their own menu price get one, so their usual price stays as it is."}{" "}
-              Sizes keep their own prices either way.
+              Changes the one price of each ticked food, everywhere it is sold. Sizes keep their own
+              prices — customer pays the size price.
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Input
@@ -1187,7 +1179,7 @@ function Builder({
                     ticked,
                     new Map([...productById.values()].map((prod) => [prod.id, prod.basePrice])),
                     delta,
-                    bulkScope,
+                    "usual",
                   );
                   if (plan.batches.length === 0) {
                     setBulkError(
@@ -1198,7 +1190,7 @@ function Builder({
                   startBulkJob({
                     kind: "prices",
                     delta,
-                    scope: bulkScope,
+                    scope: "usual",
                     batches: plan.batches,
                     skipped: plan.skipped,
                     shadowedCount: plan.shadowedCount,
@@ -1392,42 +1384,67 @@ function ItemRow({
   const displayPrice = builderDisplayPrice(item, product?.basePrice) ?? variantFrom ?? null;
   const sized = builderHasVariants(item, variantFrom);
   const isFromPrice = sized || (displayPrice != null && legPrice != null && displayPrice !== legPrice);
-  // This edits the price ON THIS MENU only. Empty means "use the usual
-  // price" — it never silently creates or clears a different price leg.
+  // ONE price: tapping the price changes the one price everywhere.
+  // Sized foods open Edit instead — customer pays the size price.
   const savePrice = () => {
-    const parsed = parseMoney(priceText, { allowEmpty: true, label: "price on this menu" });
+    if (!product) {
+      setPriceError("This food's details could not be loaded. Tap Edit to change the price.");
+      return;
+    }
+    const parsed = parseMoney(priceText, { allowEmpty: !product.isDeal, label: product.isDeal ? "deal price" : "price" });
     if ("error" in parsed) {
       setPriceError(parsed.error);
       return;
     }
     const value = parsed.value;
     if (value === 0) {
-      confirmZero(`${item.productName} will be free for customers on this menu. Is that right?`, () => savePriceValue(0));
+      confirmZero(`${item.productName} will be free for customers. Is that right?`, () => savePriceValue(0));
       return;
     }
     savePriceValue(value);
   };
   const savePriceValue = (value: number | null) => {
+    if (!product) return;
     setPriceError(null);
-    if (value === (item.price ?? null)) {
+    const plan = onePricePlan({ menuPrice: item.price, foodPrice: product.basePrice, typedPrice: value });
+    if (value === legPrice && !plan.hadDifferentMenuPrice && item.price == null) {
       setPriceEditing(false);
       return;
     }
-    const oldLeg = builderPriceLeg(item, product?.basePrice);
-    const newLeg = value ?? product?.basePrice ?? null;
     patchItemOptimistic(item.id, {
-      price: value,
-      resolvedPrice: newLeg,
-      // Keep the display/from label in step by the leg's delta.
-      ...(item.displayPrice != null && oldLeg != null && newLeg != null
-        ? { displayPrice: Math.round((item.displayPrice + (newLeg - oldLeg)) * 100) / 100 }
+      price: null,
+      resolvedPrice: value,
+      ...(item.displayPrice != null && legPrice != null && value != null
+        ? { displayPrice: Math.round((item.displayPrice + (value - legPrice)) * 100) / 100 }
         : {}),
     });
     void run(
-      () => catalogApi.updateItem(menuId, item.id, itemBody(item, { price: value })),
-      value == null
-        ? `${item.productName} now uses its usual price${product?.basePrice != null ? ` (${money(product.basePrice, product.currency)})` : ""} on this menu.`
-        : `Price of ${item.productName} on this menu saved.`,
+      async () => {
+        await catalogApi.updateProduct(
+          product.id,
+          productWriteBody(product, {
+            name: product.name,
+            description: product.description ?? null,
+            imageUrl: product.imageUrl ?? null,
+            basePrice: plan.foodPrice,
+            prepNotes: product.prepNotes ?? null,
+            discountEnabled: !!product.discountEnabled,
+            discountType: product.discountType ?? null,
+            discountValue: product.discountValue ?? null,
+            isDeal: !!product.isDeal,
+            dealComponents: (product.dealComponents ?? []).map((c) => ({
+              componentProductId: c.componentProductId,
+              quantity: c.quantity,
+            })),
+          }),
+        );
+        if (item.price != null)
+          await catalogApi.updateItem(menuId, item.id, itemBody(item, { price: plan.menuPrice }));
+      },
+      plan.hadDifferentMenuPrice
+        ? `Price saved. ${item.productName} now has one price everywhere.`
+        : `Price of ${item.productName} saved.`,
+      { publishAffectedProductIds: [item.productId] },
     ).then((r) => {
       if (r.ok) setPriceEditing(false);
     });
@@ -1457,7 +1474,8 @@ function ItemRow({
           <span className="text-base font-semibold">{item.productName}</span>{" "}
           {finished ? <Badge tone="warning">Sold out</Badge> : null}
           {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}{" "}
-          <DiscountBadge product={product} />
+          <DealBadge product={product} /> <DiscountBadge product={product} />
+          <DealComponentsLine product={product} />
           {item.description ? (
             <span className="line-clamp-2 break-words text-sm font-normal text-muted">Menu wording: {item.description}</span>
           ) : product?.description ? (
@@ -1467,12 +1485,12 @@ function ItemRow({
         {priceEditing && canManage ? (
           <span className="flex items-center gap-1">
             <Input
-              aria-label={`Price for ${item.productName} on this menu, in rupees. Leave empty to use the usual price.`}
+              aria-label={`Price for ${item.productName}, in rupees`}
               type="number"
               inputMode="decimal"
               min={0}
               step="0.01"
-              placeholder={product?.basePrice != null ? `Usual ${product.basePrice}` : "Menu price"}
+              placeholder="Price" 
               value={priceText}
               onChange={(e) => setPriceText(e.target.value)}
               className="max-w-[110px]"
@@ -1494,12 +1512,16 @@ function ItemRow({
         ) : canManage ? (
           <button
             type="button"
-            aria-label={`Change price of ${item.productName} on this menu`}
-            title="Tap to change the price on this menu"
+            aria-label={sized ? `Change sizes of ${item.productName}` : `Change price of ${item.productName}`}
+            title={sized ? "Tap to change sizes" : "Tap to change the price"}
             className="min-h-touchlg rounded-xl px-2 text-start text-base font-bold text-brand-deep underline decoration-dotted"
             onClick={() => {
+              if (sized) {
+                if (!editing) onEditToggle();
+                return;
+              }
               setPriceError(null);
-              setPriceText(item.price == null ? "" : String(item.price));
+              setPriceText(legPrice == null ? "" : String(legPrice));
               setPriceEditing(true);
             }}
           >
@@ -1510,9 +1532,11 @@ function ItemRow({
                 : "Add price"}
             <span className="block text-xs font-normal text-muted">
               {sized
-                ? "size prices"
+                ? "Customer pays the size price"
                 : legPrice != null
-                  ? `${priceLegLabel(item.price, item.price == null ? legPrice : product?.basePrice)}${isFromPrice ? " · incl. required extras" : ""}`
+                  ? isFromPrice
+                    ? "incl. must-pick extras"
+                    : "tap to change"
                   : variantError
                     ? "tap Try again below"
                     : "no price yet"}
@@ -1616,6 +1640,7 @@ function AddGroupPanel({
 }
 
 function AddFoodPanel({
+  isDealMode = false,
   menuId,
   detail,
   sections,
@@ -1625,6 +1650,7 @@ function AddFoodPanel({
   onDirtyChange,
   onClose,
 }: {
+  isDealMode?: boolean;
   menuId: string;
   detail: MenuDetail;
   sections: MenuSectionDto[];
@@ -1643,13 +1669,15 @@ function AddFoodPanel({
   const [description, setDescription] = useState("");
   const [kitchenNote, setKitchenNote] = useState("");
   const [discount, setDiscount] = useState<DiscountDraft>({ ...NO_DISCOUNT });
+  const [dealComponents, setDealComponents] = useState<DealComponentDraft[]>([]);
+  const [dealSelling, setDealSelling] = useState(true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [existingSearch, setExistingSearch] = useState("");
   const [photoUploading, setPhotoUploading] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
-  const dirty = !!(name.trim() || price.trim() || description.trim() || kitchenNote.trim() || photo || discount.enabled || (newGroup ?? "").trim());
+  const dirty = !!(name.trim() || price.trim() || description.trim() || kitchenNote.trim() || photo || discount.enabled || dealComponents.length > 0 || !dealSelling || (newGroup ?? "").trim());
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -1667,16 +1695,19 @@ function AddFoodPanel({
       name,
       description,
       priceText: price,
-      priceLabel: "price",
+      priceLabel: isDealMode ? "deal price" : "price",
       imageUrl: photo,
       discount,
+      isDeal: isDealMode,
+      dealComponents,
     });
     const nextErrors: Record<string, string> = {
       ...(validated.errors.name ? { name: validated.errors.name } : {}),
       ...(validated.errors.description ? { description: validated.errors.description } : {}),
       ...(validated.errors.price
-        ? { price: `${validated.errors.price} Or leave it empty for now — but the menu cannot go live until this food has a price or sizes.` }
+        ? { price: isDealMode ? validated.errors.price : `${validated.errors.price} Or leave it empty for now — but the menu cannot go live until this food has a price or sizes.` }
         : {}),
+      ...(validated.errors.dealComponents ? { dealComponents: validated.errors.dealComponents } : {}),
       ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
       ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
     };
@@ -1694,6 +1725,7 @@ function AddFoodPanel({
       const firstId = nextErrors.name ? "addFoodName"
         : nextErrors.description ? "addFoodDesc"
         : nextErrors.price ? "addFoodPrice"
+        : nextErrors.dealComponents ? "addFood-deal-search"
         : nextErrors.discount ? "addFood-discount-value"
         : nextErrors.kitchenNote ? "addFoodNote" : null;
       if (firstId) document.getElementById(firstId)?.focus();
@@ -1735,6 +1767,10 @@ function AddFoodPanel({
             basePrice: priceValue,
             prepNotes: kitchenNote.trim() || null,
             ...discountWriteFields(discount, discountValue),
+            isDeal: isDealMode,
+            dealComponents: isDealMode
+              ? dealComponents.map((c) => ({ componentProductId: c.componentProductId, quantity: c.quantity }))
+              : [],
           }),
         );
         createdProductId.current = product.id;
@@ -1750,6 +1786,10 @@ function AddFoodPanel({
             basePrice: priceValue,
             prepNotes: kitchenNote.trim() || null,
             ...discountWriteFields(discount, discountValue),
+            isDeal: isDealMode,
+            dealComponents: isDealMode
+              ? dealComponents.map((c) => ({ componentProductId: c.componentProductId, quantity: c.quantity }))
+              : [],
           }),
         );
       }
@@ -1765,11 +1805,14 @@ function AddFoodPanel({
         whatsAppOrdering: true,
         delivery: true,
       });
-    }, `${name.trim()} added to your menu.`);
+      if (isDealMode && !dealSelling) await catalogApi.deactivateProduct(createdProductId.current);
+    }, isDealMode && !dealSelling
+      ? `${name.trim()} deal added to your menu, turned off. Turn it on when you are ready to sell it.`
+      : `${name.trim()} added to your menu.`);
     setBusy(false);
     // Keep the panel (and everything typed) open when the save failed.
     if (result.ok) onClose();
-    else setError("That did not save fully. Your words are still here — fix the problem above and tap Save food again; nothing will be duplicated.");
+    else setError(`That did not save fully. Your words are still here — fix the problem above and tap ${isDealMode ? "Save deal" : "Save food"} again; nothing will be duplicated.`);
   };
 
   const chipClass = (active: boolean) =>
@@ -1777,7 +1820,13 @@ function AddFoodPanel({
 
   return (
     <div className="mb-5 rounded-xl border-2 border-brand/40 bg-surface p-4">
-      <h3 className="mb-3 text-lg font-semibold">Add a food</h3>
+      <h3 className="mb-3 text-lg font-semibold">{isDealMode ? "Add a deal" : "Add a food"}</h3>
+      {isDealMode ? (
+        <p className="mb-3 text-base text-muted">
+          A deal is foods sold together for one price, like a burger, chips and a drink. Deals cannot
+          have sizes or add-ons.
+        </p>
+      ) : null}
       {error ? (
         <div className="mb-3">
           <ErrorState message={error} />
@@ -1789,13 +1838,24 @@ function AddFoodPanel({
         </p>
         <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
       </div>
-      <Field label="Food name" htmlFor="addFoodName" error={fieldErrors.name}>
-        <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Chicken Burger" autoFocus />
+      <Field label={isDealMode ? "Deal name" : "Food name"} htmlFor="addFoodName" error={fieldErrors.name}>
+        <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDealMode ? "e.g. Burger Deal" : "e.g. Chicken Burger"} autoFocus />
       </Field>
       <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
-      <Field label="Price (Rs)" htmlFor="addFoodPrice" error={fieldErrors.price}>
-        <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 450" className="max-w-[200px]" />
+      <Field label={isDealMode ? "Deal price (Rs.)" : "Price (Rs.)"} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? "One price for everything in the deal." : undefined}>
+        <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
       </Field>
+      {isDealMode ? (
+        <DealComponentsEditor
+          idPrefix="addFood"
+          components={dealComponents}
+          onChange={setDealComponents}
+          products={existingProducts}
+          error={fieldErrors.dealComponents}
+          dealPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+          discount={discount}
+        />
+      ) : null}
       <DiscountFields
         idPrefix="addFood"
         draft={discount}
@@ -1803,6 +1863,14 @@ function AddFoodPanel({
         error={fieldErrors.discount}
         usualPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
       />
+      {isDealMode ? (
+        <div className="mb-4 rounded-2xl border border-line p-3">
+          <Switch label="Selling this deal" checked={dealSelling} onChange={setDealSelling} />
+          <p className="text-sm text-muted">
+            {dealSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
+          </p>
+        </div>
+      ) : null}
       {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
       {fieldErrors.group ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
       <div className="mb-4">
@@ -1874,13 +1942,17 @@ function AddFoodPanel({
           <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
           </Field>
-          <p className="text-sm text-muted">Sizes and extras (like “Extra cheese +Rs 50”) can be added after saving — tap Edit on the food.</p>
+          {isDealMode ? (
+            <p className="text-sm text-muted">Deals cannot have sizes or add-ons.</p>
+          ) : (
+            <p className="text-sm text-muted">Sizes and extras (like “Extra cheese +Rs 50”) can be added after saving — tap Edit on the food.</p>
+          )}
         </div>
       ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Button size="lg" disabled={busy || photoUploading} onClick={() => void save()}>
-          {busy ? "Saving…" : photoUploading ? "Photo sending…" : "Save food"}
+          {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDealMode ? "Save deal" : "Save food"}
         </Button>
         {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
         {zeroDialog}
@@ -1889,7 +1961,7 @@ function AddFoodPanel({
         </Button>
       </div>
 
-      {existingProducts.length > 0 ? (
+      {!isDealMode && existingProducts.length > 0 ? (
         <details className="mt-5 border-t border-line pt-3">
           <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Already added a food before? Put it on this menu</summary>
           <Input
@@ -1922,7 +1994,8 @@ function AddFoodPanel({
                       {prod.name}{" "}
                       <span className="text-sm text-muted">{prod.basePrice != null ? money(prod.basePrice, prod.currency) : ""}</span>
                       {!prod.isActive ? <Badge tone="danger" className="ms-2">Not selling anywhere</Badge> : null}{" "}
-                      <DiscountBadge product={prod} />
+                      <DealBadge product={prod} /> <DiscountBadge product={prod} />
+                      <DealComponentsLine product={prod} />
                       {prod.description ? <span className="line-clamp-2 break-words text-sm text-muted">{prod.description}</span> : null}
                     </span>
                     <Button
@@ -1997,10 +2070,9 @@ function ItemEditPanel({
   const p = productDetail.data?.product;
   const [name, setName] = useState<string | null>(null);
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
-  // Two price legs, kept separate: the usual price (every menu) and an
-  // optional price on this menu only (empty = use the usual price).
-  const [menuPrice, setMenuPrice] = useState<string | null>(null);
-  const [usualPrice, setUsualPrice] = useState<string | null>(null);
+  // ONE price (owner directive): what customers pay here. Saving makes
+  // it the price everywhere and clears any menu-only price (onePricePlan).
+  const [price, setPrice] = useState<string | null>(null);
   const [placementDescription, setPlacementDescription] = useState<string | null>(null);
   const [removeConfirm, setRemoveConfirm] = useState(false);
   const copiedProductId = useRef<string | null>(null);
@@ -2010,6 +2082,8 @@ function ItemEditPanel({
   const [ways, setWays] = useState<{ dineIn: boolean; takeaway: boolean; delivery: boolean; whatsAppOrdering: boolean } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [discount, setDiscount] = useState<DiscountDraft | null>(null);
+  const [dealComponents, setDealComponents] = useState<DealComponentDraft[] | null>(null);
+  const [dealSelling, setDealSelling] = useState<boolean | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2017,9 +2091,9 @@ function ItemEditPanel({
   const [photoUploading, setPhotoUploading] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const dirty =
-    name !== null || photo !== undefined || menuPrice !== null || usualPrice !== null ||
+    name !== null || photo !== undefined || price !== null ||
     placementDescription !== null || groupId !== undefined || description !== null || kitchenNote !== null || ways !== null ||
-    discount !== null;
+    discount !== null || dealComponents !== null || dealSelling !== null;
   useEffect(() => {
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
@@ -2027,12 +2101,29 @@ function ItemEditPanel({
 
   const shownName = name ?? p?.name ?? item.productName;
   const shownPhoto = photo === undefined ? (p?.imageUrl ?? null) : photo;
-  const shownMenuPrice = menuPrice ?? (item.price == null ? "" : String(item.price));
-  const shownUsualPrice = usualPrice ?? (p?.basePrice == null ? "" : String(p.basePrice));
+  const shownPriceValue = shownOnePrice(item.price, p?.basePrice);
+  const shownPrice = price ?? (shownPriceValue == null ? "" : String(shownPriceValue));
+  const hadDifferentMenuPrice = item.price != null && item.price !== (p?.basePrice ?? null);
   const activeVariants = (productDetail.data?.variants ?? []).filter((v) => v.isActive);
   const variantFrom = activeVariants.length > 0 ? Math.min(...activeVariants.map((v) => v.price)) : null;
   const shownGroup = groupId === undefined ? (item.sectionId ?? null) : groupId;
   const shownDiscount = discount ?? discountDraftOf(p);
+  const isDeal = !!p?.isDeal;
+  const shownComponents: DealComponentDraft[] =
+    dealComponents ??
+    (p?.dealComponents ?? []).map((c) => ({
+      componentProductId: c.componentProductId,
+      componentName: c.componentName ?? null,
+      quantity: c.quantity,
+    }));
+  const shownSelling = dealSelling ?? item.productIsActive;
+  // Component candidates come from the same all-foods read the builder
+  // already caches; only fetched when this panel edits a deal.
+  const allProducts = useQuery({
+    queryKey: ["catalog", "products", "all"],
+    queryFn: () => catalogApi.listAllProducts(),
+    enabled: isDeal,
+  });
   const shownWays = ways ?? {
     dineIn: item.dineIn,
     takeaway: item.takeaway,
@@ -2048,17 +2139,20 @@ function ItemEditPanel({
     const validated = validateProductFields({
       name: shownName,
       description: description ?? p.description ?? "",
-      priceText: shownUsualPrice,
+      priceText: shownPrice,
+      priceLabel: isDeal ? "deal price" : "price",
       imageUrl: shownPhoto,
       discount: shownDiscount,
+      isDeal,
+      dealComponents: shownComponents,
+      dealSelfProductId: item.productId,
     });
-    const parsedMenu = parseMoney(shownMenuPrice, { allowEmpty: true, label: "price on this menu" });
     const nextErrors: Record<string, string> = {
       ...(validated.errors.name ? { name: validated.errors.name } : {}),
       ...(validated.errors.description ? { description: validated.errors.description } : {}),
-      ...(validated.errors.price ? { usualPrice: validated.errors.price } : {}),
-      ...("error" in parsedMenu ? { menuPrice: parsedMenu.error } : {}),
+      ...(validated.errors.price ? { price: validated.errors.price } : {}),
       ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
+      ...(validated.errors.dealComponents ? { dealComponents: validated.errors.dealComponents } : {}),
       ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
     };
     const placementProblem = lengthProblem(placementDescription ?? item.description ?? "", CATALOG_LIMITS.placementDescription, "The wording on this menu");
@@ -2071,34 +2165,31 @@ function ItemEditPanel({
       if (nextErrors.placementDescription || nextErrors.kitchenNote) setMoreOpen(true);
       const firstId = nextErrors.name ? `name-${item.id}`
         : nextErrors.description ? `desc-${item.id}`
-        : nextErrors.usualPrice ? `usual-price-${item.id}`
-        : nextErrors.menuPrice ? `price-${item.id}`
+        : nextErrors.price ? `price-${item.id}`
+        : nextErrors.dealComponents ? `edit-${item.id}-deal-search`
         : nextErrors.discount ? `edit-${item.id}-discount-value` : null;
       if (firstId) document.getElementById(firstId)?.focus();
       return;
     }
-    if ("error" in parsedMenu) return;
     if (photoUploading) {
       setError("Your photo is still sending. Wait a moment, then tap Save food — saving now would keep the old photo.");
       return;
     }
-    if (
-      (parsedMenu.value === 0 || (parsedMenu.value == null && validated.priceValue === 0)) &&
-      activeVariants.length === 0
-    ) {
+    if (validated.priceValue === 0 && activeVariants.length === 0) {
       confirmZero(`${shownName.trim()} will be free for customers. Is that right?`, () =>
-        void doSave(parsedMenu.value, validated.priceValue, validated.discountValue),
+        void doSave(validated.priceValue, validated.discountValue),
       );
       return;
     }
-    await doSave(parsedMenu.value, validated.priceValue, validated.discountValue);
+    await doSave(validated.priceValue, validated.discountValue);
   };
 
-  const doSave = async (menuPriceValue: number | null, usualPriceValue: number | null, discountValue: number | null) => {
+  const doSave = async (typedPrice: number | null, discountValue: number | null) => {
     if (!p) return;
     setError(null);
     setBusy(true);
     const groupChanged = shownGroup !== (item.sectionId ?? null);
+    const plan = onePricePlan({ menuPrice: item.price, foodPrice: p.basePrice, typedPrice });
     const result = await run(
       async () => {
         await catalogApi.updateProduct(
@@ -2107,16 +2198,24 @@ function ItemEditPanel({
             name: shownName.trim(),
             description: (description ?? p.description ?? "").trim() || null,
             imageUrl: shownPhoto,
-            basePrice: usualPriceValue,
+            basePrice: plan.foodPrice,
             prepNotes: (kitchenNote ?? p.prepNotes ?? "").trim() || null,
             ...discountWriteFields(shownDiscount, discountValue),
+            isDeal,
+            dealComponents: isDeal
+              ? shownComponents.map((c) => ({ componentProductId: c.componentProductId, quantity: c.quantity }))
+              : [],
           }),
           );
+        if (isDeal && shownSelling !== item.productIsActive) {
+          if (shownSelling) await catalogApi.activateProduct(item.productId);
+          else await catalogApi.deactivateProduct(item.productId);
+        }
         await catalogApi.updateItem(
           menuId,
           item.id,
           itemBody(item, {
-            price: menuPriceValue,
+            price: plan.menuPrice,
             description:
               placementDescription === null ? (item.description ?? null) : placementDescription.trim() || null,
             sectionId: shownGroup,
@@ -2132,12 +2231,14 @@ function ItemEditPanel({
     );
     setBusy(false);
     if (result.ok) onDone();
-    else setError("That did not save fully. Everything you typed is still here — fix the problem above and tap Save food again.");
+    else setError(`That did not save fully. Everything you typed is still here — fix the problem above and tap ${isDeal ? "Save deal" : "Save food"} again.`);
   };
 
   return (
     <div className="mt-3 border-t border-line pt-3">
-      <h3 className="mb-3 font-semibold">Change {item.productName}</h3>
+      <h3 className="mb-3 font-semibold">
+        Change {item.productName} {isDeal ? <DealBadge product={p} /> : null}
+      </h3>
       {error ? (
         <div className="mb-3">
           <ErrorState message={error} />
@@ -2155,16 +2256,24 @@ function ItemEditPanel({
         <p className="mb-1 text-sm font-medium">Photo</p>
         <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
       </div>
-      <Field label="Food name" htmlFor={`name-${item.id}`} error={fieldErrors.name}>
+      <Field label={isDeal ? "Deal name" : "Food name"} htmlFor={`name-${item.id}`} error={fieldErrors.name}>
         <Input id={`name-${item.id}`} maxLength={CATALOG_LIMITS.productName} value={shownName} onChange={(e) => setName(e.target.value)} />
       </Field>
       <DescriptionField id={`desc-${item.id}`} value={description ?? p?.description ?? ""} onChange={setDescription} error={fieldErrors.description} />
       <div className="flex flex-wrap gap-4">
-        <Field label={`Usual price (${currencyLabel(p?.currency)})`} htmlFor={`usual-price-${item.id}`} helper="Used on every menu, unless a menu has its own price." error={fieldErrors.usualPrice}>
-          <Input id={`usual-price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownUsualPrice} onChange={(e) => setUsualPrice(e.target.value)} className="max-w-[180px]" />
-        </Field>
-        <Field label={`Price on this menu only (${currencyLabel(item.currency ?? p?.currency)})`} htmlFor={`price-${item.id}`} optional helper="Leave empty to use the usual price here." error={fieldErrors.menuPrice}>
-          <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownMenuPrice} onChange={(e) => setMenuPrice(e.target.value)} placeholder={shownUsualPrice ? `Usual ${shownUsualPrice}` : ""} className="max-w-[180px]" />
+        <Field
+          label={plainPriceLabel(p?.currency, isDeal)}
+          htmlFor={`price-${item.id}`}
+          helper={
+            activeVariants.length > 0
+              ? "Customer pays the size price. This price is only used if sizes are removed."
+              : isDeal
+                ? "One price for everything in the deal. Same price everywhere."
+                : "Same price everywhere."
+          }
+          error={fieldErrors.price}
+        >
+          <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownPrice} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
         </Field>
         <Field label="Group" htmlFor={`group-${item.id}`}>
           <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => setGroupId(e.target.value || null)} className="max-w-[220px]">
@@ -2179,12 +2288,41 @@ function ItemEditPanel({
         </Field>
       </div>
 
+      {hadDifferentMenuPrice ? (
+        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="status">
+          This menu had a different price ({money(item.price as number, item.currency ?? p?.currency)}), and
+          that is the price shown above. When you save, this becomes the one price everywhere this{" "}
+          {isDeal ? "deal" : "food"} is sold — other menus too. Only a branch can be different.
+        </p>
+      ) : null}
+      {isDeal ? (
+        <>
+          <DealComponentsEditor
+            idPrefix={`edit-${item.id}`}
+            components={shownComponents}
+            onChange={setDealComponents}
+            products={allProducts.data ?? []}
+            error={fieldErrors.dealComponents}
+            dealPrice={(() => { const v = parseMoney(shownPrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+            discount={shownDiscount}
+            currency={p?.currency}
+            disabled={!canManage}
+            excludeProductId={item.productId}
+          />
+          <div className="mb-4 rounded-2xl border border-line p-3">
+            <Switch label="Selling this deal" checked={shownSelling} disabled={!canManage} onChange={setDealSelling} />
+            <p className="text-sm text-muted">
+              {shownSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
+            </p>
+          </div>
+        </>
+      ) : null}
       <DiscountFields
         idPrefix={`edit-${item.id}`}
         draft={shownDiscount}
         onChange={setDiscount}
         error={fieldErrors.discount}
-        usualPrice={(() => { const v = parseMoney(shownMenuPrice || shownUsualPrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+        usualPrice={(() => { const v = parseMoney(shownPrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
         currency={p?.currency}
         disabled={!canManage}
       />
@@ -2193,7 +2331,11 @@ function ItemEditPanel({
       {/* Sizes/variants + add-ons live HERE, in the owner's Edit panel —
           not behind a link in More options (owner report 2026-12-14:
           functionality was absent from his journey). */}
-      {productDetail.data ? (
+      {isDeal ? (
+        <p className="mt-4 rounded-2xl border border-line p-3 text-base text-muted">
+          Deals cannot have sizes or add-ons.
+        </p>
+      ) : productDetail.data ? (
         <div className="mt-4">
           <VariantsEditor
             productId={item.productId}
@@ -2245,12 +2387,12 @@ function ItemEditPanel({
       {moreOpen ? (
         <div className="mb-3">
           {item.description || placementDescription ? (
-            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of the description. Keep it short — 50 characters at most. Clear it to use the usual wording." error={fieldErrors.placementDescription}>
+            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of the description. Keep it short — 100 characters at most. Clear it to use the description." error={fieldErrors.placementDescription}>
               <Textarea maxLength={CATALOG_LIMITS.placementDescription} id={`placement-desc-${item.id}`} value={placementDescription ?? item.description ?? ""} onChange={(e) => setPlacementDescription(e.target.value)} />
             </Field>
           ) : null}
           {variantFrom != null ? (
-            <p className="mb-3 text-sm text-muted">This food has sizes from {money(variantFrom, p?.currency)} — customers pay the size price they pick.</p>
+            <p className="mb-3 text-sm text-muted">Sizes from {money(variantFrom, p?.currency)}. Customer pays the size price.</p>
           ) : null}
           <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id={`note-${item.id}`} value={kitchenNote ?? p?.prepNotes ?? ""} onChange={(e) => setKitchenNote(e.target.value)} />
@@ -2274,7 +2416,7 @@ function ItemEditPanel({
           disabled={busy || photoUploading || productDetail.isLoading || productDetail.isError}
           onClick={() => void save()}
         >
-          {busy ? "Saving…" : photoUploading ? "Photo sending…" : "Save food"}
+          {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDeal ? "Save deal" : "Save food"}
         </Button>
         {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
         {zeroDialog}
@@ -2304,7 +2446,7 @@ function ItemEditPanel({
             )
           }
         >
-          <Copy className="h-4 w-4" aria-hidden /> Copy this food
+          <Copy className="h-4 w-4" aria-hidden /> {isDeal ? "Copy this deal" : "Copy this food"}
         </Button>
         <Button
           size="sm"
@@ -2329,11 +2471,11 @@ function ItemEditPanel({
         </Button>
         {canManage ? (
           <Button size="sm" variant="ghost" className="text-danger" aria-label={`Delete ${item.productName}`} onClick={() => setDeleteOpen(true)}>
-            Delete this food
+            {isDeal ? "Delete this deal" : "Delete this food"}
           </Button>
         ) : null}
         <DeleteProductDialog
-          product={deleteOpen ? { id: item.productId, name: item.productName, isActive: item.productIsActive } : null}
+          product={deleteOpen ? { id: item.productId, name: item.productName, isActive: item.productIsActive, isDeal } : null}
           onClose={() => setDeleteOpen(false)}
           onDone={(result) => {
             onProductMessage(result);
@@ -2440,17 +2582,26 @@ function BranchOverrides({
     );
   };
 
+  const differentCount = (overrides.data ?? []).filter((o) => overrideDiffers(o)).length;
   return (
-    <div className="mt-2 rounded-lg bg-brand-soft/50 p-3">
-      <h4 className="font-semibold">Different price or sold out at a branch?</h4>
-      <p className="mb-3 text-sm text-muted">
-        The price above is for {menuBranchLabel(detail.branchIds, branches)}. Leave a branch empty to use that same
-        price there. Only fill a branch in if it is different.
+    <details className="mt-2 rounded-lg bg-brand-soft/50 p-3">
+      <summary className="flex min-h-touchlg cursor-pointer flex-wrap items-center gap-2 font-semibold">
+        Different price at a branch
+        {differentCount > 0 ? (
+          <Badge tone="info">
+            {differentCount} branch{differentCount === 1 ? "" : "es"} different
+          </Badge>
+        ) : null}
+      </summary>
+      <p className="mb-3 mt-2 text-sm text-muted">
+        Only open this if one branch charges a different price, or does not sell this food. Leave a
+        branch price empty to use the one price above. Clearing it returns that branch to the one
+        price.
         {detail.branchIds.length > 0
-          ? " Branches this menu does not show at are not listed — their prices cannot be set here."
+          ? " Branches this menu does not show at are not listed."
           : ""}
         {hasSizes
-          ? " This food has sizes: customers pay the size price they pick, the same at every branch, so a branch price would not change what they pay — only sold-out can differ here."
+          ? " This food has sizes: customer pays the size price, the same at every branch — only sold-here can differ here."
           : ""}
       </p>
       {error ? (
@@ -2462,7 +2613,7 @@ function BranchOverrides({
       {overrides.isError ? (
         <div className="mb-3">
           <ErrorState
-            message="Branch prices could not be loaded, so they are not shown as the shared price. Nothing here can be changed until they load."
+            message="Branch prices could not be loaded. Nothing here can be changed until they load."
             onRetry={() => void overrides.refetch()}
           />
         </div>
@@ -2488,7 +2639,7 @@ function BranchOverrides({
                     inputMode="decimal"
                     min={0}
                     value={draft.price}
-                    placeholder={legPrice == null ? "Same as above" : `Same (${money(legPrice, item.currency)})`}
+                    placeholder={legPrice == null ? "One price above" : `One price (${money(legPrice, item.currency)})`}
                     onChange={(e) =>
                       setDrafts((d) => ({ ...d, [branch.id]: { ...draftFor(branch.id), price: e.target.value } }))
                     }
@@ -2499,7 +2650,7 @@ function BranchOverrides({
                   <Switch
                     checked={draft.isAvailable}
                     onChange={(v) => setDrafts((d) => ({ ...d, [branch.id]: { ...draftFor(branch.id), isAvailable: v } }))}
-                    label={draft.isAvailable ? `Selling at ${branch.name}` : `Not selling at ${branch.name}`}
+                    label={draft.isAvailable ? `Sold at ${branch.name}` : `Not sold at ${branch.name}`}
                   />
                 </div>
                 <Button className="min-h-touchlg" disabled={!overridesReady} onClick={() => saveBranch(branch)}>
@@ -2510,20 +2661,20 @@ function BranchOverrides({
                     variant="ghost"
                     className="min-h-touchlg"
                     disabled={!overridesReady}
-                    aria-label={`Remove the branch difference for ${item.productName} at ${branch.name}`}
+                    aria-label={`Use the one price for ${item.productName} at ${branch.name}`}
                     onClick={() =>
                       void run(
                         () => catalogApi.clearBranchOverride(menuId, item.id, branch.id, existing.concurrencyStamp),
                         item.isAvailable
-                          ? `${item.productName} at ${branch.name} is back to the shared price and selling like everywhere else.`
-                          : `${item.productName} at ${branch.name} is back to the shared price. It is sold out on the shared menu, so it is not selling at any branch until it is turned back on there.`,
+                          ? `${item.productName} at ${branch.name} is back to the one price and sold like everywhere else.`
+                          : `${item.productName} at ${branch.name} is back to the one price. It is sold out on the menu, so it is not sold at any branch until it is turned back on there.`,
                       ).then((r) => {
                         if (r.ok)
                           setDrafts((d) => ({ ...d, [branch.id]: { price: "", isAvailable: true } }));
                       })
                     }
                   >
-                    Remove branch difference
+                    Use one price here
                   </Button>
                 ) : null}
               </div>
@@ -2532,7 +2683,7 @@ function BranchOverrides({
           );
         })}
       </ul>
-    </div>
+    </details>
   );
 }
 
@@ -2867,7 +3018,7 @@ function BranchView({
           setOverride(item, value, soldHere, `${item.productName} at ${branch.name} is now ${money(value, item.currency)}.`)
         }
         onResetPrice={() =>
-          setOverride(item, null, soldHere, `${item.productName} at ${branch.name} is back to the shared price.`)
+          setOverride(item, null, soldHere, `${item.productName} at ${branch.name} is back to the one price.`)
         }
       />
     );
@@ -2877,8 +3028,8 @@ function BranchView({
     <div>
       <h2 className="mb-1 text-lg font-semibold">{branch.name} only</h2>
       <p className="mb-4 text-muted">
-        This is the shared menu as {branch.name} sells it. Change something here only if this branch is different —
-        other branches keep the shared price and keep selling.
+        This is the menu as {branch.name} sells it. Change something here only if this branch is different —
+        other branches keep the one price and keep selling.
       </p>
       {!canManage ? (
         <p className="mb-4 rounded-xl border border-line bg-surface p-4 text-muted">
@@ -2889,7 +3040,7 @@ function BranchView({
       {overridesError ? (
         <div className="mb-4">
           <ErrorState
-            message={`${branch.name} prices could not be loaded, so foods are not shown as shared/selling here. Nothing can be changed until they load.`}
+            message={`${branch.name} prices could not be loaded. Nothing can be changed until they load.`}
             onRetry={() => void overrideQueries.forEach((q) => q.isError && void q.refetch())}
           />
         </div>
@@ -2987,11 +3138,13 @@ function BranchItemRow({
         )}
         <span className="min-w-0 flex-1 basis-32 break-words">
           <span className="font-medium">{item.productName}</span>{" "}
+          <DealBadge product={product} />{" "}
           {different ? <Badge tone="info">Different at this branch</Badge> : null}
+          <DealComponentsLine product={product} />
           <span className="block text-sm text-muted">
             {sized
-              ? `Sizes${sizedFrom != null ? ` from ${money(sizedFrom, itemCurrency)}` : ""} — size prices are the same at every branch`
-              : `Shared price: ${legPrice != null ? money(legPrice, itemCurrency) : "no price"}${branchPrice != null ? ` · here: ${money(branchPrice, itemCurrency)}` : ""}`}
+              ? `Sizes${sizedFrom != null ? ` from ${money(sizedFrom, itemCurrency)}` : ""} — customer pays the size price`
+              : `Price: ${legPrice != null ? money(legPrice, itemCurrency) : "no price"}${branchPrice != null ? ` · at this branch: ${money(branchPrice, itemCurrency)}` : ""}`}
             {sharedOff ? <span className="block font-medium text-warning">{sharedOff} — change that on the shared menu.</span> : null}
           </span>
         </span>
@@ -3056,7 +3209,7 @@ function BranchItemRow({
             </button>
             {branchPrice != null ? (
               <Button size="sm" variant="ghost" disabled={!ready} onClick={onResetPrice}>
-                Use shared price
+                Use one price
               </Button>
             ) : null}
           </span>

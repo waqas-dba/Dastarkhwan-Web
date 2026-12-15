@@ -130,6 +130,11 @@ export interface PublicMenuVariant {
   orderCode: string;
 }
 
+export interface PublicDealComponent {
+  name: string;
+  quantity: number;
+}
+
 export interface PublicMenuItem {
   name: string;
   description?: string | null;
@@ -150,6 +155,12 @@ export interface PublicMenuItem {
   discountEnabled?: boolean;
   discountType?: "Percentage" | "FixedAmount" | null;
   discountValue?: number | null;
+  /** Deal (bundle): price/displayPrice is the deal price (already
+   *  discounted when a discount is on — never discount again here).
+   *  savingsAmount is the backend's real saving, only when positive. */
+  isDeal?: boolean;
+  components?: PublicDealComponent[] | null;
+  savingsAmount?: number | null;
   currency?: string | null;
   variants: PublicMenuVariant[];
   modifierGroups: PublicMenuModifierGroup[];
@@ -231,6 +242,10 @@ export interface PublicReceiptModifier {
 export interface PublicReceiptItem {
   productName: string;
   variantName?: string | null;
+  /** Present only if the backend projects deal contents on the receipt. */
+  isDeal?: boolean;
+  components?: PublicDealComponent[] | null;
+  savingsAmount?: number | null;
   notes?: string | null;
   quantity: number;
   unitPrice: number;

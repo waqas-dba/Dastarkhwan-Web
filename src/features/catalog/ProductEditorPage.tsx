@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
-import { currencyLabel, money } from "@/lib/format";
+import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "@/features/store-admin/api";
@@ -28,10 +28,12 @@ import {
   NO_DISCOUNT,
   overrideDiffers,
   parseMoney,
+  plainPriceLabel,
   validateProductFields,
+  type DealComponentDraft,
   type DiscountDraft,
 } from "./menuLogic";
-import { DeleteProductDialog, DescriptionField, DiscountFields } from "./productForm";
+import { DealBadge, DealComponentsEditor, DeleteProductDialog, DescriptionField, DiscountFields } from "./productForm";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
@@ -48,7 +50,11 @@ import { ModifierGroupsEditor, VariantsEditor, type OnChanged } from "./Variants
  */
 export default function ProductEditorPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const isNew = !id || id === "new";
+  // A new deal starts here (?deal=1 from All foods); an existing deal is
+  // whatever the backend says. Same editor either way — no second flow.
+  const newIsDeal = isNew && searchParams.get("deal") === "1";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
@@ -64,6 +70,16 @@ export default function ProductEditorPage() {
   const [form, setForm] = useState({ name: "", description: "", imageUrl: "", basePrice: "", prepNotes: "" });
   const [discount, setDiscount] = useState<DiscountDraft>({ ...NO_DISCOUNT });
   const loadedDiscount = useRef<string>(JSON.stringify(NO_DISCOUNT));
+  const [dealComponents, setDealComponents] = useState<DealComponentDraft[]>([]);
+  const loadedComponents = useRef<string>("[]");
+  const [selling, setSelling] = useState(true);
+  const loadedSelling = useRef<boolean>(true);
+  const isDeal = newIsDeal || !!detail.data?.product.isDeal;
+  const allProducts = useQuery({
+    queryKey: ["catalog", "products", "all"],
+    queryFn: () => catalogApi.listAllProducts(),
+    enabled: isDeal,
+  });
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -76,7 +92,9 @@ export default function ProductEditorPage() {
   const loadedForm = useRef<string | null>(null);
   const dirty =
     (loadedForm.current !== null && JSON.stringify(form) !== loadedForm.current) ||
-    JSON.stringify(discount) !== loadedDiscount.current;
+    JSON.stringify(discount) !== loadedDiscount.current ||
+    (isDeal &&
+      (JSON.stringify(dealComponents) !== loadedComponents.current || selling !== loadedSelling.current));
   const unsavedDialog = useUnsavedGuard(dirty && !busy);
   // Fill the form once per food. A refetch after a size/extra change must
   // never wipe unsaved edits typed above.
@@ -98,6 +116,15 @@ export default function ProductEditorPage() {
       const loadedDisc = discountDraftOf(p);
       loadedDiscount.current = JSON.stringify(loadedDisc);
       setDiscount(loadedDisc);
+      const loadedComps: DealComponentDraft[] = (p.dealComponents ?? []).map((c) => ({
+        componentProductId: c.componentProductId,
+        componentName: c.componentName ?? null,
+        quantity: c.quantity,
+      }));
+      loadedComponents.current = JSON.stringify(loadedComps);
+      setDealComponents(loadedComps);
+      loadedSelling.current = p.isActive;
+      setSelling(p.isActive);
     }
   }, [detail.data, id]);
 
@@ -133,6 +160,8 @@ export default function ProductEditorPage() {
     if (basicsSaved) {
       loadedForm.current = JSON.stringify(form);
       loadedDiscount.current = JSON.stringify(discount);
+      loadedComponents.current = JSON.stringify(dealComponents);
+      loadedSelling.current = selling;
     }
     await invalidateCatalogAndStorefront(queryClient);
     await detail.refetch();
@@ -150,8 +179,12 @@ export default function ProductEditorPage() {
       name: form.name,
       description: form.description,
       priceText: form.basePrice,
+      priceLabel: isDeal ? "deal price" : "price",
       imageUrl: form.imageUrl,
       discount,
+      isDeal,
+      dealComponents,
+      dealSelfProductId: isNew ? null : id,
     });
     const prepProblem =
       form.prepNotes.trim().length > CATALOG_LIMITS.prepNotes
@@ -163,16 +196,18 @@ export default function ProductEditorPage() {
       ...(validated.errors.price ? { basePrice: validated.errors.price } : {}),
       ...(validated.errors.imageUrl ? { imageUrl: validated.errors.imageUrl } : {}),
       ...(validated.errors.discount ? { discount: validated.errors.discount } : {}),
+      ...(validated.errors.dealComponents ? { dealComponents: validated.errors.dealComponents } : {}),
       ...(prepProblem ? { prepNotes: prepProblem } : {}),
     };
     setFieldErrors(nextFieldErrors);
     if (Object.keys(nextFieldErrors).length > 0) {
       setErr("Please fix the marked fields below, then save again.");
-      const firstId = ["pname", "pdesc", "pprice", "p-discount-value", "pprep"].find((id) =>
-        id === "pname" ? nextFieldErrors.name
-        : id === "pdesc" ? nextFieldErrors.description
-        : id === "pprice" ? nextFieldErrors.basePrice
-        : id === "p-discount-value" ? nextFieldErrors.discount
+      const firstId = ["pname", "pdesc", "pprice", "p-deal-search", "p-discount-value", "pprep"].find((fid) =>
+        fid === "pname" ? nextFieldErrors.name
+        : fid === "pdesc" ? nextFieldErrors.description
+        : fid === "pprice" ? nextFieldErrors.basePrice
+        : fid === "p-deal-search" ? nextFieldErrors.dealComponents
+        : fid === "p-discount-value" ? nextFieldErrors.discount
         : nextFieldErrors.prepNotes,
       );
       if (firstId) document.getElementById(firstId)?.focus();
@@ -181,7 +216,9 @@ export default function ProductEditorPage() {
     const parsedPrice = { value: validated.priceValue };
     if (parsedPrice.value === 0) {
       confirmZero(
-        `${form.name.trim() || "This food"} will be free for customers wherever it has no menu price or sizes. Is that right?`,
+        isDeal
+          ? `${form.name.trim() || "This deal"} will be free for customers. Is that right?`
+          : `${form.name.trim() || "This food"} will be free for customers wherever it has no sizes. Is that right?`,
         () => void doSave(parsedPrice.value, validated.discountValue),
       );
       return;
@@ -201,17 +238,32 @@ export default function ProductEditorPage() {
       basePrice: priceValue,
       prepNotes: form.prepNotes.trim() || null,
       ...discountWriteFields(discount, discountValue),
+      isDeal,
+      dealComponents: isDeal
+        ? dealComponents.map((c) => ({ componentProductId: c.componentProductId, quantity: c.quantity }))
+        : [],
     });
     try {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
+        if (isDeal && !selling) await catalogApi.deactivateProduct(created.id);
         loadedForm.current = JSON.stringify(form);
         loadedDiscount.current = JSON.stringify(discount);
-        setMsg("Food saved. It is not on your menu yet — put it on your menu below, and add sizes or extras if you need them.");
+        loadedComponents.current = JSON.stringify(dealComponents);
+        loadedSelling.current = selling;
+        setMsg(
+          isDeal
+            ? `Deal saved${selling ? "" : ", turned off"}. It is not on your menu yet — put it on your menu below.`
+            : "Food saved. It is not on your menu yet — put it on your menu below, and add sizes or extras if you need them.",
+        );
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
         await catalogApi.updateProduct(id as string, body);
-        await afterChange("Food saved.", true);
+        if (isDeal && selling !== loadedSelling.current) {
+          if (selling) await catalogApi.activateProduct(id as string);
+          else await catalogApi.deactivateProduct(id as string);
+        }
+        await afterChange(isDeal ? "Deal saved." : "Food saved.", true);
       }
     } catch (e) {
       setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));
@@ -244,7 +296,17 @@ export default function ProductEditorPage() {
         onClose={() => setLeaveConfirm(false)}
         onConfirm={() => navigate("/app/menu/products")}
       />
-      <PageHeader title={isNew ? "Add a food" : "Change food"} subtitle="Basics first, then sizes, add-ons, and where it is sold." />
+      <PageHeader
+        title={isNew ? (isDeal ? "Add a deal" : "Add a food") : isDeal ? "Change deal" : "Change food"}
+        subtitle={
+          isDeal
+            ? "Foods sold together for one price. Deals cannot have sizes or add-ons."
+            : "Basics first, then sizes, add-ons, and where it is sold."
+        }
+      />
+      {isDeal && detail.data ? (
+        <p className="mb-4"><DealBadge product={detail.data.product} /></p>
+      ) : null}
       <PlanMenuNote />
       <div className="mb-4"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -270,8 +332,9 @@ export default function ProductEditorPage() {
       <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Basics">
         <h2 className="mb-1 text-lg font-bold">Basics</h2>
         <p className="mb-4 text-base text-muted">
-          Photo, name and price are enough to start. The group (like Burgers or Drinks) is chosen where the food
-          is sold, below — a food can sit in a different group on each menu.
+          {isDeal
+            ? "Photo, name, deal price and the foods inside. The group (like Deals or Burgers) is chosen where the deal is sold, below — a deal can sit in a different group on each menu."
+            : "Photo, name and price are enough to start. The group (like Burgers or Drinks) is chosen where the food is sold, below — a food can sit in a different group on each menu."}
         </p>
         <div className="mb-4">
           <p className="mb-1 text-base font-medium text-ink">Photo <span className="font-normal text-muted">(optional — foods with photos sell more)</span></p>
@@ -285,13 +348,13 @@ export default function ProductEditorPage() {
           />
           {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
         </div>
-        <Field label="Food name" htmlFor="pname">
-          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder="e.g. Chicken Burger" className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
+        <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname">
+          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder={isDeal ? "e.g. Burger Deal" : "e.g. Chicken Burger"} className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
         <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={`Usual price (${currencyLabel(detail.data?.product.currency)})`} htmlFor="pprice" helper="Used on every menu unless that menu — or a branch — has its own price. Sizes have their own prices. Leave empty if sizes price it.">
+          <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? "One price for everything in the deal. Same price everywhere — only a branch can be different." : "Same price everywhere — only a branch can be different. If this food has sizes, customer pays the size price, so you can leave this empty."}>
             <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
             {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
           </Field>
@@ -300,6 +363,28 @@ export default function ProductEditorPage() {
             {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
           </Field>
         </div>
+        {isDeal ? (
+          <>
+            <DealComponentsEditor
+              idPrefix="p"
+              components={dealComponents}
+              onChange={setDealComponents}
+              products={allProducts.data ?? []}
+              error={fieldErrors.dealComponents}
+              dealPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+              discount={discount}
+              currency={detail.data?.product.currency}
+              disabled={!canManage}
+              excludeProductId={isNew ? null : id}
+            />
+            <div className="mb-4 rounded-2xl border border-line p-3">
+              <Switch label="Selling this deal" checked={selling} disabled={!canManage} onChange={setSelling} />
+              <p className="text-sm text-muted">
+                {selling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
+              </p>
+            </div>
+          </>
+        ) : null}
         <DiscountFields
           idPrefix="p"
           draft={discount}
@@ -316,8 +401,16 @@ export default function ProductEditorPage() {
 
       {!isNew && detail.data ? (
         <>
-          <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
-          <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+          {isDeal ? (
+            <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Sizes and add-ons">
+              <p className="text-base text-muted">Deals cannot have sizes or add-ons.</p>
+            </section>
+          ) : (
+            <>
+              <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+              <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
+            </>
+          )}
           <section aria-label="Where it's sold">
             <h2 className="mb-3 text-lg font-bold">Where it&apos;s sold</h2>
             <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
@@ -325,12 +418,18 @@ export default function ProductEditorPage() {
               productId={id as string}
               productName={detail.data.product.name}
               currency={detail.data.product.currency}
+              foodPrice={detail.data.product.basePrice ?? null}
+              saveFirst={dirty}
               hasSizes={detail.data.variants.some((v) => v.isActive)}
               canManage={canManage}
               onChanged={afterChange}
             />
           </section>
         </>
+      ) : isNew && isDeal ? (
+        <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Sizes and add-ons">
+          <p className="text-base text-muted">Deals cannot have sizes or add-ons. Save the deal, then put it on your menu below.</p>
+        </section>
       ) : isNew ? (
         <>
           <section id="sizes" className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
@@ -345,11 +444,12 @@ export default function ProductEditorPage() {
       ) : null}
 
       {!isNew && canManage && detail.data ? (
-        <section className="mb-6 rounded-2xl border border-danger/40 bg-surface p-4 sm:p-5" aria-label="Delete this food">
-          <h2 className="mb-1 text-lg font-bold">Delete this food</h2>
+        <section className="mb-6 rounded-2xl border border-danger/40 bg-surface p-4 sm:p-5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
+          <h2 className="mb-1 text-lg font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
           <p className="mb-3 text-base text-muted">
-            Removes it from your menus with its sizes and add-ons. A food that was ordered before
-            cannot be deleted — turn it off instead.
+            {isDeal
+              ? "Removes the deal from your menus. The foods inside it are kept. A deal that was ordered before cannot be deleted — turn it off instead."
+              : "Removes it from your menus with its sizes and add-ons. A food that was ordered before cannot be deleted — turn it off instead."}
           </p>
           <Button variant="destructive" className="min-h-touchlg" disabled={busy} onClick={() => setDeleteOpen(true)}>
             Delete {detail.data.product.name}
@@ -375,7 +475,7 @@ export default function ProductEditorPage() {
       {canManage ? (
         <div
           role="region"
-          aria-label="Save this food"
+          aria-label={isDeal ? "Save this deal" : "Save this food"}
           className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-lg md:bottom-4"
         >
           <span className="min-w-0 flex-1 basis-40 text-base">
@@ -385,13 +485,15 @@ export default function ProductEditorPage() {
               <span className="font-semibold">Photo sending…</span>
             ) : dirty ? (
               <>
-                <span className="font-bold">Unsaved food-detail changes</span>
-                <span className="block text-sm text-muted">Tap Save food to keep them. Sizes and extras save with their own buttons.</span>
+                <span className="font-bold">{isDeal ? "Unsaved deal changes" : "Unsaved food-detail changes"}</span>
+                <span className="block text-sm text-muted">
+                  {isDeal ? "Tap Save deal to keep them." : "Tap Save food to keep them. Sizes and extras save with their own buttons."}
+                </span>
               </>
             ) : (
               <span className="text-muted">
-                Food details saved.
-                <span className="block text-sm">Sizes and extras save with their own buttons.</span>
+                {isDeal ? "Deal details saved." : "Food details saved."}
+                {isDeal ? null : <span className="block text-sm">Sizes and extras save with their own buttons.</span>}
               </span>
             )}
           </span>
@@ -401,7 +503,7 @@ export default function ProductEditorPage() {
             onClick={() => void save()}
             disabled={busy || photoUploading}
           >
-            {busy ? "Saving…" : photoUploading ? "Photo sending…" : "Save food"}
+            {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDeal ? "Save deal" : "Save food"}
           </Button>
         </div>
       ) : null}
@@ -421,6 +523,8 @@ export function WhereSold({
   productId,
   productName,
   currency,
+  foodPrice = null,
+  saveFirst = false,
   hasSizes = false,
   canManage,
   onChanged,
@@ -428,6 +532,10 @@ export function WhereSold({
   productId: string;
   productName: string;
   currency?: string;
+  /** The saved one price, for the different-menu-price note. */
+  foodPrice?: number | null;
+  /** Unsaved edits above: save before clearing a menu-only price. */
+  saveFirst?: boolean;
   /** Active sizes price this food; a branch price cannot change what
    *  customers pay (the size price wins), so it is disabled here. */
   hasSizes?: boolean;
@@ -562,7 +670,7 @@ export function WhereSold({
       ) : null}
       {branches.isError ? (
         <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4 text-base" role="alert">
-          Branch differences cannot be shown — your sign-in cannot list branches. The menu places below still work.
+          Branch prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
         </p>
       ) : null}
       {placements.map(({ menuName, isPublished, groupName, branchIds, item }, placementIdx) => {
@@ -583,12 +691,47 @@ export function WhereSold({
               <Badge tone={isPublished ? "success" : "warning"}>{isPublished ? "Live" : "Not live yet"}</Badge>
               <Badge tone={item.isAvailable ? "success" : "warning"}>{item.isAvailable ? "Available" : "Sold out"}</Badge>
             </div>
-            <p className="mb-3 text-sm text-muted">
-              {item.price != null
-                ? `Price on this menu: ${money(item.price, item.currency ?? currency)}.`
-                : "Uses the usual price on this menu."}{" "}
-              Change the group, menu price or sold-out switch in the menu builder.
-            </p>
+            {item.price != null ? (
+              <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
+                <p className="text-base">
+                  This menu had a different price ({money(item.price, item.currency ?? currency)}), so
+                  customers here pay that
+                  {foodPrice != null ? `, not the one price (${money(foodPrice, currency)})` : ""}.
+                </p>
+                {canManage ? (
+                  <Button
+                    variant="outline"
+                    className="mt-2 min-h-touchlg"
+                    disabled={busy || saveFirst}
+                    onClick={() =>
+                      void act(
+                        () =>
+                          catalogApi.updateItem(item.menuId, item.id, {
+                            sectionId: item.sectionId ?? null,
+                            price: null,
+                            description: item.description ?? null,
+                            displayOrder: item.displayOrder,
+                            isAvailable: item.isAvailable,
+                            dineIn: item.dineIn,
+                            takeaway: item.takeaway,
+                            whatsAppOrdering: item.whatsAppOrdering,
+                            delivery: item.delivery,
+                            concurrencyStamp: item.concurrencyStamp ?? null,
+                          }),
+                        `${productName} now uses the one price on ${menuName} too.`,
+                      )
+                    }
+                  >
+                    Use one price everywhere
+                  </Button>
+                ) : null}
+                {saveFirst && canManage ? (
+                  <p className="mt-1 text-sm text-muted">Save your changes above first.</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mb-3 text-sm text-muted">Same one price here as everywhere.</p>
+            )}
             <p className="mb-1 text-base font-semibold">Customers can order this food:</p>
             <div className="grid sm:grid-cols-2">
               {channels.map(({ key, label }) => (
@@ -628,22 +771,31 @@ export function WhereSold({
               ))}
             </div>
             {servedBranches.length > 1 || servedOverrides.length > 0 ? (
-              <div className="mt-4 border-t border-line pt-3">
-                <p className="mb-1 text-base font-semibold">Different at a branch?</p>
-                <p className="mb-3 text-sm text-muted">
-                  Only fill a branch in if its price or sold-here is different. Removing the difference puts the
-                  branch back to the shared price
+              <details className="mt-4 border-t border-line pt-3">
+                <summary className="flex min-h-touchlg cursor-pointer flex-wrap items-center gap-2 text-base font-semibold">
+                  Different price at a branch
+                  {servedOverrides.filter((o) => overrideDiffers(o)).length > 0 ? (
+                    <Badge tone="info">
+                      {servedOverrides.filter((o) => overrideDiffers(o)).length} branch
+                      {servedOverrides.filter((o) => overrideDiffers(o)).length === 1 ? "" : "es"} different
+                    </Badge>
+                  ) : null}
+                </summary>
+                <p className="mb-3 mt-2 text-sm text-muted">
+                  Only open this if one branch charges a different price, or does not sell this food.
+                  Leave a branch price empty to use the one price. Clearing it returns that branch to
+                  the one price
                   {item.isAvailable
-                    ? " and selling like everywhere else."
-                    : " — this food is sold out on the shared menu, so it stays not selling everywhere until it is turned back on there."}
+                    ? " and sold like everywhere else."
+                    : " — this food is sold out on the menu, so it stays not sold everywhere until it is turned back on there."}
                   {branchIds.length > 0
                     ? " Branches this menu does not show at are not listed."
                     : ""}
                   {hasSizes
-                    ? " This food has sizes: customers pay the size price they pick, the same at every branch, so a branch price would not change what they pay — only sold-here can differ."
+                    ? " This food has sizes: customer pays the size price, the same at every branch — only sold-here can differ."
                     : ""}
                 </p>
-                {!overridesReady ? <p className="text-sm text-muted">Loading branch differences…</p> : null}
+                {!overridesReady ? <p className="text-sm text-muted">Loading branch prices…</p> : null}
                 <ul className="space-y-3">
                   {servedBranches.map((branch) => {
                     const existing = overrides.find((o) => o.branchId === branch.id);
@@ -697,7 +849,7 @@ export function WhereSold({
                                 min={0}
                                 step="0.01"
                                 value={hasSizes ? "" : draft.price}
-                                placeholder={hasSizes ? "Size price applies" : "Same as shared"}
+                                placeholder={hasSizes ? "Size price applies" : "One price"}
                                 disabled={!overridesReady || busy || hasSizes}
                                 onChange={(e) => setDraft({ price: e.target.value })}
                                 className="min-h-touchlg max-w-[180px] text-base"
@@ -720,7 +872,7 @@ export function WhereSold({
                                 variant="ghost"
                                 className="min-h-touchlg"
                                 disabled={!overridesReady || busy}
-                                aria-label={`Remove the branch difference for ${productName} at ${branch.name}`}
+                                aria-label={`Use the one price for ${productName} at ${branch.name}`}
                                 onClick={() =>
                                   void act(
                                     () =>
@@ -731,29 +883,29 @@ export function WhereSold({
                                         existing.concurrencyStamp,
                                       ),
                                     item.isAvailable
-                                      ? `${productName} at ${branch.name} is back to the shared price and selling like everywhere else.`
-                                      : `${productName} at ${branch.name} is back to the shared price. It is sold out on the shared menu, so it is not selling at any branch until it is turned back on there.`,
+                                      ? `${productName} at ${branch.name} is back to the one price and sold like everywhere else.`
+                                      : `${productName} at ${branch.name} is back to the one price. It is sold out on the menu, so it is not sold at any branch until it is turned back on there.`,
                                   ).then((ok) => {
                                     if (ok) setDraft({ price: "", isAvailable: true });
                                   })
                                 }
                               >
-                                Remove branch difference
+                                Use one price here
                               </Button>
                             ) : null}
                           </div>
                         ) : (
                           <p className="text-base text-muted">
                             {existing && overrideDiffers(existing)
-                              ? `${existing.price != null ? `Price here ${money(existing.price, item.currency ?? currency)}` : "Shared price"} · ${existing.isAvailable ? "Sold here" : "Not sold here"}`
-                              : "Same as the shared menu."}
+                              ? `${existing.price != null ? `Price here ${money(existing.price, item.currency ?? currency)}` : "One price"} · ${existing.isAvailable ? "Sold here" : "Not sold here"}`
+                              : "Same one price here."}
                           </p>
                         )}
                       </li>
                     );
                   })}
                 </ul>
-              </div>
+              </details>
             ) : null}
           </section>
         );

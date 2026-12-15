@@ -18,7 +18,7 @@ import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, useCart } from "./cart";
-import { CartBar, CartDrawer, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
+import { CartBar, CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
@@ -551,6 +551,7 @@ function StorefrontInner({
                                   {item.description ? (
                                     <p className="mb-2 mt-1 line-clamp-2 break-words text-sm leading-snug text-muted">{item.description}</p>
                                   ) : null}
+                                  <DealInfo item={item} />
                                   <ChoiceChips item={item} />
                                   {item.isAvailable !== false && !addDisabledReason ? (
                                     <button
@@ -602,6 +603,7 @@ function StorefrontInner({
                                     {item.description}
                                   </p>
                                 ) : null}
+                                <DealInfo item={item} />
                                 <p className="mt-auto whitespace-nowrap pt-3 text-[18px] font-bold tabular-nums leading-none text-brand-deep sm:text-[20px]">
                                   {item.variants.length > 0 ? <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted">Starting</span> : null}
                                   <ItemPriceLabel item={item} />
@@ -682,6 +684,7 @@ function StorefrontInner({
                                             {item.description}
                                           </p>
                                         ) : null}
+                                        <DealInfo item={item} />
                                         <ChoiceChips item={item} />
                                         <p className="mt-auto flex h-[45px] w-full items-center justify-end whitespace-nowrap text-right text-[19px] font-bold tabular-nums text-brand-deep">
                                           {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />

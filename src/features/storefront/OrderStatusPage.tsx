@@ -33,6 +33,7 @@ import {
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { isValidPkMobile } from "./orderType";
+import { dealComponentsLine } from "./cart";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
@@ -189,6 +190,11 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
                   {item.variantName ? (
                     <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
                       {item.variantName}
+                    </span>
+                  ) : null}
+                  {item.isDeal && dealComponentsLine(item.components) ? (
+                    <span className="block text-sm font-semibold text-brand-deep">
+                      {dealComponentsLine(item.components)}
                     </span>
                   ) : null}
                   <span className="block text-sm font-medium text-muted">

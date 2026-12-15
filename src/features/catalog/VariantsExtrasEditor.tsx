@@ -81,7 +81,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   return (
     <section id="sizes" className="mb-6 scroll-mt-24 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <h2 className="mb-1 text-lg font-bold">Sizes</h2>
-      <p className="mb-4 text-sm text-muted">Sizes have their own full price — for example Small {money(300, currency)} and Large {money(500, currency)}. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
+      <p className="mb-4 text-sm text-muted">Customer pays the size price. Sizes have their own full price — for example Small {money(300, currency)} and Large {money(500, currency)}. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (

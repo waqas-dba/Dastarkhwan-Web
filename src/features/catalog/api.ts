@@ -4,6 +4,14 @@ import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuL
 
 export type DiscountType = "Percentage" | "FixedAmount";
 
+/** One food inside a deal (bundle). Reads carry the name for display;
+ *  writes send only componentProductId + quantity. */
+export interface DealComponentDto {
+  componentProductId: string;
+  componentName?: string | null;
+  quantity: number;
+}
+
 export interface ProductDto {
   id: string;
   name: string;
@@ -15,6 +23,10 @@ export interface ProductDto {
   discountEnabled?: boolean;
   discountType?: DiscountType | null;
   discountValue?: number | null;
+  /** Deal (bundle of other foods). Absent on older backends = not a deal.
+   *  A deal's price is basePrice; it never has sizes or add-ons. */
+  isDeal?: boolean;
+  dealComponents?: DealComponentDto[] | null;
   currency: string;
   isActive: boolean;
   prepNotes?: string | null;
@@ -275,16 +287,35 @@ export interface ProductWrite {
   discountEnabled: boolean;
   discountType: DiscountType | null;
   discountValue: number | null;
+  /** Always sent so an edit can never silently turn a deal into a plain
+   *  food (or the reverse). Non-deals send false + []. */
+  isDeal: boolean;
+  dealComponents: { componentProductId: string; quantity: number }[];
   concurrencyStamp?: string | null;
 }
 /** Build a product write body preserving the stored currency:
- *  an edit must never overwrite it with a default. */
+ *  an edit must never overwrite it with a default. Deal fields default
+ *  to the stored product's, so a caller that does not edit the deal
+ *  can never wipe it by omission. */
 export function productWriteBody(
-  existing: Pick<ProductDto, "currency" | "concurrencyStamp"> | null | undefined,
-  fields: Omit<ProductWrite, "currency" | "concurrencyStamp">,
+  existing:
+    | Pick<ProductDto, "currency" | "concurrencyStamp" | "isDeal" | "dealComponents">
+    | null
+    | undefined,
+  fields: Omit<ProductWrite, "currency" | "concurrencyStamp" | "isDeal" | "dealComponents"> & {
+    isDeal?: boolean;
+    dealComponents?: { componentProductId: string; quantity: number }[];
+  },
 ): ProductWrite {
   return {
     ...fields,
+    isDeal: fields.isDeal ?? existing?.isDeal ?? false,
+    dealComponents:
+      fields.dealComponents ??
+      (existing?.dealComponents ?? []).map((c) => ({
+        componentProductId: c.componentProductId,
+        quantity: c.quantity,
+      })),
     currency: existing?.currency?.trim() ? existing.currency : "PKR",
     ...(existing ? { concurrencyStamp: existing.concurrencyStamp ?? null } : {}),
   };

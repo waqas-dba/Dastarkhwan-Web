@@ -329,9 +329,9 @@ export const CATALOG_LIMITS = {
   variantName: 120,
   groupName: 120,
   modifierName: 120,
-  description: 50,
+  description: 100,
   menuDescription: 1000,
-  placementDescription: 50,
+  placementDescription: 100,
   prepNotes: 1000,
   imageUrl: 500,
 } as const;
@@ -439,12 +439,157 @@ export function discountedPreview(
   return Math.max(0, Math.round((price - off) * 100) / 100);
 }
 
+/* ---- One price (owner directive 2026-12-15) ----
+ * Layman view shows ONE price. Decision: the editor's Price shows what
+ * customers pay here today (a different price set on this menu wins
+ * over the food's own price); saving writes that one price as the
+ * food's price everywhere and clears the menu-only price, so no second
+ * price survives an edit. When the two differed, the editor warns in
+ * plain words before saving that the price becomes the same everywhere
+ * (other menus included) — never a silent change. A branch price is
+ * the only exception, set on demand per branch. Existing menu-only
+ * prices keep resolving for customers until the food is next saved. */
+export function shownOnePrice(
+  menuPrice: number | null | undefined,
+  foodPrice: number | null | undefined,
+): number | null {
+  return menuPrice ?? foodPrice ?? null;
+}
+
+export interface OnePricePlan {
+  /** Written to the food (applies everywhere). */
+  foodPrice: number | null;
+  /** Menu-only price after save: always cleared. */
+  menuPrice: null;
+  /** True when this menu had a different price — warn before saving. */
+  hadDifferentMenuPrice: boolean;
+}
+
+export function onePricePlan(opts: {
+  menuPrice: number | null | undefined;
+  foodPrice: number | null | undefined;
+  typedPrice: number | null;
+}): OnePricePlan {
+  return {
+    foodPrice: opts.typedPrice,
+    menuPrice: null,
+    hadDifferentMenuPrice:
+      opts.menuPrice != null && opts.menuPrice !== (opts.foodPrice ?? null),
+  };
+}
+
+/** The one price label: "Price (Rs.)" / "Deal price (Rs.)". */
+export function plainPriceLabel(currency?: string | null, isDeal = false): string {
+  const code = (currency ?? "").trim().toUpperCase();
+  const unit = !code || code === "PKR" ? "Rs." : code;
+  return `${isDeal ? "Deal price" : "Price"} (${unit})`;
+}
+
 export interface ProductFieldErrors {
   name?: string;
   description?: string;
   price?: string;
   imageUrl?: string;
   discount?: string;
+  dealComponents?: string;
+}
+
+/* ---- Deals (bundles) ----
+ * A deal is a product made of other standard products: one deal price,
+ * no sizes, no add-ons. Components are distinct foods, quantity 1..20
+ * each, at least 2 items in total. */
+
+export interface DealComponentDraft {
+  componentProductId: string;
+  componentName?: string | null;
+  quantity: number;
+}
+
+export const DEAL_MAX_COMPONENT_QUANTITY = 20;
+
+/** Plain inline error for the component list, or null when it is a real deal. */
+export function validateDealComponents(
+  components: readonly DealComponentDraft[],
+  selfProductId?: string | null,
+): string | null {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const c of components) {
+    if (!c.componentProductId) return "Please pick the foods in this deal.";
+    if (selfProductId && c.componentProductId === selfProductId)
+      return "A deal cannot contain itself. Please pick other foods.";
+    if (seen.has(c.componentProductId))
+      return "The same food is in the deal twice. Keep it once and change how many.";
+    seen.add(c.componentProductId);
+    if (!Number.isInteger(c.quantity) || c.quantity < 1 || c.quantity > DEAL_MAX_COMPONENT_QUANTITY)
+      return `How many of each food must be between 1 and ${DEAL_MAX_COMPONENT_QUANTITY}.`;
+    total += c.quantity;
+  }
+  if (total < 2)
+    return "A deal needs at least 2 items. Add another food, or make it 2 of the same food.";
+  return null;
+}
+
+/** "Burger ×1 · Chips ×1 · Soda ×1" — display only, from real components. */
+export function dealComponentsSummary(
+  components: readonly { componentName?: string | null; name?: string | null; quantity: number }[] | null | undefined,
+): string {
+  return (components ?? [])
+    .filter((c) => (c.componentName ?? c.name ?? "").trim() !== "")
+    .map((c) => `${(c.componentName ?? c.name ?? "").trim()} ×${c.quantity}`)
+    .join(" · ");
+}
+
+/** The price one component food is known by: its usual price, else its
+ *  cheapest size ("from" price). Null = honestly unknown. */
+export function componentUnitPrice(p: {
+  basePrice?: number | null;
+  variantFromPrice?: number | null;
+} | null | undefined): number | null {
+  if (p?.basePrice != null && Number.isFinite(p.basePrice)) return p.basePrice;
+  if (p?.variantFromPrice != null && Number.isFinite(p.variantFromPrice)) return p.variantFromPrice;
+  return null;
+}
+
+export interface DealSavingsPreview {
+  /** Sum of component usual/from prices × quantity. */
+  componentsTotal: number;
+  /** What customers pay for the deal (discount applied when on). */
+  dealPayable: number;
+  /** componentsTotal - dealPayable; only meaningful when positive. */
+  savings: number;
+}
+
+/**
+ * Live savings preview for the deal editor (display only — the backend
+ * computes the real savingsAmount customers see). Null when any
+ * component price or the deal price is unknown: never invent a saving.
+ */
+export function dealSavingsPreview(
+  components: readonly { quantity: number; unitPrice: number | null }[],
+  dealPrice: number | null | undefined,
+  discount?: DiscountDraft | null,
+): DealSavingsPreview | null {
+  if (dealPrice == null || !Number.isFinite(dealPrice) || components.length === 0) return null;
+  let total = 0;
+  for (const c of components) {
+    if (c.unitPrice == null || !Number.isFinite(c.unitPrice)) return null;
+    total += c.unitPrice * c.quantity;
+  }
+  const componentsTotal = Math.round(total * 100) / 100;
+  const dealPayable = discount ? (discountedPreview(dealPrice, discount) ?? dealPrice) : dealPrice;
+  return {
+    componentsTotal,
+    dealPayable,
+    savings: Math.round((componentsTotal - dealPayable) * 100) / 100,
+  };
+}
+
+/** Backend refusal: a food inside a deal cannot be deleted. */
+export function isProductInDealError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown };
+  return e.code === "catalog.product_in_deal";
 }
 
 export interface ValidatedProductFields {
@@ -468,22 +613,36 @@ export function validateProductFields(fields: {
   priceLabel?: string;
   imageUrl?: string | null;
   discount: DiscountDraft;
+  /** Deal mode: deal price is required and components must form a deal. */
+  isDeal?: boolean;
+  dealComponents?: readonly DealComponentDraft[];
+  dealSelfProductId?: string | null;
 }): ValidatedProductFields {
   const errors: ProductFieldErrors = {};
-  if (!fields.name.trim()) errors.name = "Please write the food's name.";
+  if (!fields.name.trim())
+    errors.name = fields.isDeal ? "Please write the deal's name." : "Please write the food's name.";
   else {
-    const problem = lengthProblem(fields.name, CATALOG_LIMITS.productName, "The food name");
+    const problem = lengthProblem(
+      fields.name,
+      CATALOG_LIMITS.productName,
+      fields.isDeal ? "The deal name" : "The food name",
+    );
     if (problem) errors.name = problem;
   }
   const descProblem = lengthProblem(fields.description, CATALOG_LIMITS.description, "The description");
   if (descProblem) errors.description = descProblem;
   const parsedPrice = parseMoney(fields.priceText, {
-    allowEmpty: true,
-    label: fields.priceLabel ?? "usual price",
+    // A deal has no sizes to price it, so its price is required.
+    allowEmpty: !fields.isDeal,
+    label: fields.priceLabel ?? (fields.isDeal ? "deal price" : "usual price"),
   });
   let priceValue: number | null = null;
   if ("error" in parsedPrice) errors.price = parsedPrice.error;
   else priceValue = parsedPrice.value;
+  if (fields.isDeal) {
+    const dealProblem = validateDealComponents(fields.dealComponents ?? [], fields.dealSelfProductId);
+    if (dealProblem) errors.dealComponents = dealProblem;
+  }
   if (fields.imageUrl != null && fields.imageUrl.trim() !== "") {
     const imageProblem =
       lengthProblem(fields.imageUrl, CATALOG_LIMITS.imageUrl, "The picture address") ??

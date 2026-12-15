@@ -14,6 +14,7 @@ import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   buildCartLine,
+  dealComponentsLine,
   mandatoryModifierMinimum,
   publicItemDisplayPrice,
   publicItemOriginalDisplayPrice,
@@ -23,7 +24,7 @@ import {
   type CartLine,
   type CartModifierSelection,
 } from "./cart";
-import type { PublicMenuItem } from "./types";
+import type { PublicDealComponent, PublicMenuItem } from "./types";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 function QtyStepper({
@@ -100,6 +101,36 @@ export function itemSoldOut(item: PublicMenuItem): boolean {
   return item.isAvailable === false;
 }
 
+/**
+ * Deal contents on a card/popup: "Burger ×1 · Chips ×1" plus a
+ * "Save Rs. X" badge ONLY when the backend's savingsAmount is really
+ * positive. Nothing is computed or invented on the client.
+ */
+export function DealInfo({
+  item,
+  clampClass = "line-clamp-2",
+}: {
+  item: Pick<PublicMenuItem, "isDeal" | "components" | "savingsAmount" | "currency">;
+  clampClass?: string;
+}) {
+  if (!item.isDeal) return null;
+  const line = dealComponentsLine(item.components);
+  const savings = item.savingsAmount != null && item.savingsAmount > 0 ? item.savingsAmount : null;
+  if (!line && savings == null) return null;
+  return (
+    <span className="mt-1 block">
+      {line ? (
+        <span className={cn("block break-words text-xs font-semibold text-brand-deep", clampClass)}>{line}</span>
+      ) : null}
+      {savings != null ? (
+        <span className="mt-1 inline-block rounded-full bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+          Save {money(savings, item.currency)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function ItemCard({
   item,
   plainQty = 0,
@@ -138,10 +169,11 @@ export function ItemCard({
             {item.name}
           </span>
           {item.description ? (
-            <span className="mt-0.5 line-clamp-1 break-words text-xs text-muted">
+            <span className="mt-0.5 line-clamp-2 break-words text-xs text-muted">
               {item.description}
             </span>
           ) : null}
+          <DealInfo item={item} />
           {needsChoices && !soldOut ? (
             <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
               {item.variants.length > 0 ? (
@@ -362,6 +394,23 @@ export function ItemSheet({
            referrerPolicy="no-referrer"/>
         ) : null}
         {item.description ? <p className="whitespace-pre-line break-words text-sm text-muted">{item.description}</p> : null}
+        {item.isDeal && (item.components?.length ?? 0) > 0 ? (
+          <div>
+            <p className="mb-1 text-sm font-bold text-ink">In this deal</p>
+            <ul className="space-y-0.5 text-sm text-muted">
+              {(item.components ?? []).map((c: PublicDealComponent, i: number) => (
+                <li key={`${c.name}-${i}`}>{c.name} ×{c.quantity}</li>
+              ))}
+            </ul>
+            {item.savingsAmount != null && item.savingsAmount > 0 ? (
+              <p className="mt-1.5">
+                <span className="inline-block rounded-full bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                  Save {money(item.savingsAmount, item.currency)}
+                </span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {item.variants.length === 0 &&
         item.discountEnabled &&
         item.originalPrice != null &&
@@ -592,6 +641,9 @@ function CartLinesList({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-base font-semibold text-ink">{line.name}</p>
+                {line.isDeal && dealComponentsLine(line.components) ? (
+                  <p className="text-sm font-semibold text-brand-deep">{dealComponentsLine(line.components)}</p>
+                ) : null}
                 {line.variantName ? <p className="text-sm text-muted">{line.variantName}</p> : null}
                 {line.modifiers.length > 0 ? (
                   <p className="text-sm text-muted">

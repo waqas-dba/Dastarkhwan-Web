@@ -97,10 +97,10 @@ describe("storefront product discount display", () => {
 
 describe("long description: card clamps, popup shows full, absent shows nothing", () => {
   const long = "word ".repeat(120).trim();
-  it("ItemCard clamps to one line; ItemSheet carries the full text", () => {
+  it("ItemCard clamps to two lines; ItemSheet carries the full text", () => {
     const item: PublicMenuItem = { ...discounted, description: long, modifierGroups: [] };
     const card = render(<ItemCard item={item} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    const clamped = card.container.querySelector(".line-clamp-1");
+    const clamped = card.container.querySelector(".line-clamp-2");
     expect(clamped?.textContent).toBe(long); // display clamp only, text intact
     card.unmount();
     const sheet = render(<ItemSheet item={item} open onClose={vi.fn()} onAdd={vi.fn()} />);
@@ -112,7 +112,7 @@ describe("long description: card clamps, popup shows full, absent shows nothing"
   it("no description = no empty description element on card or popup", () => {
     const item: PublicMenuItem = { ...discounted, description: null, modifierGroups: [] };
     const card = render(<ItemCard item={item} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(card.container.querySelector(".line-clamp-1")).toBeNull();
+    expect(card.container.querySelector(".line-clamp-2")).toBeNull();
     card.unmount();
     const sheet = render(<ItemSheet item={item} open onClose={vi.fn()} onAdd={vi.fn()} />);
     expect(sheet.container.querySelector(".whitespace-pre-line")).toBeNull();
