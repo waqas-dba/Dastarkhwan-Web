@@ -390,11 +390,12 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.queryByText(/satisfy every craving/)).toBeNull();
   });
 
-  it("sized food shows its starting price", async () => {
+  it("sized food in picture view still shows its starting price", async () => {
     fixture.sizedItem = true;
     localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
     renderShop();
     await screen.findByText("Zinger Burger");
+    fireEvent.click(screen.getByRole("button", { name: "Picture view" }));
     expect(screen.getByText(/Starting/)).toBeTruthy();
     expect(screen.getByText(/350/)).toBeTruthy();
     expect(screen.getByText(/2 sizes/)).toBeTruthy();

@@ -100,13 +100,11 @@ function StorefrontSkeleton() {
 function CategoryTab({
   idx,
   name,
-  count,
   active,
   onSelect,
 }: {
   idx: number;
   name: string;
-  count: number;
   active: boolean;
   onSelect: (idx: number) => void;
 }) {
@@ -116,12 +114,11 @@ function CategoryTab({
       onClick={() => onSelect(idx)}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "sf-category-tab flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[15px] capitalize transition",
-        active ? "bg-brand font-extrabold text-on-brand" : "font-semibold text-ink hover:bg-warm",
+        "sf-category-tab flex min-h-touch shrink-0 items-center whitespace-nowrap px-3 text-sm capitalize transition-colors",
+        active ? "font-extrabold text-brand-deep" : "font-semibold text-muted",
       )}
     >
       {name}
-      <span className={cn("rounded-full px-1.5 text-xs font-extrabold tabular-nums", active ? "bg-on-brand/20" : "bg-warm text-muted")}>{count}</span>
     </button>
   );
 }
@@ -150,6 +147,7 @@ function StorefrontInner({
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
   useEffect(() => {
     if (!branch) return;
@@ -354,13 +352,12 @@ function StorefrontInner({
       {(menu?.sections ?? []).length > 1 ? (
         <div className="sticky top-0 z-40 border-b border-line bg-surface py-1">
           {(menu?.sections ?? []).length > 1 ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {(menu?.sections ?? []).map((section, idx) => (
                 <CategoryTab
                   key={idx}
                   idx={idx}
                   name={section.name ?? "Menu"}
-                  count={section.items.length}
                   active={selectedCategoryIdx === idx || activeSection === idx}
                   onSelect={scrollToSection}
                 />
@@ -453,11 +450,126 @@ function StorefrontInner({
                 </div>
               ) : (
                 <>
+                  {/* View toggle: list / grid */}
+                  <div className="mb-1 flex items-center justify-between gap-2 px-2">
+                    <span className="text-sm font-semibold text-muted">Menu view</span>
+                    <div className="flex items-center gap-1 rounded-full border border-line bg-warm p-1">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("grid")}
+                        aria-pressed={viewMode === "grid"}
+                        aria-label="Picture view"
+                        className={cn(
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          viewMode === "grid"
+                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            : "bg-transparent text-muted",
+                        )}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                          <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("list")}
+                        aria-pressed={viewMode === "list"}
+                        aria-label="List view"
+                        className={cn(
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          viewMode === "list"
+                            ? "bg-surface text-brand-deep shadow-card ring-1 ring-line"
+                            : "bg-transparent text-muted",
+                        )}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden>
+                          <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                          <line x1="3" y1="9" x2="21" y2="9" />
+                          <line x1="3" y1="15" x2="21" y2="15" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
                   {filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-5 scroll-mt-[150px] sm:scroll-mt-[110px]">
                       <h3 className="sf-section-title pb-2 pt-3 text-xl font-extrabold leading-tight tracking-tight text-ink">
                         {section.name ?? "Menu"}
                       </h3>
+                      {viewMode === "list" ? (
+                        <div className="sf-menu-grid grid grid-cols-1 gap-0 md:grid-cols-2 md:gap-3 lg:grid-cols-3">
+                          {section.items.map((item) => (
+                            <div
+                              key={item.orderCode}
+                              role="button"
+                              tabIndex={0}
+                              aria-disabled={item.isAvailable === false}
+                              aria-label={item.name}
+                              onClick={() => setSelectedItem(item)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setSelectedItem(item);
+                                }
+                              }}
+                              className={cn(
+                                "sf-item-card flex w-full cursor-pointer items-start justify-between gap-3 border-b border-line bg-surface py-4 text-left last:border-b-0 md:gap-3 md:rounded-xl md:border md:border-line md:px-3 md:py-3 md:last:border-b md:shadow-card md:transition md:hover:border-brand",
+                                item.isAvailable === false && "opacity-60",
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <h4 className="text-base font-bold leading-snug text-ink">
+                                  {item.name}
+                                </h4>
+                                <p className="mt-1.5 text-base font-semibold tabular-nums leading-none text-brand-deep">
+                                  {item.variants.length > 0 ? "Starting " : ""}
+                                  {money(publicItemDisplayPrice(item), item.currency)}
+                                </p>
+                                {item.description ? (
+                                  <p className="mt-1.5 line-clamp-2 text-sm font-normal leading-snug text-muted">
+                                    {item.description}
+                                  </p>
+                                ) : null}
+                                <ChoiceChips item={item} />
+                              </div>
+                              <div className="relative h-[96px] w-[96px] shrink-0 md:h-[118px] md:w-[118px]">
+                                <div className="relative h-full w-full overflow-hidden rounded-xl bg-warm">
+                                  {item.imageUrl ? (
+                                    <img
+                                      src={resolveMediaUrl(item.imageUrl) ?? undefined}
+                                      alt=""
+                                      loading="lazy"
+                                      className="pointer-events-none h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
+                                      <UtensilsCrossed className="h-6 w-6" aria-hidden />
+                                    </div>
+                                  )}
+                                </div>
+                                {item.isAvailable === false ? (
+                                  <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">
+                                    Finished
+                                  </span>
+                                ) : !addDisabledReason ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (itemNeedsChoices(item)) setSelectedItem(item);
+                                      else cart.add(buildCartLine(item, { quantity: 1 }));
+                                    }}
+                                    aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
+                                    className="absolute -bottom-2 -right-2 z-10 flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
+                                  >
+                                    <Plus className="h-6 w-6" aria-hidden />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
                         <div>
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
@@ -508,7 +620,7 @@ function StorefrontInner({
                                         type="button"
                                         onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                        className="absolute bottom-2 end-2 z-10 flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                                        className="absolute -bottom-2 -right-2 z-10 flex min-h-touch min-w-touch items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:bg-brand-deep active:scale-95"
                                       >
                                         <Plus className="h-6 w-6" aria-hidden />
                                       </button>
@@ -518,6 +630,7 @@ function StorefrontInner({
                               ))}
                             </div>
                         </div>
+                      )}
                     </section>
                   ))}
                 </>
