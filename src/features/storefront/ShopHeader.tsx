@@ -355,7 +355,7 @@ export function ShopHero({
 
   return (
     <div data-shop-hero="modern" className="mx-auto w-full max-w-6xl px-4 pt-3">
-      <div className="sf-hero relative overflow-hidden rounded-[24px] bg-brand-deep text-white">
+      <div className="sf-hero relative overflow-hidden bg-brand-deep text-white">
         {coverUrl ? (
           <img
             src={resolveMediaUrl(coverUrl) ?? undefined}
