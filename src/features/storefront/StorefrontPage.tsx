@@ -23,6 +23,7 @@ import { CartBar, CartDrawer, ItemSheet, WhatsAppFloatingButton, itemNeedsChoice
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
+  mergeBranches,
   saveLocation,
   validateLocation,
   type SavedLocation,
@@ -745,7 +746,7 @@ export default function StorefrontPage() {
     enabled: !!slug,
   });
   const branches = useMemo(
-    () => branchesQuery.data ?? profile?.branches ?? [],
+    () => mergeBranches(branchesQuery.data, profile?.branches),
     [branchesQuery.data, profile],
   );
 

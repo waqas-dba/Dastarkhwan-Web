@@ -118,3 +118,17 @@ export function validateLocation(
     };
   return { valid: true, branch };
 }
+
+/** All branches associated with the store, merged from the branches
+ *  endpoint and the profile copy by code (owner report 2026-12-15:
+ *  branches were missing from lists). Either payload alone can be
+ *  partial/stale; the union is the dynamic truth, endpoint fields win. */
+export function mergeBranches(
+  fromEndpoint: PublicBranch[] | undefined,
+  fromProfile: PublicBranch[] | undefined,
+): PublicBranch[] {
+  const byCode = new Map<string, PublicBranch>();
+  for (const b of fromProfile ?? []) byCode.set(b.code, b);
+  for (const b of fromEndpoint ?? []) byCode.set(b.code, { ...byCode.get(b.code), ...b });
+  return [...byCode.values()];
+}

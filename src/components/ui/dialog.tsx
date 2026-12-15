@@ -18,12 +18,17 @@ export function Dialog({
   children,
   wide,
   initialFocusClose,
+  rounded,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  /** Floating card lightly rounded on all four sides, even on a phone
+   *  (owner ruling 2026-12-15 for the location popup) instead of the
+   *  flush bottom sheet. */
+  rounded?: boolean;
   /** Focus the close button on open instead of the first field/action —
    *  for auto-opening sheets where focusing a choice invites an
    *  accidental Enter (storefront order-type popup). */
@@ -92,7 +97,7 @@ export function Dialog({
   return (
     // z-[60]: above the phone bottom bar (z-50) — a bottom sheet whose
     // footer buttons sit under that bar is untappable on mobile.
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="presentation">
+    <div className={cn("fixed inset-0 z-[60] flex justify-center", rounded ? "items-center p-3" : "items-end sm:items-center")} role="presentation">
       <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={ref}
@@ -101,7 +106,9 @@ export function Dialog({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
+          rounded
+            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-[24px] bg-surface p-4 shadow-pop sm:p-5"
+            : "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
           wide ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
       >

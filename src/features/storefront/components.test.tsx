@@ -103,6 +103,36 @@ describe("location sheet", () => {
     );
     expect(screen.queryByText(/WhatsApp/i)).toBeNull();
   });
+
+  it("lists ALL branches dynamically, one method always selected, branch mandatory", () => {
+    const onConfirm = vi.fn();
+    render(
+      <LocationSheet
+        open
+        shopName="Shop"
+        branches={[
+          { name: "Delivery Only", code: "d1", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: true } },
+          { name: "Pickup Only", code: "p1", address: { city: "Mirpur", locality: "Sector F" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: false } },
+        ]}
+        current={null}
+        onConfirm={onConfirm}
+        onJustBrowse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    // Both branches listed even though Delivery is the selected method.
+    expect(screen.getByRole("radio", { name: /Delivery Only/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Pickup Only/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delivery" })).toHaveAttribute("aria-pressed", "true");
+    // Confirm stays disabled until a branch is chosen.
+    expect(screen.getByRole("button", { name: "Choose a branch" })).toBeDisabled();
+    // Picking the pickup-only branch switches the one selected method.
+    fireEvent.click(screen.getByRole("radio", { name: /Pickup Only/ }));
+    expect(screen.getByRole("button", { name: "Pickup" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Delivery" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ method: "pickup", branchCode: "p1" }));
+  });
 });
 
 describe("food card layout (screenshot 08 regression)", () => {

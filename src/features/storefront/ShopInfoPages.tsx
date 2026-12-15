@@ -17,6 +17,7 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { getBranches, getProfile, whatsAppLink } from "./api";
 import { areaOf, branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
 import { shopLookRootProps } from "./shopLook";
+import { mergeBranches } from "./location";
 import { ShopInfoNav, type InfoPageKey } from "./ShopHeader";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
@@ -42,7 +43,7 @@ function useShop(slug: string) {
   });
   const profile = profileQuery.data;
   const branches = useMemo(
-    () => branchesQuery.data ?? profile?.branches ?? [],
+    () => mergeBranches(branchesQuery.data, profile?.branches),
     [branchesQuery.data, profile],
   );
   return { profileQuery, branchesQuery, profile, branches };

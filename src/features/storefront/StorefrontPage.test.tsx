@@ -197,7 +197,7 @@ describe("browse-first order type (GloriaFood)", () => {
 
   it("first visit: location popup opens; close-to-browse gates ordering", async () => {
     renderShop();
-    expect(await screen.findByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
+    expect(await screen.findByText(/Order from/)).toBeTruthy();
     // Real branch-derived place, never an invented city.
     expect(screen.getAllByText(/Cantt/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Just see the menu" }));
@@ -210,8 +210,8 @@ describe("browse-first order type (GloriaFood)", () => {
 
   it("confirming delivery + branch enables ordering and remembers it", async () => {
     renderShop();
-    await screen.findByText("Choose delivery or pickup, then select your location.");
-    fireEvent.click(screen.getByRole("button", { name: "Confirm location" }));
+    await screen.findByText(/Order from/);
+    fireEvent.click(screen.getByRole("button", { name: /Confirm ·/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
       method: "delivery",
@@ -246,7 +246,7 @@ describe("browse-first order type (GloriaFood)", () => {
     );
     renderShop();
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
-    expect(screen.getByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
+    expect(screen.getAllByText(/Order from/)[0]).toBeTruthy();
   });
 
   it("header location control reopens popup to change method, same branch", async () => {
@@ -258,7 +258,7 @@ describe("browse-first order type (GloriaFood)", () => {
     await screen.findByText("Zinger Burger");
     fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Pickup" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm location" }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm ·/ }));
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
@@ -278,7 +278,7 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.queryByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeNull();
     // Method/branch change still reachable from the top bar.
     fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
-    expect(await screen.findByText("Choose delivery or pickup, then select your location.")).toBeTruthy();
+    expect(await screen.findByText(/Order from/)).toBeTruthy();
   });
 
   it("closed shop: menu browsable, closed words shown, no add buttons", async () => {
@@ -295,7 +295,7 @@ describe("browse-first order type (GloriaFood)", () => {
 
   it("no dine-in choice is ever offered on the storefront", async () => {
     renderShop();
-    await screen.findByText("Choose delivery or pickup, then select your location.");
+    await screen.findByText(/Order from/);
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
   });
 
