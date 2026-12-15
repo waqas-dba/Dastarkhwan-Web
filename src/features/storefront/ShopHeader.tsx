@@ -282,7 +282,7 @@ export function ShopNavbar({
             the location's fixed width squeezed the name to "M.." at 360px. */}
         <a
           href={homeHref}
-          className="order-1 flex min-h-touch min-w-0 max-w-[240px] shrink items-center gap-2.5"
+          className="order-1 flex min-h-touch min-w-0 flex-1 items-center gap-2.5 min-[1220px]:max-w-[240px] min-[1220px]:shrink"
         >
           {logo}
           <span
@@ -297,7 +297,7 @@ export function ShopNavbar({
             {profile.name}
           </span>
         </a>
-        <div className="order-2 flex min-w-0 flex-1 justify-center overflow-hidden px-1">
+        <div className="order-2 hidden min-w-0 flex-1 justify-center overflow-hidden px-1 min-[1220px]:flex">
           <ShopHeaderNav slug={profile.slug} active={active} />
         </div>
         <div className="order-3 flex shrink-0 items-center justify-end gap-2 sm:gap-3">

@@ -350,7 +350,7 @@ function StorefrontInner({
           order (2026-12-15); method/branch choice lives in the top
           bar location button + location popup. */}
       {(menu?.sections ?? []).length > 1 ? (
-        <div className="sticky top-0 z-40 -mx-4 border-b border-line bg-surface px-4 py-2">
+        <div className="sticky top-0 z-40 border-b border-line bg-surface py-2">
           {(menu?.sections ?? []).length > 1 ? (
             <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {(menu?.sections ?? []).map((section, idx) => (
