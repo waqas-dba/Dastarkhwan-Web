@@ -39,7 +39,7 @@ import {
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
-import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
+import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, insideAnyDeliveryZone, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
 import { requestCurrentPosition } from "@/lib/geolocation";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
@@ -334,15 +334,28 @@ function CheckoutForm({
   // published ring here so out-of-area is said before placement, not
   // after a failed one. The server re-checks; its verdict wins.
   const polygonArea = branch?.deliveryAreaType === "polygon";
-  const locationRequired = isDelivery && (branch?.deliveryRadiusKm != null || polygonArea);
+  const deliveryZones = branch?.deliveryZones ?? [];
+  // Null/absent = no areas saved (legacy fields decide). An EMPTY list
+  // means areas exist but every one is off: fail closed here exactly as
+  // the server does — never fall back to the legacy geometry.
+  const hasZones = branch?.deliveryZones != null;
+  const locationRequired =
+    isDelivery && (hasZones || branch?.deliveryRadiusKm != null || polygonArea);
   const locationMissing = locationRequired && !coords;
+  // Inside ANY active area = served (drawn shape, or distance circle
+  // around the branch pin). Display-side only; server verdict wins.
+  const insideAnyZone =
+    !!coords &&
+    insideAnyDeliveryZone(coords.lat, coords.lng, deliveryZones, branch?.latitude, branch?.longitude);
   const outsidePolygon =
-    isDelivery && polygonArea && !!coords &&
-    !pointInPolygon(coords.lat, coords.lng, branch?.deliveryPolygon);
+    isDelivery && !!coords &&
+    (hasZones
+      ? !insideAnyZone
+      : polygonArea && !pointInPolygon(coords.lat, coords.lng, branch?.deliveryPolygon));
   // Radius hint, same discipline: warn before placement using the branch
   // pin from the public profile; the server verdict is still final.
   const outsideRadius =
-    isDelivery && !polygonArea && branch?.deliveryRadiusKm != null &&
+    isDelivery && !hasZones && !polygonArea && branch?.deliveryRadiusKm != null &&
     branch.latitude != null && branch.longitude != null && !!coords &&
     distanceKm(branch.latitude, branch.longitude, coords.lat, coords.lng) >
       branch.deliveryRadiusKm;
@@ -1091,9 +1104,17 @@ function CheckoutForm({
                           ? { latitude: branch.latitude, longitude: branch.longitude }
                           : null
                       }
-                      overlayRadiusKm={polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
+                      overlayZones={
+                        hasZones
+                          ? deliveryZones.map((zone) => ({
+                              polygon: zone.polygon ?? null,
+                              radiusKm: zone.radiusKm ?? null,
+                            }))
+                          : null
+                      }
+                      overlayRadiusKm={hasZones || polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
                       overlayPolygon={
-                        polygonArea
+                        !hasZones && polygonArea
                           ? (branch?.deliveryPolygon?.map(
                               (pt) => [pt.latitude, pt.longitude] as [number, number],
                             ) ?? null)

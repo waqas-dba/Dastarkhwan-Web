@@ -251,3 +251,26 @@ describe("display totals stay on whole paisa", () => {
     expect(cartDisplayTotal([cheap, { ...cheap, key: "T2", quantity: 1 }])).toBe(1.2);
   });
 });
+
+describe("insideAnyDeliveryZone (checkout coverage)", () => {
+  const zones = [
+    {
+      name: "City centre",
+      shapeType: "polygon",
+      polygon: [[31.5, 74.34], [31.5, 74.38], [31.54, 74.38], [31.54, 74.34]] as [number, number][],
+      radiusKm: null,
+    },
+    { name: "Around shop", shapeType: "circle", polygon: null, radiusKm: 2 },
+  ];
+  it("serves inside the drawn area or the circle, refuses outside both", async () => {
+    const { insideAnyDeliveryZone } = await import("./cart");
+    expect(insideAnyDeliveryZone(31.52, 74.36, zones, 31.62, 74.46)).toBe(true);
+    expect(insideAnyDeliveryZone(31.625, 74.46, zones, 31.62, 74.46)).toBe(true);
+    expect(insideAnyDeliveryZone(31.7, 74.6, zones, 31.62, 74.46)).toBe(false);
+    expect(insideAnyDeliveryZone(31.52, 74.36, [], 31.62, 74.46)).toBe(false);
+    expect(insideAnyDeliveryZone(31.62, 74.46, zones, null, null)).toBe(false);
+    // Edge/corner pin counts as inside, matching the server rule.
+    expect(insideAnyDeliveryZone(31.5, 74.36, zones, 31.62, 74.46)).toBe(true);
+    expect(insideAnyDeliveryZone(31.54, 74.38, zones, 31.62, 74.46)).toBe(true);
+  });
+});

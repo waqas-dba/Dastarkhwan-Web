@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, QrCode } from "lucide-react";
+import { ArrowLeft, Download, LocateFixed, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
@@ -31,6 +31,8 @@ import {
   type HourInterval,
 } from "./validate";
 import { BeforeYouOpen } from "./BeforeYouOpen";
+import { BoundaryEditor } from "./BoundaryEditor";
+import { requestCurrentPosition } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
@@ -412,6 +414,9 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
   });
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [confirmRemovePin, setConfirmRemovePin] = useState(false);
+  const [locNote, setLocNote] = useState<string | null>(null);
+  const [locDenied, setLocDenied] = useState(false);
+  const [locBusy, setLocBusy] = useState(false);
   const [baseline, setBaseline] = useState(() => JSON.stringify({ form, pin }));
   const dirty = JSON.stringify({ form, pin }) !== baseline;
   useEffect(() => {
@@ -511,6 +516,47 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
           No pin yet — tap the map where your branch is, then press “Save address and map place”.
         </p>
       ) : null}
+      {canManage && !locDenied ? (
+        <div className="mb-2">
+          <Button
+            variant="outline"
+            disabled={locBusy}
+            onClick={() => {
+              // §19: explicit tap only. The found place goes on the
+              // movable pin for checking — nothing is saved until the
+              // owner presses Save. Denial is not re-asked.
+              setLocBusy(true);
+              setLocNote(null);
+              void requestCurrentPosition().then((result) => {
+                setLocBusy(false);
+                if (result.status === "ok") {
+                  setPin({ latitude: result.coords.lat, longitude: result.coords.lng, radiusKm: null });
+                  setLocNote(
+                    "We found your place and put the pin there. Move the pin if it is not exact, then press “Save address and map place”. Nothing is saved yet.",
+                  );
+                } else {
+                  if (result.status === "denied") setLocDenied(true);
+                  setLocNote(
+                    result.status === "denied"
+                      ? "Location permission was not given, so we cannot find your place for you. You can put the pin yourself on the map."
+                      : result.status === "timeout"
+                        ? "Finding your place took too long. You can put the pin yourself on the map."
+                        : "This phone cannot share its location right now. You can put the pin yourself on the map.",
+                  );
+                }
+              });
+            }}
+          >
+            <LocateFixed className="h-4 w-4" aria-hidden />
+            {locBusy ? "Finding your place…" : "Use my current location"}
+          </Button>
+        </div>
+      ) : null}
+      {locNote ? (
+        <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="status">
+          {locNote}
+        </p>
+      ) : null}
       <Suspense fallback={<p className="text-muted">Loading map…</p>}>
         <MapPicker value={pin} onChange={setPin} readOnly={!canManage} />
       </Suspense>
@@ -555,6 +601,11 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
             });
           }, "Map place removed.");
         }}
+      />
+      <BoundaryEditor
+        canManage={canManage}
+        branchLatitude={pin.latitude}
+        branchLongitude={pin.longitude}
       />
       {unsavedDialog}
     </section>

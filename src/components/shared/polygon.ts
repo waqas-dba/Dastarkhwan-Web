@@ -48,7 +48,11 @@ export function serializePolygon(
   return cleaned.length >= 3 ? cleaned : null;
 }
 
-export const MAX_POLYGON_POINTS = 200;
+/** One vertex rule both sides: at most 100 different corners (the zones
+ *  API returns the platform cap; editors pass it in). Rings saved before
+ *  the cap are grandfathered — pass their stored corner count so they
+ *  stay editable unchanged or shrunk, never grown. */
+export const MAX_POLYGON_POINTS = 100;
 
 function segmentsCross(a: LatLngPair, b: LatLngPair, c: LatLngPair, d: LatLngPair): boolean {
   const orient = (p: LatLngPair, q: LatLngPair, r: LatLngPair) =>
@@ -62,11 +66,16 @@ function segmentsCross(a: LatLngPair, b: LatLngPair, c: LatLngPair, d: LatLngPai
  *  repeated neighbouring points, real area, no crossing edges. */
 export function polygonProblem(
   ring: readonly (readonly number[])[] | null | undefined,
+  maxPoints: number = MAX_POLYGON_POINTS,
+  grandfatheredPoints = 0,
 ): string | null {
   const points = serializePolygon(ring);
   if (!points) return "Draw your delivery area on the map first — tap points around your area, then tap the first point again to finish.";
-  if (points.length > MAX_POLYGON_POINTS)
-    return `That area has too many points (over ${MAX_POLYGON_POINTS}). Please draw it again with fewer points.`;
+  const distinct = new Set(points.map(([lat, lng]) => `${lat},${lng}`)).size;
+  if (distinct < 3)
+    return "That area needs at least 3 different corners. Please draw around your delivery area.";
+  if (distinct > Math.max(maxPoints, grandfatheredPoints))
+    return `That area has too many corners (over ${maxPoints}). Please draw it again with fewer corners.`;
   for (const [lat, lng] of points) {
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
       return "That area is not on the map properly. Please draw it again.";
@@ -96,6 +105,8 @@ export function polygonProblem(
 
 export function isValidPolygon(
   ring: readonly (readonly number[])[] | null | undefined,
+  maxPoints: number = MAX_POLYGON_POINTS,
+  grandfatheredPoints = 0,
 ): boolean {
-  return polygonProblem(ring) === null;
+  return polygonProblem(ring, maxPoints, grandfatheredPoints) === null;
 }

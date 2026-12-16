@@ -20,6 +20,7 @@ export interface DeliverySettings {
   deliveryPolygon: [number, number][] | null;
   branchLatitude: number | null;
   branchLongitude: number | null;
+  zones?: DeliveryZone[] | null;
 }
 
 export interface DeliverySettingsBody {
@@ -28,6 +29,46 @@ export interface DeliverySettingsBody {
   deliveryRadiusKm: number | null;
   deliveryAreaType: DeliveryAreaType;
   deliveryPolygon: [number, number][] | null;
+}
+
+export type DeliveryZoneShape = "polygon" | "circle";
+
+/** One named delivery area of a branch. Polygon = drawn ring of
+ *  [lat, lng] pairs; circle = distance around the branch pin. */
+export interface DeliveryZone {
+  id: string;
+  branchId: string;
+  name: string;
+  shapeType: DeliveryZoneShape;
+  polygon: [number, number][] | null;
+  radiusKm: number | null;
+  isActive: boolean;
+  isLegacyOrigin: boolean;
+  concurrencyStamp: string;
+}
+
+export interface DeliveryZoneAllowance {
+  configured: boolean;
+  unlimited: boolean;
+  limit: number;
+  used: number;
+  overLimit: boolean;
+}
+
+export interface DeliveryZones {
+  branchId: string;
+  zones: DeliveryZone[];
+  allowance: DeliveryZoneAllowance;
+  maxPolygonPoints: number;
+}
+
+export interface DeliveryZoneBody {
+  name: string;
+  shapeType: DeliveryZoneShape;
+  polygon: [number, number][] | null;
+  radiusKm: number | null;
+  isActive: boolean;
+  expectedConcurrencyStamp?: string | null;
 }
 
 export interface DeliveryCheck {
@@ -99,6 +140,19 @@ export const deliveryApi = {
       method: "PUT",
       body,
     }),
+  listZones: (branchId: string) =>
+    apiRequest<DeliveryZones>(`${base}/branches/${branchId}/zones`),
+  createZone: (branchId: string, body: DeliveryZoneBody) =>
+    apiRequest<DeliveryZone>(`${base}/branches/${branchId}/zones`, { method: "POST", body }),
+  updateZone: (branchId: string, zoneId: string, body: DeliveryZoneBody) =>
+    apiRequest<DeliveryZone>(`${base}/branches/${branchId}/zones/${zoneId}`, { method: "PUT", body }),
+  setZoneActive: (branchId: string, zoneId: string, isActive: boolean) =>
+    apiRequest<DeliveryZone>(
+      `${base}/branches/${branchId}/zones/${zoneId}/${isActive ? "activate" : "deactivate"}`,
+      { method: "POST" },
+    ),
+  deleteZone: (branchId: string, zoneId: string) =>
+    apiRequest<boolean>(`${base}/branches/${branchId}/zones/${zoneId}`, { method: "DELETE" }),
   /** POST check (orders.view): can we deliver to this place? The pin is
    *  optional — no pin answers whether one is required (pinRequired). */
   check: (branchId: string, latitude: number | null, longitude: number | null) =>

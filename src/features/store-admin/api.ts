@@ -66,6 +66,29 @@ export interface BranchDto {
 
 /** B6 slim branch identity (GET /store/branches/summary): id/name/code/
  *  main/status only — readable with catalog.view, no store settings. */
+/** The shop/building boundary: ONE per store, circle or drawn shape.
+ *  Separate from delivery areas and from the branch pin. */
+export interface StoreBoundary {
+  storeId: string;
+  shapeType: "circle" | "polygon";
+  centerLatitude: number | null;
+  centerLongitude: number | null;
+  radiusKm: number | null;
+  polygon: [number, number][] | null;
+  isActive: boolean;
+  concurrencyStamp: string;
+}
+
+export interface StoreBoundaryBody {
+  shapeType: "circle" | "polygon";
+  centerLatitude: number | null;
+  centerLongitude: number | null;
+  radiusKm: number | null;
+  polygon: [number, number][] | null;
+  isActive: boolean;
+  expectedConcurrencyStamp?: string | null;
+}
+
 export interface BranchSummaryDto {
   id: string;
   name: string;
@@ -156,6 +179,10 @@ export const storeApi = {
     apiRequest<BranchDto>(`${base}/branches/${id}/address`, { method: "PUT", body: { address } }),
   updateLocation: (id: string, latitude: number | null, longitude: number | null) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/location`, { method: "PUT", body: { latitude, longitude } }),
+  getBoundary: () => apiRequest<StoreBoundary | null>(`${base}/boundary`),
+  saveBoundary: (body: StoreBoundaryBody) =>
+    apiRequest<StoreBoundary>(`${base}/boundary`, { method: "PUT", body }),
+  deleteBoundary: () => apiRequest<boolean>(`${base}/boundary`, { method: "DELETE" }),
   setMain: (id: string) => apiRequest<BranchDto>(`${base}/branches/${id}/set-main`, { method: "POST", body: {} }),
   branchLifecycle: (id: string, action: "activate" | "suspend" | "reactivate" | "close") =>
     apiRequest<BranchDto>(`${base}/branches/${id}/${action}`, { method: "POST", body: {} }),

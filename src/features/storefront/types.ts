@@ -83,6 +83,15 @@ export interface PublicBranch {
    *  projected only in polygon mode, as {latitude, longitude} points. */
   deliveryAreaType?: string | null;
   deliveryPolygon?: { latitude: number; longitude: number }[] | null;
+  /** Active delivery areas (zones): inside ANY one = served. Polygon
+   *  rings arrive as [lat, lng] pairs. Absent/null = no areas saved
+   *  (legacy fields decide); empty = areas saved but all off. */
+  deliveryZones?: {
+    name: string;
+    shapeType: string;
+    polygon?: [number, number][] | null;
+    radiusKm?: number | null;
+  }[] | null;
 }
 
 export interface StoreProfile {

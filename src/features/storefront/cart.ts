@@ -504,6 +504,19 @@ export function pointInPolygon(
   polygon: { latitude: number; longitude: number }[] | null | undefined,
 ): boolean {
   if (!polygon || polygon.length < 3) return false;
+  // On an edge or corner counts as inside — the server's boundary rule,
+  // so the hint never warns a customer the server would serve.
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const ax = polygon[j]!.longitude, ay = polygon[j]!.latitude;
+    const bx = polygon[i]!.longitude, by = polygon[i]!.latitude;
+    const cross = (lng - ax) * (by - ay) - (lat - ay) * (bx - ax);
+    if (
+      Math.abs(cross) <= 1e-9 &&
+      lng >= Math.min(ax, bx) - 1e-9 && lng <= Math.max(ax, bx) + 1e-9 &&
+      lat >= Math.min(ay, by) - 1e-9 && lat <= Math.max(ay, by) + 1e-9
+    )
+      return true;
+  }
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const xi = polygon[i]!.longitude;
@@ -519,4 +532,37 @@ export function pointInPolygon(
  *  provider (Hours/Contact/Branches) — same storage the provider uses. */
 export function storedCartCount(slug: string, branchCode?: string | null): number {
   return loadLines(slug, branchCode).reduce((sum, line) => sum + (line.quantity || 0), 0);
+}
+
+/** Active delivery areas (zones) from the public profile. */
+export interface PublicDeliveryZone {
+  name: string;
+  shapeType: string;
+  polygon?: [number, number][] | null;
+  radiusKm?: number | null;
+}
+
+/** Inside ANY active delivery area = served: drawn shape contains the
+ *  pin, or the pin is within a circle area's distance of the branch.
+ *  Display-side only — the server re-checks at placement. */
+export function insideAnyDeliveryZone(
+  lat: number,
+  lng: number,
+  zones: PublicDeliveryZone[] | null | undefined,
+  branchLat: number | null | undefined,
+  branchLng: number | null | undefined,
+): boolean {
+  if (!zones || zones.length === 0) return false;
+  return zones.some((zone) =>
+    zone.shapeType === "polygon"
+      ? pointInPolygon(
+          lat,
+          lng,
+          (zone.polygon ?? []).map(([latitude, longitude]) => ({ latitude, longitude })),
+        )
+      : zone.radiusKm != null &&
+        branchLat != null &&
+        branchLng != null &&
+        distanceKm(branchLat, branchLng, lat, lng) <= zone.radiusKm,
+  );
 }

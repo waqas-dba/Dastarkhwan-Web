@@ -86,9 +86,16 @@ export function mapsLink(latitude: number | null, longitude: number | null): str
  * still checks at save and its refusal is shown plainly.
  */
 export function deliveryPinRequired(
-  settings: Pick<DeliverySettings, "deliveryAreaType" | "deliveryRadiusKm"> | null | undefined,
+  settings:
+    | (Pick<DeliverySettings, "deliveryAreaType" | "deliveryRadiusKm"> & {
+        zones?: { isActive: boolean }[] | null;
+      })
+    | null
+    | undefined,
 ): boolean {
   if (!settings) return false;
+  if (settings.zones && settings.zones.length > 0)
+    return settings.zones.some((z) => z.isActive);
   return settings.deliveryAreaType === "polygon" || settings.deliveryRadiusKm != null;
 }
 

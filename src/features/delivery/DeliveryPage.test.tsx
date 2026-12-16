@@ -83,6 +83,18 @@ vi.mock("@/lib/api/client", () => ({
       return { status: 1 };
     }
     if (path.startsWith("/delivery/orders/")) return {};
+    if (path === "/delivery/branches/b1/zones") {
+      return {
+        branchId: "b1",
+        zones: [{
+          id: "z1", branchId: "b1", name: "Delivery area", shapeType: "circle",
+          polygon: null, radiusKm: 5, isActive: true, isLegacyOrigin: true,
+          concurrencyStamp: "zone-stamp",
+        }],
+        allowance: { configured: true, unlimited: false, limit: 3, used: 1, overLimit: false },
+        maxPolygonPoints: 100,
+      };
+    }
     if (path.startsWith("/store/branches")) {
       return {
         items: [

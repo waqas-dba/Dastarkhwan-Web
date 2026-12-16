@@ -35,6 +35,8 @@ export function MapPicker({
   center,
   overlayRadiusKm,
   overlayPolygon,
+  overlayZones,
+  fixedPin,
   hint,
   readOnly,
 }: {
@@ -53,6 +55,12 @@ export function MapPicker({
   center?: { latitude: number; longitude: number } | null;
   overlayRadiusKm?: number | null;
   overlayPolygon?: LatLngPair[] | null;
+  /** All active delivery areas, read-only (checkout coverage / editor
+   *  context). Circle zones measure from `center` (the branch pin). */
+  overlayZones?: { polygon?: LatLngPair[] | null; radiusKm?: number | null }[] | null;
+  /** The pin is the branch place shown for reference only (zone/boundary
+   *  editors): not draggable, map taps do not move it. */
+  fixedPin?: boolean;
   hint?: string;
   /** Read-only display (A-05): no drag, no tap-to-place, no draw tools.
    *  Defaults false so Delivery/checkout callers are unchanged. */
@@ -76,8 +84,10 @@ export function MapPicker({
   const polygonMode = !readOnly && !pinOnly && areaMode === "polygon";
   const centerRef = useRef(center);
   centerRef.current = center;
-  const overlayRef = useRef({ overlayRadiusKm, overlayPolygon });
-  overlayRef.current = { overlayRadiusKm, overlayPolygon };
+  const overlayRef = useRef({ overlayRadiusKm, overlayPolygon, overlayZones });
+  overlayRef.current = { overlayRadiusKm, overlayPolygon, overlayZones };
+  const fixedPinRef = useRef(fixedPin);
+  fixedPinRef.current = fixedPin;
 
   useEffect(() => {
     let cancelled = false;
@@ -104,10 +114,10 @@ export function MapPicker({
       // Admin modes always show the branch pin; customer pinOnly shows a
       // marker only once the customer has actually placed one.
       let marker: ReturnType<typeof L.marker> | null =
-        !pinOnly || hasPin ? L.marker(start, { draggable: !readOnly }).addTo(map) : null;
+        !pinOnly || hasPin ? L.marker(start, { draggable: !readOnly && !fixedPinRef.current }).addTo(map) : null;
       const ensureMarker = (lat: number, lng: number) => {
         if (!marker) {
-          marker = L.marker([lat, lng], { draggable: !readOnly }).addTo(map);
+          marker = L.marker([lat, lng], { draggable: !readOnly && !fixedPinRef.current }).addTo(map);
           marker.on("dragend", () => {
             const ll = (marker as { getLatLng: () => { lat: number; lng: number } }).getLatLng();
             onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
@@ -130,6 +140,33 @@ export function MapPicker({
         }
       };
       drawCircle();
+
+      // Read-only delivery-area overlays (all active zones).
+      const zonesOverlay = overlayRef.current.overlayZones;
+      if (zonesOverlay && zonesOverlay.length > 0) {
+        const bounds: [number, number][] = [];
+        for (const zone of zonesOverlay) {
+          if (zone.polygon && zone.polygon.length >= 3) {
+            L.polygon(zone.polygon.map(([lat, lng]) => [lat, lng] as [number, number]), {
+              color: "#145A46", fillColor: "#145A46", fillOpacity: 0.1, interactive: false,
+            }).addTo(map);
+            bounds.push(...zone.polygon.map(([lat, lng]) => [lat, lng] as [number, number]));
+          } else if (zone.radiusKm != null && zone.radiusKm > 0 && centerRef.current) {
+            L.circle([centerRef.current.latitude, centerRef.current.longitude], {
+              radius: zone.radiusKm * 1000, color: "#145A46", fillColor: "#145A46",
+              fillOpacity: 0.1, interactive: false,
+            }).addTo(map);
+            const dLat = zone.radiusKm / 111;
+            const dLng = zone.radiusKm / (111 * Math.max(0.2, Math.cos((centerRef.current.latitude * Math.PI) / 180)));
+            bounds.push(
+              [centerRef.current.latitude - dLat, centerRef.current.longitude - dLng],
+              [centerRef.current.latitude + dLat, centerRef.current.longitude + dLng],
+            );
+          }
+        }
+        if (pinOnly && !hasPin && bounds.length > 0)
+          map.fitBounds(L.latLngBounds(bounds).pad(0.15));
+      }
 
       // Customer pinOnly: read-only delivery-area overlay around the branch.
       if (pinOnly) {
@@ -197,7 +234,7 @@ export function MapPicker({
         onChangeRef.current({ ...valueRef.current, latitude: ll.lat, longitude: ll.lng });
       });
       map.on("click", (e: { latlng: { lat: number; lng: number } }) => {
-        if (drawing || readOnly) return;
+        if (drawing || readOnly || fixedPinRef.current) return;
         const m = ensureMarker(e.latlng.lat, e.latlng.lng);
         (m as { setLatLng: (v: [number, number]) => void }).setLatLng([e.latlng.lat, e.latlng.lng]);
         onChangeRef.current({ ...valueRef.current, latitude: e.latlng.lat, longitude: e.latlng.lng });
@@ -290,14 +327,15 @@ export function MapPicker({
         {readOnly ? "This map only shows the place — it cannot be changed here." : (hint ?? "Tap the map or drag the pin to set the place.")}
         {radiusMode ? " Use the circle tool to draw how far you deliver." : ""}
         {polygonMode
-          ? " Use the shape tool to draw around the area you deliver to — tap points around the area, then tap the first point again to finish."
+          ? " Use the shape tool to draw around the area — tap points around it, then tap the first point again to finish."
           : ""}
       </p>
       {pinOnly && center ? (
         <p className="mt-1 text-sm text-muted">
           <span aria-hidden className="me-1 inline-block h-2.5 w-2.5 rounded-full bg-[#145A46] align-middle" />
           The green dot is the shop.
-          {overlayRadiusKm != null || (overlayPolygon && overlayPolygon.length >= 3)
+          {overlayRadiusKm != null || (overlayPolygon && overlayPolygon.length >= 3) ||
+          (overlayZones && overlayZones.length > 0)
             ? " The shaded part is where the shop delivers."
             : ""}{" "}
           Your pin shows where the food should come.
