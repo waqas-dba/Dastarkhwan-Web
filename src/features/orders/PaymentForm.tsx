@@ -49,7 +49,7 @@ export function PaymentForm({
           />
         </Field>
       ) : (
-        <p className="mb-2 text-lg font-bold">{pkr(amount)}</p>
+        <p className="mb-2 text-base font-bold">{pkr(amount)}</p>
       )}
       <p className="mb-3 text-base font-semibold">Cash</p>
       <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="Optional note, for example who took the cash.">

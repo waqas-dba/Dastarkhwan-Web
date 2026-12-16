@@ -65,7 +65,7 @@ export function printQrCards(cards: IssuedCard[], storeName: string): boolean {
 function QrCardPreview({ card, storeName }: { card: IssuedCard; storeName: string }) {
   const qr = qrSvgPath(card.issued.url);
   return (
-    <div className="rounded-xl border-2 border-ink bg-white p-4 text-center text-ink">
+    <div className="rounded-card border-2 border-ink bg-white p-4 text-center text-ink">
       <p className="text-base font-semibold">{storeName}</p>
       <p className="my-1 text-3xl font-bold">{card.table.name}</p>
       <svg viewBox={qr.viewBox} className="mx-auto h-44 w-44" role="img" aria-label={`QR code for ${card.table.name}`}>
@@ -242,8 +242,8 @@ export function TableSetup({
   };
 
   return (
-    <section aria-label="Set up tables" className="mt-8 rounded-xl border border-line bg-surface p-5">
-      <h2 className="text-lg font-semibold text-ink">Set up tables</h2>
+    <section aria-label="Set up tables" className="mt-8 rounded-card border border-line bg-surface p-4">
+      <h2 className="text-base font-semibold text-ink">Set up tables</h2>
       <p className="mb-4 text-sm text-muted">
         {readOnly
           ? "Your tables and areas. They cannot be changed here."
@@ -310,7 +310,7 @@ export function TableSetup({
       <p className="mb-2 text-sm text-muted">For example: Inside, Outside, Family hall.</p>
       <ul className="mb-3 space-y-2">
         {sortedSections.map((s, idx) => (
-          <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+          <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
             <span className="font-medium text-ink">
               {s.name} {!s.isActive ? <Badge tone="neutral">Off</Badge> : null}
             </span>
@@ -393,7 +393,7 @@ export function TableSetup({
       ) : (
         <ul className="mb-4 space-y-2">
           {sortedTables.map((t) => (
-            <li key={t.id} className="rounded-lg border border-line px-3 py-2">
+            <li key={t.id} className="rounded-control border border-line px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-ink">
                   {t.name}

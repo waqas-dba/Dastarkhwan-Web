@@ -28,7 +28,7 @@ export function SkipLink() {
   return (
     <a
       href="#main"
-      className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:font-semibold focus:text-on-brand"
+      className="sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-brand focus:px-4 focus:py-2 focus:font-semibold focus:text-on-brand"
     >
       Skip to main content
     </a>
@@ -61,21 +61,21 @@ export function PublicShell() {
     <div className="marketing-shell flex min-h-screen flex-col bg-warm">
       <SkipLink />
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-2 px-4">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4">
           {/* Brand never truncates: it is shrink-0 and the theme toggle
               moves into the mobile menu below sm, where brand + toggle +
               CTA + hamburger cannot all fit at 360px ("Dasta…" before). */}
           <Link to="/" className="flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap text-base font-bold text-brand-deep sm:gap-2 sm:text-lg">
             <StoreIcon className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" aria-hidden /> Dastarkhwan
           </Link>
-          <nav className="hidden items-center gap-1 text-base md:flex" aria-label="Main">
+          <nav className="hidden items-center gap-1 text-sm md:flex" aria-label="Main">
             {links.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
                 className={({ isActive }) =>
                   cn(
-                    "flex min-h-touch sm:min-h-10 items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
+                    "flex min-h-touch sm:min-h-[38px] items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
                     isActive && "bg-brand-soft font-bold text-brand-deep",
                   )
                 }
@@ -86,15 +86,15 @@ export function PublicShell() {
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
-            <Link to="/login" className="hidden min-h-touch sm:min-h-10 items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
+            <Link to="/login" className="hidden min-h-touch sm:min-h-[38px] items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
               Sign in
             </Link>
-            <Link to="/register" className="inline-flex min-h-touch sm:min-h-10 items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-[15px] font-semibold text-on-brand sm:px-4 sm:text-base">
+            <Link to="/register" className="inline-flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-sm font-semibold text-on-brand sm:px-4 sm:text-base">
               Get started
             </Link>
             <button
               type="button"
-              className="flex min-h-touch sm:min-h-10 min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
+              className="flex min-h-touch sm:min-h-[38px] min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -111,7 +111,7 @@ export function PublicShell() {
                 key={l.to}
                 to={l.to}
                 onClick={() => setMenuOpen(false)}
-                className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
+                className="flex min-h-touch sm:min-h-[38px] items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
               >
                 {l.label}
               </Link>
@@ -119,23 +119,23 @@ export function PublicShell() {
             <Link
               to="/login"
               onClick={() => setMenuOpen(false)}
-              className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
+              className="flex min-h-touch sm:min-h-[38px] items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
             >
               Sign in
             </Link>
             {/* Below sm the header has no room for the toggle beside the
                 brand, so it lives here with its plain Dark/Light label. */}
-            <div className="flex min-h-touch sm:min-h-10 items-center px-0 py-1 sm:hidden">
+            <div className="flex min-h-touch sm:min-h-[38px] items-center px-0 py-1 sm:hidden">
               <ThemeToggle className="text-base" />
             </div>
           </nav>
         ) : null}
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 md:py-8">
+      <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 outline-none sm:px-6 md:py-6">
         <Outlet />
       </main>
       <footer className="border-t border-line bg-surface">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-5 text-[15px] text-muted">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4 text-sm text-muted">
           <span className="flex items-center gap-2 font-semibold text-ink">
             <StoreIcon className="h-5 w-5 text-brand" aria-hidden /> Dastarkhwan
           </span>
@@ -162,18 +162,18 @@ export function AuthShell() {
     <div className="auth-shell flex min-h-screen items-center justify-center bg-warm px-4 py-6">
       <div className="w-full max-w-md">
         <div className="mb-2 flex items-center justify-between">
-          <Link to="/" className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 font-semibold text-brand">
+          <Link to="/" className="flex min-h-touch sm:min-h-[38px] items-center rounded-control px-2 font-semibold text-brand">
             ← Back to home
           </Link>
           <ThemeToggle />
         </div>
         <div className="mb-4 flex items-center justify-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-on-brand">
+          <span className="flex h-11 w-11 items-center justify-center rounded-card bg-brand text-on-brand">
             <StoreIcon className="h-6 w-6" aria-hidden />
           </span>
           <span className="text-xl font-bold text-brand-deep">Dastarkhwan</span>
         </div>
-        <div className="rounded-card border border-line bg-surface p-5 shadow-sm sm:p-7">
+        <div className="rounded-card border border-line bg-surface p-4 shadow-sm sm:p-5">
           <Outlet />
         </div>
       </div>
@@ -233,7 +233,7 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
   if (!isSignedIn && !probeDone) {
     return (
       <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
-        <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+        <p className="text-base font-semibold text-brand">Dastarkhwan</p>
       </div>
     );
   }
@@ -394,12 +394,12 @@ function TenantShellInner() {
     <div className="workspace-shell flex min-h-screen bg-warm">
       <SkipLink />
       <aside className="workspace-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-e border-line bg-surface md:flex" aria-label="Main menu">
-        <div className="flex items-center gap-2.5 px-4 pb-1 pt-4">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-on-brand">
+        <div className="flex items-center gap-2.5 px-4 pb-1 pt-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-card bg-brand text-on-brand">
             <StoreIcon className="h-5 w-5" aria-hidden />
           </span>
           <span className="min-w-0">
-            <span className="block text-lg font-bold leading-tight text-brand-deep">Dastarkhwan</span>
+            <span className="block text-base font-bold leading-tight text-brand-deep">Dastarkhwan</span>
             <span className="block text-[11px] font-medium tracking-wide text-muted">RESTAURANT WORKSPACE</span>
           </span>
         </div>
@@ -430,14 +430,14 @@ function TenantShellInner() {
             visible.map((item, idx) => (
               <Fragment key={item.to}>
               {item.group && visible[idx - 1]?.group !== item.group ? (
-                <p className="px-3 pb-1 pt-4 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
+                <p className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">{item.group}</p>
               ) : null}
               <NavLink
                 to={item.to}
                 end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
                   cn(
-                    "workspace-nav-link flex min-h-touch sm:min-h-10 items-center gap-2.5 rounded-control px-3 text-base",
+                    "workspace-nav-link flex min-h-touch sm:min-h-[38px] items-center gap-2.5 rounded-control px-3 text-sm",
                     isActive ? "is-active bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
                   )
                 }
@@ -452,11 +452,11 @@ function TenantShellInner() {
             ))
           )}
         </nav>
-        <ThemeToggle onDarkBar className="m-2 justify-start px-3 text-base" />
+        <ThemeToggle onDarkBar className="m-2 justify-start px-3" />
         <button
           type="button"
           onClick={() => void signOut()}
-          className="m-2 flex min-h-touch sm:min-h-10 items-center gap-2.5 rounded-control px-3 text-start hover:bg-brand-soft/60"
+          className="m-2 flex min-h-touch sm:min-h-[38px] items-center gap-2.5 rounded-control px-3 text-start hover:bg-brand-soft/60"
         >
           <LogOut className="h-5 w-5" aria-hidden /> {"Sign out"}
         </button>
@@ -464,19 +464,19 @@ function TenantShellInner() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
-          <div className="mx-auto flex h-[68px] w-full max-w-7xl items-center justify-between gap-4 px-6">
+          <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-4 px-6">
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-ink">{currentBusiness?.tenantName ?? "Your restaurant"}</p>
               <p className="text-xs text-muted">Your day, made easier</p>
             </div>
             <div className="flex items-center gap-2">
               {can(PERM.ordersCreate) ? (
-                <Link to="/app/orders/new" className="inline-flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
+                <Link to="/app/orders/new" className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
                   <Plus className="h-4 w-4" aria-hidden /> New order
                 </Link>
               ) : null}
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control px-3 font-semibold text-ink hover:bg-brand-soft">
+                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-[38px] items-center gap-2 rounded-control px-3 font-semibold text-ink hover:bg-brand-soft">
                   <Bell className="h-5 w-5" aria-hidden /> Alerts
                   {unreadCount > 0 ? <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
                 </Link>
@@ -493,7 +493,7 @@ function TenantShellInner() {
             <div className="flex shrink-0 items-center gap-1">
               <ThemeToggle />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-2 font-semibold">
+                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-[38px] items-center gap-1.5 rounded-control px-2 font-semibold">
                   <Bell className="h-6 w-6" aria-hidden /> Alerts
                   {unreadCount > 0 ? (
                     <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
@@ -508,7 +508,7 @@ function TenantShellInner() {
             </div>
           ) : null}
         </header>
-        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-5 outline-none sm:px-6 md:pb-10 md:pt-8">
+        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-6 md:pb-6 md:pt-4">
           {guardLoading ? (
             <SkeletonPage />
           ) : guardError ? (
@@ -536,7 +536,7 @@ function TenantShellInner() {
           ) : (
             <>
               {branchCtx.selectedBranch && selectedStatus && selectedStatus !== "Open" ? (
-                <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+                <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
                   {branchCtx.selectedBranch.name} is {selectedStatus.toLowerCase()}
                   {selectedStatus === "Paused" ? " — work here is paused until the owner opens it again." : "."}
                 </p>
@@ -591,7 +591,7 @@ function TenantShellInner() {
                         onClick={() => setMenuOpen(false)}
                         className={({ isActive }) =>
                           cn(
-                            "flex min-h-touch items-center gap-2.5 rounded-control px-3 text-[15px]",
+                            "flex min-h-touch items-center gap-2.5 rounded-control px-3 text-sm",
                             isActive ? "bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
                           )
                         }
@@ -607,7 +607,7 @@ function TenantShellInner() {
                   <button
                     type="button"
                     onClick={() => void signOut()}
-                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-[15px] hover:bg-brand-soft/60"
+                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-sm hover:bg-brand-soft/60"
                   >
                     <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
                   </button>
@@ -641,17 +641,17 @@ function TenantShellInner() {
                 >
                   <span
                     className={cn(
-                      "relative flex items-center justify-center rounded-full",
+                      "relative flex items-center justify-center",
                       item.prominent
-                        ? "-mt-6 h-14 w-14 border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar"
-                        : "h-7 w-12",
+                        ? "-mt-6 h-14 w-14 rounded-full border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar"
+                        : "h-7 w-12 rounded-control",
                       item.prominent && isActive && "ring-4 ring-white/80",
                       !item.prominent && isActive && "bg-brand-soft",
                     )}
                   >
                     <item.icon className={item.prominent ? "h-7 w-7" : "h-5 w-5"} aria-hidden />
                     {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
-                      <span className="absolute -end-0.5 -top-1 rounded-full bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
+                      <span className="absolute -end-0.5 -top-1 rounded-control bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
                         {unreadCount}
                       </span>
                     ) : null}
@@ -674,7 +674,7 @@ function TenantShellInner() {
             >
               <span
                 className={cn(
-                  "flex h-7 w-12 items-center justify-center rounded-full",
+                  "flex h-7 w-12 items-center justify-center rounded-control",
                   menuOpen && "bg-brand-soft",
                 )}
               >
@@ -702,13 +702,13 @@ export function LoadingFallback() {
 export function RouteErrorPage() {
   return (
     <div className="mx-auto max-w-md px-4 py-16 text-center">
-      <h1 className="mb-2 text-2xl font-semibold">Something went wrong</h1>
+      <h1 className="mb-2 text-xl font-semibold">Something went wrong</h1>
       <p className="mb-5 text-muted">
         A new version of Dastarkhwan may have just been released. Reloading the page usually fixes this.
       </p>
       <button
         type="button"
-        className="min-h-touch rounded-lg bg-brand px-5 font-semibold text-on-brand"
+        className="min-h-touch rounded-control bg-brand px-5 font-semibold text-on-brand"
         onClick={() => window.location.reload()}
       >
         Reload the page
@@ -720,7 +720,7 @@ export function RouteErrorPage() {
 export function NotFoundPage({ home = "/" }: { home?: string }) {
   return (
     <div className="mx-auto max-w-md px-4 py-16 text-center">
-      <h1 className="mb-2 text-2xl font-semibold">Page not found</h1>
+      <h1 className="mb-2 text-xl font-semibold">Page not found</h1>
       <p className="mb-5 text-muted">This page does not exist, or it may have moved.</p>
       <Link to={home} className="font-semibold text-brand">
         Go back home

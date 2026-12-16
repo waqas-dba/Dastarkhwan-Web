@@ -313,7 +313,7 @@ export default function MembersPage() {
       <Feedback success={success} error={error} />
 
       {staffNextSteps ? (
-        <div className="rounded-xl border border-line bg-surface p-4" role="status">
+        <div className="rounded-card border border-line bg-surface p-4" role="status">
           <h2 className="mb-1 text-base font-semibold text-ink">Before they can sign in</h2>
           <ul className="list-disc space-y-1 ps-5 text-sm text-ink">
             {staffNextSteps.map((m) => (
@@ -445,7 +445,7 @@ export default function MembersPage() {
             {roles.isLoading ? (
               <p className="text-sm text-muted" role="status">Loading roles…</p>
             ) : roles.isError ? (
-              <div role="alert" className="rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+              <div role="alert" className="rounded-control border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
                 <p className="mb-2">Roles could not be loaded, so staff cannot be added yet.</p>
                 <Button type="button" size="sm" variant="outline" onClick={() => void roles.refetch()}>
                   Try loading roles again
@@ -458,7 +458,7 @@ export default function MembersPage() {
                 {(roles.data?.items ?? []).map((r) => {
                   const beyondMine = (r.permissions ?? []).some((perm) => !can(perm));
                   return (
-                    <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
+                    <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-control px-2 text-sm text-ink hover:bg-brand-soft/50">
                       <input
                         type="checkbox"
                         className="h-4 w-4 shrink-0"
@@ -588,7 +588,7 @@ export default function MembersPage() {
 
         {editId ? (
           <form
-            className="mt-2 grid grid-cols-1 gap-2 rounded-lg bg-brand-soft/50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="mt-2 grid grid-cols-1 gap-2 rounded-control bg-brand-soft/50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
               updateMut.mutate();
@@ -642,7 +642,7 @@ export default function MembersPage() {
                   : ""}
               </p>
               {(permRole.permissions ?? []).filter(enforced).some((p) => !can(p)) ? (
-                <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+                <p role="alert" className="rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
                   This role already holds permission(s) outside your own role, so you cannot change it — the
                   backend refuses the whole save. Ask an administrator who holds them.
                 </p>
@@ -652,7 +652,7 @@ export default function MembersPage() {
                   <legend className="mb-1 text-sm font-semibold text-ink">{group}</legend>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                     {perms.map((p) => (
-                      <label key={p.name} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
+                      <label key={p.name} className="flex min-h-touch items-center gap-2 rounded-control px-2 text-sm text-ink hover:bg-brand-soft/50">
                         <input
                           type="checkbox"
                           className="h-4 w-4 shrink-0"
@@ -786,7 +786,7 @@ export default function MembersPage() {
         {!canRolesRead ? <p className="mt-2 text-sm text-muted">Your role cannot list roles, so role assignment is not available here.</p> : null}
         <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
           {(roles.data?.items ?? []).map((r) => (
-            <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-sm text-ink hover:bg-brand-soft/50">
+            <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-control px-2 text-sm text-ink hover:bg-brand-soft/50">
               <input
                 type="checkbox"
                 className="h-4 w-4 shrink-0"

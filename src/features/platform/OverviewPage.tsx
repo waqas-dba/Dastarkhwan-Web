@@ -50,14 +50,14 @@ export default function OverviewPage() {
         </Link>
       ) : null}
       {stats.length === 0 && !canHealth ? (
-        <div className="mb-4 rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
+        <div className="mb-4 rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
           <p className="text-base text-ink">Your role has no daily screens yet.</p>
           <p className="mt-1 text-sm text-muted">Ask a platform administrator to give your role the permissions for your work.</p>
         </div>
       ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.map(({ label, hint, value, icon: Icon, to }) => (
-          <Link key={label} to={to} className="rounded-xl border border-line bg-surface p-4 hover:bg-brand-soft/40">
+          <Link key={label} to={to} className="rounded-card border border-line bg-surface p-4 hover:bg-brand-soft/40">
             <div className="mb-2 flex items-center gap-2 text-muted">
               <Icon className="h-5 w-5" aria-hidden /><span className="text-sm font-medium">{label}</span>
             </div>

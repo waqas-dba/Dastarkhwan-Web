@@ -440,7 +440,7 @@ export default function MenuBuilderPage() {
         wide
       >
         {builderDirty ? (
-          <p className="mb-2.5 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+          <p className="mb-2.5 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
             Unsaved changes in an open panel will not go live. Save that panel first.
           </p>
         ) : null}
@@ -450,7 +450,7 @@ export default function MenuBuilderPage() {
           <div>
             <ErrorState message={`The check could not be done. ${publishCheckError}`} />
             {publishFailed ? (
-              <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+              <p className="mt-2 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
                 It could not go live. Customers still see the previous menu.
               </p>
             ) : null}
@@ -476,7 +476,7 @@ export default function MenuBuilderPage() {
               </span>
             </p>
             {publishFailed ? (
-              <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3" role="alert">
+              <p className="mb-3 rounded-card border border-warning/50 bg-warning/10 p-3" role="alert">
                 It could not go live.{" "}
                 {publishCheck.isPublished
                   ? "Customers still see the previous menu exactly as it was — nothing was half-published."
@@ -491,7 +491,7 @@ export default function MenuBuilderPage() {
                 </p>
                 <ul className="space-y-2">
                   {publishCheck.problems.map((problem, index) => (
-                    <li key={index} className="rounded-xl border border-danger/40 px-3 py-2 text-sm">
+                    <li key={index} className="rounded-card border border-danger/40 px-3 py-2 text-sm">
                       <span>
                         {problem.productName && !problem.message.includes(problem.productName)
                           ? `${problem.productName}: ${problem.message}`
@@ -518,7 +518,7 @@ export default function MenuBuilderPage() {
                 </ul>
               </div>
             ) : (
-              <p className="mb-2.5 rounded-xl bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
+              <p className="mb-2.5 rounded-card bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
                 No problems found. This menu is ready to go live.
               </p>
             )}
@@ -964,19 +964,19 @@ function Builder({
   return (
     <div>
       {archived ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm" role="status">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm" role="status">
           <span className="font-semibold">This menu is closed.</span>{" "}
           <span className="text-muted">Pick another menu above.</span>
         </p>
       ) : null}
       {!archived && !detail.menu.isPublished ? (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
+        <p className="mb-2 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
           <span className="font-semibold">Not live yet.</span>{" "}
           <span className="text-muted">Customers cannot see it until you tap “Put live now”.</span>
         </p>
       ) : null}
       {detail.menu.servingWarning ? (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+        <p className="mb-2 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
           {detail.menu.servingWarning}
         </p>
       ) : null}
@@ -989,13 +989,13 @@ function Builder({
         </div>
       ) : null}
       {!archived && !detail.menu.isDefault ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm" role="status">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm" role="status">
           <span className="font-semibold">Not your main menu.</span>{" "}
           <span className="text-muted">Customers mainly see the main menu.</span>
         </p>
       ) : null}
       {branchesError ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-4" role="alert">
+        <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
           <span className="font-semibold">Branch prices cannot be shown.</span> Your sign-in cannot list branches
           (that needs branch permission), so branch choices and different branch prices are hidden here. The shared
           menu below still works — ask the owner if a branch price needs changing.
@@ -1004,7 +1004,7 @@ function Builder({
       {/* Which branch is this menu for? Stated when it can differ;
           a single-branch shop needs no card before the first food. */}
       {branches.length > 1 || branchesError ? (
-      <div className="mb-2 rounded-xl border border-line bg-surface px-3 py-2">
+      <div className="mb-2 rounded-card border border-line bg-surface px-3 py-2">
         <p className="text-sm">
           {branchesError ? (
             <>
@@ -1028,7 +1028,7 @@ function Builder({
               type="button"
               aria-pressed={branchViewId === null}
               onClick={() => setBranchViewId(null)}
-              className={`min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+              className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
             >
               Shared menu
             </button>
@@ -1040,7 +1040,7 @@ function Builder({
                   type="button"
                   aria-pressed={branchViewId === b.id}
                   onClick={() => setBranchViewId(b.id)}
-                  className={`min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+                  className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
                 >
                   {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
                 </button>
@@ -1082,7 +1082,7 @@ function Builder({
       ) : null}
 
       {branchViewId === null && !canManage && !archived && !accessLoading && !planBlocked ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
         </p>
       ) : null}
@@ -1169,7 +1169,7 @@ function Builder({
                   type="button"
                   aria-pressed={filter === chip.value}
                   onClick={() => setFilter(chip.value)}
-                  className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                     filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -1181,7 +1181,7 @@ function Builder({
               aria-label="Sort foods"
               value={sort}
               onChange={(e) => setSort(e.target.value as BuilderSort)}
-              className="min-h-[40px] max-w-[190px] text-sm sm:min-h-touch sm:text-base"
+              className="min-h-touch sm:min-h-9 max-w-[190px] text-sm sm:min-h-[38px] sm:text-base"
             >
               <option value="menu">Menu order</option>
               <option value="name">Name A–Z</option>
@@ -1206,7 +1206,7 @@ function Builder({
               key={section.id}
               type="button"
               onClick={() => jumpToGroup(section.id)}
-              className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+              className="min-h-touch sm:min-h-9 shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
             >
               {section.name} ({itemsOf(section.id).length})
             </button>
@@ -1215,7 +1215,7 @@ function Builder({
             <button
               type="button"
               onClick={() => jumpToGroup("__other")}
-              className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+              className="min-h-touch sm:min-h-9 shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
             >
               Other foods ({itemsOf(null).length})
             </button>
@@ -1224,7 +1224,7 @@ function Builder({
       ) : null}
 
       {branchViewId === null && isEmptyMenu && canManage ? (
-        <div className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-5 text-center">
+        <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4 text-center">
           <h2 className="mb-2 text-xl font-semibold">Start your menu</h2>
           <p className="mb-4 text-muted">Tap the groups you sell. You can change them any time.</p>
           <div className="mb-5 flex flex-wrap justify-center gap-2">
@@ -1233,7 +1233,7 @@ function Builder({
                 key={g}
                 type="button"
                 onClick={() => void createGroup(g)}
-                className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
+                className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-base"
               >
                 + {g}
               </button>
@@ -1249,7 +1249,7 @@ function Builder({
       {branchViewId === null ? (
       <div className="lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-5">
         {sectionsSorted.length > 1 ? (
-          <aside className="sticky top-4 mb-4 hidden rounded-2xl border border-line bg-surface p-3 lg:block" aria-label="Groups">
+          <aside className="sticky top-4 mb-4 hidden rounded-card border border-line bg-surface p-3 lg:block" aria-label="Groups">
             <p className="mb-2 text-sm font-bold text-muted">Groups</p>
             <ul className="space-y-1">
               {sectionsSorted.map((section) => (
@@ -1257,7 +1257,7 @@ function Builder({
                   <button
                     type="button"
                     onClick={() => jumpToGroup(section.id)}
-                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-lg px-2 text-start text-base font-medium hover:bg-brand-soft"
+                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-control px-2 text-start text-base font-medium hover:bg-brand-soft"
                   >
                     <span className="min-w-0 truncate">{section.name}</span>
                     <span className="text-sm text-muted">{itemsOf(section.id).length}</span>
@@ -1269,7 +1269,7 @@ function Builder({
                   <button
                     type="button"
                     onClick={() => jumpToGroup("__other")}
-                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-lg px-2 text-start text-base font-medium hover:bg-brand-soft"
+                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-control px-2 text-start text-base font-medium hover:bg-brand-soft"
                   >
                     <span>Other foods</span>
                     <span className="text-sm text-muted">{itemsOf(null).length}</span>
@@ -1289,7 +1289,7 @@ function Builder({
           <section
             key={section.id}
             id={`builder-group-${section.id}`}
-            className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3 sm:p-4"
+            className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3 sm:p-4"
             aria-label={section.name}
           >
             <GroupHeader
@@ -1394,7 +1394,7 @@ function Builder({
           aria-hidden
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); dropOnEnd(); }}
-          className="mb-4 rounded-2xl border-2 border-dashed border-brand/50 p-4 text-center text-sm font-semibold text-brand-deep"
+          className="mb-4 rounded-card border-2 border-dashed border-brand/50 p-4 text-center text-sm font-semibold text-brand-deep"
         >
           Drop here to move the group to the end
         </div>
@@ -1403,7 +1403,7 @@ function Builder({
       {branchViewId === null && visibleItemsOf(null).length > 0 ? (
         <section
           id="builder-group-__other"
-          className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3 sm:p-4"
+          className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3 sm:p-4"
           aria-label="Other foods"
           onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
           onDrop={dragEnabled ? (e) => { e.preventDefault(); dropOnSection(null); } : undefined}
@@ -1419,7 +1419,7 @@ function Builder({
             ) : (
               <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
             )}
-            <span className="text-lg font-bold">Other foods</span>
+            <span className="text-base font-bold">Other foods</span>
             <span className="text-sm text-muted">
               {visibleItemsOf(null).length} food{visibleItemsOf(null).length === 1 ? "" : "s"}
             </span>
@@ -1493,7 +1493,7 @@ function Builder({
 
       {branchViewId === null && canManage ? (
         <details
-          className="mb-6 rounded-xl border border-line bg-surface p-4"
+          className="mb-6 rounded-card border border-line bg-surface p-4"
           onToggle={(e) => setBulkOpen((e.target as HTMLDetailsElement).open)}
         >
           <summary className="flex cursor-pointer items-center text-base font-semibold">Change many foods at once</summary>
@@ -1519,7 +1519,7 @@ function Builder({
             </div>
           ) : null}
           {bulkRemaining ? (
-            <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
+            <div className="mb-3 rounded-control border border-warning/50 bg-warning/10 p-3">
               <p className="mb-2 text-sm font-medium">
                 Part of the last change did not finish. Finishing it does only the foods that are left — nothing
                 already changed will be changed again.
@@ -1727,7 +1727,7 @@ function GroupHeader({
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? "Show" : "Hide"} foods in ${section.name}`}
           onClick={onToggleCollapsed}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl text-start"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-card text-start"
         >
           {collapsed ? (
             <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
@@ -1735,7 +1735,7 @@ function GroupHeader({
             <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
           )}
           <span className="min-w-0">
-            <span className="block truncate text-lg font-bold">{section.name}</span>
+            <span className="block truncate text-base font-bold">{section.name}</span>
             <span className="block text-sm text-muted">
               {foodCount} food{foodCount === 1 ? "" : "s"}
               {soldOutCount > 0 ? ` · ${soldOutCount} sold out` : ""}
@@ -1949,7 +1949,7 @@ function ItemRow({
   };
   return (
     <li
-      className={`rounded-2xl border border-line bg-surface px-2.5 py-2 ${finished ? "opacity-75" : ""}`}
+      className={`rounded-card border border-line bg-surface px-2.5 py-2 ${finished ? "opacity-75" : ""}`}
       onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
       onDrop={dragEnabled ? (e) => { e.preventDefault(); e.stopPropagation(); onDropOn?.(); } : undefined}
     >
@@ -1978,14 +1978,14 @@ function ItemRow({
           </label>
         ) : null}
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover sm:h-14 sm:w-14" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-card object-cover sm:h-14 sm:w-14" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
         ) : (
-          <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-lg font-bold text-brand-deep sm:h-14 sm:w-14">
+          <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-brand-soft text-base font-bold text-brand-deep sm:h-14 sm:w-14">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
         <span className="min-w-0 flex-1 basis-36 break-words">
-          <span className="text-[15px] font-semibold">{item.productName}</span>{" "}
+          <span className="text-sm font-semibold">{item.productName}</span>{" "}
           {finished ? <Badge tone="warning">Sold out</Badge> : null}
           {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}{" "}
           <DealBadge product={product} /> <DiscountBadge product={product} />
@@ -2028,7 +2028,7 @@ function ItemRow({
             type="button"
             aria-label={sized ? `Change sizes of ${item.productName}` : `Change price of ${item.productName}`}
             title={sized ? "Tap to change sizes" : "Tap to change the price"}
-            className="min-h-touch rounded-xl px-2 text-start text-[15px] font-bold text-brand-deep underline decoration-dotted sm:min-h-10"
+            className="min-h-touch rounded-card px-2 text-start text-sm font-bold text-brand-deep underline decoration-dotted sm:min-h-[38px]"
             onClick={() => {
               if (sized) {
                 if (!editing) onEditToggle();
@@ -2113,7 +2113,7 @@ function AddGroupPanel({
   const [name, setName] = useState("");
   const suggestions = remainingSuggestions(existingNames);
   return (
-    <div className="mb-3 rounded-xl border border-line bg-surface p-3.5">
+    <div className="mb-3 rounded-card border border-line bg-surface p-3.5">
       <h3 className="mb-2 font-semibold">Add a group</h3>
       {suggestions.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-2">
@@ -2122,7 +2122,7 @@ function AddGroupPanel({
               key={g}
               type="button"
               onClick={() => onCreate(g)}
-              className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
+              className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-base"
             >
               + {g}
             </button>
@@ -2356,11 +2356,11 @@ function AddFoodPanel({
   };
 
   const chipClass = (active: boolean) =>
-    `min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
+    `min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
 
   return (
-    <div className="mb-3 rounded-xl border-2 border-brand/40 bg-surface p-3.5">
-      <h3 className="mb-2 text-base font-semibold sm:text-lg">{isDealMode ? "Add a deal" : "Add a food"}</h3>
+    <div className="mb-3 rounded-card border-2 border-brand/40 bg-surface p-3.5">
+      <h3 className="mb-2 text-base font-semibold sm:text-base">{isDealMode ? "Add a deal" : "Add a food"}</h3>
       {error ? (
         <div className="mb-3">
           <ErrorState message={error} />
@@ -2514,7 +2514,7 @@ function AddFoodPanel({
                 const hiddenTarget = targetSection?.isActive === false;
                 const notShowing = !prod.isActive || hiddenTarget;
                 return (
-                  <li key={prod.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+                  <li key={prod.id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                     <span>
                       {prod.name}{" "}
                       <span className="text-sm text-muted">{prod.basePrice != null ? money(prod.basePrice, prod.currency) : ""}</span>
@@ -2834,7 +2834,7 @@ function ItemEditPanel({
       </div>
 
       {hadDifferentMenuPrice ? (
-        <p className="mb-2.5 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
+        <p className="mb-2.5 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
           This menu had a different price ({money(item.price as number, item.currency ?? p?.currency)}), and
           that is the price shown above. When you save, this becomes the one price everywhere this{" "}
           {isDeal ? "deal" : "food"} is sold — other menus too. Only a branch can be different.
@@ -3131,7 +3131,7 @@ function BranchOverrides({
 
   const differentCount = (overrides.data ?? []).filter((o) => overrideDiffers(o)).length;
   return (
-    <details className="mt-2 rounded-lg bg-brand-soft/50 p-3">
+    <details className="mt-2 rounded-control bg-brand-soft/50 p-3">
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-semibold">
         Different price at a branch
         {differentCount > 0 ? (
@@ -3171,7 +3171,7 @@ function BranchOverrides({
           const draft = draftFor(branch.id);
           const existing = (overrides.data ?? []).find((o) => o.branchId === branch.id);
           return (
-            <li key={branch.id} className="rounded-lg border border-line bg-surface p-3">
+            <li key={branch.id} className="rounded-control border border-line bg-surface p-3">
               <fieldset disabled={!overridesReady} className="contents">
               <p className="mb-2 font-medium">
                 {branch.name}
@@ -3254,7 +3254,7 @@ function MenuTools({
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [exportErr, setExportErr] = useState<string | null>(null);
   return (
-    <details className="rounded-xl border border-line bg-surface p-4">
+    <details className="rounded-card border border-line bg-surface p-4">
       <summary className="flex cursor-pointer items-center text-base font-semibold">More menu tools</summary>
       <div className="mt-3 space-y-5">
         <div>
@@ -3579,13 +3579,13 @@ function BranchView({
 
   return (
     <div>
-      <h2 className="mb-1 text-lg font-semibold">{branch.name} only</h2>
+      <h2 className="mb-1 text-base font-semibold">{branch.name} only</h2>
       <p className="mb-4 text-muted">
         This is the menu as {branch.name} sells it. Change something here only if this branch is different —
         other branches keep the one price and keep selling.
       </p>
       {!canManage ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
         </p>
       ) : null}
@@ -3599,7 +3599,7 @@ function BranchView({
         </div>
       ) : null}
       {groupRemaining ? (
-        <div className="mb-4 rounded-lg border border-warning/50 bg-warning/10 p-3">
+        <div className="mb-4 rounded-control border border-warning/50 bg-warning/10 p-3">
           <p className="mb-2 text-sm font-medium">Part of that group change did not finish.</p>
           <Button
             variant="outline"
@@ -3613,7 +3613,7 @@ function BranchView({
       {sections.map((section) => (
         <section key={section.id} className="mb-6" aria-label={`${section.name} at ${branch.name}`}>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <h3 className="text-lg font-semibold">{section.name}</h3>
+            <h3 className="text-base font-semibold">{section.name}</h3>
             {canManage && itemsOf(section.id).length > 0 ? (
               <>
                 <Button size="sm" variant="ghost" disabled={!overridesReady} onClick={() => setGroupSoldHere(section, true)}>
@@ -3631,7 +3631,7 @@ function BranchView({
       ))}
       {itemsOf(null).length > 0 ? (
         <section className="mb-6" aria-label={`Other foods at ${branch.name}`}>
-          <h3 className="mb-2 text-lg font-semibold">Other foods</h3>
+          <h3 className="mb-2 text-base font-semibold">Other foods</h3>
           <ul className="space-y-2">{itemsOf(null).map((item) => renderRow(item))}</ul>
         </section>
       ) : null}
@@ -3680,12 +3680,12 @@ function BranchItemRow({
   const sized = builderHasVariants(item, variantFrom);
   const sizedFrom = variantFrom ?? item.variantFromPrice ?? null;
   return (
-    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
+    <li className={`rounded-card border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" decoding="async" width={48} height={48}  referrerPolicy="no-referrer"/>
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={48} height={48}  referrerPolicy="no-referrer"/>
         ) : (
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg font-bold text-brand-deep">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-brand-soft text-base font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
@@ -3752,7 +3752,7 @@ function BranchItemRow({
               disabled={!ready}
               aria-label={`Set a different price for ${item.productName} at ${branch.name}`}
               title="Tap to set a different price at this branch"
-              className="min-h-touch rounded-lg px-2 font-semibold text-brand-deep underline decoration-dotted"
+              className="min-h-touch rounded-control px-2 font-semibold text-brand-deep underline decoration-dotted"
               onClick={() => {
                 setPriceText(effectivePrice == null ? "" : String(effectivePrice));
                 setPriceEditing(true);

@@ -22,7 +22,7 @@ describe("ThemePreview truth", () => {
       const tile = item.querySelector("[data-preview-photo-tile]") as HTMLElement;
       // Tile is the END-side child, after the copy — like the real card.
       expect(item.lastElementChild).toBe(tile);
-      expect(item.className).toContain("rounded-xl");
+      expect(item.className).toContain("rounded-card");
     }
   });
 

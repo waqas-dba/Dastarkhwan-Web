@@ -65,10 +65,10 @@ export default function BranchesPage() {
           {branchCtx.branches.map((b) => {
             const status = branchStatusLabel(b.status);
             return (
-              <li key={b.branchId} className="rounded-xl border border-line bg-surface p-4">
+              <li key={b.branchId} className="rounded-card border border-line bg-surface p-4">
                 <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-semibold text-ink">{b.name}</span>
+                    <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
                     {status ? (
                       <Badge tone={status === "Open" ? "success" : status === "Closed" ? "danger" : "warning"}>{status}</Badge>
@@ -116,7 +116,7 @@ export default function BranchesPage() {
         }
       />
       {canManage && data.isOverLimit ? (
-        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
+        <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
           you cannot add more until you upgrade.{" "}
           <Link className="font-semibold underline" to="/app/subscription">
@@ -124,7 +124,7 @@ export default function BranchesPage() {
           </Link>
         </div>
       ) : canManage && !data.isUnlimited && data.branchLimit != null && data.branchCount >= data.branchLimit ? (
-        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You have used all {data.branchLimit} branch{data.branchLimit === 1 ? "" : "es"} in your plan. To add
           another branch, move to a bigger plan.{" "}
           <Link className="font-semibold underline" to="/app/subscription">
@@ -150,10 +150,10 @@ export default function BranchesPage() {
           {[...data.items].sort((a, b2) => Number(enumName(a.status, BRANCH_STATUS) === "Closed") - Number(enumName(b2.status, BRANCH_STATUS) === "Closed")).map((b) => {
             const status = enumName(b.status, BRANCH_STATUS);
             return (
-              <li key={b.id} className="rounded-xl border border-line bg-surface p-4">
+              <li key={b.id} className="rounded-card border border-line bg-surface p-4">
                 <Link to={`/app/store/branches/${b.id}/basics`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-lg font-semibold text-ink">{b.name}</span>
+                    <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
                     <Badge tone={status === "Active" ? "success" : status === "Closed" ? "danger" : "warning"}>{{ Draft: "Not open yet", Active: "Open", Suspended: "Paused", Closed: "Closed" }[status] ?? status}</Badge>
                   </div>
@@ -173,7 +173,7 @@ export default function BranchesPage() {
                 {canManage ? (
                   <Link
                     to={`/app/delivery?tab=settings&branchId=${b.id}`}
-                    className="mt-1 inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand"
+                    className="mt-1 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand"
                   >
                     Delivery settings for this branch
                   </Link>

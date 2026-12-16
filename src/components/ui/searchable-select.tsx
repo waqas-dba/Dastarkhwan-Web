@@ -96,7 +96,7 @@ export function SearchableSelect({
   return (
     <div ref={rootRef} className="min-w-0">
       {label ? (
-        <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
+        <label htmlFor={id} className="mb-1 block text-[13px] font-semibold text-ink">
           {label}
         </label>
       ) : null}
@@ -129,7 +129,7 @@ export function SearchableSelect({
           onKeyDown={onKeyDown}
           className={cn(
             "min-h-touch w-full rounded-control border border-strong bg-surface ps-9 pe-9 text-base text-ink placeholder:text-muted",
-            "disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10 sm:text-[15px]",
+            "disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-control sm:text-sm",
             selected && !open && "font-semibold",
           )}
         />
@@ -143,7 +143,7 @@ export function SearchableSelect({
           id={`${id}-listbox`}
           role="listbox"
           aria-label={listLabel ?? label ?? placeholder}
-          className="mt-1 max-h-52 overflow-y-auto overscroll-contain rounded-control border border-line bg-surface p-1 shadow-pop"
+          className="mt-1 max-h-52 overflow-y-auto overscroll-contain rounded-menu border border-line bg-surface p-1 shadow-pop"
         >
           {filtered.length === 0 ? (
             <p className="px-2.5 py-2 text-sm font-medium text-muted">{emptyText}</p>
@@ -160,14 +160,14 @@ export function SearchableSelect({
                   onMouseEnter={() => setHighlight(i)}
                   onClick={() => pick(option)}
                   className={cn(
-                    "flex min-h-touch w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start sm:min-h-10",
+                    "flex min-h-touch w-full items-center gap-2 rounded-option px-2.5 py-1.5 text-start sm:min-h-option",
                     isSelected && "bg-brand-soft font-bold text-brand-deep",
                     !isSelected && i === highlight && "bg-warm",
                     option.disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] leading-tight text-ink">
+                    <span className="block truncate text-sm leading-tight text-ink">
                       {option.label}
                     </span>
                     {option.sub ? (

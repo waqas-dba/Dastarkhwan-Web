@@ -97,11 +97,11 @@ export default function OnlineShopPage() {
         <p className="mb-3 text-sm text-muted">
           Your shop has one web address. This is the address you print on tables and share with customers:
         </p>
-        <p className="mb-3 break-all rounded-lg bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
+        <p className="mb-3 break-all rounded-control bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
           <bdi>{shopUrl(window.location.origin, s.slug)}</bdi>
         </p>
         {!live ? (
-          <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
             This address does not work for customers yet — your shop must be open and set to “Customers can
             see my shop online” first.
           </p>
@@ -184,7 +184,7 @@ export default function OnlineShopPage() {
       <SectionCard title="Shop look and own web address">
         <ul className="grid gap-2 sm:grid-cols-2">
           <li>
-            <Link to="/app/store/storefront" className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store/storefront" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
               <Palette className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Shop look & colours</span>
@@ -193,7 +193,7 @@ export default function OnlineShopPage() {
             </Link>
           </li>
           <li>
-            <Link to="/app/store/domains" className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store/domains" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
               <Globe className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Your own web address</span>

@@ -84,7 +84,7 @@ export default function ErasurePage() {
         subtitle="Actions here cannot be undone. Check the business name twice before continuing."
       />
       <Feedback success={success} error={error} />
-      <section className="rounded-xl border-2 border-danger/60 bg-danger/5 p-4">
+      <section className="rounded-card border-2 border-danger/60 bg-danger/5 p-4">
         <div className="mb-3 flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-danger" aria-hidden />
           <h2 className="text-base font-semibold text-danger">
@@ -140,7 +140,7 @@ export default function ErasurePage() {
                   </p>
                 ) : echoed ? (
                   <p
-                    className="mb-3 rounded-xl border border-brand/50 bg-brand-soft/50 px-3 py-2 text-sm"
+                    className="mb-3 rounded-card border border-brand/50 bg-brand-soft/50 px-3 py-2 text-sm"
                     role="status"
                   >
                     <span className="font-semibold text-ink">{echoed.name}</span>{" "}

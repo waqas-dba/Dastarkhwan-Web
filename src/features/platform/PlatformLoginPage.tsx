@@ -318,10 +318,10 @@ export default function PlatformLoginPage() {
 
   return (
     <div className="platform-login-shell flex min-h-screen items-center justify-center bg-brand-deep px-4 py-6">
-      <div className="platform-login-card w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl sm:p-8">
+      <div className="platform-login-card w-full max-w-md rounded-card bg-surface p-4 shadow-pop sm:p-5">
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand text-on-brand">
+          <span className="flex h-11 w-11 items-center justify-center rounded-card bg-brand text-on-brand">
             <ShieldCheck className="h-6 w-6" aria-hidden />
           </span>
           <div>
@@ -333,13 +333,13 @@ export default function PlatformLoginPage() {
         </div>
 
         {params.get("logoutFailed") ? (
-          <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
+          <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
             You are signed out on this device, but we could not confirm the sign-out with the
             server. We will keep retrying it. On a shared device, please close the browser too.
           </p>
         ) : null}
         {params.get("expired") ? (
-          <p className="mb-4 rounded-lg bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
+          <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="status">
             Your session ended. Please sign in again.
           </p>
         ) : null}
@@ -349,7 +349,7 @@ export default function PlatformLoginPage() {
 
         {view === "confirm" ? (
           <form noValidate onSubmit={onConfirm}>
-            <div className="mb-4 rounded-lg bg-brand-soft p-3">
+            <div className="mb-4 rounded-control bg-brand-soft p-3">
               <p className="mb-2 text-sm font-medium text-ink">Set up your authenticator app</p>
               <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm text-muted">
                 <li>Install an authenticator app on your phone (for example Google Authenticator or Microsoft Authenticator).</li>
@@ -369,7 +369,7 @@ export default function PlatformLoginPage() {
               <Button
                 type="button"
                 variant="outline"
-                className="mt-2 min-h-touch sm:min-h-10 w-full"
+                className="mt-2 min-h-touch sm:min-h-[38px] w-full"
                 onClick={() => {
                   const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
                   void navigator.clipboard?.writeText(secret).then(
@@ -393,7 +393,7 @@ export default function PlatformLoginPage() {
             {captcha.showWidget ? (
               <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
             ) : null}
-            <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy || captcha.blocked}>
               {busy ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Confirm and sign in"}
             </Button>
             {mfaOptionalFromLogin ? (
@@ -406,7 +406,7 @@ export default function PlatformLoginPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-touch sm:min-h-10 w-full"
+                  className="min-h-touch sm:min-h-[38px] w-full"
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
@@ -418,7 +418,7 @@ export default function PlatformLoginPage() {
               </div>
             ) : null}
             {!mfaOptionalFromLogin ? (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-[38px] w-full" onClick={() => setView("login")}>
                 Back to sign in
               </Button>
             ) : null}
@@ -489,7 +489,7 @@ export default function PlatformLoginPage() {
                 </p>
                 <Link
                   to="/login?mustChange=1"
-                  className="mb-3 inline-flex min-h-touch sm:min-h-10 items-center rounded-control border border-line px-4 font-semibold text-brand"
+                  className="mb-3 inline-flex min-h-touch sm:min-h-[38px] items-center rounded-control border border-line px-4 font-semibold text-brand"
                 >
                   Change password first
                 </Link>
@@ -512,7 +512,7 @@ export default function PlatformLoginPage() {
             {captcha.showWidget ? (
               <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
             ) : null}
-            <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy || captcha.blocked}>
+            <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy || captcha.blocked}>
               {busy
                 ? "Please wait…"
                 : captcha.blocked
@@ -523,7 +523,7 @@ export default function PlatformLoginPage() {
             </Button>
             {view === "login" ? (
               <>
-                <div className="mt-4 rounded-lg bg-brand-soft p-3 text-center">
+                <div className="mt-4 rounded-control bg-brand-soft p-3 text-center">
                   <p className="mb-2 text-sm text-ink">
                     <span className="font-semibold">First time here?</span> Sign in above with your email and
                     password. An authenticator is optional unless this server requires one. If it is
@@ -531,16 +531,16 @@ export default function PlatformLoginPage() {
                     admin must give you an enrollment token:
                   </p>
                   {getPlatformToken() ? (
-                    <Button type="button" variant="outline" className="min-h-touch sm:min-h-10 w-full" onClick={() => setView("enroll")}>
+                    <Button type="button" variant="outline" className="min-h-touch sm:min-h-[38px] w-full" onClick={() => setView("enroll")}>
                       Set up my authenticator
                     </Button>
                   ) : null}
-                  <Button type="button" variant="outline" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("token")}>
+                  <Button type="button" variant="outline" className="mt-2 min-h-touch sm:min-h-[38px] w-full" onClick={() => setView("token")}>
                     I have an enrollment token
                   </Button>
                   <Link
                     to="/login?mustChange=1"
-                    className="mt-2 inline-flex min-h-touch sm:min-h-10 w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
+                    className="mt-2 inline-flex min-h-touch sm:min-h-[38px] w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
                   >
                     Given a one-time password? Change password first
                   </Link>
@@ -548,14 +548,14 @@ export default function PlatformLoginPage() {
                 <p className="mt-3 text-center text-sm">
                   <Link
                     to="/forgot-password?return=platform"
-                    className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
+                    className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
                   >
                     Forgot your password?
                   </Link>
                 </p>
               </>
             ) : (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-[38px] w-full" onClick={() => setView("login")}>
                 Back to sign in
               </Button>
             )}

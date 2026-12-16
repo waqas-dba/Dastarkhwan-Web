@@ -41,7 +41,7 @@ export function ThemePreview({
 
   const statusPill = config.showHours ? (
     <span
-      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold"
+      className="inline-flex items-center gap-1 rounded-control px-2 py-0.5 text-[10px] font-bold"
       style={
         modern
           ? { backgroundColor: "rgb(16 22 19 / .55)", color: "#fff" }
@@ -72,7 +72,7 @@ export function ThemePreview({
             <div
               key={item.n}
               data-preview-item
-              className={`flex overflow-hidden border bg-white ${modern ? "rounded-xl" : "rounded-[4px]"}`}
+              className={`flex overflow-hidden border bg-white ${modern ? "rounded-card" : "rounded-[4px]"}`}
               style={{ borderColor: line }}
             >
               <div className="min-w-0 flex-1 px-2 py-1.5">
@@ -85,7 +85,7 @@ export function ThemePreview({
                   </span>
                   <span
                     data-preview-add
-                    className="rounded-full px-2 py-0.5 text-[10px] font-extrabold"
+                    className="rounded-control px-2 py-0.5 text-[10px] font-extrabold"
                     style={{ backgroundColor: tokens.primary, color: tokens.primaryForeground }}
                   >
                     Add
@@ -133,13 +133,13 @@ export function ThemePreview({
         </p>
         <div className="flex gap-1.5">
           <span
-            className="rounded-full px-2 py-1 text-[10px] font-semibold text-white"
+            className="rounded-control px-2 py-1 text-[10px] font-semibold text-white"
             style={{ backgroundColor: tokens.primary }}
           >
             Sample branch
           </span>
           <span
-            className="rounded-full border bg-white px-2 py-1 text-[10px] font-semibold"
+            className="rounded-control border bg-white px-2 py-1 text-[10px] font-semibold"
             style={{ borderColor: line, color: ink }}
           >
             Another branch
@@ -159,14 +159,14 @@ export function ThemePreview({
             never filled with the accent colour. */}
         <div className="flex gap-1.5">
           <span
-            className="flex flex-1 items-center justify-center gap-1 rounded-full border bg-white py-1.5 text-[10px] font-extrabold"
+            className="flex flex-1 items-center justify-center gap-1 rounded-control border bg-white py-1.5 text-[10px] font-extrabold"
             style={{ borderColor: "#77847d", color: ink }}
           >
             <Phone className="h-3 w-3" aria-hidden /> Call us
           </span>
           <span
             data-preview-whatsapp
-            className="flex flex-1 items-center justify-center gap-1 rounded-full border bg-white py-1.5 text-[10px] font-extrabold"
+            className="flex flex-1 items-center justify-center gap-1 rounded-control border bg-white py-1.5 text-[10px] font-extrabold"
             style={{ borderColor: "#77847d", color: ink }}
           >
             <MessageCircle className="h-3 w-3" aria-hidden /> WhatsApp us
@@ -196,7 +196,7 @@ export function ThemePreview({
           <div className="flex items-center gap-2 bg-white px-3 py-2">
             <span
               data-preview-logo-tile
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-card text-[11px] font-extrabold"
               style={{ backgroundColor: tokens.primary, color: tokens.primaryForeground }}
             >
               {name.trim().charAt(0).toUpperCase() || "?"}
@@ -275,7 +275,7 @@ export function ThemePreview({
             the item-count badge. */}
         <div className="px-3 pb-3 pt-2" aria-hidden>
           <div
-            className="flex items-center justify-between rounded-full py-1.5 pe-3 ps-3 text-[11px] font-extrabold text-white"
+            className="flex items-center justify-between rounded-control py-1.5 pe-3 ps-3 text-[11px] font-extrabold text-white"
             style={{ backgroundColor: tokens.deep }}
           >
             <span className="relative flex items-center gap-1.5">

@@ -407,7 +407,7 @@ export default function OnboardingPage() {
   if (status.data && (status.data.stage === "verify_email" || !status.data.emailConfirmed)) {
     return (
       <div className="mx-auto w-full max-w-xl text-center">
-        <h1 className="mb-2 text-2xl font-semibold">Please confirm your email first</h1>
+        <h1 className="mb-2 text-xl font-semibold">Please confirm your email first</h1>
         <p className="mb-4 text-muted">
           We sent a link to {getTenantSession()?.user.email ?? "your email"}. Tap the link, then come back here.
           Setting up your restaurant needs a confirmed email.
@@ -446,7 +446,7 @@ export default function OnboardingPage() {
   if (status.data && tenants.length > 0 && ownedTenants.length === 0) {
     return (
       <div className="mx-auto w-full max-w-xl text-center">
-        <h1 className="mb-2 text-2xl font-semibold">You are part of {tenants[0]?.name}</h1>
+        <h1 className="mb-2 text-xl font-semibold">You are part of {tenants[0]?.name}</h1>
         <p className="mb-4 text-muted">
           Only the owner sets up the restaurant. You can go straight to your restaurant home.
         </p>
@@ -544,7 +544,7 @@ export default function OnboardingPage() {
 
       {step === 1 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">Let&apos;s set up your restaurant</h1>
+          <h1 className="mb-2 text-xl font-semibold">Let&apos;s set up your restaurant</h1>
           <p className="mb-4 text-muted">
             We will do it together, one small step at a time. You will need: your shop&apos;s name, a phone number customers can call,
             and to choose your plan — your shop needs a plan before it can open.
@@ -609,7 +609,7 @@ export default function OnboardingPage() {
 
       {step === 2 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">Your restaurant</h1>
+          <h1 className="mb-2 text-xl font-semibold">Your restaurant</h1>
           <p className="mb-4 text-muted">
             This is the name customers will see. It can be the same as your business name — many shops use one name
             for both.
@@ -756,7 +756,7 @@ export default function OnboardingPage() {
 
       {step === 3 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">How can customers reach you?</h1>
+          <h1 className="mb-2 text-xl font-semibold">How can customers reach you?</h1>
           <p className="mb-4 text-muted">These numbers are shown to customers on your menu page. They are your shop&apos;s own numbers.</p>
           <Switch checked={sameAsMine} onChange={onSameAsMine} label="Same as my own mobile number" />
           <Field label="Phone number customers call" htmlFor="obPhone" error={errors.obPhone}>
@@ -855,7 +855,7 @@ export default function OnboardingPage() {
 
       {step === 5 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">Your main branch</h1>
+          <h1 className="mb-2 text-xl font-semibold">Your main branch</h1>
           <p className="mb-4 text-muted">A branch is one place where your restaurant works. Most shops start with one. Your branch needs its full address and its place on the map before it can open for customers.</p>
           <Field label="Branch name" htmlFor="obBranch" error={errors.obBranch}>
             <Input
@@ -879,7 +879,7 @@ export default function OnboardingPage() {
             delivery distance is measured from it.
           </p>
           {pin.latitude == null ? (
-            <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+            <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
               No pin yet — tap the map where your branch is.
             </p>
           ) : null}
@@ -1000,7 +1000,7 @@ export default function OnboardingPage() {
 
       {step === 6 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">Opening hours</h1>
+          <h1 className="mb-2 text-xl font-semibold">Opening hours</h1>
           <p className="mb-4 text-muted">When are you open? We will set the same hours for every day — you can change single days later in branch settings.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="You open at" htmlFor="obOpen" error={errors.obOpen}><Input id="obOpen" type="time" value={openTime} onChange={(e) => { setOpenTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
@@ -1063,7 +1063,7 @@ export default function OnboardingPage() {
 
       {step === 7 ? (
         <section>
-          <h1 className="mb-2 text-2xl font-semibold">How can customers order?</h1>
+          <h1 className="mb-2 text-xl font-semibold">How can customers order?</h1>
           <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, we will tell you here.</p>
           <Switch checked={channels.takeaway} onChange={(v) => { setChannels((c) => ({ ...c, takeaway: v })); clearError("obChannels"); }} label="Takeaway — order and collect" />
           <Switch checked={channels.delivery} onChange={(v) => { setChannels((c) => ({ ...c, delivery: v })); clearError("obChannels"); }} label="Delivery — you deliver" />
@@ -1306,7 +1306,7 @@ function FirstItemStep({
 }) {
   return (
     <section>
-      <h1 className="mb-2 text-2xl font-semibold">Add your first food item</h1>
+      <h1 className="mb-2 text-xl font-semibold">Add your first food item</h1>
       <p className="mb-4 text-muted">Just one to start — you can add the rest of your menu after. On the next step we open your shop with this item on the menu.</p>
       <Field label="Item name" htmlFor="obItem" error={errors.obItem}>
         <Input id="obItem" value={itemName} onChange={(e) => onItemName(e.target.value)} placeholder="e.g. Chicken Burger" />
@@ -1411,22 +1411,22 @@ function FinishStep({
       <PartyPopper className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
       {isOpen ? (
         <>
-          <h1 className="mb-2 text-2xl font-semibold">Your restaurant is ready!</h1>
+          <h1 className="mb-2 text-xl font-semibold">Your restaurant is ready!</h1>
           <p className="mb-4 text-muted">Your shop is open. Customers can find you at your online menu address:</p>
           <p className="mb-4">
-            <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-lg font-bold text-brand">
+            <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
               /s/{slug}
             </a>
           </p>
         </>
       ) : opening || (needsOpening && gate.entitled && !openError) ? (
         <>
-          <h1 className="mb-2 text-2xl font-semibold">Opening your shop…</h1>
+          <h1 className="mb-2 text-xl font-semibold">Opening your shop…</h1>
           <p className="mb-4 text-muted">One moment — we are opening your shop so customers can order.</p>
         </>
       ) : (
         <>
-          <h1 className="mb-2 text-2xl font-semibold">Your shop is set up, but not open yet</h1>
+          <h1 className="mb-2 text-xl font-semibold">Your shop is set up, but not open yet</h1>
           <p className="mb-4 text-muted">
             Customers cannot order yet. Your online menu address will be{" "}
             <span className="break-all font-semibold">/s/{slug}</span> once your shop is open and public.
@@ -1469,7 +1469,7 @@ function FinishStep({
         </>
       )}
       {s && subState === "trial" ? (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your free trial is on
           </p>
@@ -1482,7 +1482,7 @@ function FinishStep({
           </p>
         </div>
       ) : s && subState === "active" ? (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on
           </p>
@@ -1492,7 +1492,7 @@ function FinishStep({
           </p>
         </div>
       ) : sub.isLoading ? null : (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4 text-start">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
           <p className="font-semibold">No plan yet</p>
           <p className="mt-1 text-sm text-muted">
             Your shop needs a plan before it can open and take orders.
@@ -1585,14 +1585,14 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
 
   return (
     <section>
-      <h1 className="mb-2 text-2xl font-semibold">Choose your plan</h1>
+      <h1 className="mb-2 text-xl font-semibold">Choose your plan</h1>
       <p className="mb-4 text-muted">
         Your shop needs a plan before it can open: the plan decides your branches, your menu and
         how customers can order. Nothing is charged online — when payment is due, you pay by bank
         transfer, JazzCash or Easypaisa and we confirm it.
       </p>
       {current && gate.entitled ? (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on: {current.planName}
           </p>
@@ -1602,7 +1602,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
           </p>
         </div>
       ) : current && !gate.entitled && gate.state !== "pending-payment" ? (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="font-semibold">Your plan ({current.planName}) is not on right now</p>
           <p className="mt-1 text-sm text-muted">
             {gate.state === "suspended"
@@ -1619,7 +1619,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
           </div>
         </div>
       ) : gate.state === "pending-payment" && current ? (
-        <div className="mb-4 rounded-xl border border-line bg-surface p-4">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
           <p className="mt-1 text-sm text-muted">
             {current.trialAlreadyUsed
@@ -1685,15 +1685,15 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                   role="radio"
                   aria-checked={isSelected}
                   onClick={() => setSelected(plan.publishedVersionId ?? null)}
-                  className={`rounded-xl border p-4 text-start ${
+                  className={`rounded-card border p-4 text-start ${
                     isSelected ? "border-brand bg-brand-soft" : "border-line bg-surface"
                   }`}
                 >
                   <span className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-lg font-semibold">
+                    <span className="text-base font-semibold">
                       {plan.name}
                       {plan.recommended ? (
-                        <span className="ms-2 rounded-full bg-brand px-2 py-0.5 text-xs font-bold text-on-brand">
+                        <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 text-xs font-bold text-on-brand">
                           Recommended
                         </span>
                       ) : null}

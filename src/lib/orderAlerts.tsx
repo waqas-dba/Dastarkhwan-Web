@@ -221,7 +221,7 @@ export function OrderAlertToasts({
           <div
             key={toast.id}
             role="alert"
-            className="pointer-events-auto flex items-start gap-2 rounded-2xl border border-line bg-surface p-3 shadow-card"
+            className="pointer-events-auto flex items-start gap-2 rounded-card border border-line bg-surface p-3 shadow-card"
           >
             <Bell className="mt-0.5 h-6 w-6 shrink-0 text-brand-deep" aria-hidden />
             <button
@@ -239,7 +239,7 @@ export function OrderAlertToasts({
               type="button"
               aria-label="Dismiss alert"
               onClick={() => dismiss(toast.id)}
-              className="flex min-h-touch min-w-touch items-center justify-center rounded-full text-muted"
+              className="flex min-h-touch min-w-touch items-center justify-center rounded-control text-muted"
             >
               <X className="h-5 w-5" aria-hidden />
             </button>
@@ -250,7 +250,7 @@ export function OrderAlertToasts({
         <button
           type="button"
           onClick={() => setSound("on")}
-          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-4 text-base font-extrabold text-on-brand shadow-card"
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-4 text-base font-extrabold text-on-brand shadow-card"
         >
           <Bell className="h-5 w-5" aria-hidden /> Enable sound for new orders
         </button>
@@ -259,7 +259,7 @@ export function OrderAlertToasts({
         <button
           type="button"
           onClick={() => setSound("muted")}
-          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 text-base font-bold text-ink shadow-card"
+          className="pointer-events-auto flex min-h-touch items-center justify-center gap-2 rounded-control border border-line bg-surface px-4 text-base font-bold text-ink shadow-card"
         >
           <BellOff className="h-5 w-5" aria-hidden /> Mute order sound
         </button>

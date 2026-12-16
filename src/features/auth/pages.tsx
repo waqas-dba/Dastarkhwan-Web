@@ -50,7 +50,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
-        className="absolute end-0 top-0 flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center text-muted"
+        className="absolute end-0 top-0 flex min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10 items-center justify-center text-muted"
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
       </button>
@@ -76,7 +76,7 @@ export const RememberMeField = forwardRef<
   return (
     <label
       htmlFor={id}
-      className="mb-2 flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-lg px-1 py-2"
+      className="mb-2 flex min-h-touch sm:min-h-[38px] cursor-pointer items-start gap-3 rounded-control px-1 py-2"
     >
       <input
         ref={ref}
@@ -98,7 +98,7 @@ export const RememberMeField = forwardRef<
 function FormError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mb-4 flex items-start gap-2 rounded-control bg-danger/10 px-3 py-2.5 text-[15px] font-medium text-danger">
+    <p role="alert" className="mb-4 flex items-start gap-2 rounded-control bg-danger/10 px-3 py-2.5 text-sm font-medium text-danger">
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
       <span>{message}</span>
     </p>
@@ -128,7 +128,7 @@ function ErrorSummary({
       ref={ref}
       tabIndex={-1}
       role="alert"
-      className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
+      className="mb-4 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
     >
       <p className="mb-1 font-semibold text-danger">Please fix these problems:</p>
       <ul className="list-inside list-disc text-sm text-danger">
@@ -136,7 +136,7 @@ function ErrorSummary({
           <li key={id}>
             <a
               href={`#${id}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center underline"
+              className="inline-flex min-h-touch sm:min-h-[38px] items-center underline"
               onClick={(ev) => {
                 ev.preventDefault();
                 document.getElementById(id)?.focus();
@@ -201,7 +201,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
           }}
         />
       </Field>
-      <Button variant="outline" size="lg" className="min-h-touchxl w-full" disabled={state === "sending"} onClick={() => void send()}>
+      <Button variant="outline" size="lg" className="min-h-touchlg w-full" disabled={state === "sending"} onClick={() => void send()}>
         {state === "sending" ? "Please wait…" : "Send the email again"}
       </Button>
       {state === "failed" ? (
@@ -245,9 +245,9 @@ export function RegisterPage() {
     return (
       <div className="text-center">
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
-        <h1 className="mb-2 text-2xl font-semibold">Please check your email</h1>
+        <h1 className="mb-2 text-xl font-semibold">Please check your email</h1>
         <p className="mb-6 text-muted">We sent you an email with a link. Tap the link to confirm your email, then sign in.</p>
-        <Button size="lg" className="mb-6 min-h-touchxl w-full" onClick={() => navigate("/login")}>
+        <Button size="lg" className="mb-6 min-h-touchlg w-full" onClick={() => navigate("/login")}>
           {"Sign in"}
         </Button>
         <div className="text-start">
@@ -260,7 +260,7 @@ export function RegisterPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Create your account</h1>
+      <h1 className="mb-1 text-xl font-semibold">Create your account</h1>
       <p className="mb-6 text-muted">For restaurant and café owners and their staff. Owners choose a plan when setting up the shop; staff sign up here, confirm their email, then the owner adds them by email or mobile.</p>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -282,24 +282,24 @@ export function RegisterPage() {
         <Field label="Password" htmlFor="password" helper={PASSWORD_HELPER} error={errors.password?.message}>
           <PasswordInput label="Password" id="password" autoComplete="new-password" {...register("password")} maxLength={256} />
         </Field>
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
           {isSubmitting ? "Please wait…" : "Create my account"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"By creating an account you agree to the"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/terms">
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/terms">
           {"Terms"}
         </Link>{" "}
         {"and"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/privacy">
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/privacy">
           {"Privacy Policy"}
         </Link>{" "}
         {"."}
       </p>
       <p className="mt-4 text-center text-sm text-muted">
         {"Already have an account?"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/login">
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/login">
           {"Sign in"}
         </Link>
       </p>
@@ -396,7 +396,7 @@ export function LoginPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Welcome back</h1>
+      <h1 className="mb-1 text-xl font-semibold">Welcome back</h1>
       <p className="mb-6 text-muted">Sign in to manage your restaurant.</p>
       {params.get("expired") ? (
         <div className="mb-4">
@@ -435,7 +435,7 @@ export function LoginPage() {
       ) : null}
       <FormError message={serverError} />
       {needsVerification ? (
-        <div className="mb-4 rounded-lg bg-warning/10 px-3 py-3 text-sm" role="alert">
+        <div className="mb-4 rounded-control bg-warning/10 px-3 py-3 text-sm" role="alert">
           <p className="mb-2 font-medium text-warning">Please confirm your email first. Check your inbox for the link.</p>
           {/* The resend endpoint takes an email address only. When the
               person signed in with their mobile number, ask for the email
@@ -455,20 +455,20 @@ export function LoginPage() {
         {/* Forgot-password sits with the password field, where people look
             for it when they cannot remember it (Auth Forms Review F7). */}
         <p className="mb-2 text-end text-sm">
-          <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/forgot-password">
+          <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/forgot-password">
             {"Forgot your password?"}
           </Link>
         </p>
         {captcha.showWidget ? (
           <CaptchaWidget key={captcha.resetKey} config={captcha.config} onToken={captcha.setToken} />
         ) : null}
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting || captcha.blocked}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting || captcha.blocked}>
           {isSubmitting ? "Please wait…" : captcha.blocked ? "Complete the security check first" : "Sign in"}
         </Button>
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
-        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/register">
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/register">
           {"Get started — choose your plan"}
         </Link>
       </p>
@@ -505,20 +505,20 @@ export function VerifyEmailPage() {
   }, [token]);
   return (
     <div className="text-center">
-      {state === "working" ? <p className="text-lg">Confirming your email…</p> : null}
+      {state === "working" ? <p className="text-base">Confirming your email…</p> : null}
       {state === "ok" ? (
         <>
           <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-          <h1 className="mb-2 text-2xl font-semibold">Email confirmed</h1>
+          <h1 className="mb-2 text-xl font-semibold">Email confirmed</h1>
           <p className="mb-6 text-muted">Now sign in and set up your restaurant. It takes a few minutes.</p>
-          <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
+          <Button size="lg" className="min-h-touchlg w-full" onClick={() => navigate("/login")}>
             {"Sign in"}
           </Button>
         </>
       ) : null}
       {state === "bad" ? (
         <>
-          <h1 className="mb-2 text-2xl font-semibold">This link did not work</h1>
+          <h1 className="mb-2 text-xl font-semibold">This link did not work</h1>
           <p className="mb-6 text-muted">
             The link may have expired, or your email may already be confirmed — if you confirmed it before, just sign
             in. Otherwise, send yourself a new link:
@@ -526,7 +526,7 @@ export function VerifyEmailPage() {
           <div className="mb-4 text-start">
             <ResendVerification />
           </div>
-          <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
+          <Button size="lg" className="min-h-touchlg w-full" onClick={() => navigate("/login")}>
             {"Sign in"}
           </Button>
         </>
@@ -570,11 +570,11 @@ export function ForgotPasswordPage() {
     return (
       <div className="text-center">
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
-        <h1 className="mb-2 text-2xl font-semibold">Check your email</h1>
+        <h1 className="mb-2 text-xl font-semibold">Check your email</h1>
         <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
         {forPlatform ? (
           <p className="mt-4 text-sm">
-            <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/platform/login">
+            <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/platform/login">
               Back to staff sign in
             </Link>
           </p>
@@ -584,7 +584,7 @@ export function ForgotPasswordPage() {
   }
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Forgot your password?</h1>
+      <h1 className="mb-1 text-xl font-semibold">Forgot your password?</h1>
       <p className="mb-6 text-muted">
         {forPlatform
           ? "Staff accounts only. Write your staff email and we will send you a link to set a new password. The link works for 24 hours."
@@ -596,7 +596,7 @@ export function ForgotPasswordPage() {
         <Field label="Email address" htmlFor="email" error={errors.email?.message}>
           <Input id="email" maxLength={320} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register("email")} />
         </Field>
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
           {"Send the link"}
         </Button>
       </form>
@@ -642,7 +642,7 @@ export function ResetPasswordPage() {
   if (!token) {
     return (
       <div className="text-center">
-        <h1 className="mb-2 text-2xl font-semibold">This link is not complete</h1>
+        <h1 className="mb-2 text-xl font-semibold">This link is not complete</h1>
         <p className="mb-6 text-muted">Please open the link from your email again, or request a new one.</p>
         <Button
           className="w-full"
@@ -655,7 +655,7 @@ export function ResetPasswordPage() {
   }
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold">Set a new password</h1>
+      <h1 className="mb-6 text-xl font-semibold">Set a new password</h1>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
@@ -665,7 +665,7 @@ export function ResetPasswordPage() {
         <Field label="Write it again" htmlFor="confirm" error={errors.confirm?.message}>
           <PasswordInput label="Write it again" id="confirm" autoComplete="new-password" {...register("confirm")} maxLength={256} />
         </Field>
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
           {"Save new password"}
         </Button>
       </form>
@@ -733,7 +733,7 @@ export function ChangePasswordPage() {
 
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Choose your own password</h1>
+      <h1 className="mb-1 text-xl font-semibold">Choose your own password</h1>
       <p className="mb-6 text-muted">
         You were given a one-time password. For your safety, choose your own password now —
         nothing else opens until you do. After changing it you will sign in again with the new one.
@@ -755,7 +755,7 @@ export function ChangePasswordPage() {
         <Field label="Write the new password again" htmlFor="cp-confirm" error={errors.confirmPw}>
           <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" maxLength={256} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
         </Field>
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={busy}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy}>
           {busy ? "Please wait…" : "Change my password"}
         </Button>
       </form>
@@ -819,11 +819,11 @@ export function ActivateEmployeePage() {
   if (!token) {
     return (
       <div className="text-center">
-        <h1 className="mb-2 text-2xl font-semibold">This link is not complete</h1>
+        <h1 className="mb-2 text-xl font-semibold">This link is not complete</h1>
         <p className="mb-6 text-muted">
           Please open the full activation link your manager sent you, or ask them for a new one.
         </p>
-        <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login")}>
+        <Button size="lg" className="min-h-touchlg w-full" onClick={() => navigate("/login")}>
           {"Sign in"}
         </Button>
       </div>
@@ -833,11 +833,11 @@ export function ActivateEmployeePage() {
     return (
       <div className="text-center">
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-success" aria-hidden />
-        <h1 className="mb-2 text-2xl font-semibold">Your account is ready</h1>
+        <h1 className="mb-2 text-xl font-semibold">Your account is ready</h1>
         <p className="mb-6 text-muted">
           Your password is set. Sign in with your email or mobile number and your new password.
         </p>
-        <Button size="lg" className="min-h-touchxl w-full" onClick={() => navigate("/login", { replace: true })}>
+        <Button size="lg" className="min-h-touchlg w-full" onClick={() => navigate("/login", { replace: true })}>
           {"Sign in"}
         </Button>
       </div>
@@ -845,7 +845,7 @@ export function ActivateEmployeePage() {
   }
   return (
     <div>
-      <h1 className="mb-1 text-2xl font-semibold">Welcome to the team</h1>
+      <h1 className="mb-1 text-xl font-semibold">Welcome to the team</h1>
       <p className="mb-6 text-muted">
         Choose your own password to activate your employee account. Only you should know it —
         never share it with anyone.
@@ -876,7 +876,7 @@ export function ActivateEmployeePage() {
             maxLength={256}
           />
         </Field>
-        <Button type="submit" size="lg" className="min-h-touchxl w-full" disabled={isSubmitting}>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={isSubmitting}>
           {isSubmitting ? "Please wait…" : "Set password and activate"}
         </Button>
       </form>

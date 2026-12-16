@@ -276,8 +276,8 @@ export default function ReportsPage() {
         </>
       ) : null}
 
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Daily sales">
-        <h2 className="mb-1 text-lg font-semibold">Sales each day</h2>
+      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Daily sales">
+        <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
         <p className="mb-3 text-sm text-muted">
           Days in this table are Pakistan days, like the totals above.
@@ -324,8 +324,8 @@ export default function ReportsPage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Best selling items">
-          <h2 className="mb-3 text-lg font-semibold">Best-selling food (top 10)</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Best selling items">
+          <h2 className="mb-3 text-base font-semibold">Best-selling food (top 10)</h2>
           <SectionState
             query={topProducts}
             empty={(topProducts.data ?? []).length === 0}
@@ -346,8 +346,8 @@ export default function ReportsPage() {
             ))}
           </ol>
         </section>
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="How customers paid">
-          <h2 className="mb-3 text-lg font-semibold">How customers paid</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="How customers paid">
+          <h2 className="mb-3 text-base font-semibold">How customers paid</h2>
           <p className="mb-3 text-sm text-muted">For counting the cash drawer at day end.</p>
           <SectionState query={payMethods} empty={payEmpty} emptyText="No payments in this period." />
           {!payEmpty && !payMethods.isError ? (
@@ -370,8 +370,8 @@ export default function ReportsPage() {
           ) : null}
         </section>
         {!branch ? (
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Branches compared">
-            <h2 className="mb-3 text-lg font-semibold">Branches compared</h2>
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Branches compared">
+            <h2 className="mb-3 text-base font-semibold">Branches compared</h2>
             <SectionState
               query={branchReport}
               empty={(branchReport.data ?? []).length === 0}
@@ -393,8 +393,8 @@ export default function ReportsPage() {
             </ul>
           </section>
         ) : null}
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Team activity">
-          <h2 className="mb-3 text-lg font-semibold">Team activity</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Team activity">
+          <h2 className="mb-3 text-base font-semibold">Team activity</h2>
           <SectionState
             query={staff}
             empty={(staff.data ?? []).length === 0}
@@ -444,7 +444,7 @@ function SectionState({
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="min-w-0 rounded-xl border border-line bg-surface p-4">
+    <div className="min-w-0 rounded-card border border-line bg-surface p-4">
       <p className="text-sm text-muted">{label}</p>
       <p className="text-2xl font-bold">{value}</p>
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}

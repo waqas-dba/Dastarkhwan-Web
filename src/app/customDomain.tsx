@@ -81,7 +81,7 @@ export function CustomDomainRoot({ children }: { children: ReactNode }) {
   if (decision === null) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center" role="status" aria-label="Loading">
-        <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+        <p className="text-base font-semibold text-brand">Dastarkhwan</p>
       </div>
     );
   }

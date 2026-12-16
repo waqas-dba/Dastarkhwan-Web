@@ -32,11 +32,11 @@ function SizesAddonsSummary({ p }: { p: ProductDto }) {
   return (
     <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-bold text-brand-deep">
       {sizes > 0 ? (
-        <span className="rounded-full bg-brand-soft px-2 py-0.5">
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">
           {sizes} {sizes === 1 ? "size" : "sizes"}{p.variantFromPrice != null ? ` from ${money(p.variantFromPrice, p.currency)}` : ""}
         </span>
       ) : null}
-      {groups > 0 ? <span className="rounded-full bg-brand-soft px-2 py-0.5">{groups} add-on {groups === 1 ? "group" : "groups"}</span> : null}
+      {groups > 0 ? <span className="rounded-badge bg-brand-soft px-2 py-0.5">{groups} add-on {groups === 1 ? "group" : "groups"}</span> : null}
       <Link to={`/app/menu/products/${p.id}#sizes`} className="inline-flex min-h-touch items-center font-bold text-brand underline">
         Sizes &amp; add-ons
       </Link>
@@ -233,7 +233,7 @@ export default function ProductsPage() {
       />
       <PlanMenuNote />
       {!canExport ? (
-        <p className="mb-4 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
+        <p className="mb-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
           You can see these foods, but saving a copy of the menu needs permission to see the
           menu. Ask the shop owner if you need a copy.
         </p>
@@ -264,7 +264,7 @@ export default function ProductsPage() {
               type="button"
               aria-pressed={statusFilter === chip.value}
               onClick={() => setParam("status", chip.value)}
-              className={`min-h-touch rounded-full border px-3 text-sm sm:min-h-9 font-bold transition active:scale-95 ${
+              className={`min-h-touch rounded-control border px-3 text-sm sm:min-h-9 font-bold transition active:scale-95 ${
                 statusFilter === chip.value
                   ? "border-brand bg-brand text-on-brand"
                   : "border-line bg-surface text-ink"
@@ -298,7 +298,7 @@ export default function ProductsPage() {
               aria-label={label}
               aria-pressed={view === value}
               onClick={() => chooseView(value)}
-              className={`flex min-h-touch min-w-touch items-center justify-center rounded-full border transition active:scale-95 ${
+              className={`flex min-h-touch min-w-touch items-center justify-center rounded-control border transition active:scale-95 ${
                 view === value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
               }`}
             >
@@ -313,7 +313,7 @@ export default function ProductsPage() {
         </div>
       ) : null}
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
         </p>
       ) : null}
@@ -366,7 +366,7 @@ export default function ProductsPage() {
       {view === "grid" ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {(products.data?.items ?? []).map((p) => (
-            <li key={p.id} className={`overflow-hidden rounded-2xl border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
+            <li key={p.id} className={`overflow-hidden rounded-card border border-line bg-surface ${p.isActive ? "" : "opacity-75"}`}>
               {p.imageUrl ? (
                 <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="aspect-[4/3] w-full object-cover" loading="lazy" decoding="async"  referrerPolicy="no-referrer"/>
               ) : (
@@ -374,7 +374,7 @@ export default function ProductsPage() {
                   {p.name.trim().charAt(0).toUpperCase() || "?"}
                 </span>
               )}
-              <div className="p-3">
+              <div className="px-3 py-2">
                 <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 text-base font-bold text-ink">
                   {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                 </Link>
@@ -399,34 +399,34 @@ export default function ProductsPage() {
           ))}
         </ul>
       ) : view === "table" ? (
-        <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
+        <div className="overflow-x-auto rounded-card border border-line bg-surface">
           <table className="w-full min-w-[560px] text-start">
             <thead>
               <tr className="border-b border-line text-muted">
-                <th className="p-3 text-start font-bold">Food</th>
-                <th className="p-3 text-start font-bold">Price</th>
-                <th className="p-3 text-start font-bold">Selling?</th>
-                <th className="p-3 text-start font-bold">Actions</th>
+                <th className="px-3 py-2 text-start font-bold">Food</th>
+                <th className="px-3 py-2 text-start font-bold">Price</th>
+                <th className="px-3 py-2 text-start font-bold">Selling?</th>
+                <th className="px-3 py-2 text-start font-bold">Actions</th>
               </tr>
             </thead>
             <tbody>
               {(products.data?.items ?? []).map((p) => (
                 <tr key={p.id} className={`border-b border-line last:border-0 ${p.isActive ? "" : "opacity-75"}`}>
-                  <td className="p-3">
+                  <td className="px-3 py-2">
                     <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
                       {p.imageUrl ? (
-                        <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
+                        <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-control object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
                       ) : null}
                       {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                     </Link>
                     {p.description ? <span className="line-clamp-1 text-sm text-muted">{p.description}</span> : null}
                   </td>
-                  <td className="p-3 text-muted">
+                  <td className="px-3 py-2 text-muted">
                     {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
                     <SizesAddonsSummary p={p} />
                   </td>
-                  <td className="p-3">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
-                  <td className="p-3">
+                  <td className="px-3 py-2">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
+                  <td className="px-3 py-2">
                     <span className="flex flex-wrap gap-1">
                       <Link to={`/app/menu/products/${p.id}`}>
                         <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
@@ -446,11 +446,11 @@ export default function ProductsPage() {
       ) : (
       <ul className="space-y-3">
         {(products.data?.items ?? []).map((p) => (
-          <li key={p.id} className={`flex gap-3 rounded-2xl border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
+          <li key={p.id} className={`flex gap-3 rounded-card border border-line bg-surface p-3 ${p.isActive ? "" : "opacity-75"}`}>
             {p.imageUrl ? (
-              <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={64} height={64}  referrerPolicy="no-referrer"/>
+              <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-16 w-16 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={64} height={64}  referrerPolicy="no-referrer"/>
             ) : (
-              <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
+              <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
                 {p.name.trim().charAt(0).toUpperCase() || "?"}
               </span>
             )}

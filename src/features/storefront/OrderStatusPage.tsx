@@ -44,7 +44,7 @@ const NOT_FOUND_DEFAULT =
 
 /* Same card language as checkout / table (token utilities .sf-root remaps
    to the shop's colours) — one customer journey, not three admin pages. */
-const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
+const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 
 function orderStatusText(name: string, fulfillmentName?: string): string {
   switch (name) {
@@ -188,7 +188,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
                 <span className="min-w-0">
                   <span className="font-bold text-ink">{item.productName}</span>
                   {item.variantName ? (
-                    <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                    <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
                       {item.variantName}
                     </span>
                   ) : null}
@@ -299,7 +299,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             </div>
           ) : null}
         </dl>
-        <Button variant="outline" className="mt-4 min-h-touch sm:min-h-10 w-full rounded-full font-bold print:hidden" onClick={() => window.print()}>
+        <Button variant="outline" className="mt-4 min-h-touch sm:min-h-10 w-full rounded-control font-bold print:hidden" onClick={() => window.print()}>
           <Printer className="h-5 w-5" aria-hidden /> Print receipt
         </Button>
       </div>
@@ -520,7 +520,7 @@ export default function OrderStatusPage() {
           <div className="flex items-center justify-between gap-3">
             <Link
               to={`/s/${slug}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
@@ -533,12 +533,12 @@ export default function OrderStatusPage() {
                     width={40}
                     height={40}
                     decoding="async"
-                    className="aspect-square h-10 w-10 shrink-0 rounded-xl object-cover"
+                    className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
                    referrerPolicy="no-referrer"/>
                 ) : (
                   <span
                     aria-hidden
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-base font-extrabold"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
                   >
                     {profile.name.trim().charAt(0).toUpperCase() || "?"}
                   </span>
@@ -552,7 +552,7 @@ export default function OrderStatusPage() {
           </h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-[15px] font-medium text-white/85">
             <span>Your order number</span>
-            <bdi className="rounded-full bg-white/15 px-3 py-1 text-base font-extrabold tracking-wide text-white">
+            <bdi className="rounded-badge bg-white/15 px-3 py-1 text-base font-extrabold tracking-wide text-white">
               {orderNumber}
             </bdi>
             {profile ? <span>from {profile.name}</span> : null}
@@ -576,7 +576,7 @@ export default function OrderStatusPage() {
               <Field label="Your mobile number" htmlFor="os-phone" error={phoneError ?? undefined}>
                 <Input
                   id="os-phone"
-                  className="min-h-touch sm:min-h-10 rounded-xl text-base"
+                  className="min-h-touch sm:min-h-10 rounded-card text-base"
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
@@ -593,14 +593,14 @@ export default function OrderStatusPage() {
             <Button
               type="submit"
               size="lg"
-              className="mb-3 min-h-[52px] w-full rounded-full px-7 font-extrabold sm:w-auto"
+              className="mb-3 min-h-[52px] w-full rounded-control px-7 font-extrabold sm:w-auto"
               disabled={lookupPending}
             >
               {lookupPending ? "Loading…" : "Check my order"}
             </Button>
           </form>
           {lookupError ? (
-            <p role="alert" className="mt-2 rounded-xl bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
+            <p role="alert" className="mt-2 rounded-card bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
               {lookupError}
             </p>
           ) : null}
@@ -613,7 +613,7 @@ export default function OrderStatusPage() {
               <p className="text-2xl font-extrabold leading-tight tracking-tight text-brand-deep" role="status">
                 {orderStatusText(statusName, fulfillmentName)}
               </p>
-              <div className="mt-3 rounded-2xl bg-brand-soft px-4 py-3">
+              <div className="mt-3 rounded-card bg-brand-soft px-4 py-3">
                 <p className="text-sm font-extrabold uppercase tracking-wide text-brand-deep">
                   What happens next
                 </p>
@@ -623,7 +623,7 @@ export default function OrderStatusPage() {
               </div>
 
               {statusName === "Cancelled" || statusName === "Rejected" ? (
-                <p className="mt-4 flex items-center gap-2.5 rounded-2xl bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
+                <p className="mt-4 flex items-center gap-2.5 rounded-card bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
                   <XCircle className="h-6 w-6 shrink-0" aria-hidden />
                   {statusName === "Cancelled"
                     ? "This order was cancelled — the kitchen will not make it."
@@ -674,7 +674,7 @@ export default function OrderStatusPage() {
                           >
                             {step.label}
                             {state === "now" ? (
-                              <span className="ms-2 rounded-full bg-brand px-2 py-0.5 align-middle text-xs font-extrabold text-white">
+                              <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 align-middle text-xs font-extrabold text-white">
                                 Now
                               </span>
                             ) : null}
@@ -749,7 +749,7 @@ export default function OrderStatusPage() {
               <div className="mt-5 flex flex-col gap-2">
                 {statusName !== "Cancelled" && statusName !== "Rejected" && usableWhatsApp && waState !== "no-number" ? (
                   <>
-                    <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={openWhatsApp} disabled={waState === "preparing"}>
+                    <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={openWhatsApp} disabled={waState === "preparing"}>
                       <MessageCircle className="h-5 w-5" aria-hidden />{" "}
                       {waState === "preparing"
                         ? "Preparing WhatsApp message…"
@@ -775,19 +775,19 @@ export default function OrderStatusPage() {
                 ) : null}
                 {waState === "no-number" ||
                 (knownNoWhatsApp && statusName !== "Cancelled" && statusName !== "Rejected") ? (
-                  <p role="status" className="rounded-xl bg-warm px-3 py-2 text-center text-sm text-muted">
+                  <p role="status" className="rounded-card bg-warm px-3 py-2 text-center text-sm text-muted">
                     This shop has not set up WhatsApp ordering messages. Your order is
                     saved in the shop&apos;s system.
                   </p>
                 ) : null}
                 {shopPhone ? (
                   <a href={`tel:${shopPhone}`} className="block">
-                    <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-full font-extrabold">
+                    <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-control font-extrabold">
                       <Phone className="h-5 w-5" aria-hidden /> Call the shop
                     </Button>
                   </a>
                 ) : null}
-                <Button variant="outline" className="min-h-[52px] w-full rounded-full font-extrabold" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
+                <Button variant="outline" className="min-h-[52px] w-full rounded-control font-extrabold" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
                   <ReceiptText className="h-5 w-5" aria-hidden /> See my bill
                 </Button>
                 {receiptError ? (
@@ -806,13 +806,13 @@ export default function OrderStatusPage() {
                   <Field label="Why do you want to cancel?" htmlFor="os-cancel-reason" optional>
                     <Textarea
                       id="os-cancel-reason"
-                      className="min-h-[72px] rounded-xl text-base"
+                      className="min-h-[72px] rounded-card text-base"
                       maxLength={500}
                       value={cancelReason}
                       onChange={(e) => setCancelReason(e.target.value)}
                     />
                   </Field>
-                  <Button variant="destructive" className="min-h-[52px] w-full rounded-full font-extrabold" onClick={() => setConfirmCancel(true)}>
+                  <Button variant="destructive" className="min-h-[52px] w-full rounded-control font-extrabold" onClick={() => setConfirmCancel(true)}>
                     <XCircle className="h-5 w-5" aria-hidden /> Cancel this order
                   </Button>
                   {cancelError ? (
@@ -823,7 +823,7 @@ export default function OrderStatusPage() {
                 </div>
               ) : null}
               {cancelDone ? (
-                <p role="status" className="mt-4 rounded-xl bg-brand-soft px-3 py-2 text-center text-base font-bold text-brand-deep">
+                <p role="status" className="mt-4 rounded-card bg-brand-soft px-3 py-2 text-center text-base font-bold text-brand-deep">
                   Your order is cancelled.
                 </p>
               ) : null}

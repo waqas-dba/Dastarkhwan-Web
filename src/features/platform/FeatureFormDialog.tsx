@@ -242,7 +242,7 @@ export function FeatureFormDialog({
               </span>
             </Field>
             {usingFallback ? (
-              <p role="alert" className="mb-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              <p role="alert" className="mb-2 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
                 We could not load the latest list of keys from the server, so this is the built-in
                 copy — it may be out of date.{" "}
                 <button
@@ -254,7 +254,7 @@ export function FeatureFormDialog({
                 </button>
               </p>
             ) : null}
-            <div className="max-h-64 space-y-3 overflow-y-auto rounded-lg border border-line p-2">
+            <div className="max-h-64 space-y-3 overflow-y-auto rounded-control border border-line p-2">
               {catalogueLoading ? (
                 <p className="px-2 py-3 text-sm text-muted" role="status">
                   Loading the keys the system reads…
@@ -280,7 +280,7 @@ export function FeatureFormDialog({
                               disabled={!!existing}
                               aria-pressed={picked}
                               onClick={() => pick(k)}
-                              className={`w-full rounded-lg border px-3 py-2 text-start disabled:cursor-not-allowed disabled:opacity-60 ${
+                              className={`w-full rounded-control border px-3 py-2 text-start disabled:cursor-not-allowed disabled:opacity-60 ${
                                 picked ? "border-brand bg-brand-soft" : "border-line hover:bg-brand-soft/50"
                               }`}
                             >
@@ -326,7 +326,7 @@ export function FeatureFormDialog({
               <Input id="ft-key" value={form.key} maxLength={100} disabled readOnly />
             </Field>
             {isCustomExisting ? (
-              <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2">
+              <div className="mb-3 rounded-control border border-warning/50 bg-warning/10 px-3 py-2">
                 <p role="alert" className="text-sm">
                   Existing custom key — display only. The system does not read “{editing.key}”, so
                   this feature switches nothing on, limits nothing for shops, is not shown on the
@@ -338,7 +338,7 @@ export function FeatureFormDialog({
               </div>
             ) : null}
             {wrongKind && editing ? (
-              <div role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+              <div role="alert" className="mb-3 rounded-control border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
                 <p>
                   This feature was created with the wrong kind: the system expects{" "}
                   {known?.type === "Boolean" ? "on / off" : "a number limit"} for “{editing.key}”, but it
@@ -360,7 +360,7 @@ export function FeatureFormDialog({
               </div>
             ) : null}
             {known ? (
-              <p className="mb-3 rounded-lg border border-line px-3 py-2 text-sm text-muted">
+              <p className="mb-3 rounded-control border border-line px-3 py-2 text-sm text-muted">
                 {known.purpose} Its kind is fixed to{" "}
                 {known.type === "Boolean" ? "on / off" : "a number limit"} — that is what the system expects.
               </p>
@@ -402,7 +402,7 @@ export function FeatureFormDialog({
             <Field label="Unit" htmlFor="ft-unit" optional error={errors.unit} helper="What the number counts, for example branches.">
               <Input id="ft-unit" value={form.unit} maxLength={40} onChange={(e) => set("unit", e.target.value)} />
             </Field>
-            <div className="mb-3 rounded-lg border border-line px-3 py-2">
+            <div className="mb-3 rounded-control border border-line px-3 py-2">
               <Switch
                 checked={form.unlimitedAllowed}
                 onChange={(v) => set("unlimitedAllowed", v)}
@@ -414,7 +414,7 @@ export function FeatureFormDialog({
         <Field label="Description" htmlFor="ft-desc" optional error={errors.description}>
           <Textarea id="ft-desc" rows={2} maxLength={1000} value={form.description} onChange={(e) => set("description", e.target.value)} />
         </Field>
-        <div className="mb-3 rounded-lg border border-line px-3 py-2">
+        <div className="mb-3 rounded-control border border-line px-3 py-2">
           <Switch
             checked={form.publiclyDisplayed}
             disabled={isCustomExisting && !form.publiclyDisplayed}
@@ -429,7 +429,7 @@ export function FeatureFormDialog({
             </span>
           ) : null}
         </div>
-        <div className="mb-3 rounded-lg border border-line px-3 py-2">
+        <div className="mb-3 rounded-control border border-line px-3 py-2">
           <Switch
             checked={form.mandatory}
             disabled={isCustomExisting && !form.mandatory}

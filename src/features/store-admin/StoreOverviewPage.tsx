@@ -194,7 +194,7 @@ export default function StoreOverviewPage() {
           </p>
         )}
         {branches.data?.isOverLimit ? (
-          <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
+          <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
             Your plan now allows fewer branches than you have. Your branches keep working — nothing was
             deleted — but you cannot add more until you upgrade.{" "}
             <Link className="font-semibold underline" to="/app/subscription">
@@ -212,7 +212,7 @@ export default function StoreOverviewPage() {
             <li key={item.to}>
               <Link
                 to={item.to}
-                className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60"
+                className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60"
               >
                 <item.icon className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
                 <span>
@@ -226,8 +226,8 @@ export default function StoreOverviewPage() {
       </SectionCard>
 
       {canManage && statusName !== "Closed" ? (
-        <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Open, pause or close">
-          <h2 className="mb-2 text-lg font-semibold">Open, pause or close</h2>
+        <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Open, pause or close">
+          <h2 className="mb-2 text-base font-semibold">Open, pause or close</h2>
           <p className="mb-4 text-sm text-muted">
             Pausing hides your shop from customers until you start it again. Closing the shop is final.
           </p>

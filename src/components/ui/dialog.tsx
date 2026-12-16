@@ -198,23 +198,23 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           "relative flex max-h-[92dvh] w-full min-w-0 flex-col overflow-hidden bg-surface shadow-pop",
-          compact ? "rounded-none" : "rounded-sheet",
-          effectiveSize === "sm" && "sm:max-w-sm",
-          effectiveSize === "md" && "sm:max-w-md",
-          effectiveSize === "lg" && "sm:max-w-2xl",
+          compact ? "rounded-none" : "rounded-dialog",
+          effectiveSize === "sm" && "sm:max-w-[400px]",
+          effectiveSize === "md" && "sm:max-w-[520px]",
+          effectiveSize === "lg" && "sm:max-w-[700px]",
         )}
       >
         <div
           className={cn(
             "flex shrink-0 items-center justify-between gap-3",
-            compact ? "px-3 pt-3 sm:px-4" : "px-4 pt-3.5",
+            compact ? "px-3 pt-3 sm:px-4" : "px-4 pt-3",
           )}
         >
           <h2
             id={titleId}
             className={cn(
               "min-w-0 break-words font-extrabold tracking-tight text-ink",
-              compact ? "font-serif text-base sm:text-lg" : "text-lg",
+              compact ? "font-serif text-base sm:text-lg" : "text-base",
             )}
           >
             {title}
@@ -225,7 +225,7 @@ export function Dialog({
               onClick={onClose}
               aria-label="Close"
               data-dialog-close
-              className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-10 sm:min-w-10"
+              className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-button sm:min-w-9"
             >
               <X className="h-5 w-5" aria-hidden />
             </button>

@@ -168,8 +168,8 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your account">
-        <h2 className="mb-3 text-lg font-semibold">Your account</h2>
+      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your account">
+        <h2 className="mb-3 text-base font-semibold">Your account</h2>
         <dl className="space-y-1.5 text-base">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <dt className="text-muted">Name</dt>
@@ -177,7 +177,7 @@ export default function SettingsPage() {
               {nameDraft === null ? (
                 <>
                   <span>{account?.displayName ?? "—"}</span>
-                  <Button size="sm" variant="outline" className="min-h-touch sm:min-h-10" onClick={() => setNameDraft(account?.displayName ?? "")}>
+                  <Button size="sm" variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => setNameDraft(account?.displayName ?? "")}>
                     Change name
                   </Button>
                 </>
@@ -190,10 +190,10 @@ export default function SettingsPage() {
                     onChange={(e) => setNameDraft(e.target.value)}
                     className="w-56"
                   />
-                  <Button size="sm" className="min-h-touch sm:min-h-10" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
+                  <Button size="sm" className="min-h-touch sm:min-h-[38px]" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
                     {nameBusy ? "Saving…" : "Save name"}
                   </Button>
-                  <Button size="sm" variant="ghost" className="min-h-touch sm:min-h-10" disabled={nameBusy} onClick={() => setNameDraft(null)}>
+                  <Button size="sm" variant="ghost" className="min-h-touch sm:min-h-[38px]" disabled={nameBusy} onClick={() => setNameDraft(null)}>
                     Cancel
                   </Button>
                 </>
@@ -221,15 +221,15 @@ export default function SettingsPage() {
             </Field>
           </div>
         ) : null}
-        <Button variant="outline" className="mt-2 min-h-touch sm:min-h-10" onClick={() => void doLogout()}>
+        <Button variant="outline" className="mt-2 min-h-touch sm:min-h-[38px]" onClick={() => void doLogout()}>
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
       </section>
 
       <AppearanceSection />
 
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Password">
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Password">
+        <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
           <KeyRound className="h-5 w-5 text-brand" aria-hidden /> Change password
         </h2>
         <div className="max-w-md">
@@ -242,7 +242,7 @@ export default function SettingsPage() {
           <Field label="Write the new password again" htmlFor="confirmPw" error={pwErrors.confirmPw}>
             <PasswordInput label="Write the new password again" id="confirmPw" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
           </Field>
-          <Button size="lg" className="min-h-touchxl" disabled={pwBusy} onClick={() => void doChangePassword()}>
+          <Button size="lg" className="min-h-touchlg sm:min-h-control" disabled={pwBusy} onClick={() => void doChangePassword()}>
             {pwBusy ? "Please wait…" : "Change password"}
           </Button>
         </div>
@@ -253,8 +253,8 @@ export default function SettingsPage() {
       </section>
 
       {canTenant(PERM.storeManage) && store.data ? (
-        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Online shop">
-          <h2 className="mb-2 text-lg font-semibold">Online shop</h2>
+        <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Online shop">
+          <h2 className="mb-2 text-base font-semibold">Online shop</h2>
           <p className="text-base text-muted">
             Your shop address, look and sharing live in one place:{" "}
             <Link className="font-semibold text-brand" to="/app/store/online">
@@ -265,9 +265,9 @@ export default function SettingsPage() {
         </section>
       ) : null}
 
-      <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Delete account">
+      <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Delete account">
         <details open={deletionPending}>
-        <summary className="flex min-h-touch cursor-pointer items-center gap-2 text-lg font-semibold text-danger">
+        <summary className="flex min-h-touch cursor-pointer items-center gap-2 text-base font-semibold text-danger">
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </summary>
         <p className="mb-3 text-sm text-muted">
@@ -276,7 +276,7 @@ export default function SettingsPage() {
           completes the deletion. You cannot undo this yourself.
         </p>
         {deletionPending ? (
-          <div className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          <div className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
             <p className="mb-2">
               A request to delete this account is waiting. If you did not ask for this, or you
               changed your mind, cancel it now — cancelling stops the deletion.
@@ -286,7 +286,7 @@ export default function SettingsPage() {
             </Button>
           </div>
         ) : null}
-        <Button variant="destructive" className="min-h-touch sm:min-h-10" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
+        <Button variant="destructive" className="min-h-touch sm:min-h-[38px]" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </Button>
         </details>

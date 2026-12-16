@@ -91,13 +91,13 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   };
 
   return (
-    <section id="sizes" className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3.5 sm:p-5">
-      <h2 className="mb-1 text-base font-bold sm:text-lg">Sizes</h2>
+    <section id="sizes" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+      <h2 className="mb-1 text-base font-bold sm:text-base">Sizes</h2>
       <p className="mb-2.5 text-sm text-muted">Customer pays the size price.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (
-          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-1.5 text-[15px]">
+          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line px-3 py-1.5 text-sm">
             <span>
               {v.name} — <bdi className="font-semibold">{money(v.price, currency)}</bdi> {v.isActive ? "" : <span className="text-muted">(off)</span>}
             </span>
@@ -330,14 +330,14 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   };
 
   return (
-    <section id="add-ons" className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3.5 sm:p-5">
-      <h2 className="mb-1 text-base font-bold sm:text-lg">Add-ons (extras)</h2>
+    <section id="add-ons" className="mb-4 scroll-mt-24 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+      <h2 className="mb-1 text-base font-bold sm:text-base">Add-ons (extras)</h2>
       <p className="mb-2.5 text-sm text-muted">Extras add their price on top. A group can be used by many foods — changing it changes every food using it.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
         return (
-          <div key={g.id} className="mb-2.5 rounded-lg border border-line p-2.5">
+          <div key={g.id} className="mb-2.5 rounded-control border border-line p-2.5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">
                 {g.name}{" "}
@@ -385,12 +385,12 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               </p>
             ) : null}
             {sharedGroupWarning(g, productId) ? (
-              <p className="mb-2 rounded-lg border border-warning/50 bg-warning/10 p-2 text-sm font-medium" role="status">
+              <p className="mb-2 rounded-control border border-warning/50 bg-warning/10 p-2 text-sm font-medium" role="status">
                 {sharedGroupWarning(g, productId)}
               </p>
             ) : null}
             {editingGroupId === g.id && canManage ? (
-              <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-brand-soft/50 p-3">
+              <div className="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-brand-soft/50 p-3">
                 <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" />
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">Fewest choices</span>
@@ -440,7 +440,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             ) : null}
             <ul className="mb-2 space-y-1">
               {sortByDisplayOrder(g.modifiers).map((m) => (
-                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-1.5 text-[15px]">
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line px-3 py-1.5 text-sm">
                   <span>
                     {m.name} — {m.priceDelta > 0 ? `+${money(m.priceDelta, currency)}` : "free"} {m.isActive ? "" : "(off)"}
                   </span>
@@ -589,7 +589,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
         />
       ) : null}
       {canManage ? (
-        <div className="rounded-lg bg-brand-soft/60 p-3">
+        <div className="rounded-control bg-brand-soft/60 p-3">
           <p className="mb-2 font-semibold">Make a new group of choices</p>
           
           <div className="flex flex-wrap items-end gap-2">
@@ -719,7 +719,7 @@ function ExistingGroupPicker({
     "all",
   );
   return (
-    <div className="mb-2.5 rounded-lg border border-line p-2.5">
+    <div className="mb-2.5 rounded-control border border-line p-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 basis-48 font-semibold">Use a group you already made</p>
         <Button
@@ -760,7 +760,7 @@ function ExistingGroupPicker({
           <ul className="max-h-64 space-y-1 overflow-auto">
             {available.map((g) => (
               <li key={g.id}>
-                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
+                <label className="flex min-h-touch items-center gap-2 rounded-control px-2">
                   <input
                     type="checkbox"
                     className="h-5 w-5 shrink-0"

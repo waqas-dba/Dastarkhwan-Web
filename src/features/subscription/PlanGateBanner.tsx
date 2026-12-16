@@ -25,14 +25,14 @@ export function PlanGateBanner() {
   return (
     <div
       role="status"
-      className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-4"
+      className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4"
     >
       <p className="font-semibold">Your shop is paused — a plan is needed</p>
       <p className="mt-1 text-sm text-muted">{PLAN_GATE_MESSAGE[gate.state]}</p>
       {canViewPlan ? (
         <Link
           to="/app/subscription"
-          className="mt-1 inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand underline"
+          className="mt-1 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline"
         >
           {!canTenant(PERM.subscriptionManage)
             ? "See plan & bills"
@@ -41,7 +41,7 @@ export function PlanGateBanner() {
               : "Choose a plan"}
         </Link>
       ) : (
-        <p className="mt-1 flex min-h-touch sm:min-h-10 items-center text-sm font-medium">
+        <p className="mt-1 flex min-h-touch sm:min-h-[38px] items-center text-sm font-medium">
           Please ask the shop owner to sort out the plan.
         </p>
       )}

@@ -144,7 +144,7 @@ function PlanCard({ plan }: { plan: PlanDto }) {
       <h2 className="text-xl font-semibold">
         {plan.name}
         {plan.recommended ? (
-          <span className="ms-2 rounded-full bg-accent px-2.5 py-0.5 align-middle text-[13px] font-bold text-accent-foreground">Recommended</span>
+          <span className="ms-2 rounded-badge bg-accent px-2.5 py-0.5 align-middle text-[13px] font-bold text-accent-foreground">Recommended</span>
         ) : null}
       </h2>
       {plan.description ? <p className="mb-3 text-muted">{plan.description}</p> : null}
@@ -437,7 +437,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
           </span>
         </p>
       </div>
-      <div className="space-y-6">
+      <div className="space-y-4">
         {sections.map((s) => (
           <section key={s.title}>
             <h2 className="mb-2 text-lg font-semibold text-ink">{s.title}</h2>

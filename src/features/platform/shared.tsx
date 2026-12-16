@@ -15,7 +15,7 @@ export function Feedback({ success, error }: { success?: string | null; error?: 
     <div className="space-y-2">
       {success ? <SuccessNote>{success}</SuccessNote> : null}
       {error ? (
-        <div className="flex items-start gap-2 rounded-lg bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="alert">
+        <div className="flex items-start gap-2 rounded-control bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="alert">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>{error}</span>
         </div>
@@ -90,7 +90,7 @@ export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
 /** Desktop table with horizontal scroll on small screens (platform-only pattern). */
 export function TableShell({ children }: { children: ReactNode }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <div className="overflow-x-auto rounded-card border border-line bg-surface">
       <table className="w-full min-w-[400px] border-collapse sm:min-w-[560px]">{children}</table>
     </div>
   );
@@ -120,7 +120,7 @@ export function pick(obj: Dict | null | undefined, ...keys: string[]): unknown {
 
 export function Card({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-xl border border-line bg-surface p-4">
+    <section className="rounded-card border border-line bg-surface p-4">
       {title ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">{title}</h2>

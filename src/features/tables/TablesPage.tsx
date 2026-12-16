@@ -223,7 +223,7 @@ export function TablesPage() {
             ) : activeBranchName ? (
               <p className="font-semibold text-ink">{activeBranchName}</p>
             ) : null}
-            <div className="ms-auto flex rounded-lg border border-line bg-surface p-1" role="group" aria-label="Which tables to show">
+            <div className="ms-auto flex rounded-control border border-line bg-surface p-1" role="group" aria-label="Which tables to show">
               <Button
                 size="sm"
                 variant={effectiveView === "mine" ? "primary" : "ghost"}
@@ -256,7 +256,7 @@ export function TablesPage() {
             <EmptyState title="No branch yet" body="Add a branch first, then its tables will show here." />
           ) : null}
           {activeBranch && branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled === false ? (
-            <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+            <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
               Eating in is turned off at this branch, so tables cannot be opened here. Turn on
               dine-in for the branch to use tables.
             </p>
@@ -304,7 +304,7 @@ export function TablesPage() {
                   const card = (
                     <>
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-lg font-bold text-ink">{table.name}</p>
+                        <p className="text-base font-bold text-ink">{table.name}</p>
                         <Badge tone={STATE_TONE[state]}>
                           {state === "free" ? (
                             <CircleCheck className="h-4 w-4" aria-hidden />
@@ -343,13 +343,13 @@ export function TablesPage() {
                       {session ? (
                         <Link
                           to={sessionPath(session.id)}
-                          className={`block min-h-touch sm:min-h-10 rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}
+                          className={`block min-h-touch sm:min-h-[38px] rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}
                           aria-label={`${table.name}, ${TABLE_STATE_LABEL[state]}. Open its bill.`}
                         >
                           {card}
                         </Link>
                       ) : (
-                        <div className={`rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
+                        <div className={`rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}>
                           {card}
                           {state === "free" && canCreateHere &&
                           branches.data?.items.find((b) => b.id === activeBranch)?.dineInEnabled !== false ? (
@@ -369,7 +369,7 @@ export function TablesPage() {
           {canManageHere && activeBranch ? (
             <p className="mt-4 text-sm text-muted">
               Need to add tables or print QR codes?{" "}
-              <Link className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
+              <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
                 Set up tables &amp; QR
               </Link>
             </p>
@@ -560,7 +560,7 @@ export function SessionDetailPage() {
 
   return (
     <div>
-      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand">
+      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand">
         ← All tables
       </Link>
       <PageHeader
@@ -570,8 +570,8 @@ export function SessionDetailPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Running bill">
-          <h2 className="mb-3 text-lg font-semibold">Running bill</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Running bill">
+          <h2 className="mb-3 text-base font-semibold">Running bill</h2>
           <p className="mb-2 text-sm text-muted">
             Every round — ordered by the guests or by staff — is on this one bill.
           </p>
@@ -608,7 +608,7 @@ export function SessionDetailPage() {
             {serviceCharge > 0 ? (
               <div className="flex justify-between"><dt>Service charge</dt><dd>{pkr(serviceCharge)}</dd></div>
             ) : null}
-            <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(bill.total)}</dd></div>
+            <div className="flex justify-between text-base font-bold"><dt>Total</dt><dd>{pkr(bill.total)}</dd></div>
             <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(bill.amountPaid)}</dd></div>
             {bill.amountRefunded > 0 ? (
               <div className="flex justify-between"><dt>Refunded</dt><dd>−{pkr(bill.amountRefunded)}</dd></div>
@@ -695,24 +695,24 @@ export function SessionDetailPage() {
         </section>
 
         {status === "BillRequested" ? (
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
-            <h2 className="mb-2 text-lg font-semibold">Bill asked</h2>
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+            <h2 className="mb-2 text-base font-semibold">Bill asked</h2>
             <p className="text-sm text-muted">
               No more food can be added to this table. Take payment for each order, then close
               the table to finish.
             </p>
           </section>
         ) : status === "Open" && canCreateHere && canReadCatalog ? (
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
-            <h2 className="mb-3 text-lg font-semibold">Add food to this table</h2>
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+            <h2 className="mb-3 text-base font-semibold">Add food to this table</h2>
             {menuNotPublished ? (
-              <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+              <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
                 The menu is not published yet for this branch, so food cannot be added. Publish
                 the menu first.
               </p>
             ) : null}
             {needsGuestPhone || needsGuestName ? (
-              <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
+              <div className="mb-3 rounded-control bg-brand-soft/60 p-3">
                 <p className="mb-2 text-sm">
                   This table was opened without the guest&apos;s{" "}
                   {needsGuestName && needsGuestPhone ? "name and mobile" : needsGuestName ? "name" : "mobile"}.
@@ -736,7 +736,7 @@ export function SessionDetailPage() {
               </div>
             ) : null}
             {can(PERM.ordersDiscount) ? (
-              <div className="mb-3 rounded-lg bg-brand-soft/60 p-3">
+              <div className="mb-3 rounded-control bg-brand-soft/60 p-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Discount on this round" htmlFor="sessDiscType">
                     <Select id="sessDiscType" value={discountType} onChange={(e) => setDiscountType(e.target.value)}>
@@ -762,7 +762,7 @@ export function SessionDetailPage() {
               </div>
             ) : null}
             {pendingLine ? (
-              <div className="mb-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
+              <div className="mb-3 rounded-control border border-warning/50 bg-warning/10 p-3">
                 <p className="mb-2 text-sm">
                   {pendingLine.quantity} × {pendingLine.name} is chosen but not added yet. Fix the
                   discount above, then add it.
@@ -791,7 +791,7 @@ export function SessionDetailPage() {
                 </div>
                 <ul className="space-y-2">
                   {menuItems.map((item) => (
-                    <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+                    <li key={item.id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                       <span>
                         {item.productName}{" "}
                         <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
@@ -815,8 +815,8 @@ export function SessionDetailPage() {
             )}
           </section>
         ) : status === "Open" && canCreateHere && !canReadCatalog ? (
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Add food">
-            <h2 className="mb-2 text-lg font-semibold">Add food to this table</h2>
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
+            <h2 className="mb-2 text-base font-semibold">Add food to this table</h2>
             <p className="text-sm text-muted">
               Your access does not include reading the menu, so food cannot be added from here.
               Guests can still order from the table QR code. Ask the owner or manager to complete

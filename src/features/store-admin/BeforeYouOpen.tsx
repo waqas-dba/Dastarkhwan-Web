@@ -21,10 +21,10 @@ export function BeforeYouOpen({
   const next = items.find((i) => !i.done && !i.unknown);
   return (
     <section
-      className="mb-6 rounded-xl border border-line bg-surface p-5"
+      className="mb-6 rounded-card border border-line bg-surface p-4"
       aria-label="Before you open"
     >
-      <h2 className="mb-1 text-lg font-semibold">Before you open</h2>
+      <h2 className="mb-1 text-base font-semibold">Before you open</h2>
       <p className="mb-3 text-sm text-muted">
         {complete
           ? "Everything is ready. You can open now."
@@ -58,7 +58,7 @@ export function BeforeYouOpen({
             {!item.done && !item.unknown && item.fixTab && onFixTab ? (
               <button
                 type="button"
-                className="min-h-touch sm:min-h-10 font-semibold text-brand"
+                className="min-h-touch sm:min-h-[38px] font-semibold text-brand"
                 onClick={() => onFixTab(item.fixTab!)}
               >
                 Fix in “{item.fixTab}”

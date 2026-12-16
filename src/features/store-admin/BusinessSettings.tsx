@@ -49,8 +49,8 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
   }, [profile.data]);
 
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Your business">
-      <h2 className="mb-2 text-lg font-semibold">Your business</h2>
+    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your business">
+      <h2 className="mb-2 text-base font-semibold">Your business</h2>
       <p className="mb-4 text-sm text-muted">
         This is the name of your business account with Dastarkhwan — for bills and records. Customers see your shop
         name above, not this one.
@@ -99,8 +99,8 @@ function Downloads() {
   const [err, setErr] = useState<string | null>(null);
   const { busy, guard } = useBusyGuard();
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Downloads">
-      <h2 className="mb-2 text-lg font-semibold">Downloads</h2>
+    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Downloads">
+      <h2 className="mb-2 text-base font-semibold">Downloads</h2>
       <p className="mb-4 text-sm text-muted">
         Your menu as a spreadsheet file (CSV) — open it in Excel or Google Sheets. To download orders, use the
         button on the Reports page.
@@ -152,8 +152,8 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
   const loadingMore = store.isFetchingNextPage || catalog.isFetchingNextPage;
 
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Recent shop and menu activity">
-      <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold">
+    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Recent shop and menu activity">
+      <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
         <History className="h-5 w-5 text-brand" aria-hidden /> Recent shop &amp; menu activity
       </h2>
       <p className="mb-3 text-sm text-muted">The latest changes to your shop and menu — so you can always see what changed.</p>
@@ -184,7 +184,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       {hasMore ? (
         <Button
           variant="outline"
-          className="mt-3 min-h-touch sm:min-h-10"
+          className="mt-3 min-h-touch sm:min-h-[38px]"
           disabled={loadingMore}
           onClick={() => {
             if (showStore && store.hasNextPage) void store.fetchNextPage();

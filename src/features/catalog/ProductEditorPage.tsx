@@ -375,8 +375,8 @@ export default function ProductEditorPage() {
           ) : null}
         </div>
       ) : null}
-      <section className="mb-4 rounded-2xl border border-line bg-surface p-3.5 sm:p-5" aria-label="Basics">
-        <h2 className="mb-2 text-base font-bold sm:text-lg">Basics</h2>
+      <section className="mb-4 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Basics">
+        <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
         <div className="mb-2.5">
           <p className="mb-1 text-sm font-semibold text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
           <ImageUpload
@@ -483,7 +483,7 @@ export default function ProductEditorPage() {
             </>
           )}
           <section aria-label="Where it's sold">
-            <h2 className="mb-2 text-base font-bold sm:text-lg">Where it&apos;s sold</h2>
+            <h2 className="mb-2 text-base font-bold sm:text-base">Where it&apos;s sold</h2>
             <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
             <WhereSold
               productId={id as string}
@@ -506,8 +506,8 @@ export default function ProductEditorPage() {
       ) : null}
 
       {!isNew && canManage && detail.data ? (
-        <section className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/40 bg-surface px-3.5 py-2.5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
-          <h2 className="text-[15px] font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
+        <section className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-card border border-danger/40 bg-surface px-3.5 py-2.5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
+          <h2 className="text-sm font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
           <Button variant="destructive" size="compact" disabled={busy} onClick={() => setDeleteOpen(true)}>
             Delete {detail.data.product.name}
           </Button>
@@ -527,7 +527,7 @@ export default function ProductEditorPage() {
         <div
           role="region"
           aria-label={isDeal ? "Save this deal" : "Save this food"}
-          className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-lg md:bottom-4"
+          className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 shadow-pop md:bottom-4"
         >
           <span className="min-w-0 flex-1 basis-40">
             {busy ? (
@@ -687,7 +687,7 @@ export function WhereSold({
         </div>
       );
     return (
-      <p className="mb-6 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
+      <p className="mb-6 rounded-card border border-line bg-surface p-4 text-base text-muted">
         This food is not on any menu yet, so customers cannot order it. Put it on a menu above.
       </p>
     );
@@ -704,7 +704,7 @@ export function WhereSold({
     <div className="mb-6 space-y-4">
       {err ? <ErrorState message={err} /> : null}
       {detailsLoading || detailsFailed ? (
-        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4" role="alert">
+        <p className="rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
           {detailsFailed
             ? "Some menus could not be checked, so this list may be missing a place where this food is sold."
             : "Still checking some menus — this list may grow in a moment."}{" "}
@@ -720,7 +720,7 @@ export function WhereSold({
         </p>
       ) : null}
       {branches.isError ? (
-        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4" role="alert">
+        <p className="rounded-card border border-warning/50 bg-warning/10 p-4" role="alert">
           Branch prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
         </p>
       ) : null}
@@ -734,16 +734,16 @@ export function WhereSold({
           branchIds.length === 0 ? branchList : branchList.filter((b) => branchIds.includes(b.id));
         const servedOverrides = overrides.filter((o) => servedBranches.some((b) => b.id === o.branchId));
         return (
-          <section key={item.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label={`${productName} on ${menuName}`}>
+          <section key={item.id} className="rounded-card border border-line bg-surface p-4 sm:p-4" aria-label={`${productName} on ${menuName}`}>
             <div className="mb-1 flex flex-wrap items-center gap-2">
-              <h3 className="text-[15px] font-bold">
+              <h3 className="text-sm font-bold">
                 {menuName} · {groupName ?? "No group"}
               </h3>
               <Badge tone={isPublished ? "success" : "warning"}>{isPublished ? "Live" : "Not live yet"}</Badge>
               <Badge tone={item.isAvailable ? "success" : "warning"}>{item.isAvailable ? "Available" : "Sold out"}</Badge>
             </div>
             {item.price != null ? (
-              <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
+              <div className="mb-3 rounded-card border border-warning/50 bg-warning/10 p-3">
                 <p>
                   This menu had a different price ({money(item.price, item.currency ?? currency)}), so
                   customers here pay that
@@ -884,7 +884,7 @@ export function WhereSold({
                       doSave();
                     };
                     return (
-                      <li key={branch.id} className="rounded-xl border border-line p-3">
+                      <li key={branch.id} className="rounded-card border border-line p-3">
                         <p className="mb-2 text-base font-semibold">
                           {branch.name}
                           {overrideDiffers(existing) ? <Badge tone="info" className="ms-2">Different here</Badge> : null}

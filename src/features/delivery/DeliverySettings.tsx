@@ -36,7 +36,7 @@ export function DeliverySettings({ initialBranchId }: { initialBranchId?: string
     );
   if (items.length === 0)
     return (
-      <p className="rounded-xl border border-line bg-surface p-5 text-base text-ink">
+      <p className="rounded-card border border-line bg-surface p-4 text-base text-ink">
         Add a branch first, then set up delivery for it here.{" "}
         <Link className="font-semibold text-brand" to="/app/store/branches">
           Go to branches
@@ -176,7 +176,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
   };
 
   return (
-    <section className="rounded-xl border border-line bg-surface p-5" aria-label="Delivery settings">
+    <section className="rounded-card border border-line bg-surface p-4" aria-label="Delivery settings">
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -248,7 +248,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
             : "No delivery area is set yet — set a distance or draw your area. The branch cannot open with delivery on until one is set."}
       </p>
       {areaSet ? (
-        <p className="mb-3 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
           Because a delivery area is set, customers ordering delivery must add a location pin at
           checkout so the shop can check they are inside your delivery area. Their written address
           is always required too.
@@ -261,7 +261,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
           aria-checked={areaType === "radius"}
           disabled={busy}
           onClick={() => setAreaType("radius")}
-          className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "radius" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch sm:min-h-[38px] rounded-card border-2 p-3 text-start disabled:opacity-60 ${areaType === "radius" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Deliver within a distance
@@ -276,7 +276,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
           aria-checked={areaType === "polygon"}
           disabled={busy}
           onClick={() => setAreaType("polygon")}
-          className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch sm:min-h-[38px] rounded-card border-2 p-3 text-start disabled:opacity-60 ${areaType === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw my delivery area
@@ -288,7 +288,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
       </div>
 
       {!hasPin ? (
-        <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           No pin for this branch yet — tap the map where your branch is. Delivery distance is
           measured from the pin.
         </p>
@@ -299,7 +299,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
         </Suspense>
       ) : (
         <>
-          <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink">
+          <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink">
             Only order addresses inside your drawn area will be accepted.
           </p>
           <Suspense fallback={<p className="text-muted">Loading map…</p>}>
@@ -338,14 +338,14 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
       )}
 
       {areaType === "radius" && area.radiusKm != null && area.radiusKm > 0 && !hasPin ? (
-        <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You set a delivery distance but there is no pin for this branch yet — delivery orders
           cannot be checked against the distance. Put the pin on your branch on the map above, then
           save.
         </p>
       ) : null}
       {enabled && !areaSet ? (
-        <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           Delivery is on but no delivery area is set — the branch cannot open until you set a
           distance or draw your area.
         </p>

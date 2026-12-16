@@ -175,7 +175,7 @@ export function AddEmployeeDialog({
           <li
             key={label}
             aria-current={i === step ? "step" : undefined}
-            className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            className={`flex items-center gap-1 rounded-control px-2.5 py-1 text-xs font-semibold ${
               i === step
                 ? "bg-brand text-on-brand"
                 : i < step
@@ -208,7 +208,7 @@ export function AddEmployeeDialog({
             <ul className="mb-3 space-y-2">
               {branches.map((b) => (
                 <li key={b.branchId}>
-                  <label className="flex min-h-touch cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2">
+                  <label className="flex min-h-touch cursor-pointer items-center gap-2 rounded-control border border-line px-3 py-2">
                     <input
                       type="radio"
                       name="add-employee-branch"
@@ -227,7 +227,7 @@ export function AddEmployeeDialog({
           )}
           {usageBlocked && branch ? (
             <div
-              className="mb-3 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm"
+              className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm"
               role="alert"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
@@ -334,7 +334,7 @@ export function AddEmployeeDialog({
               const locked = !canAssignRole(r.permissions, myPermissions);
               return (
                 <li key={r.id}>
-                  <label className="flex min-h-touch cursor-pointer items-start gap-2 rounded-lg border border-line px-3 py-2">
+                  <label className="flex min-h-touch cursor-pointer items-start gap-2 rounded-control border border-line px-3 py-2">
                     <input
                       type="radio"
                       name="add-employee-role"
@@ -370,7 +370,7 @@ export function AddEmployeeDialog({
 
       {step === 3 ? (
         <div>
-          <div className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm" role="status">
+          <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">
             <p className="font-semibold">Check before you add:</p>
             <ul className="list-disc ps-5">
               <li>
@@ -448,7 +448,7 @@ export function ActivationShareStep({
         {name} opens the link and sets their own password. {activationExpiryWords(expiresAt)}
       </p>
       <div
-        className="mb-3 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium"
+        className="mb-3 flex items-start gap-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium"
         role="alert"
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
@@ -476,7 +476,7 @@ export function ActivationShareStep({
           <Copy className="h-4 w-4" aria-hidden /> {copied ? "Copied" : "Copy link"}
         </Button>
         <a
-          className="inline-flex min-h-touch flex-1 items-center justify-center gap-2 rounded-lg bg-brand px-4 font-semibold text-on-brand"
+          className="inline-flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand"
           href={whatsAppShareLink(mobile, activationShareText(name, link, expiresAt))}
           target="_blank"
           rel="noreferrer"

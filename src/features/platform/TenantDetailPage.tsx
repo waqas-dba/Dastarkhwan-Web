@@ -47,7 +47,7 @@ function SafeOrderSupportDetails({ data }: { data: Record<string, unknown> }) {
   const paid = num(pick(data, "amountPaid"));
   const currency = str(pick(data, "currency"));
   return (
-    <div className="mt-3 rounded-xl border border-line bg-page p-4">
+    <div className="mt-3 rounded-card border border-line bg-page p-4">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Support view · customer details hidden</p>
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         <div className="flex justify-between gap-3"><dt className="text-muted">Order status</dt><dd className="font-medium">{str(pick(data, "status"))}</dd></div>
@@ -305,7 +305,7 @@ export default function TenantDetailPage() {
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
       <Feedback success={success} error={error} />
-      <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
+      <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
         {canSubs || canLifecycle || canDeleteTenant
           ? "You are viewing this business with platform support access (read-only). The action cards below appear only where your role also holds the matching admin permission — each action is checked again by the server."
           : "You are viewing this business with platform support access only: everything here is read-only for your role. Subscription and lifecycle changes need the matching admin permissions."}
@@ -481,7 +481,7 @@ export default function TenantDetailPage() {
               <Pager page={ordersPage} pageSize={20} totalCount={orders.data?.totalCount ?? 0} onPage={setOrdersPage} noun="orders" />
             </div>
             {openOrderId ? (
-              <div className="mt-3 rounded-lg border border-line p-3">
+              <div className="mt-3 rounded-control border border-line p-3">
                 {orderDetail.isLoading ? <Skeleton className="h-16 w-full" />
                   : orderDetail.isError ? <p className="text-sm text-muted">This order could not be loaded.</p>
                   : <SafeOrderSupportDetails data={orderDetail.data ?? {}} />}
@@ -545,7 +545,7 @@ export default function TenantDetailPage() {
             {planId ? (
               versions.isLoading ? <Skeleton className="mb-3 h-10 w-full" />
               : assignable ? (
-                <p className="mb-3 rounded-lg bg-brand-soft/50 px-3 py-2 text-sm text-ink">
+                <p className="mb-3 rounded-control bg-brand-soft/50 px-3 py-2 text-sm text-ink">
                   Version v{assignable.versionNumber} — {money(assignable.monthlyPrice, assignable.currency)} / month (30 days),
                   {" "}{money(assignable.annualPrice, assignable.currency)} / year (365 days) · trial {assignable.trialDays} days.
                   <span className="block text-xs text-muted">Only the newest published, already-effective version can be assigned; older, draft and future versions are refused by the backend.</span>
@@ -667,7 +667,7 @@ export default function TenantDetailPage() {
                 const set = (patch: Partial<OverrideRow>) => setRows((prev) => ({ ...prev, [f.key]: { ...row, ...patch } }));
                 const isBoolean = featureTypeName(f.type) === "Boolean";
                 return (
-                  <div key={f.key} className="rounded-lg border border-line p-3">
+                  <div key={f.key} className="rounded-control border border-line p-3">
                     <Switch checked={row.on} onChange={(v) => set({ on: v })} label={`${f.name} (${f.key})`} />
                     {f.mandatory ? (
                       <Badge tone="brand" className="text-[10px]">Required in every plan</Badge>

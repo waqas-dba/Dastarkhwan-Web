@@ -2,11 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockApi, shopProfile, type MockState } from "./mockApi";
 
 /**
- * §19 automatic current location journeys (mock API + mocked
- * browser geolocation — layout/flow only, no real device position).
- * First open auto-locates once: nearest city filled from real
- * branch data, branches sorted by plain distance, branch never
- * auto-selected. Denial leaves the manual §18 flow untouched.
+ * Optional current-location journeys (mock API + mocked browser
+ * geolocation — layout/flow only, no real device position).
+ * Opening the popup NEVER prompts (owner 2026-12-16); only the
+ * tap on "Use My Current Location" asks. Granted: nearest city
+ * filled from real branch data, branches sorted by plain
+ * distance, branch never auto-selected. Denial leaves the manual
+ * §18 flow untouched.
  * Screenshots are captured only when LOCATION_AUTO_SHOTS=1 (the
  * §19 program evidence run), into ../shots beside the repo.
  */
@@ -64,7 +66,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `../shots/${name}-${project}.png`, fullPage: false });
 }
 
-test("located: nearest city auto-filled, branches sorted by distance, confirm still required", async ({
+test("located on tap only: no prompt on open, nearest city filled, sorted, confirm still required", async ({
   page,
   context,
 }) => {
@@ -74,6 +76,9 @@ test("located: nearest city auto-filled, branches sorted by distance, confirm st
   await mockBranches(page);
   await page.goto("/s/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
+  // No automatic prompt/fill on open: city is still empty.
+  await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("");
+  await page.getByRole("button", { name: /Use My Current Location/ }).click();
   await expect(page.getByText(/Nearest city filled/)).toBeVisible();
   await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("Mirpur");
   // Never auto-open the nearest branch: nothing selected yet.
@@ -97,15 +102,19 @@ test("located: nearest city auto-filled, branches sorted by distance, confirm st
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("denied: plain message, manual city+branch flow unchanged", async ({ page }) => {
+test("denied after tap: plain message, manual city+branch flow unchanged", async ({ page }) => {
   // No geolocation grant: Chromium answers PERMISSION_DENIED.
   await mockBranches(page);
   await page.goto("/s/shop");
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
+  // No prompt on open; denial only follows the customer's tap.
   await expect(
-    page.getByText("Location not available. Choose your city."),
+    page.getByText("Location permission is off. Choose your city and branch."),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: /Use My Current Location/ }).click();
+  await expect(
+    page.getByText("Location permission is off. Choose your city and branch."),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /Use my location/ })).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );

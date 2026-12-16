@@ -107,8 +107,8 @@ export function PutOnMenu({
     });
 
   return (
-    <section className="mb-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Put on my menu">
-      <h2 className="mb-1 text-lg font-bold">Put on my menu</h2>
+    <section className="mb-4 rounded-card border border-line bg-surface p-4 sm:p-4" aria-label="Put on my menu">
+      <h2 className="mb-1 text-base font-bold">Put on my menu</h2>
       {alreadyOn.length > 0 ? (
         <p className="mb-3 text-sm text-muted">
           Already on: {alreadyOn.map((m) => `${m.name}${m.isPublished ? " (live)" : " (not live yet)"}`).join(", ")}.

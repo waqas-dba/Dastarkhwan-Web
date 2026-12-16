@@ -63,9 +63,9 @@ export function OrderStatusBadge({ status }: { status: unknown }) {
   const Icon = m.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold ${m.className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[13px] font-semibold ${m.className}`}
     >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {m.label}
     </span>
   );

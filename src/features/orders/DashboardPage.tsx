@@ -299,9 +299,9 @@ export default function DashboardPage() {
       {onboardingIncomplete || menuNotLive ? (
         <section
           aria-label="Finish setting up"
-          className="mb-4 border border-warning/50 bg-warning/10 p-5 rounded-card"
+          className="mb-4 border border-warning/50 bg-warning/10 p-4 rounded-card"
         >
-          <h2 className="mb-2 text-lg font-bold">Finish setting up your restaurant</h2>
+          <h2 className="mb-2 text-base font-bold">Finish setting up your restaurant</h2>
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete ? (
               <li>A few steps are left before customers can order.</li>
@@ -351,10 +351,10 @@ export default function DashboardPage() {
                   <Skeleton className="h-36 w-full" />
                 </div>
               ) : newCount === 0 ? (
-                <div className="flex items-center gap-3 border border-line bg-surface p-5 rounded-card">
+                <div className="flex items-center gap-3 border border-line bg-surface p-4 rounded-card">
                   <CheckCircle2 className="h-9 w-9 shrink-0 text-success" aria-hidden />
                   <div>
-                    <p className="text-lg font-bold">No new orders right now</p>
+                    <p className="text-base font-bold">No new orders right now</p>
                     <p className="text-base text-muted">
                       This page checks for new orders every 30 seconds.
                     </p>
@@ -384,11 +384,11 @@ export default function DashboardPage() {
                         >
                           <Link
                             to={`/app/orders/${o.id}`}
-                            className="block min-h-touch sm:min-h-10"
+                            className="block min-h-touch sm:min-h-[38px]"
                             aria-label={`Open order ${o.orderNumber}`}
                           >
                             <span className="flex flex-wrap items-baseline justify-between gap-2">
-                              <span className="text-lg font-bold">
+                              <span className="text-base font-bold">
                                 Order <bdi>{o.orderNumber}</bdi>
                               </span>
                               <span className="font-extrabold text-price">
@@ -416,7 +416,7 @@ export default function DashboardPage() {
                               <div className="mt-3 flex gap-2">
                                 <Button
                                   size="lg"
-                                  className="flex-1 text-lg min-h-touchxl"
+                                  className="flex-1 text-base min-h-touchxl"
                                   disabled={busyId !== null || !detailReady}
                                   aria-label={`Accept order ${o.orderNumber}`}
                                   onClick={() =>
@@ -429,7 +429,7 @@ export default function DashboardPage() {
                                 <Button
                                   size="lg"
                                   variant="outline"
-                                  className="flex-1 border-danger text-lg text-danger min-h-touchxl"
+                                  className="flex-1 border-danger text-base text-danger min-h-touchxl"
                                   disabled={busyId !== null || !detailReady}
                                   aria-label={`Refuse order ${o.orderNumber}`}
                                   onClick={() => {
@@ -450,7 +450,7 @@ export default function DashboardPage() {
                                     answered yet.{" "}
                                     <button
                                       type="button"
-                                      className="font-semibold text-brand underline min-h-touch sm:min-h-10"
+                                      className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
                                       onClick={() => void detail?.refetch()}
                                     >
                                       Try again
@@ -470,7 +470,7 @@ export default function DashboardPage() {
                   </ul>
                   <Link
                     to={`/app/orders?status=0${branchParam}`}
-                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-10 rounded-control"
+                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-[38px] rounded-control"
                   >
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
@@ -518,7 +518,7 @@ export default function DashboardPage() {
                   Some counts could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touch sm:min-h-10"
+                    className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
                     onClick={() => void counts.refetch()}
                   >
                     Try again
@@ -535,7 +535,7 @@ export default function DashboardPage() {
             >
               <UtensilsCrossed className="h-8 w-8 shrink-0 text-brand" aria-hidden />
               <span className="min-w-0 flex-1">
-                <span className="block text-lg font-bold">Something sold out?</span>
+                <span className="block text-base font-bold">Something sold out?</span>
                 <span className="block text-base text-muted">
                   {planBlocked && soldOutTo === "/app/menu/builder"
                     ? "Menu changes are paused by your plan, so sold-out cannot be marked right now. You can still look at the menu."
@@ -558,7 +558,7 @@ export default function DashboardPage() {
                   Today&apos;s sales could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touch sm:min-h-10"
+                    className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
                     onClick={() => void summary.refetch()}
                   >
                     Try again
@@ -595,7 +595,7 @@ export default function DashboardPage() {
             >
               {storeNotSetUp ? (
                 <>
-                  <p className="flex items-center gap-2 text-lg font-bold">
+                  <p className="flex items-center gap-2 text-base font-bold">
                     <StoreIcon className="h-6 w-6 text-brand" aria-hidden /> No shop yet
                   </p>
                   <p className="mt-1 text-base text-muted">Finish setup to open your shop.</p>
@@ -607,7 +607,7 @@ export default function DashboardPage() {
                 />
               ) : (
                 <>
-                  <p className="flex items-center gap-2 text-lg font-bold">
+                  <p className="flex items-center gap-2 text-base font-bold">
                     <StoreIcon className="h-6 w-6 shrink-0 text-brand" aria-hidden />
                     <span className="min-w-0 truncate">{store.data?.name ?? "…"}</span>
                   </p>
@@ -635,7 +635,7 @@ export default function DashboardPage() {
                       href={`/s/${store.data.slug}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-1 flex items-center font-semibold text-brand min-h-touch sm:min-h-10"
+                      className="mt-1 flex items-center font-semibold text-brand min-h-touch sm:min-h-[38px]"
                     >
                       See my shop as customers see it
                     </a>

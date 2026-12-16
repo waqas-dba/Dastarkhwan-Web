@@ -195,7 +195,7 @@ export default function StorePage() {
         </div>
       ) : null}
       {dirty ? (
-        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
+        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
           You have changes that are not saved yet.
         </p>
       ) : null}
@@ -313,7 +313,7 @@ export default function StorePage() {
                 savePictures(next, form.coverUrl ?? "");
               }}
               disabled={!canManage}
-              previewClassName="h-20 w-20 rounded-xl object-cover"
+              previewClassName="h-20 w-20 rounded-card object-cover"
             />
           </div>
         </div>
@@ -332,7 +332,7 @@ export default function StorePage() {
                 savePictures(form.logoUrl ?? "", next);
               }}
               disabled={!canManage}
-              previewClassName="aspect-[3/1] w-full rounded-xl object-cover"
+              previewClassName="aspect-[3/1] w-full rounded-card object-cover"
             />
           </div>
         </div>
@@ -361,8 +361,8 @@ export default function StorePage() {
         ) : null}
       </SectionCard>
 
-      <details className="mb-6 rounded-2xl border border-line bg-surface p-4">
-        <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-base font-bold text-ink">
+      <details className="mb-6 rounded-card border border-line bg-surface p-4">
+        <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-base font-bold text-ink">
           Advanced settings (only if support asks you)
         </summary>
         <p className="mb-3 mt-1 text-sm text-muted">

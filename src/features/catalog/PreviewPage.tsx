@@ -112,7 +112,7 @@ export default function PreviewPage() {
       <PlanMenuNote />
       <div
         role="status"
-        className="mb-2.5 flex items-start gap-2 rounded-2xl border border-warning/60 bg-warning/10 px-3 py-2"
+        className="mb-2.5 flex items-start gap-2 rounded-card border border-warning/60 bg-warning/10 px-3 py-2"
       >
         <Eye className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
         <p className="text-sm">
@@ -136,7 +136,7 @@ export default function PreviewPage() {
         />
       ) : null}
       {!menuKnown ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
+        <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-3" role="status">
           That menu link was not recognised, so your main menu is shown instead.
         </p>
       ) : null}
@@ -191,7 +191,7 @@ export default function PreviewPage() {
                 type="button"
                 aria-pressed={branchId === null}
                 onClick={() => setBranchId(null)}
-                className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                   branchId === null ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                 }`}
               >
@@ -203,7 +203,7 @@ export default function PreviewPage() {
                   type="button"
                   aria-pressed={branchId === b.id}
                   onClick={() => setBranchId(b.id)}
-                  className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                     branchId === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -215,7 +215,7 @@ export default function PreviewPage() {
         ) : null}
       </div>
       {branch && detail.data && detail.data.branchIds.length > 0 && !detail.data.branchIds.includes(branch.id) ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
+        <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-3" role="status">
           This menu is not shown at {branch.name}. You are still seeing its foods and that branch's
           different prices, so you can check them.
         </p>
@@ -262,7 +262,7 @@ export default function PreviewPage() {
                   key={s.id}
                   type="button"
                   onClick={() => jumpTo(`preview-group-${s.id}`)}
-                  className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
+                  className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
                 >
                   {s.name}
                 </button>
@@ -271,7 +271,7 @@ export default function PreviewPage() {
               <button
                 type="button"
                 onClick={() => jumpTo("preview-group-other")}
-                className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
+                className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
               >
                 Other foods
               </button>
@@ -283,7 +283,7 @@ export default function PreviewPage() {
             if (items.length === 0) return null;
             return (
               <section key={section.id} id={`preview-group-${section.id}`} aria-label={section.name} className="mb-6 scroll-mt-24">
-                <h2 className="mb-2 text-lg font-bold">{section.name}</h2>
+                <h2 className="mb-2 text-base font-bold">{section.name}</h2>
                 <ul className="grid gap-2 sm:grid-cols-2">
                   {items.map((item) => (
                     <PreviewCard
@@ -302,7 +302,7 @@ export default function PreviewPage() {
           })}
           {itemsOf(null).length > 0 ? (
             <section id="preview-group-other" aria-label="Other foods" className="mb-6 scroll-mt-24">
-              <h2 className="mb-2 text-lg font-bold">Other foods</h2>
+              <h2 className="mb-2 text-base font-bold">Other foods</h2>
               <ul className="grid gap-2 sm:grid-cols-2">
                 {itemsOf(null).map((item) => (
                   <PreviewCard
@@ -376,12 +376,12 @@ function PreviewCard({
         type="button"
         onClick={onOpen}
         aria-label={`See ${item.productName} as a customer`}
-        className={`flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-3 text-start ${soldOut || !soldHere ? "opacity-75" : ""}`}
+        className={`flex w-full items-center gap-3 rounded-card border border-line bg-surface px-3 py-3 text-start ${soldOut || !soldHere ? "opacity-75" : ""}`}
       >
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
         ) : (
-          <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
+          <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
@@ -482,15 +482,15 @@ function PreviewFoodDialog({
     .filter(Boolean) as string[];
   const needsSize = variants.length > 0 && !chosenVariant;
   const stepperBtn =
-    "flex min-w-touch sm:min-w-10 items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
+    "flex min-w-touch sm:min-w-10 items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
 
   return (
     <Dialog open onClose={onClose} title={item.productName} wide>
-      <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-semibold" role="status">
+      <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-semibold" role="status">
         Preview Mode — ordering is off here. This only shows what a customer would pay.
       </p>
       {product?.imageUrl ? (
-        <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="mb-3 max-h-52 w-full rounded-xl object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="mb-3 max-h-52 w-full rounded-card object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
       ) : null}
       <p className="mb-1">
         <DealBadge product={product} /> <DiscountBadge product={product} />{" "}
@@ -514,11 +514,11 @@ function PreviewFoodDialog({
 
       {variants.length > 0 ? (
         <fieldset className="mb-4">
-          <legend className="mb-2 text-[15px] font-semibold text-ink">Choose a size</legend>
+          <legend className="mb-2 text-sm font-semibold text-ink">Choose a size</legend>
           <ul className="space-y-1">
             {variants.map((v) => (
               <li key={v.id}>
-                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
+                <label className="flex min-h-touch items-center gap-2 rounded-control px-2">
                   <input
                     type="radio"
                     name={`preview-size-${item.id}`}
@@ -540,7 +540,7 @@ function PreviewFoodDialog({
         const problem = previewGroupProblem(g, (picked[g.id] ?? []).length);
         return (
           <fieldset key={g.id} className="mb-4">
-            <legend className="mb-1 text-[15px] font-semibold text-ink">
+            <legend className="mb-1 text-sm font-semibold text-ink">
               {g.name}{" "}
               <span className="text-sm font-normal text-muted">
                 {g.isRequired || g.minSelections > 0
@@ -564,7 +564,7 @@ function PreviewFoodDialog({
                     g.maxSelections > 1 && (picked[g.id] ?? []).length >= g.maxSelections;
                   return (
                     <li key={m.id}>
-                      <label className={`flex min-h-touch items-center gap-2 rounded-lg px-2 text-base ${atMax && !isPicked ? "opacity-50" : ""}`}>
+                      <label className={`flex min-h-touch items-center gap-2 rounded-control px-2 text-base ${atMax && !isPicked ? "opacity-50" : ""}`}>
                         <input
                           type="checkbox"
                           className="h-5 w-5 shrink-0"
@@ -605,7 +605,7 @@ function PreviewFoodDialog({
       })}
 
       <div className="mb-4 flex items-center gap-3">
-        <span className="text-[15px] font-semibold text-ink" id={`preview-qty-${item.id}`}>How many</span>
+        <span className="text-sm font-semibold text-ink" id={`preview-qty-${item.id}`}>How many</span>
         <span className="flex items-center gap-1" role="group" aria-labelledby={`preview-qty-${item.id}`}>
           <button type="button" className={stepperBtn} disabled={quantity <= 1} aria-label="One less" onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
             −
@@ -618,7 +618,7 @@ function PreviewFoodDialog({
         <span className="text-sm text-muted">Preview only — up to 20 here.</span>
       </div>
 
-      <div className="rounded-xl border border-line bg-brand-soft/50 p-3" role="status">
+      <div className="rounded-card border border-line bg-brand-soft/50 p-3" role="status">
         {needsSize ? (
           <p className="text-base font-semibold">Pick a size to see the price.</p>
         ) : unitPrice == null ? (
@@ -626,7 +626,7 @@ function PreviewFoodDialog({
         ) : (
           <p className="text-base">
             Customer would pay{" "}
-            <span className="text-lg font-extrabold text-brand-deep">
+            <span className="text-base font-extrabold text-brand-deep">
               {money(Math.round(unitPrice * quantity * 100) / 100, item.currency)}
             </span>
             {quantity > 1 ? <span className="text-muted"> ({money(unitPrice, item.currency)} each)</span> : null}

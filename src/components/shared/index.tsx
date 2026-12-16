@@ -36,19 +36,19 @@ export function Field({
       } as Record<string, unknown>)
     : children;
   return (
-    <div className="mb-2.5">
-      <label htmlFor={htmlFor} className="mb-1 block text-sm font-semibold text-ink">
+    <div className="mb-2">
+      <label htmlFor={htmlFor} className="mb-1 block text-[13px] font-semibold text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
       {control}
       {helper && !error ? (
-        <p id={`${htmlFor}-help`} className="mt-1 text-sm text-muted">
+        <p id={`${htmlFor}-help`} className="mt-1 text-[13px] text-muted">
           {helper}
         </p>
       ) : null}
       {error ? (
-        <p id={`${htmlFor}-error`} role="alert" className="mt-1 text-sm font-medium text-danger">
+        <p id={`${htmlFor}-error`} role="alert" className="mt-1 text-[13px] font-medium text-danger">
           {error}
         </p>
       ) : null}
@@ -125,8 +125,8 @@ export function ErrorState({
 }) {
   return (
     <div className="rounded-card border border-line bg-surface p-4 text-center shadow-card" role="alert">
-      <AlertTriangle className="mx-auto mb-2 h-8 w-8 text-warning" aria-hidden />
-      <p className="mb-3 text-[15px] text-ink">{message}</p>
+      <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-warning" aria-hidden />
+      <p className="mb-3 text-sm text-ink">{message}</p>
       {onRetry ? (
         <Button variant="outline" onClick={onRetry}>
           Try again
@@ -148,10 +148,10 @@ export function EmptyState({
 }) {
   return (
     <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
-      <Info className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
-      <p className="text-[15px] font-semibold text-ink">{title}</p>
+      <Info className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden />
+      <p className="text-sm font-semibold text-ink">{title}</p>
       {body ? <p className="mt-1 text-sm text-muted">{body}</p> : null}
-      {action ? <div className="mt-4">{action}</div> : null}
+      {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
 }
@@ -215,18 +215,18 @@ export function ConfirmDialog({
         </div>
       }
     >
-      <p className="text-[15px] leading-snug text-ink">{body}</p>
+      <p className="text-sm leading-snug text-ink">{body}</p>
       {children}
       {typed ? (
         <div className="mt-3">
-          <label htmlFor="confirm-type" className="mb-1 block text-sm font-medium">
+          <label htmlFor="confirm-type" className="mb-1 block text-[13px] font-medium">
             Type <bdi className="font-bold">{typed}</bdi> to confirm
           </label>
           <input
             id="confirm-type"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-touch w-full rounded-control border border-strong px-3 text-base sm:min-h-10 sm:text-[15px]"
+            className="min-h-touch w-full rounded-control border border-strong px-3 text-base sm:min-h-control sm:text-sm"
             autoComplete="off"
           />
         </div>
@@ -245,9 +245,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+    <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h1 className="text-xl font-semibold text-ink sm:text-2xl">{title}</h1>
+        <h1 className="text-lg font-semibold text-ink sm:text-xl">{title}</h1>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action}
@@ -256,7 +256,7 @@ export function PageHeader({
 }
 
 /** Store redesign P1: one card/section language (Direction A) instead of
- *  ~30 hand-rolled `rounded-xl border p-5` sections. */
+ *  ~30 hand-rolled `rounded-card border p-4` sections. */
 export function SectionCard({
   title,
   icon,
@@ -269,9 +269,9 @@ export function SectionCard({
   ariaLabel?: string;
 }) {
   return (
-    <section className="mb-4 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5" aria-label={ariaLabel ?? title}>
+    <section className="mb-3 rounded-card border border-line bg-surface p-3.5 shadow-card sm:p-4" aria-label={ariaLabel ?? title}>
       {title ? (
-        <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-ink sm:text-lg">
+        <h2 className="mb-2.5 flex items-center gap-2 text-base font-semibold text-ink">
           {icon}
           {title}
         </h2>
@@ -286,7 +286,7 @@ export function SectionCard({
  *  at the other level). */
 export function ScopeBanner({ scope }: { scope: "shop" | string }) {
   return (
-    <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+    <p className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
       {scope === "shop" ? "This changes your whole shop." : `Only for ${scope}. Other branches keep their own settings.`}
     </p>
   );
@@ -302,9 +302,9 @@ export function AccessDeniedState({
   body?: string;
 }) {
   return (
-    <div className="mx-auto max-w-md px-4 py-16 text-center" role="alert">
-      <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-warning" aria-hidden />
-      <h1 className="mb-2 text-2xl font-semibold">{title}</h1>
+    <div className="mx-auto max-w-md px-4 py-10 text-center" role="alert">
+      <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-warning" aria-hidden />
+      <h1 className="mb-2 text-xl font-semibold">{title}</h1>
       <p className="text-muted">{body}</p>
     </div>
   );

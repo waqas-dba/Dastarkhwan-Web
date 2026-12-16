@@ -123,7 +123,7 @@ export function DealInfo({
         <span className={cn("block break-words text-xs font-semibold text-brand-deep", clampClass)}>{line}</span>
       ) : null}
       {savings != null ? (
-        <span className="mt-1 inline-block rounded-full bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+        <span className="mt-1 inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
           Save {money(savings, item.currency)}
         </span>
       ) : null}
@@ -154,7 +154,7 @@ export function ItemCard({
   const addDisabled = soldOut || !!disabledReason;
   return (
     <article className={cn(
-      "flex items-center justify-between gap-2 rounded-[14px] bg-surface p-2 shadow-sm ring-1 ring-line transition hover:shadow-card",
+      "flex items-center justify-between gap-2 rounded-card bg-surface p-2 shadow-sm ring-1 ring-line transition hover:shadow-card",
       soldOut && "opacity-70 saturate-50",
     )}>
       <div className="min-w-0 flex-1">
@@ -177,12 +177,12 @@ export function ItemCard({
           {needsChoices && !soldOut ? (
             <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
               {item.variants.length > 0 ? (
-                <span className="rounded-full bg-brand-soft px-2 py-0.5">
+                <span className="rounded-badge bg-brand-soft px-2 py-0.5">
                   {item.variants.length} sizes
                 </span>
               ) : null}
               {item.modifierGroups.length > 0 ? (
-                <span className="rounded-full bg-brand-soft px-2 py-0.5">
+                <span className="rounded-badge bg-brand-soft px-2 py-0.5">
                   Extras
                 </span>
               ) : null}
@@ -205,7 +205,7 @@ export function ItemCard({
             type="button"
             disabled
             aria-label={`${item.name} is finished`}
-            className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-full bg-muted/20 px-3 text-xs font-bold text-muted"
+            className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-control bg-muted/20 px-3 text-xs font-bold text-muted"
           >
             <CircleSlash className="h-4 w-4" aria-hidden /> Finished
           </button>
@@ -222,7 +222,7 @@ export function ItemCard({
             onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
             disabled={addDisabled}
             aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
-            className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-brand px-4 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex min-h-touch shrink-0 items-center gap-1 rounded-control bg-brand px-4 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}
           </button>
@@ -235,7 +235,7 @@ export function ItemCard({
           width={64}
           height={64}
           loading="lazy"
-          className={cn("h-16 w-16 shrink-0 rounded-lg object-cover", soldOut && "grayscale")}
+          className={cn("h-16 w-16 shrink-0 rounded-control object-cover", soldOut && "grayscale")}
          referrerPolicy="no-referrer"/>
       ) : null}
     </article>
@@ -404,7 +404,7 @@ export function ItemSheet({
             </ul>
             {item.savingsAmount != null && item.savingsAmount > 0 ? (
               <p className="mt-1.5">
-                <span className="inline-block rounded-full bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
                   Save {money(item.savingsAmount, item.currency)}
                 </span>
               </p>
@@ -478,7 +478,7 @@ export function ItemSheet({
             <fieldset key={`${g.name}-${gi}`}>
               <legend className="mb-0.5 text-sm font-bold text-ink">{g.name}</legend>
               <p className="mb-1.5 text-xs text-muted">
-                {min > 0 ? <span className="me-2 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
+                {min > 0 ? <span className="me-2 rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
                 {single
                   ? min > 0
                     ? "Choose one — must pick one"
@@ -627,7 +627,7 @@ function CartLinesList({
                 type="button"
                 onClick={() => onRemove(line.key)}
                 aria-label={`Remove ${line.name}`}
-                className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-lg text-danger hover:bg-danger/10"
+                className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control text-danger hover:bg-danger/10"
               >
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
@@ -765,7 +765,7 @@ export function WhatsAppFloatingButton({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp"
-className="fixed bottom-4 right-4 z-40 flex min-h-touch items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-base font-bold text-white shadow-lg transition hover:bg-[#20bd5a]"
+className="fixed bottom-4 right-4 z-40 flex min-h-touch items-center gap-2 rounded-control bg-[#25D366] px-4 py-3 text-base font-bold text-white shadow-lg transition hover:bg-[#20bd5a]"
     >
       <svg
         stroke="currentColor"

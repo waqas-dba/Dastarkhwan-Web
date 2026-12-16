@@ -194,16 +194,16 @@ export default function StorefrontThemePage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {!canManage ? (
-        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You can look at these settings, but only someone with permission to manage the shop can change them.
         </p>
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <div className="space-y-6">
+        <div className="space-y-4">
           {/* 1 — Template */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Shop style">
-            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Shop style">
+            <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
               <LayoutTemplate className="h-5 w-5 text-brand" aria-hidden /> Shop style
             </h2>
             <p className="mb-3 text-sm text-muted">Pick the style you like. Tap one.</p>
@@ -230,8 +230,8 @@ export default function StorefrontThemePage() {
           </section>
 
           {/* 2 — Colours */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Colours">
-            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Colours">
+            <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
               <Palette className="h-5 w-5 text-brand" aria-hidden /> Colours
             </h2>
             <p className="mb-3 text-sm text-muted">Tap a colour to try it. Watch the picture change.</p>
@@ -250,8 +250,8 @@ export default function StorefrontThemePage() {
           </section>
 
           {/* 3 — Show / hide */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="What customers see">
-            <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="What customers see">
+            <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
               <SlidersHorizontal className="h-5 w-5 text-brand" aria-hidden /> What customers see
             </h2>
             <div>
@@ -287,8 +287,8 @@ export default function StorefrontThemePage() {
           </section>
 
           {/* 4 — Section order */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order of information cards">
-            <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold">
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Order of information cards">
+            <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
               <Rows3 className="h-5 w-5 text-brand" aria-hidden /> Order of information cards
             </h2>
             <p className="mb-3 text-sm text-muted">
@@ -301,14 +301,14 @@ export default function StorefrontThemePage() {
               {draft.sectionOrder.map((key, idx) => (
                 <li
                   key={key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-1.5"
+                  className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-1.5"
                 >
                   <span className="text-base font-medium text-ink">{SECTION_LABELS[key]}</span>
                   <span className="flex gap-1">
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touch sm:min-h-10"
+                      className="min-h-touch sm:min-h-[38px]"
                       disabled={!canManage || idx === 0}
                       aria-label={`Move ${SECTION_LABELS[key]} up`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "up") })}
@@ -318,7 +318,7 @@ export default function StorefrontThemePage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touch sm:min-h-10"
+                      className="min-h-touch sm:min-h-[38px]"
                       disabled={!canManage || idx === draft.sectionOrder.length - 1}
                       aria-label={`Move ${SECTION_LABELS[key]} down`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "down") })}
@@ -332,7 +332,7 @@ export default function StorefrontThemePage() {
           </section>
 
           {/* Actions */}
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="Save and publish">
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="Save and publish">
             <p className="mb-3 text-sm text-muted" role="status">
               {published
                 ? unpublished
@@ -418,11 +418,11 @@ function TemplateCard({
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
+      className={`min-h-touch sm:min-h-[38px] rounded-card border-2 p-3 text-start disabled:opacity-60 ${
         selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
       }`}
     >
-      <span className="mb-2 block overflow-hidden rounded-lg border border-line" aria-hidden>
+      <span className="mb-2 block overflow-hidden rounded-control border border-line" aria-hidden>
         {modern ? (
           <>
             <span className="block px-2 py-1.5 text-[11px] font-bold text-white" style={{ backgroundColor: tokens.primary }}>
@@ -479,7 +479,7 @@ function ColorPicker({
               aria-checked={selected}
               disabled={disabled}
               onClick={() => onChange(name)}
-              className={`flex min-h-touch sm:min-h-10 items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
+              className={`flex min-h-touch sm:min-h-[38px] items-center gap-2 rounded-control border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
                 selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
               }`}
             >

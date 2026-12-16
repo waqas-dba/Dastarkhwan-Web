@@ -62,7 +62,7 @@ describe("Dialog §16 standard", () => {
     );
     const dialog = screen.getByRole("dialog", { name: "Delete product?" });
     expect(dialog.getAttribute("data-dialog-size")).toBe("sm");
-    expect(dialog.className).toContain("sm:max-w-sm");
+    expect(dialog.className).toContain("sm:max-w-[400px]");
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 

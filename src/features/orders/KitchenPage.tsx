@@ -198,7 +198,7 @@ export default function KitchenPage() {
                   {col.title} ({col.list.length})
                 </h2>
                 {col.list.length === 0 ? (
-                  <p className="rounded-card bg-white/10 p-6 text-center text-lg">Nothing here.</p>
+                  <p className="rounded-card bg-white/10 p-4 text-center text-lg">Nothing here.</p>
                 ) : null}
                 <div className="grid gap-4">
                   {col.list.map((o) => {

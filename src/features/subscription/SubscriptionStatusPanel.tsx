@@ -32,9 +32,9 @@ export function SubscriptionStatusPanel({
     <section
       aria-label="Your plan status"
       aria-live="polite"
-      className={`mb-4 rounded-xl border p-4 sm:p-5 ${box}`}
+      className={`mb-4 rounded-card border p-4 sm:p-4 ${box}`}
     >
-      <h2 className="flex items-start gap-2 text-lg font-semibold">
+      <h2 className="flex items-start gap-2 text-base font-semibold">
         <Icon className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
         <span className="min-w-0 break-words">{panel.heading}</span>
       </h2>
@@ -43,7 +43,7 @@ export function SubscriptionStatusPanel({
         panel.cta.action === "contact" && contactHref ? (
           <a
             href={contactHref}
-            className="mt-3 inline-flex min-h-touch sm:min-h-10 items-center rounded-lg bg-brand px-4 text-[15px] font-semibold text-on-brand"
+            className="mt-3 inline-flex min-h-touch sm:min-h-[38px] items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
           >
             {panel.cta.label}
           </a>

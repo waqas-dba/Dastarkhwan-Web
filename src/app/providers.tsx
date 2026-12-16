@@ -208,7 +208,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     return (
       <ThemeProvider>
         <div className="flex min-h-screen flex-col items-center justify-center gap-2 px-4 text-center" role="status" aria-label="Loading">
-          <p className="text-lg font-semibold text-brand">Dastarkhwan</p>
+          <p className="text-base font-semibold text-brand">Dastarkhwan</p>
           {bootSlow ? (
             <p className="max-w-sm text-sm font-medium text-muted">
               This is taking longer than usual — the server is not answering yet. Please wait a

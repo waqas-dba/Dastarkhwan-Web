@@ -214,12 +214,12 @@ export default function OrderDetailPage() {
         <FulfillmentBadge status={o.fulfillmentStatus} />
       </div>
       {o.isPossibleDuplicate ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Maybe a repeat order — please check before cooking.
         </p>
       ) : null}
       {o.discountApprovalExercised ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Large discount — approved at order time
           {o.discountApprovalThresholdPercent != null ? ` (over ${o.discountApprovalThresholdPercent}%)` : ""}.
         </p>
@@ -234,8 +234,8 @@ export default function OrderDetailPage() {
             column again. */}
         <div className="contents lg:block lg:space-y-4">
           {actions.length === 0 ? (
-            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
-              <h2 className="mb-1 text-lg font-semibold">What to do now</h2>
+            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Next steps">
+              <h2 className="mb-1 text-base font-semibold">What to do now</h2>
               <p className="text-base text-muted">
                 {terminal
                   ? statusName === "Completed"
@@ -248,8 +248,8 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
           {actions.length > 0 ? (
-            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Next steps">
-              <h2 className="mb-1 text-lg font-semibold">What to do now</h2>
+            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Next steps">
+              <h2 className="mb-1 text-base font-semibold">What to do now</h2>
               {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
               <div className="space-y-2">
                 {mainActions.map(renderAction)}
@@ -283,8 +283,8 @@ export default function OrderDetailPage() {
           statusName === "Ready" &&
           (typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") &&
           fulfillmentName === "AwaitingPickup" ? (
-            <section className="order-first rounded-xl border border-line bg-surface p-5" aria-label="Hand over">
-              <h2 className="mb-3 text-lg font-semibold">Hand over</h2>
+            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Hand over">
+              <h2 className="mb-3 text-base font-semibold">Hand over</h2>
               <Button className="min-h-touchxl w-full" size="lg" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
                 Handed to customer
               </Button>
@@ -292,8 +292,8 @@ export default function OrderDetailPage() {
           ) : null}
 
           {typeName === "Delivery" ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Delivery">
-              <h2 className="mb-2 text-lg font-semibold">Delivery</h2>
+            <section className="rounded-card border border-line bg-surface p-4" aria-label="Delivery">
+              <h2 className="mb-2 text-base font-semibold">Delivery</h2>
               <p className="mb-1 text-base text-ink">
                 {
                   {
@@ -319,15 +319,15 @@ export default function OrderDetailPage() {
           ) : null}
 
           {typeName === "Delivery" && statusName !== "Cancelled" && statusName !== "Rejected" ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Cash on delivery">
-              <h2 className="mb-2 text-lg font-semibold">Cash on delivery</h2>
+            <section className="rounded-card border border-line bg-surface p-4" aria-label="Cash on delivery">
+              <h2 className="mb-2 text-base font-semibold">Cash on delivery</h2>
               {codQuery.isError ? (
                 <p className="mb-3 text-base text-muted" role="note">
                   Cash details could not be loaded, so the amounts below come from the order
                   total.{" "}
                   <button
                     type="button"
-                    className="min-h-touch sm:min-h-10 font-semibold text-brand underline"
+                    className="min-h-touch sm:min-h-[38px] font-semibold text-brand underline"
                     onClick={() => void codQuery.refetch()}
                   >
                     Try again
@@ -352,7 +352,7 @@ export default function OrderDetailPage() {
                       </p>
                     ) : null}
                     {cod.status === "failed" ? (
-                      <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+                      <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
                         Collecting the cash did not work{cod.failureReason ? `: ${cod.failureReason}` : ""}. You can collect it when the customer pays.
                       </p>
                     ) : null}
@@ -412,8 +412,8 @@ export default function OrderDetailPage() {
           ) : null}
 
           {typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Take payment">
-              <h2 className="mb-2 text-lg font-semibold">Take payment</h2>
+            <section className="rounded-card border border-line bg-surface p-4" aria-label="Take payment">
+              <h2 className="mb-2 text-base font-semibold">Take payment</h2>
               <p className="mb-3 text-base text-muted">
                 Still to collect: <bdi className="font-semibold text-ink">{pkr(outstanding)}</bdi>.
                 You can take it all, or take part now and the rest later.
@@ -434,8 +434,8 @@ export default function OrderDetailPage() {
           ) : null}
 
           {canPay && refundable > 0 ? (
-            <section className="rounded-xl border border-line bg-surface p-5" aria-label="Refund">
-              <h2 className="mb-2 text-lg font-semibold">Give a refund</h2>
+            <section className="rounded-card border border-line bg-surface p-4" aria-label="Refund">
+              <h2 className="mb-2 text-base font-semibold">Give a refund</h2>
               <p className="mb-3 text-sm text-muted">
                 You can give back part or all of the {pkr(refundable)} taken.
               </p>
@@ -454,8 +454,8 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          <section className="rounded-xl border border-line bg-surface p-5" aria-label="History">
-            <h2 className="mb-3 text-lg font-semibold">What happened</h2>
+          <section className="rounded-card border border-line bg-surface p-4" aria-label="History">
+            <h2 className="mb-3 text-base font-semibold">What happened</h2>
             <ol className="space-y-2 text-sm">
               {[...o.history].reverse().map((h) => (
                 <li key={h.id} className="border-s-2 border-brand-soft ps-3">
@@ -486,8 +486,8 @@ export default function OrderDetailPage() {
           </section>
         </div>
 
-        <section className="rounded-xl border border-line bg-surface p-5 lg:col-span-2" aria-label="Items">
-          <h2 className="mb-3 text-lg font-semibold">Items</h2>
+        <section className="rounded-card border border-line bg-surface p-4 lg:col-span-2" aria-label="Items">
+          <h2 className="mb-3 text-base font-semibold">Items</h2>
           <ul className="divide-y divide-line">
             {o.items.map((item) => (
               <li key={item.id} className="py-2">
@@ -522,7 +522,7 @@ export default function OrderDetailPage() {
             {o.deliveryCharge > 0 ? (
               <div className="flex justify-between"><dt>Delivery</dt><dd>{pkr(o.deliveryCharge)}</dd></div>
             ) : null}
-            <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(o.total)}</dd></div>
+            <div className="flex justify-between text-base font-bold"><dt>Total</dt><dd>{pkr(o.total)}</dd></div>
             <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(o.amountPaid)}</dd></div>
             {o.amountRefunded > 0 ? (
               <div className="flex justify-between"><dt>Refunded</dt><dd>{pkr(o.amountRefunded)}</dd></div>
@@ -558,7 +558,7 @@ export default function OrderDetailPage() {
               {callPhone ? (
                 <a
                   href={`tel:${callPhone}`}
-                  className="inline-flex min-h-touch items-center justify-center gap-2 rounded-lg border border-strong bg-surface px-4 text-[15px] font-semibold text-ink hover:bg-brand-soft"
+                  className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-brand-soft"
                 >
                   <Phone className="h-5 w-5" aria-hidden /> Call customer
                 </a>

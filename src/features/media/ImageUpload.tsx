@@ -136,10 +136,10 @@ export function ImageUpload({
               loading="lazy"
               decoding="async"
               onError={() => setImgBroken(true)}
-              className={previewClassName ?? "h-16 w-16 rounded-lg object-cover"}
+              className={previewClassName ?? "h-16 w-16 rounded-control object-cover"}
             />
           ) : (
-            <p className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
+            <p className="flex flex-wrap items-center gap-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
               <FileText className="h-5 w-5 shrink-0 text-brand" aria-hidden />
               <span className="break-all">{fileName ?? "File added"}</span>
               {isProof && value ? (

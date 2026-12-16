@@ -100,10 +100,10 @@ export function DealComponentsEditor({
   );
   const searchId = `${idPrefix}-deal-search`;
   const stepperBtn =
-    "flex min-h-touch min-w-touch items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40 sm:min-h-10 sm:min-w-10";
+    "flex min-h-touch min-w-touch items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40 sm:min-h-[38px] sm:min-w-10";
   return (
-    <div className="mb-3 rounded-2xl border border-line p-3">
-      <p className="mb-1 text-[15px] font-semibold text-ink">Foods in this deal</p>
+    <div className="mb-3 rounded-card border border-line p-3">
+      <p className="mb-1 text-sm font-semibold text-ink">Foods in this deal</p>
       <p className="mb-2 text-sm text-muted">Pick foods you already sell (at least 2 items).</p>
       {components.length > 0 ? (
         <ul className="mb-3 space-y-2">
@@ -114,10 +114,10 @@ export function DealComponentsEditor({
             return (
               <li
                 key={c.componentProductId}
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-line px-3 py-2"
+                className="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2"
               >
                 <span className="min-w-0 flex-1 basis-32">
-                  <span className="block break-words text-[15px] font-semibold text-ink">{name}</span>
+                  <span className="block break-words text-sm font-semibold text-ink">{name}</span>
                   <span className="block text-sm text-muted">
                     {unit != null ? `${money(unit, prod?.currency ?? currency)} each` : "Price not known"}
                     {prod && !prod.isActive ? " · not selling anywhere" : ""}
@@ -185,7 +185,7 @@ export function DealComponentsEditor({
           {error}
         </p>
       ) : null}
-      <label htmlFor={searchId} className="mb-1 block text-[15px] font-semibold text-ink">
+      <label htmlFor={searchId} className="mb-1 block text-sm font-semibold text-ink">
         Add a food to the deal
       </label>
       <Input
@@ -203,9 +203,9 @@ export function DealComponentsEditor({
           {candidates.map((p) => {
             const unit = componentUnitPrice(p);
             return (
-              <li key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
+              <li key={p.id} className="flex items-center justify-between gap-2 rounded-card border border-line px-3 py-2">
                 <span className="min-w-0">
-                  <span className="break-words text-[15px] font-semibold text-ink">{p.name}</span>{" "}
+                  <span className="break-words text-sm font-semibold text-ink">{p.name}</span>{" "}
                   <span className="text-sm text-muted">
                     {unit != null ? money(unit, p.currency) : "No price yet"}
                     {!p.isActive ? " · not selling anywhere" : ""}
@@ -329,11 +329,11 @@ export function DiscountFields({
   const preview = discountedPreview(usualPrice, draft);
   const valueId = `${idPrefix}-discount-value`;
   const chip = (active: boolean) =>
-    `min-h-touch flex-1 rounded-xl border px-4 text-[15px] font-bold transition active:scale-95 disabled:opacity-50 sm:min-h-10 ${
+    `min-h-touch flex-1 rounded-card border px-4 text-sm font-bold transition active:scale-95 disabled:opacity-50 sm:min-h-[38px] ${
       active ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
     }`;
   return (
-    <div className={draft.enabled ? "mb-3 rounded-2xl border border-line p-3" : "mb-1"}>
+    <div className={draft.enabled ? "mb-3 rounded-card border border-line p-3" : "mb-1"}>
       <Switch
         label="Discount"
         checked={draft.enabled}
@@ -370,7 +370,7 @@ export function DiscountFields({
               {currencyLabel(currency)} off
             </button>
           </div>
-          <label htmlFor={valueId} className="mb-1 mt-3 block text-[15px] font-semibold text-ink">
+          <label htmlFor={valueId} className="mb-1 mt-3 block text-sm font-semibold text-ink">
             {draft.type === "FixedAmount"
               ? `How many ${currencyLabel(currency)} off?`
               : "How much % off?"}
@@ -396,7 +396,7 @@ export function DiscountFields({
             </p>
           ) : null}
           {preview != null && usualPrice != null ? (
-            <p className="mt-2 text-[15px]" role="status">
+            <p className="mt-2 text-sm" role="status">
               Price {money(usualPrice, currency)} → customers pay{" "}
               <span className="font-extrabold text-brand-deep">{money(preview, currency)}</span>
             </p>
@@ -502,11 +502,11 @@ export function DeleteProductDialog({
         </div>
       }
     >
-      <p className="text-[15px] leading-snug text-ink">
+      <p className="text-sm leading-snug text-ink">
         This product will be permanently removed from your menu.
       </p>
       {error ? (
-        <p role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-ink">
+        <p role="alert" className="mt-3 rounded-card border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-ink">
           {error}
         </p>
       ) : null}

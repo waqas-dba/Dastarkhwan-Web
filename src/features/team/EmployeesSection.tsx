@@ -180,7 +180,7 @@ export function EmployeesSection({
 
   if (!canReadTenant && readableBranches.length === 0 && !branchCtx.isLoading) {
     return (
-      <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Employees">
+      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Employees">
         <EmptyState
           title="You cannot see employees"
           body="Your job does not include looking at employees. Ask the owner if you need this."
@@ -190,9 +190,9 @@ export function EmployeesSection({
   }
 
   return (
-    <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Employees">
+    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Employees">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
           <Users className="h-5 w-5 text-brand" aria-hidden /> Employees
           {fixedBranchName ? ` at ${fixedBranchName}` : ""}
         </h2>
@@ -384,7 +384,7 @@ function EmployeeCard({
     !!filteredBranch && canRemoveFromBranch(actor, employee, filteredBranch.branchId);
 
   return (
-    <li className="rounded-xl border border-line p-4">
+    <li className="rounded-card border border-line p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <span className="min-w-0">
           <span className="font-semibold">{name}</span>{" "}
@@ -567,7 +567,7 @@ export function EmployeeUsageCard({
   );
   return (
     <div
-      className="rounded-xl border border-line bg-warm p-4"
+      className="rounded-card border border-line bg-warm p-4"
       aria-label={`Employees at ${branchName}`}
     >
       <p className="mb-2 font-semibold">{branchName} — employees on your plan</p>
@@ -588,7 +588,7 @@ export function EmployeeUsageCard({
                 ["Available", summary.available],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className="rounded-lg bg-surface px-2 py-3">
+              <div key={label} className="rounded-control bg-surface px-2 py-3">
                 <p className="text-xl font-bold">{value}</p>
                 <p className="text-xs font-medium text-muted">{label}</p>
               </div>
@@ -677,7 +677,7 @@ export function EmployeeTutorial() {
         aria-label="How adding an employee works"
       >
         {steps.map(([title, body], i) => (
-          <li key={title} className="rounded-xl border border-line p-3">
+          <li key={title} className="rounded-card border border-line p-3">
             <span
               className="mb-2 flex h-8 w-8 items-center justify-center rounded-full bg-brand font-bold text-on-brand"
               aria-hidden
@@ -689,7 +689,7 @@ export function EmployeeTutorial() {
           </li>
         ))}
       </ol>
-      <div className="mt-2 divide-y divide-line rounded-xl border border-line">
+      <div className="mt-2 divide-y divide-line rounded-card border border-line">
         {sections.map(([title, body]) => (
           <details key={title} className="px-3">
             <summary className="flex min-h-touch cursor-pointer items-center font-medium">
@@ -1100,7 +1100,7 @@ function EmployeeDetailDialog({
           {employee.branches.map((b) => (
             <li
               key={b.branchId}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2"
             >
               <span>
                 <span className="font-medium">{b.branchName}</span>{" "}

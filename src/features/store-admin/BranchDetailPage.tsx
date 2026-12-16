@@ -136,7 +136,7 @@ export default function BranchDetailPage() {
 
   return (
     <div>
-      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand">
+      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
       </Link>
       <PageHeader
@@ -152,7 +152,7 @@ export default function BranchDetailPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {frozen ? (
-        <p className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           {status === "Closed"
             ? "This branch is closed — its settings can no longer be changed. It no longer counts against the branches in your plan."
             : "Your shop is closed — branch settings can no longer be changed."}
@@ -166,18 +166,18 @@ export default function BranchDetailPage() {
             key={t.key}
             to={`/app/store/branches/${id}/${t.key}`}
             aria-current={activeSection === t.key ? "page" : undefined}
-            className={`flex min-h-touch sm:min-h-10 items-center whitespace-nowrap rounded-lg px-3 font-medium ${activeSection === t.key ? "bg-brand text-on-brand" : "bg-surface text-ink border border-line"}`}
+            className={`flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control px-3 font-medium ${activeSection === t.key ? "bg-brand text-on-brand" : "bg-surface text-ink border border-line"}`}
           >
             {t.label}
           </NavLink>
         ))}
         {canManage ? (
-          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch sm:min-h-10 items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
             Payment
           </Link>
         ) : null}
         {can(PERM.tablesManage) || canManage ? (
-          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch sm:min-h-10 items-center whitespace-nowrap rounded-lg border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
             Tables &amp; QR
           </Link>
         ) : null}
@@ -250,7 +250,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       <Field label="Branch name" htmlFor="bname">
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
@@ -283,7 +283,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
           is never used for a branch. */}
       {(deliveryEnabled || b.takeawayEnabled || b.dineInEnabled) &&
       !hasUsableWhatsAppNumber(form.whatsAppNumber.trim() || null) ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
           WhatsApp number above — orders still reach your portal without it.
         </p>
@@ -441,7 +441,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
     return addressLengthError(form);
   };
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
@@ -507,7 +507,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
         .
       </p>
       {pin.latitude == null ? (
-        <p className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           No pin yet — tap the map where your branch is, then press “Save address and map place”.
         </p>
       ) : null}
@@ -592,7 +592,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   // so editing from blank would wipe the branch's real hours.
   if (hours.isError)
     return (
-      <section className="rounded-xl border border-line bg-surface p-5">
+      <section className="rounded-card border border-line bg-surface p-4">
         <ErrorState
           message={`Your opening hours could not be loaded, so they are not shown for editing. ${problemMessage(hours.error)}`}
           onRetry={() => void hours.refetch()}
@@ -602,20 +602,20 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) =>
     setDays((ds) => ds.map((d, i) => (i === dayIdx ? { ...d, intervals: d.intervals.map((iv, j) => (j === ivIdx ? { ...iv, [key]: value } : iv)) } : d)));
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       <p className="mb-4 text-sm text-muted">Set the times you are open each day ({hours.data?.timezone ?? "Asia/Karachi"} time). A day with no times is closed. Overnight is fine — for example open 18:00, close 02:00 next day. Special days below replace the normal times for that date only.</p>
       {undoDay ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           {DAY_NAMES[undoDay.day]} is now closed.{" "}
-          <button type="button" className="min-h-touch sm:min-h-10 font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
+          <button type="button" className="min-h-touch sm:min-h-[38px] font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
             Undo
           </button>
         </p>
       ) : null}
       <div className="space-y-3">
         {days.map((d, di) => (
-          <div key={d.day} className="rounded-lg border border-line p-3">
+          <div key={d.day} className="rounded-control border border-line p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">{DAY_NAMES[d.day]}</span>
               {canManage ? (
@@ -722,7 +722,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
       {hours.data?.specialDates?.length ? (
         <ul className="mb-3 space-y-2 text-sm text-muted">
           {hours.data.specialDates.map((sd) => (
-            <li key={sd.date} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+            <li key={sd.date} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
               <span>
                 {sd.date}: {sd.isClosed ? "Closed" : sd.intervals.map((iv) => `${String(iv.opensAt).slice(0, 5)}–${String(iv.closesAt).slice(0, 5)}`).join(", ")} {sd.reason ?? ""}
               </span>
@@ -868,7 +868,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
     );
   };
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
         Choose how customers can order from this branch. If a way of ordering is not in your plan, it cannot be
         turned on — you can see what your plan includes, and change plan, under{" "}
@@ -878,7 +878,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
         .
       </p>
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
-      <p className="mb-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
+      <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
         Delivery {deliveryEnabled ? "is on" : "is set"} in the{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />{" "}
         — turn it on or off there, and set the fee and delivery area.
@@ -899,7 +899,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
           Branch-own only: the shop's number never covers a branch. */}
       {(deliveryEnabled || ch.takeaway || ch.dineIn) &&
       !hasUsableWhatsAppNumber(b.whatsAppNumber?.trim() ? b.whatsAppNumber : null) ? (
-        <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Customers will not get a WhatsApp message for their orders. Add this branch&apos;s own
           WhatsApp number (under Basics) — orders still reach your portal without it. This does
           not stop you saving.
@@ -944,7 +944,7 @@ export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
         Delivery fee and area are set in the{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />
@@ -956,7 +956,7 @@ export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boo
       <Switch checked={methods.cashOnDelivery} disabled={!canManage} onChange={(v) => setMethods((m) => ({ ...m, cashOnDelivery: v }))} label="Cash when the order arrives" />
       <p className="mt-2 text-sm text-muted">Delivery orders are cash on delivery only. There is no card or online payment.</p>
       {!methods.cashAtCounter && !methods.cashOnDelivery ? (
-        <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           All payment ways are off — customers will have no way to pay. Turn at least one on.
         </p>
       ) : null}
@@ -1121,11 +1121,11 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
     else void run(() => issue(kind), issueDone(kind, state));
   };
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-card border border-line bg-surface p-4">
       <h3 className="mb-2 text-base font-semibold">Shop QR code</h3>
       <p className="mb-3 text-sm text-muted">Print this and put it where customers can scan it. It opens your online menu.</p>
       {stateLine(storeState)}
-      {link?.kind === "store" ? <div className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm" role="status">Shop QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
+      {link?.kind === "store" ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Shop QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
       {canManage ? (
         <div className="mb-6 flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => startIssue("store", storeState)}>
@@ -1144,7 +1144,7 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
       <h3 className="mb-2 text-base font-semibold">This branch&apos;s QR code</h3>
       <p className="mb-3 text-sm text-muted">Opens this branch&apos;s menu directly.</p>
       {stateLine(branchState)}
-      {link?.kind === "branch" && link.branchId === b.id ? <div className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-sm" role="status">Branch QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
+      {link?.kind === "branch" && link.branchId === b.id ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Branch QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
       {canManage ? (
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => startIssue("branch", branchState)}>

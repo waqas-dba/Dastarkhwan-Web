@@ -116,7 +116,7 @@ export default function AddonGroupsPage() {
       />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
         </p>
       ) : null}
@@ -159,7 +159,7 @@ export default function AddonGroupsPage() {
             type="button"
             aria-pressed={filter === chip.value}
             onClick={() => setFilter(chip.value)}
-            className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+            className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
               filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
             }`}
           >
@@ -202,10 +202,10 @@ export default function AddonGroupsPage() {
           const usedBy = addonGroupUsedByNames(g);
           const problem = modifierGroupProblem(g);
           return (
-            <li key={g.id} className={`rounded-2xl border border-line bg-surface p-3 sm:p-4 ${g.isActive ? "" : "opacity-75"}`}>
+            <li key={g.id} className={`rounded-card border border-line bg-surface p-3 sm:p-4 ${g.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-start gap-2">
                 <span className="min-w-0 flex-1 basis-48">
-                  <span className="text-[15px] font-bold">{g.name}</span>{" "}
+                  <span className="text-sm font-bold">{g.name}</span>{" "}
                   {!g.isActive ? <Badge tone="neutral">Off</Badge> : null}{" "}
                   {problem ? <Badge tone="danger">Needs fixing</Badge> : null}
                   <span className="block text-sm text-muted">
@@ -354,7 +354,7 @@ function FoodPicker({
   const tickedHidden = foods.filter((f) => selected.includes(f.id) && !shown.some((s) => s.id === f.id));
   return (
     <div className="mb-4">
-      <p className="mb-1 text-[15px] font-semibold text-ink">
+      <p className="mb-1 text-sm font-semibold text-ink">
         Which foods use this group?{" "}
         <span className="font-normal text-muted">
           ({selected.length} ticked)
@@ -371,10 +371,10 @@ function FoodPicker({
       {foods.length === 0 ? (
         <p className="text-sm text-muted">No foods yet. Add foods first, then come back and tick them here.</p>
       ) : (
-        <ul className="max-h-64 space-y-1 overflow-auto rounded-xl border border-line p-2">
+        <ul className="max-h-64 space-y-1 overflow-auto rounded-card border border-line p-2">
           {shown.map((f) => (
             <li key={f.id}>
-              <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
+              <label className="flex min-h-touch items-center gap-2 rounded-control px-2">
                 <input
                   type="checkbox"
                   className="h-5 w-5 shrink-0"
@@ -578,8 +578,8 @@ function CreateGroupPanel({
   };
 
   return (
-    <div className="mb-5 rounded-xl border-2 border-brand/40 bg-surface p-4">
-      <h2 className="mb-3 text-lg font-semibold">Add an add-on group</h2>
+    <div className="mb-5 rounded-card border-2 border-brand/40 bg-surface p-4">
+      <h2 className="mb-3 text-base font-semibold">Add an add-on group</h2>
       {error ? <div className="mb-3"><ErrorState message={error} /></div> : null}
       <RulesFields
         idPrefix="new-group"
@@ -587,7 +587,7 @@ function CreateGroupPanel({
         required={required} setRequired={setRequired}
         min={min} setMin={setMin} max={max} setMax={setMax}
       />
-      <p className="mb-2 text-[15px] font-semibold text-ink">Choices</p>
+      <p className="mb-2 text-sm font-semibold text-ink">Choices</p>
       <ul className="mb-2 space-y-2">
         {choices.map((choice, index) => (
           <li key={index} className="flex flex-wrap items-center gap-2">
@@ -761,7 +761,7 @@ function EditGroupPanel({
     <div className="mt-3 border-t border-line pt-3">
       <h3 className="mb-2 font-semibold">Change “{group.name}”</h3>
       {warning ? (
-        <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
+        <p className="mb-3 rounded-card border border-warning/50 bg-warning/10 p-3" role="status">
           {warning}
         </p>
       ) : (
@@ -795,10 +795,10 @@ function EditGroupPanel({
         onConfirm={() => { setConfirmClose(false); onClose(); }}
       />
 
-      <p className="mb-2 text-[15px] font-semibold text-ink">Choices in this group</p>
+      <p className="mb-2 text-sm font-semibold text-ink">Choices in this group</p>
       <ul className="mb-3 space-y-2">
         {choices.map((choice) => (
-          <li key={choice.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-line px-3 py-2">
+          <li key={choice.id} className="flex flex-wrap items-center gap-2 rounded-card border border-line px-3 py-2">
             {editingChoiceId === choice.id ? (
               <>
                 <Input

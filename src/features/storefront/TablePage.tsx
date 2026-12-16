@@ -53,7 +53,7 @@ import type { PublicMenuItem, TableBill } from "./types";
 /* Same card language as checkout / order status (token utilities .sf-root
    remaps to the shop's colours) — the table guest is in the same
    restaurant experience as the storefront customer. */
-const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
+const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 
 
 function billOrderStatusText(name: string): string {
@@ -95,7 +95,7 @@ function BillView({ bill }: { bill: TableBill }) {
           My bill
         </h2>
         {bill.orders.length > 0 ? (
-          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
+          <span className="rounded-badge bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
             {bill.orders.length} {bill.orders.length === 1 ? "order" : "orders"}
           </span>
         ) : null}
@@ -113,7 +113,7 @@ function BillView({ bill }: { bill: TableBill }) {
                   <li key={o.orderNumber} className="flex items-center justify-between gap-3 py-3 first:pt-0">
                     <span className="min-w-0 text-base">
                       <bdi className="font-bold text-ink">{o.orderNumber}</bdi>
-                      <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                      <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
                         {billOrderStatusText(oStatus)}
                       </span>
                       {excluded ? (
@@ -152,7 +152,7 @@ function BillView({ bill }: { bill: TableBill }) {
                 </div>
               ))}
             </dl>
-            <p className="mt-3 rounded-xl bg-warm px-3 py-2 text-center text-sm font-medium text-muted">
+            <p className="mt-3 rounded-card bg-warm px-3 py-2 text-center text-sm font-medium text-muted">
               Please pay your waiter or at the counter when you are ready.
             </p>
           </>
@@ -601,12 +601,12 @@ export default function TablePage() {
                   width={48}
                   height={48}
                   decoding="async"
-                  className="aspect-square h-12 w-12 shrink-0 rounded-2xl object-cover"
+                  className="aspect-square h-12 w-12 shrink-0 rounded-card object-cover"
                  referrerPolicy="no-referrer"/>
               ) : (
                 <span
                   aria-hidden
-                  className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-lg font-extrabold"
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-card bg-white/15 text-lg font-extrabold"
                 >
                   {(ctx.storeName ?? "").trim().charAt(0).toUpperCase() || "?"}
                 </span>
@@ -624,7 +624,7 @@ export default function TablePage() {
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label={`Cart, ${count} ${count === 1 ? "item" : "items"}`}
-              className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-full bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
+              className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
             >
               Cart
               {count > 0 ? (
@@ -634,14 +634,14 @@ export default function TablePage() {
             {slug ? (
               <Link
                 to={`/s/${slug}`}
-                className="-ml-3 inline-flex min-h-touch sm:min-h-10 shrink-0 items-center rounded-full px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
+                className="-ml-3 inline-flex min-h-touch sm:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
               >
                 See the shop page
               </Link>
             ) : null}
           </div>
           <p className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-base font-extrabold text-brand-deep shadow-card">
+            <span className="inline-flex items-center gap-2 rounded-control bg-white px-4 py-2 text-base font-extrabold text-brand-deep shadow-card">
               <UtensilsCrossed className="h-5 w-5" aria-hidden />
               {ctx.tableName ?? "Your table"}
             </span>
@@ -662,14 +662,14 @@ export default function TablePage() {
         {sessionOpen && !billAsked ? (
           <p
             role="status"
-            className="mb-4 flex items-center gap-2.5 rounded-[20px] border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
+            className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
           >
             <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
             Your table is open — send your order and it goes on your table&apos;s bill.
           </p>
         ) : null}
         {!tableQuery.isLoading && !sessionOpen && !billAsked ? (
-          <div className="mb-5 rounded-[20px] border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
+          <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
               Please ask our staff to open your table.
@@ -681,7 +681,7 @@ export default function TablePage() {
             </p>
             <Button
               variant="outline"
-              className="mt-3 min-h-[52px] rounded-full px-6 font-extrabold"
+              className="mt-3 min-h-[52px] rounded-control px-6 font-extrabold"
               onClick={() => void sessionProbe.refetch()}
               disabled={tableQuery.isFetching}
             >
@@ -703,7 +703,7 @@ export default function TablePage() {
         ) : null}
 
         {sentNote ? (
-          <div className="mb-4 overflow-hidden rounded-[20px] border border-line bg-surface shadow-card">
+          <div className="mb-4 overflow-hidden rounded-card border border-line bg-surface shadow-card">
             <p role="status" className="flex items-start gap-3 bg-brand-soft px-5 py-4 text-base font-semibold text-brand-deep">
               <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
               <span>{sentNote}</span>
@@ -735,7 +735,7 @@ export default function TablePage() {
                 {waState !== "no-number" ? (
                 <Button
                   variant="accent"
-                  className="mt-3 min-h-[56px] w-full rounded-full text-lg font-extrabold"
+                  className="mt-3 min-h-[56px] w-full rounded-control text-lg font-extrabold"
                   disabled={waState === "preparing"}
                   onClick={retryWhatsApp}
                 >
@@ -758,7 +758,7 @@ export default function TablePage() {
           </div>
         ) : null}
         {sendError ? (
-          <p role="alert" className="mb-4 flex items-start gap-2.5 rounded-[20px] bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
+          <p role="alert" className="mb-4 flex items-start gap-2.5 rounded-card bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
             <span>{sendError}</span>
           </p>
@@ -766,7 +766,7 @@ export default function TablePage() {
 
         <Button
           variant="outline"
-          className="mb-5 min-h-[52px] w-full rounded-full text-base font-extrabold"
+          className="mb-5 min-h-[52px] w-full rounded-control text-base font-extrabold"
           onClick={() => billMutation.mutate()}
           disabled={billMutation.isPending}
         >
@@ -774,7 +774,7 @@ export default function TablePage() {
           {billMutation.isPending ? "Loading your bill…" : "See my bill"}
         </Button>
         {billError ? (
-          <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3 py-2 text-center text-sm font-semibold text-danger">
+          <p role="alert" className="mb-4 rounded-card bg-danger/10 px-3 py-2 text-center text-sm font-semibold text-danger">
             {billError}
           </p>
         ) : null}
@@ -801,7 +801,7 @@ export default function TablePage() {
                   type="search"
                   inputMode="search"
                   enterKeyHint="search"
-                  className="min-h-[52px] rounded-full ps-11 text-base"
+                  className="min-h-[52px] rounded-control ps-11 text-base"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search food…"
@@ -812,7 +812,7 @@ export default function TablePage() {
           {search ? (
             <Button
               variant="outline"
-              className="mb-3 min-h-[52px] rounded-full px-4 font-bold"
+              className="mb-3 min-h-[52px] rounded-control px-4 font-bold"
               onClick={() => setSearch("")}
               aria-label="Clear search"
             >
@@ -827,7 +827,7 @@ export default function TablePage() {
               <div
                 key={i}
                 aria-hidden
-                className="h-[128px] rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse"
+                className="h-[128px] rounded-card bg-surface shadow-card motion-safe:animate-pulse"
               />
             ))}
           </div>
@@ -849,7 +849,7 @@ export default function TablePage() {
             {search.trim() ? (
               <Button
                 variant="outline"
-                className="mt-4 min-h-[52px] rounded-full px-6 font-extrabold"
+                className="mt-4 min-h-[52px] rounded-control px-6 font-extrabold"
                 onClick={() => setSearch("")}
               >
                 See the whole menu
@@ -900,7 +900,6 @@ export default function TablePage() {
             >
               <Input
                 id="table-notes"
-                className="min-h-touch sm:min-h-10 rounded-xl text-base"
                 value={orderNotes}
                 maxLength={1000}
                 placeholder="For example: less spicy, extra plates"
@@ -939,7 +938,7 @@ export default function TablePage() {
       />
 
       <Dialog open={guestOpen} onClose={() => setGuestOpen(false)} title="Your name and mobile">
-        <p className="mb-3 flex items-center gap-2 rounded-2xl bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep">
+        <p className="mb-3 flex items-center gap-2 rounded-card bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep">
           <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden />
           <span>
             {count} {count === 1 ? "item" : "items"} · {money(total, cartCurrency)} for{" "}
@@ -963,7 +962,6 @@ export default function TablePage() {
           <Input
             id="guestName"
             data-dialog-initial={guestName.trim() ? undefined : ""}
-            className="min-h-touch sm:min-h-10 rounded-xl text-base"
             autoComplete="name"
             enterKeyHint="next"
             maxLength={160}
@@ -976,7 +974,6 @@ export default function TablePage() {
           <Input
             id="guestPhone"
             data-dialog-initial={guestName.trim() ? "" : undefined}
-            className="min-h-touch sm:min-h-10 rounded-xl text-base"
             type="tel"
             inputMode="tel"
             autoComplete="tel"
@@ -988,7 +985,7 @@ export default function TablePage() {
         </Field>
         <Button
           type="submit"
-          className="min-h-[56px] w-full rounded-full text-lg font-extrabold"
+          className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
           disabled={orderMutation.isPending}
         >
           {orderMutation.isPending

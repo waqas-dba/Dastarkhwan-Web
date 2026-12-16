@@ -62,7 +62,7 @@ export default function DeliveryPage() {
         subtitle="Orders to deliver, who is taking them, and your delivery area and fee."
       />
       {canBoard && canSettings ? (
-        <div className="mb-4 flex gap-1" role="tablist" aria-label="Delivery">
+        <div className="mb-3 flex gap-1" role="tablist" aria-label="Delivery">
           {(
             [
               { key: "board", label: "Orders to deliver" },
@@ -74,7 +74,7 @@ export default function DeliveryPage() {
               role="tab"
               aria-selected={active === t.key}
               onClick={() => setTab(t.key)}
-              className={`min-h-touch sm:min-h-10 min-w-0 flex-1 rounded-lg px-2 font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
+              className={`min-h-touch sm:min-h-[38px] min-w-0 flex-1 rounded-tab px-2 text-sm font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
             >
               {t.label}
             </button>
@@ -216,14 +216,14 @@ function DeliveryBoard() {
       ) : null}
 
       {board.data?.truncated ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
           Showing the oldest {items.length} of {board.data.total} delivery orders. Finish some orders and the
           rest will appear here.
         </p>
       ) : null}
 
       {codRows.data?.truncated ? (
-        <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-base font-medium text-warning" role="status">
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-base font-medium text-warning" role="status">
           Cash list is long: showing {codRows.data.items.length} of {codRows.data.total} cash
           records. Some cards use the order total for cash due — collecting always re-checks the
           exact amount first.
@@ -251,7 +251,7 @@ function DeliveryBoard() {
         </Field>
       ) : null}
 
-      <div className="mb-4 flex gap-1 overflow-x-auto" role="tablist" aria-label="Delivery step">
+      <div className="mb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Delivery step">
         {DELIVERY_TABS.map((t) => {
           const count = items.filter((i) => Number(i.deliveryStatus) === t.status).length;
           return (
@@ -260,7 +260,7 @@ function DeliveryBoard() {
               role="tab"
               aria-selected={status === t.status}
               onClick={() => setStatus(t.status)}
-              className={`min-h-touch sm:min-h-10 whitespace-nowrap rounded-lg px-3 font-medium ${status === t.status ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
+              className={`min-h-touch sm:min-h-[38px] whitespace-nowrap rounded-tab px-3 text-sm font-medium ${status === t.status ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
             >
               {t.label} ({count})
             </button>
@@ -403,9 +403,9 @@ function DeliveryCard({
   const map = mapsLink(item.deliveryLatitude, item.deliveryLongitude);
 
   return (
-    <li className="rounded-xl border border-line bg-surface p-4">
+    <li className="rounded-card border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-lg font-semibold text-ink">Order {item.orderNumber}</span>
+        <span className="text-base font-semibold text-ink">Order {item.orderNumber}</span>
         <Badge tone={status === 4 ? "success" : status === 5 ? "danger" : status === 3 ? "info" : "warning"}>
           {status === 4 ? (
             <CircleCheck className="h-4 w-4" aria-hidden />
@@ -429,7 +429,7 @@ function DeliveryCard({
         {item.customerPhone ? (
           <a
             href={`tel:${item.customerPhone}`}
-            className="inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand"
+            className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand"
           >
             <Phone className="h-4 w-4" aria-hidden /> {item.customerPhone}
           </a>
@@ -482,27 +482,27 @@ function DeliveryCard({
             href={map}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-touch sm:min-h-10 items-center gap-1 rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+            className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
           >
             <MapPin className="h-4 w-4" aria-hidden /> Open location in maps
           </a>
         ) : null}
         <Link
           to={`/app/orders/${item.orderId}`}
-          className="inline-flex min-h-touch sm:min-h-10 items-center rounded-lg border border-strong bg-surface px-3 font-semibold text-ink"
+          className="inline-flex min-h-touch sm:min-h-[38px] items-center rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
         >
           View order
         </Link>
       </div>
 
       {!canUpdate && status !== 4 ? (
-        <p className="mt-3 rounded-lg bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep" role="note">
+        <p className="mt-3 rounded-control bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep" role="note">
           You can see this delivery, but your job does not include sending it out or finishing
           it.
         </p>
       ) : null}
       {!canUpdate && canCollectCod && codState(item, codRow).due > 0 && status !== 4 ? (
-        <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           You can take the cash for this order from its order page, but finishing the delivery
           needs a team member who can update orders.
         </p>
@@ -528,13 +528,13 @@ function DeliveryCard({
           </Button>
 
           {actions.delivered && codState(item, codRow).due > 0 && !canCollectCod ? (
-            <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+            <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
               Cash still needs collecting for this order, and you do not have permission to take
               payments. Ask a team member who can take payments to collect the cash and finish it.
             </p>
           ) : null}
           {!ready ? (
-            <p className="mt-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+            <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
               Waiting for kitchen — this order can be sent out once the kitchen marks it ready.
             </p>
           ) : (
@@ -611,7 +611,7 @@ function FailureDialog({
             role="radio"
             aria-checked={picked === reason}
             onClick={() => setPicked(reason)}
-            className={`min-h-touch sm:min-h-10 w-full rounded-lg border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
+            className={`min-h-touch sm:min-h-[38px] w-full rounded-control border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
           >
             {reason}
           </button>

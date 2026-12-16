@@ -47,8 +47,8 @@ const save = (branchCode: string, method = "delivery") =>
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  // §19 auto-locate must not fire in gate tests unless a test mocks it.
-  sessionStorage.setItem("dk.location.autoAttempted", "1");
+  // Location is tap-only (owner 2026-12-16): opening the gate
+  // never prompts, so no geolocation mock is needed by default.
 });
 afterEach(() => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -146,18 +146,20 @@ describe("mandatory location gate", () => {
     expect(screen.getByRole("heading", { name: "Choose your location" })).toBeTruthy();
   });
 
-  it("location denied: plain note, manual city+branch still completes the gate", async () => {
-    sessionStorage.clear(); // allow the §19 auto-attempt
+  it("location denied after tap: plain note, manual city+branch still completes the gate", async () => {
+    const getCurrentPosition = vi.fn((_ok: unknown, err: (e: unknown) => void) =>
+      err({ code: 1, message: "denied" }),
+    );
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
-      value: {
-        getCurrentPosition: vi.fn((_ok: unknown, err: (e: unknown) => void) =>
-          err({ code: 1, message: "denied" }),
-        ),
-      },
+      value: { getCurrentPosition },
     });
     renderGate();
-    await screen.findByText("Location not available. Choose your city.");
+    // Opening the gate never prompts on its own.
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Use My Current Location/ }));
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    await screen.findByText("Location permission is off. Choose your city and branch.");
     expect(screen.queryByText("MENU CONTENT")).toBeNull();
     fireEvent.focus(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));

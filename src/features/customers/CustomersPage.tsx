@@ -66,7 +66,7 @@ export function CustomersPage() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="min-h-touch sm:min-h-10 ps-10"
+          className="min-h-touch sm:min-h-[38px] ps-10"
         />
       </div>
       {customers.isLoading ? <SkeletonPage /> : null}
@@ -80,7 +80,7 @@ export function CustomersPage() {
       <ul className="space-y-2">
         {(customers.data?.items ?? []).map((c) => (
           <li key={c.id}>
-            <Link to={`/app/customers/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface p-4">
+            <Link to={`/app/customers/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface p-4">
               <span>
                 <span className="font-semibold">{c.displayName}</span>{" "}
                 <bdi className="text-sm text-muted">{c.normalizedPhone}</bdi>
@@ -95,13 +95,13 @@ export function CustomersPage() {
       </ul>
       {customers.data && customers.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
           <span className="text-base text-muted" role="status">
             Showing {(page - 1) * 30 + 1}–{(page - 1) * 30 + customers.data.items.length} of{" "}
             {customers.data.totalCount} customers · page {page} of{" "}
             {Math.ceil(customers.data.totalCount / 30)}
           </span>
-          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
     </div>
@@ -172,7 +172,7 @@ export function CustomerDetailPage() {
 
   return (
     <div>
-      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand">
+      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
       </Link>
       <PageHeader
@@ -182,8 +182,8 @@ export function CustomerDetailPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Notes">
-          <h2 className="mb-3 text-lg font-semibold">Notes for your team</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Notes">
+          <h2 className="mb-3 text-base font-semibold">Notes for your team</h2>
           <Field label="Notes" htmlFor="cNotes" optional helper="Only your team sees these.">
             <Textarea id="cNotes" value={notesVal} maxLength={1000} onChange={(e) => setNotes(e.target.value)} disabled={!canEdit} />
           </Field>
@@ -191,7 +191,7 @@ export function CustomerDetailPage() {
             <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
           {canEdit ? (
-            <Button className="min-h-touch sm:min-h-10" onClick={() => void save()}>Save notes</Button>
+            <Button className="min-h-touch sm:min-h-[38px]" onClick={() => void save()}>Save notes</Button>
           ) : (
             <p className="text-base text-muted" role="note">
               You can read these notes, but your job does not include changing them.
@@ -201,7 +201,7 @@ export function CustomerDetailPage() {
           <h3 className="mb-2 mt-6 font-semibold">Saved addresses</h3>
           <ul className="space-y-2">
             {c.addresses.map((a) => (
-              <li key={a.id} className="rounded-lg border border-line px-3 py-2 text-base">
+              <li key={a.id} className="rounded-control border border-line px-3 py-2 text-base">
                 {a.addressText}
                 {a.isDefault ? <span className="ms-2 font-semibold text-brand">Usual address</span> : null}
                 {a.deliveryInstructions ? <span className="block text-muted">{a.deliveryInstructions}</span> : null}
@@ -336,12 +336,12 @@ export function CustomerDetailPage() {
           ) : null}
         </section>
 
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order history">
-          <h2 className="mb-3 text-lg font-semibold">Their orders</h2>
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Order history">
+          <h2 className="mb-3 text-base font-semibold">Their orders</h2>
           <ul className="space-y-2">
             {((orders.data?.items ?? []) as OrderSummary[]).map((o) => (
               <li key={o.id}>
-                <Link to={`/app/orders/${o.id}`} className="flex items-center justify-between rounded-lg border border-line px-3 py-2">
+                <Link to={`/app/orders/${o.id}`} className="flex items-center justify-between rounded-control border border-line px-3 py-2">
                   <span>
                     Order <bdi className="font-semibold">{o.orderNumber}</bdi>{" "}
                     <span className="ms-1 inline-flex align-middle"><OrderStatusBadge status={o.status} /></span>{" "}

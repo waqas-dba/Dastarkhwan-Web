@@ -523,8 +523,8 @@ export default function ImportPage() {
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
       {importResult ? (
-        <section aria-label="Import result" className="mb-3 rounded-xl border border-success/50 bg-surface p-3.5 sm:p-5">
-          <h2 className="mb-2 text-lg font-semibold">Import finished</h2>
+        <section aria-label="Import result" className="mb-3 rounded-card border border-success/50 bg-surface p-3.5 sm:p-4">
+          <h2 className="mb-2 text-base font-semibold">Import finished</h2>
           <p className="mb-2">
             <span className="font-bold">{importResult.result.applied ?? 0} items added</span>
             {importResult.result.skipped ? <>, {importResult.result.skipped} skipped</> : null}.
@@ -556,8 +556,8 @@ export default function ImportPage() {
         </section>
       ) : null}
 
-      <section aria-label="Save a copy of your menu" className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-5">
-        <h2 className="mb-1 text-lg font-semibold">Save a copy of your menu</h2>
+      <section aria-label="Save a copy of your menu" className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+        <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
         <p className="mb-3 text-sm text-muted">
           Download your menu as a file you can keep or open in Excel. It carries groups, foods,
           prices, sizes and extras. It is not a full backup — photos, branch prices and which foods
@@ -601,7 +601,7 @@ export default function ImportPage() {
 
       {!session ? (
         <>
-          <div className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-5">
+          <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
             <label htmlFor="importFile" className="mb-2 flex items-center gap-2 font-semibold">
               <FileSpreadsheet className="h-5 w-5 text-brand" aria-hidden /> Choose your Excel or CSV file
             </label>
@@ -630,8 +630,8 @@ export default function ImportPage() {
           </div>
 
           {headers.length > 0 ? (
-            <div className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-5">
-              <h2 className="mb-1 text-lg font-semibold">Which column is which?</h2>
+            <div className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
+              <h2 className="mb-1 text-base font-semibold">Which column is which?</h2>
               <p className="mb-4 text-sm text-muted">
                 We guessed. Please check — the name and price columns are the important ones.
                 {sheetNames.length > 1 ? ` Read ${sheetNames.length} sheets: ${sheetNames.join(", ")}.` : ""}
@@ -712,7 +712,7 @@ export default function ImportPage() {
                     ? ` This preview shows only the first 20 — all ${mapped.rows.length} are sent, and you check every row on the next screen before anything is added to your menu.`
                     : " You check every row on the next screen before anything is added to your menu."}
                 </p>
-              <div className="max-h-64 overflow-auto rounded-lg border border-line">
+              <div className="max-h-64 overflow-auto rounded-control border border-line">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-brand-soft text-start">
@@ -748,7 +748,7 @@ export default function ImportPage() {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-dashed border-strong/50 bg-surface p-5">
+          <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4">
             <h2 className="mb-1 font-semibold">Simple CSV instead?</h2>
             <p className="mb-3 text-sm text-muted">
               If your file is a plain CSV up to 1 MB, you can also send the file itself and let the shop read it.
@@ -767,8 +767,8 @@ export default function ImportPage() {
           </div>
         </>
       ) : (
-        <div className="rounded-xl border border-line bg-surface p-3.5 sm:p-5">
-          <h2 className="mb-1 text-lg font-semibold">Check your list</h2>
+        <div className="rounded-card border border-line bg-surface p-3.5 sm:p-4">
+          <h2 className="mb-1 text-base font-semibold">Check your list</h2>
           <p className="mb-4 text-sm text-muted">
             {session.session.rowCount} items from {session.session.fileName}. Rows with a problem are marked — fix
             them or skip them. {publicationNote}
@@ -781,7 +781,7 @@ export default function ImportPage() {
               ? ` ${confirmSummary.problems} row${confirmSummary.problems === 1 ? " has" : "s have"} a problem to fix or skip.`
               : ""}
           </p>
-          <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-warm p-3">
+          <div className="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-warm p-3">
             <Field label="Set every row to" htmlFor="bulkResolution">
               <Select id="bulkResolution" disabled={planBlocked || busy || bulkBusy} value={bulkResolution} onChange={(e) => setBulkResolution(e.target.value)} className="max-w-[260px]">
                 <option value="0">Decide for me</option>
@@ -803,7 +803,7 @@ export default function ImportPage() {
             ) : null}
           </div>
           {deletedRow ? (
-            <p className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold" role="status">
+            <p className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-brand-soft px-3 py-2 text-sm font-semibold" role="status">
               <span>Removed “{deletedRow.row.productName || "that row"}” — it will not be added.</span>
               <button type="button" disabled={bulkBusy || busy} onClick={() => void undoDelete()} className="px-1 font-extrabold text-brand-deep underline disabled:cursor-not-allowed disabled:opacity-50">
                 Undo
@@ -818,7 +818,7 @@ export default function ImportPage() {
               const setDraft = (patch: Partial<typeof draft>) =>
                 setRowDrafts((s) => ({ ...s, [r.id]: { ...s[r.id], ...patch } }));
               return (
-              <li key={r.id} className="rounded-lg border border-line p-3">
+              <li key={r.id} className="rounded-control border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     disabled={rowDisabled}
@@ -912,7 +912,7 @@ export default function ImportPage() {
                       disabled={rowDisabled || bulkBusy || globalIndex <= 0}
                       onClick={() => moveRow(r.id, -1)}
                       aria-label={`Move ${r.productName || "row"} up`}
-                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-lg border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowUp className="h-5 w-5" aria-hidden />
                     </button>
@@ -921,7 +921,7 @@ export default function ImportPage() {
                       disabled={rowDisabled || bulkBusy || globalIndex >= reviewRows.length - 1}
                       onClick={() => moveRow(r.id, 1)}
                       aria-label={`Move ${r.productName || "row"} down`}
-                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-lg border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex min-w-touch sm:min-w-10 items-center justify-center rounded-control border border-line text-ink transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <ArrowDown className="h-5 w-5" aria-hidden />
                     </button>
@@ -930,7 +930,7 @@ export default function ImportPage() {
                       disabled={rowDisabled || bulkBusy}
                       onClick={() => void deleteRow(r)}
                       aria-label={`Delete ${r.productName || "row"} from this list`}
-                      className="flex items-center gap-1 rounded-lg px-2 text-sm font-bold text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="flex items-center gap-1 rounded-control px-2 text-sm font-bold text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Trash2 className="h-5 w-5" aria-hidden /> Delete
                     </button>

@@ -101,7 +101,7 @@ export function ShopJourneyFooter({
           {phone ? (
             <a
               href={`tel:${phone.replace(/[^0-9+]/g, "")}`}
-              className="inline-flex min-h-touch items-center gap-1.5 rounded-full px-3 text-sm font-bold underline"
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-3 text-sm font-bold underline"
             >
               Call {phone}
             </a>
@@ -111,7 +111,7 @@ export function ShopJourneyFooter({
               href={wa}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-touch items-center gap-1.5 rounded-full px-3 text-sm font-bold underline"
+              className="inline-flex min-h-touch items-center gap-1.5 rounded-control px-3 text-sm font-bold underline"
             >
               <MessageCircle className="h-4 w-4" aria-hidden /> Message on WhatsApp
             </a>
@@ -160,7 +160,7 @@ function SectionCard({
       id={id}
       data-shop-section={id.replace("shop-", "")}
       aria-labelledby={`${id}-title`}
-      className="sf-info-card mt-6 rounded-[20px] border border-line bg-surface p-4 shadow-card sm:p-5"
+      className="sf-info-card mt-6 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
     >
       <h2 id={`${id}-title`} className="sf-section-title text-xl font-extrabold tracking-tight text-ink">
         {title}
@@ -246,7 +246,7 @@ function BranchesSection({
                 to={`/s/${slug}/b/${b.code}`}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "flex min-h-touch flex-col justify-center gap-0.5 rounded-[14px] border px-4 py-3 transition active:scale-[0.99]",
+                  "flex min-h-touch flex-col justify-center gap-0.5 rounded-card border px-4 py-3 transition active:scale-[0.99]",
                   current
                     ? "border-brand bg-brand-soft"
                     : "border-line bg-surface hover:border-brand",
@@ -313,7 +313,7 @@ function ContactSection({
             href={wa}
             target="_blank"
             rel="noreferrer"
-            className="flex min-h-touch sm:min-h-10 items-center justify-center gap-2 rounded-full border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
+            className="flex min-h-touch sm:min-h-10 items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
           >
             <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp us
           </a>

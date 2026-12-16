@@ -49,7 +49,7 @@ export default function ReceiptPage() {
           <Printer className="h-5 w-5" aria-hidden /> Print bill
         </Button>
       </div>
-      <div className="mx-auto max-w-md rounded-xl border border-line bg-surface p-6">
+      <div className="mx-auto max-w-md rounded-card border border-line bg-surface p-4">
         <h1 className="text-center text-xl font-bold">{store.data?.name ?? r.branchName ?? "Receipt"}</h1>
         {store.data?.name && r.branchName ? <p className="text-center text-sm text-muted">{r.branchName}</p> : null}
         <p className="text-center text-sm">
@@ -104,7 +104,7 @@ export default function ReceiptPage() {
             <div className="flex justify-between"><dt>Service charge ({r.serviceChargeRatePercent}%)</dt><dd>{pkr(r.serviceChargeAmount)}</dd></div>
           ) : null}
           {r.deliveryCharge > 0 ? <div className="flex justify-between"><dt>Delivery</dt><dd>{pkr(r.deliveryCharge)}</dd></div> : null}
-          <div className="flex justify-between text-lg font-bold"><dt>Total</dt><dd>{pkr(r.total)}</dd></div>
+          <div className="flex justify-between text-base font-bold"><dt>Total</dt><dd>{pkr(r.total)}</dd></div>
           <div className="flex justify-between"><dt>Paid</dt><dd>{pkr(r.amountPaid)}</dd></div>
           {r.amountRefunded > 0 ? (
             <div className="flex justify-between"><dt>Refunded</dt><dd>−{pkr(r.amountRefunded)}</dd></div>

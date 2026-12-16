@@ -64,10 +64,9 @@ const MapPicker = lazy(() =>
 /* One card language for the whole customer journey, built only from the
    token utilities .sf-root remaps to the shop's published colours, so the
    pages match the storefront whatever shared CSS the menu lane adds. */
-const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
-const INPUT = "min-h-touch sm:min-h-10 rounded-xl text-base";
+const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 const RADIO_CARD =
-  "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
+  "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-card border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
 
 const ORDER_TYPE_TAKEAWAY = 0;
 const ORDER_TYPE_DELIVERY = 2;
@@ -639,7 +638,7 @@ function CheckoutForm({
 
   if (placedNumber) {
     return (
-      <div className="mx-auto max-w-2xl overflow-hidden rounded-[24px] border border-line bg-surface shadow-card">
+      <div className="mx-auto max-w-2xl overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <div
           className="px-6 py-8 text-center text-white"
           style={{
@@ -657,7 +656,7 @@ function CheckoutForm({
           </p>
         </div>
         <div className="p-6">
-          <div className="rounded-2xl border-2 border-dashed border-line bg-warm px-4 py-4 text-center">
+          <div className="rounded-card border-2 border-dashed border-line bg-warm px-4 py-4 text-center">
             <p className="text-sm font-bold uppercase tracking-wide text-muted">
               Your order number
             </p>
@@ -669,25 +668,25 @@ function CheckoutForm({
             </p>
           </div>
           {waState === "opened" ? (
-            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+            <p role="status" className="mt-4 rounded-card bg-brand-soft px-4 py-3 text-base text-ink">
               Your order is saved with {profile.name}. WhatsApp has opened with your
               order message — press <strong>Send</strong> there so the shop also gets
               it on WhatsApp.
             </p>
           ) : waState === "preparing" ? (
-            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+            <p role="status" className="mt-4 rounded-card bg-brand-soft px-4 py-3 text-base text-ink">
               Your order is saved with {profile.name}. Preparing your WhatsApp
               message…
             </p>
           ) : waState === "no-number" ? (
-            <p role="status" className="mt-4 rounded-2xl bg-brand-soft px-4 py-3 text-base text-ink">
+            <p role="status" className="mt-4 rounded-card bg-brand-soft px-4 py-3 text-base text-ink">
               This shop has not set up WhatsApp ordering messages, so no WhatsApp
               message could be prepared. Your order is saved in the shop&apos;s
               system. Save this number — you can check your order with it and your
               mobile number.
             </p>
           ) : (
-            <p role="status" className="mt-4 rounded-2xl bg-warning/10 px-4 py-3 text-base text-ink">
+            <p role="status" className="mt-4 rounded-card bg-warning/10 px-4 py-3 text-base text-ink">
               Your order is saved with the shop, but WhatsApp did not open. Do not
               place the order again — tap below to try WhatsApp again.
             </p>
@@ -718,13 +717,13 @@ function CheckoutForm({
 
           <div className="mt-6 flex flex-col gap-2">
             {waState === "blocked" || waState === "failed" ? (
-              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={retryWhatsApp}>
+              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
                 <MessageCircle className="h-5 w-5" aria-hidden /> Try WhatsApp again
               </Button>
             ) : null}
             {waState === "opened" ? (
               <>
-                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" onClick={retryWhatsApp}>
+                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" onClick={retryWhatsApp}>
                   <MessageCircle className="h-5 w-5" aria-hidden /> Open WhatsApp again
                 </Button>
                 <p className="text-center text-sm text-muted">
@@ -734,20 +733,20 @@ function CheckoutForm({
               </>
             ) : null}
             {waState === "preparing" ? (
-              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold" disabled>
+              <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold" disabled>
                 <MessageCircle className="h-5 w-5" aria-hidden /> Preparing WhatsApp
                 message…
               </Button>
             ) : null}
             {waState === "no-number" && shopPhone ? (
               <a href={`tel:${shopPhone}`} className="block">
-                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
+                <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
                   <Phone className="h-5 w-5" aria-hidden /> Call the shop
                 </Button>
               </a>
             ) : null}
             <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`} className="block">
-              <Button size="lg" className="min-h-[56px] w-full rounded-full text-lg font-extrabold">
+              <Button size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
                 <ClipboardList className="h-5 w-5" aria-hidden /> Check my order
               </Button>
             </Link>
@@ -775,7 +774,7 @@ function CheckoutForm({
           to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
           className="mt-5 inline-block"
         >
-          <Button size="lg" className="min-h-[52px] rounded-full px-7 font-extrabold">
+          <Button size="lg" className="min-h-[52px] rounded-control px-7 font-extrabold">
             Back to the menu
           </Button>
         </Link>
@@ -808,7 +807,7 @@ function CheckoutForm({
             sticky place-order bar carries the total the whole way down. */}
         <a
           href="#checkout-summary"
-          className="flex min-h-[56px] items-center justify-between gap-3 rounded-[20px] border border-line bg-surface px-5 py-3 shadow-card lg:hidden"
+          className="flex min-h-[56px] items-center justify-between gap-3 rounded-card border border-line bg-surface px-5 py-3 shadow-card lg:hidden"
         >
           <span className="flex items-center gap-2.5 text-base font-bold text-ink">
             <ReceiptText className="h-5 w-5 text-brand-deep" aria-hidden />
@@ -913,7 +912,7 @@ function CheckoutForm({
             The shop uses these to confirm your order. No account, no password.
           </p>
           {savedGuest ? (
-            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
+            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
               <span>Saved on this phone from your last order — check them before you place this order.</span>
               <button type="button" onClick={forgetGuest} className="min-h-touch sm:min-h-10 px-1 font-extrabold text-brand-deep underline">
                 Clear saved details
@@ -923,7 +922,6 @@ function CheckoutForm({
           <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
             <Input
               id="co-name"
-              className={INPUT}
               maxLength={160}
               autoComplete="name"
               enterKeyHint="next"
@@ -939,7 +937,6 @@ function CheckoutForm({
           >
             <Input
               id="co-phone"
-              className={INPUT}
               type="tel"
               inputMode="tel"
               autoComplete="tel"
@@ -951,7 +948,7 @@ function CheckoutForm({
           {/* Explicit opt-in only: nothing is saved on this phone unless
               the customer ticks this. Unticking removes saved details
               straight away; the typed fields stay for this order. */}
-          <label htmlFor="co-remember" className="flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-xl bg-warm px-3 py-3">
+          <label htmlFor="co-remember" className="flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3">
             <input
               id="co-remember"
               type="checkbox"
@@ -993,7 +990,7 @@ function CheckoutForm({
             >
               <Textarea
                 id="co-address"
-                className="min-h-[88px] rounded-xl text-base"
+                className="min-h-[88px]"
                 rows={3}
                 maxLength={1000}
                 autoComplete="street-address"
@@ -1005,13 +1002,13 @@ function CheckoutForm({
             {/* Location pin (§5.5): optional with no delivery area set,
                 required when the branch set a distance or drew its area —
                 driven by the public branch profile, never hardcoded. */}
-            <div className="mb-4 rounded-2xl bg-warm p-4">
+            <div className="mb-4 rounded-card bg-warm p-4">
               <p className="mb-1 flex flex-wrap items-center gap-2 text-base font-bold text-ink">
                 <MapPin className="h-5 w-5 text-brand-deep" aria-hidden />
                 Location pin
                 <span
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 text-xs font-extrabold",
+                    "rounded-badge px-2.5 py-0.5 text-xs font-extrabold",
                     locationRequired
                       ? "bg-warning/15 text-warning"
                       : "bg-brand-soft text-brand-deep",
@@ -1031,13 +1028,13 @@ function CheckoutForm({
                 </p>
               ) : null}
               {outsideArea ? (
-                <p role="alert" className="mb-3 rounded-xl bg-warning/10 px-3 py-2 text-base font-medium text-ink">
+                <p role="alert" className="mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink">
                   This pin looks outside the shop&apos;s delivery area. Move the pin
                   if it is wrong, or choose pickup instead.
                 </p>
               ) : null}
               <div className="flex flex-col gap-2">
-                <Button type="button" variant="outline" className="min-h-[52px] w-full rounded-full font-bold" onClick={useMyLocation}>
+                <Button type="button" variant="outline" className="min-h-[52px] w-full rounded-control font-bold" onClick={useMyLocation}>
                   <MapPin className="h-5 w-5" aria-hidden /> Use my current location
                 </Button>
                 <p className="text-center text-sm text-muted">
@@ -1046,7 +1043,7 @@ function CheckoutForm({
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-[52px] w-full rounded-full font-bold"
+                  className="min-h-[52px] w-full rounded-control font-bold"
                   onClick={() => (mapOpen ? setMapOpen(false) : openMap())}
                   aria-expanded={mapOpen}
                 >
@@ -1057,7 +1054,7 @@ function CheckoutForm({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-touch sm:min-h-10 w-full rounded-full font-bold"
+                    className="min-h-touch sm:min-h-10 w-full rounded-control font-bold"
                     onClick={() => {
                       setCoords(null);
                       setLocNote(null);
@@ -1107,7 +1104,7 @@ function CheckoutForm({
                   </Suspense>
                   <Button
                     type="button"
-                    className="mt-3 min-h-[52px] w-full rounded-full font-extrabold"
+                    className="mt-3 min-h-[52px] w-full rounded-control font-extrabold"
                     disabled={!coords}
                     onClick={() => setMapOpen(false)}
                   >
@@ -1127,7 +1124,7 @@ function CheckoutForm({
               htmlFor="co-delivery-notes"
               optional
             >
-              <Input id="co-delivery-notes" className={INPUT} maxLength={1000} {...register("deliveryInstructions")} />
+              <Input id="co-delivery-notes" maxLength={1000} {...register("deliveryInstructions")} />
             </Field>
           </section>
         ) : null}
@@ -1143,7 +1140,7 @@ function CheckoutForm({
             How will you pay?
           </legend>
           {paymentOptions.length === 0 ? (
-            <p className="clear-both rounded-2xl bg-warm px-4 py-3 text-base text-ink">
+            <p className="clear-both rounded-card bg-warm px-4 py-3 text-base text-ink">
               {!hasChoice
                 ? "Pay the shop in cash when you get your order. Choose delivery or pickup above and we will show how to pay."
                 : <>Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
@@ -1202,7 +1199,7 @@ function CheckoutForm({
           <Field label="Anything we should know?" htmlFor="co-notes" optional>
             <Textarea
               id="co-notes"
-              className="min-h-[72px] rounded-xl text-base"
+              className="min-h-[72px]"
               maxLength={1000}
               placeholder="For example: less spicy, extra plates"
               {...register("notes")}
@@ -1223,7 +1220,7 @@ function CheckoutForm({
       >
         <div className="mb-1 flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
-          <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
+          <span className="rounded-badge bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
             {itemCount} {itemCount === 1 ? "item" : "items"}
           </span>
         </div>
@@ -1247,10 +1244,10 @@ function CheckoutForm({
           </span>
         </p>
         {priceNote ? (
-          <p role="status" className="mb-3 rounded-xl bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
+          <p role="status" className="mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
         ) : null}
         {unavailable.length > 0 ? (
-          <p role="alert" className="mb-3 rounded-xl bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
+          <p role="alert" className="mb-3 rounded-card bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
             {unavailable
               .map((l) => `${l.name} (${soldOutCodes.has(l.orderCode) ? "finished" : `not available for ${isDelivery ? "delivery" : "pickup"}`})`)
               .join(", ")}
@@ -1269,7 +1266,7 @@ function CheckoutForm({
                     <p className="text-base font-bold leading-snug text-ink">
                       <span>{line.name}</span>
                       {line.variantName ? (
-                        <span className="ms-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                        <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
                           {line.variantName}
                         </span>
                       ) : null}
@@ -1316,12 +1313,12 @@ function CheckoutForm({
                   <div
                     role="group"
                     aria-label={line.name}
-                    className="inline-flex items-center gap-0.5 rounded-full bg-brand p-1 text-white shadow-card"
+                    className="inline-flex items-center gap-0.5 rounded-control bg-brand p-1 text-white shadow-card"
                   >
                     <button
                       type="button"
                       aria-label={`One less ${line.name}`}
-                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
                       onClick={() => cart.setQty(line.key, line.quantity - 1)}
                     >
@@ -1333,7 +1330,7 @@ function CheckoutForm({
                     <button
                       type="button"
                       aria-label={`One more ${line.name}`}
-                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
                       onClick={() => cart.setQty(line.key, line.quantity + 1)}
                     >
@@ -1411,12 +1408,12 @@ function CheckoutForm({
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
           {serverError ? (
-            <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
+            <p role="alert" className="rounded-card bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
               {serverError}
             </p>
           ) : null}
           {disabledReason && !mutation.isPending ? (
-            <p role="alert" className="rounded-xl bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
+            <p role="alert" className="rounded-card bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
               {disabledReason}
             </p>
           ) : null}
@@ -1425,7 +1422,7 @@ function CheckoutForm({
               type="button"
               variant="outline"
               size="lg"
-              className="min-h-[52px] w-full rounded-full font-extrabold"
+              className="min-h-[52px] w-full rounded-control font-extrabold"
               onClick={() => void channelMenuQuery.refetch()}
               disabled={channelMenuQuery.isFetching}
             >
@@ -1435,7 +1432,7 @@ function CheckoutForm({
           <Button
             type="submit"
             size="lg"
-            className="min-h-[64px] w-full justify-between gap-3 rounded-full px-5 text-left text-[17px] font-extrabold shadow-bar"
+            className="min-h-[64px] w-full justify-between gap-3 rounded-control px-5 text-left text-[17px] font-extrabold shadow-bar"
             disabled={mutation.isPending || waState === "preparing" || disabledReason !== null}
             onClick={handlePlaceOrderClick}
           >
@@ -1448,7 +1445,7 @@ function CheckoutForm({
                     ? "Place order & continue to WhatsApp"
                     : "Place order"}
             </span>
-            <span className="shrink-0 rounded-full bg-white/15 px-4 py-2 text-base font-extrabold">
+            <span className="shrink-0 rounded-control bg-white/15 px-4 py-2 text-base font-extrabold">
               {money(estimatedTotal, shopCurrency)}
             </span>
           </Button>
@@ -1519,7 +1516,7 @@ function CheckoutInner({
           <div className="flex items-center justify-between gap-3">
             <Link
               to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
@@ -1532,12 +1529,12 @@ function CheckoutInner({
                     width={40}
                     height={40}
                     decoding="async"
-                    className="aspect-square h-10 w-10 shrink-0 rounded-xl object-cover"
+                    className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
                    referrerPolicy="no-referrer"/>
                 ) : (
                   <span
                     aria-hidden
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-base font-extrabold"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
                   >
                     {profile.name.trim().charAt(0).toUpperCase() || "?"}
                   </span>
@@ -1557,7 +1554,7 @@ function CheckoutInner({
                 {area ? ` · ${area}` : ""}
               </span>
               {shopLookOf(profile).showHours && branch?.availability ? (
-                <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-extrabold text-white">
+                <span className="rounded-badge bg-white/15 px-3 py-1 text-sm font-extrabold text-white">
                   {branch.availability.isOpen ? "Open now" : closedReason(branch)}
                 </span>
               ) : null}
@@ -1570,10 +1567,10 @@ function CheckoutInner({
           <div role="status" aria-label="Loading checkout" className="grid gap-4 lg:grid-cols-2">
             <span className="sr-only">Loading…</span>
             <div aria-hidden className="space-y-4">
-              <div className="h-36 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
-              <div className="h-52 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
+              <div className="h-36 rounded-card bg-surface shadow-card motion-safe:animate-pulse" />
+              <div className="h-52 rounded-card bg-surface shadow-card motion-safe:animate-pulse" />
             </div>
-            <div aria-hidden className="h-64 rounded-[20px] bg-surface shadow-card motion-safe:animate-pulse" />
+            <div aria-hidden className="h-64 rounded-card bg-surface shadow-card motion-safe:animate-pulse" />
           </div>
         ) : profileQuery.isError || !profile ? (
           <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
@@ -1598,7 +1595,7 @@ function CheckoutInner({
             </p>
             {profile.phone ? (
               <a href={`tel:${profile.phone}`} className="mt-5 inline-block">
-                <Button size="lg" className="min-h-[56px] rounded-full px-7 text-lg font-extrabold">
+                <Button size="lg" className="min-h-[56px] rounded-control px-7 text-lg font-extrabold">
                   <Phone className="h-5 w-5" aria-hidden /> Call {profile.phone}
                 </Button>
               </a>
@@ -1611,7 +1608,7 @@ function CheckoutInner({
             </p>
             <p className="mt-1 text-base text-muted">The link may be old.</p>
             <Link to={`/s/${slug}`} className="mt-5 inline-block">
-              <Button size="lg" className="min-h-[52px] rounded-full px-7 font-extrabold">
+              <Button size="lg" className="min-h-[52px] rounded-control px-7 font-extrabold">
                 Go to the shop page
               </Button>
             </Link>

@@ -89,13 +89,13 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
   const cycleWord = cycle === 1 ? "year" : "month";
   return (
     <article
-      className={`flex flex-col rounded-xl border p-4 ${
+      className={`flex flex-col rounded-card border p-4 ${
         isCurrent ? "border-brand bg-brand-soft/60" : "border-line bg-surface"
       }`}
       aria-label={`${plan.name} plan`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 break-words text-lg font-semibold">{plan.name}</h3>
+        <h3 className="min-w-0 break-words text-base font-semibold">{plan.name}</h3>
         {plan.recommended ? (
           <Badge tone="brand">
             <Star className="h-3.5 w-3.5" aria-hidden /> Recommended
@@ -132,7 +132,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
       )}
       {note ? <p className="mt-1 text-sm font-medium">{note}</p> : null}
       <details className="mt-2">
-        <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-sm font-semibold text-brand">
+        <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-sm font-semibold text-brand">
           What&apos;s included
         </summary>
         <div className="pb-1">

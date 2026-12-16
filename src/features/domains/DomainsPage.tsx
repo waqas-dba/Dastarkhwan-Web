@@ -114,13 +114,13 @@ export default function DomainsPage() {
         title="Connect your own web address"
         subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
       />
-      <p className="mb-6 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
+      <p className="mb-6 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
         When your address is proved and chosen as your main address, it opens your shop for
         customers. Your free /s/ address keeps working too. If an address is not opening your
         shop, the exact reason is shown under it below.
       </p>
       {entitled === false ? (
-        <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+        <p className="mb-6 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Your plan does not include your own web address yet. You can still add an address and
           prove it is yours, but it will not open your shop for customers until your plan
           includes it.{" "}
@@ -152,7 +152,7 @@ export default function DomainsPage() {
             body: "We look for the line. When we find it, your address is proved as yours.",
           },
         ].map(({ icon: Icon, title, body }) => (
-          <li key={title} className="rounded-xl border border-line bg-surface p-4">
+          <li key={title} className="rounded-card border border-line bg-surface p-4">
             <p className="mb-1 flex items-center gap-2 font-semibold text-ink">
               <Icon className="h-5 w-5 text-brand" aria-hidden /> {title}
             </p>
@@ -163,8 +163,8 @@ export default function DomainsPage() {
 
       {/* Step 1 — add */}
       {canManage ? (
-        <section className="mb-6 rounded-xl border border-line bg-surface p-5" aria-label="Add your address">
-          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold">
+        <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Add your address">
+          <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
             <MousePointerClick className="h-5 w-5 text-brand" aria-hidden /> Add your address
           </h2>
           <div className="flex max-w-xl flex-wrap items-start gap-2">
@@ -187,14 +187,14 @@ export default function DomainsPage() {
           </div>
         </section>
       ) : (
-        <p className="mb-6 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+        <p className="mb-6 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You can see the addresses, but only someone with permission to manage the shop can change them.
         </p>
       )}
 
       {/* Existing addresses */}
       {list.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center text-base text-muted">
+        <p className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center text-base text-muted">
           No own address yet. Add one above to get started.
         </p>
       ) : (
@@ -297,9 +297,9 @@ function DomainCard({
   // Check now, so a lost token is a choice, not an accident.
   const [savedProof, setSavedProof] = useState(false);
   return (
-    <li className="rounded-xl border border-line bg-surface p-5">
+    <li className="rounded-card border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-lg font-semibold text-ink">
+        <p className="text-base font-semibold text-ink">
           <bdi>{d.host}</bdi>
         </p>
         <span className="flex flex-wrap items-center gap-2">
@@ -325,26 +325,26 @@ function DomainCard({
             Customers can open your shop at <bdi>https://{d.host}</bdi>
           </p>
         ) : view.key !== "waiting" ? (
-          <p className="mt-1 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          <p className="mt-1 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
             Not opening your shop yet: {serving.reason}
           </p>
         ) : null;
       })()}
 
       {showProof && verification ? (
-        <div className="mt-4 rounded-lg bg-brand-soft/50 p-4">
+        <div className="mt-4 rounded-control bg-brand-soft/50 p-4">
           <h3 className="mb-1 font-semibold text-ink">Step 2 — add this one line</h3>
           <p className="mb-3 text-sm text-muted">
             Go to the website where you bought your address (for example GoDaddy or Namecheap).
             Find the page called <strong>DNS</strong>, add a new line of type{" "}
             <strong>{verification.recordType || "TXT"}</strong>, and copy these two things into it:
           </p>
-          <p className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
             Copy this line now — for safety we show it only once and cannot show it again.
           </p>
           <RecordRow label="Name" value={verification.recordName} />
           <RecordRow label="Value" value={verification.recordValue} />
-          <label className="mb-3 flex min-h-touch sm:min-h-10 items-center gap-2 text-sm font-medium text-ink">
+          <label className="mb-3 flex min-h-touch sm:min-h-[38px] items-center gap-2 text-sm font-medium text-ink">
             <input
               type="checkbox"
               className="h-5 w-5"
@@ -414,7 +414,7 @@ function RecordRow({ label, value }: { label: string; value: string }) {
     <div className="mb-2">
       <p className="mb-1 text-sm font-medium text-ink">{label}</p>
       <div className="flex items-stretch gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-lg border border-strong bg-surface px-3 py-2.5 font-mono text-sm text-ink">
+        <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded-control border border-strong bg-surface px-3 py-2.5 font-mono text-sm text-ink">
           <bdi>{value}</bdi>
         </code>
         <Button variant="outline" onClick={() => void copy()} aria-label={`Copy the ${label.toLowerCase()}`}>

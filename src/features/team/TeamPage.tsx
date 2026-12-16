@@ -98,9 +98,9 @@ export default function TeamPage() {
       />
 
       {canReadRoles ? (
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Roles">
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Roles">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
               <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Jobs (roles)
             </h2>
             {canTenant(PERM.accessRolesManage) ? (
@@ -125,7 +125,7 @@ export default function TeamPage() {
           ) : null}
           <ul className="space-y-2">
             {(roles.data ?? []).map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                 <span className="min-w-0">
                   <span className="font-semibold">{roleLabel(r.name)}</span>{" "}
                   <span className="text-sm text-muted">
@@ -261,8 +261,8 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
   const loadFailed = (showAccess && access.isError) || (showTenant && tenant.isError);
   const loading = (showAccess && access.isLoading) || (showTenant && tenant.isLoading);
   return (
-    <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Recent activity">
-      <h2 className="mb-2 text-lg font-semibold">Recent activity</h2>
+    <section className="mt-6 rounded-card border border-line bg-surface p-4" aria-label="Recent activity">
+      <h2 className="mb-2 text-base font-semibold">Recent activity</h2>
       <p className="mb-3 text-sm text-muted">The latest changes to your team, jobs and business — so you can always see who changed what.</p>
       {loadFailed ? (
         <ErrorState
@@ -295,7 +295,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
       {(showAccess && access.hasNextPage) || (showTenant && tenant.hasNextPage) ? (
         <Button
           variant="outline"
-          className="mt-3 min-h-touch sm:min-h-10"
+          className="mt-3 min-h-touch sm:min-h-[38px]"
           disabled={access.isFetchingNextPage || tenant.isFetchingNextPage}
           onClick={() => {
             if (showAccess && access.hasNextPage) void access.fetchNextPage();

@@ -159,7 +159,7 @@ export default function OrdersPaymentsPage() {
             <Input id="threshold" type="number" inputMode="decimal" min={0} max={100} step="0.01" value={form.threshold} onChange={set("threshold")} disabled={!canManage} />
           </Field>
         </div>
-        <p className="mb-3 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
+        <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
           Example only: on a {money(1000, currency)} order, tax adds {money((1000 * taxNum) / 100, currency)} and
           service charge adds {money((1000 * serviceNum) / 100, currency)}. The shop system works out every
           real order — changing these never changes orders already placed.

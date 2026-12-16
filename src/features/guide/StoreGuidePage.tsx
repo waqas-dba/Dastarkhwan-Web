@@ -92,7 +92,7 @@ function Steps({ steps }: { steps: GuideStep[] }) {
               {step.link ? (
                 <Link
                   to={step.link.to}
-                  className="inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand"
+                  className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand"
                 >
                   {step.link.label} <ArrowRight className="h-5 w-5" aria-hidden />
                 </Link>
@@ -133,7 +133,7 @@ function GuideSection({
           <Icon className="h-6 w-6" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-lg font-semibold text-ink">{title}</span>
+          <span className="block text-base font-semibold text-ink">{title}</span>
           <span className="block text-sm text-muted">{hint}</span>
         </span>
         <ChevronDown
@@ -165,7 +165,7 @@ function ChecklistRow({ item }: { item: ChecklistItem }) {
       {item.fixHref ? (
         <Link
           to={item.fixHref}
-          className="inline-flex min-h-touch sm:min-h-10 shrink-0 items-center gap-1 font-semibold text-brand"
+          className="inline-flex min-h-touch sm:min-h-[38px] shrink-0 items-center gap-1 font-semibold text-brand"
         >
           {item.done ? "Open" : item.unknown ? "Check it there" : (item.fixLabel ?? "Fix it")}
           <ArrowRight className="h-5 w-5" aria-hidden />
@@ -325,7 +325,7 @@ function GettingStarted() {
                 href={o.to}
                 target="_blank"
                 rel="noreferrer"
-                className="flex min-h-touchxl items-center gap-3 py-2"
+                className="flex min-h-touch items-center gap-3 py-2"
               >
                 <o.icon className="h-6 w-6 shrink-0 text-brand" aria-hidden />
                 <span className="min-w-0 flex-1">
@@ -335,7 +335,7 @@ function GettingStarted() {
                 <ArrowRight className="h-5 w-5 shrink-0 text-muted" aria-hidden />
               </a>
             ) : (
-              <Link to={o.to} className="flex min-h-touchxl items-center gap-3 py-2">
+              <Link to={o.to} className="flex min-h-touch items-center gap-3 py-2">
                 <o.icon className="h-6 w-6 shrink-0 text-brand" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold text-ink">{o.label}</span>
@@ -387,14 +387,14 @@ export default function StoreGuidePage() {
           <Skeleton className="h-20 w-full" />
         </div>
       ) : !anySection ? (
-        <section className="rounded-xl border border-line bg-surface p-5 shadow-card">
+        <section className="rounded-card border border-line bg-surface p-4 shadow-card">
           <p className="text-base text-ink">
             This guide shows only the parts of the shop your job includes, and none of them are
             assigned to you yet. Ask the owner to check your job on the Manage employees page.
           </p>
           <Link
             to="/app"
-            className="mt-2 inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand"
+            className="mt-2 inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand"
           >
             Back to Home <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>
@@ -462,7 +462,7 @@ export default function StoreGuidePage() {
               title="Make a deal"
               hint="Foods together for one price"
             >
-              <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-base text-ink">
+              <p className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-base text-ink">
                 A deal is foods sold together for one price, like a burger, chips and a drink.
                 Tap “Add deal” in the Menu builder, or open Deals in the menu. The shop only
                 shows “Save Rs. …” when the deal price is really lower than the foods together.

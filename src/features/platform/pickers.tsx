@@ -96,7 +96,7 @@ function ResultList({
     );
   return (
     <div className="mt-2">
-      <ul className="divide-y divide-line/70 rounded-xl border border-line bg-surface">{children}</ul>
+      <ul className="divide-y divide-line/70 rounded-card border border-line bg-surface">{children}</ul>
       <p className="mt-1 text-xs text-muted" role="status">
         {total > RESULT_LIMIT
           ? `Showing the first ${RESULT_LIMIT} of ${total} matches — type more to narrow it down.`
@@ -137,7 +137,7 @@ export function UserPicker({
       <Field label={label} htmlFor={`${idPrefix}-selected`} optional={optional} helper={helper}>
         <div
           id={`${idPrefix}-selected`}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/50 bg-brand-soft/50 px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-brand/50 bg-brand-soft/50 px-3 py-2"
           role="status"
         >
           <span className="min-w-0 text-sm">
@@ -179,7 +179,7 @@ export function UserPicker({
           <li key={u.id}>
             <button
               type="button"
-              className="flex min-h-touch sm:min-h-10 w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch sm:min-h-[38px] w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(u)}
             >
               <span className="min-w-0 text-sm">
@@ -232,7 +232,7 @@ export function TenantPicker({
       <Field label={label} htmlFor={`${idPrefix}-selected`} optional={optional} helper={helper}>
         <div
           id={`${idPrefix}-selected`}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand/50 bg-brand-soft/50 px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-brand/50 bg-brand-soft/50 px-3 py-2"
           role="status"
         >
           <span className="min-w-0 text-sm">
@@ -273,7 +273,7 @@ export function TenantPicker({
           <li key={t.id}>
             <button
               type="button"
-              className="flex min-h-touch sm:min-h-10 w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch sm:min-h-[38px] w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(t)}
             >
               <span className="min-w-0 text-sm">

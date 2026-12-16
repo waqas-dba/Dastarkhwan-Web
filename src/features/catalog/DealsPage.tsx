@@ -112,7 +112,7 @@ export default function DealsPage() {
       />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+        <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
         </p>
       ) : null}
@@ -182,17 +182,17 @@ export default function DealsPage() {
             discountDraftOf(deal),
           );
           return (
-            <li key={deal.id} className={`rounded-2xl border border-line bg-surface p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
+            <li key={deal.id} className={`rounded-card border border-line bg-surface p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-center gap-2">
                 {deal.imageUrl ? (
-                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-card object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
                 ) : (
-                  <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
+                  <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand-soft text-xl font-bold text-brand-deep">
                     {deal.name.trim().charAt(0).toUpperCase() || "?"}
                   </span>
                 )}
                 <span className="min-w-0 flex-1 basis-48">
-                  <span className="text-[15px] font-bold">{deal.name}</span>{" "}
+                  <span className="text-sm font-bold">{deal.name}</span>{" "}
                   <DealBadge product={deal} /> <DiscountBadge product={deal} />{" "}
                   {deal.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="danger">Turned off</Badge>}
                   <DealComponentsLine product={deal} />

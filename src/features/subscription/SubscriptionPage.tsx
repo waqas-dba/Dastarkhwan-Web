@@ -62,7 +62,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       <Button
         size="sm"
         variant="outline"
-        className="min-h-touch sm:min-h-10"
+        className="min-h-touch sm:min-h-[38px]"
         aria-label={`Copy ${label}`}
         onClick={() => {
           void (async () => {
@@ -429,7 +429,7 @@ export default function SubscriptionPage() {
   };
 
   const alertsSection = (
-    <section className="mb-6 rounded-xl border border-warning/50 bg-warning/10 p-5" aria-label="Important messages">
+    <section className="mb-6 rounded-card border border-warning/50 bg-warning/10 p-4" aria-label="Important messages">
       <h2 className="mb-2 flex items-center gap-2 font-semibold text-warning">
         <BellRing className="h-5 w-5" aria-hidden /> Important messages
       </h2>
@@ -490,7 +490,7 @@ export default function SubscriptionPage() {
           </ul>
           {readAlerts.length > 0 ? (
             <details className="mt-3">
-              <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-sm font-medium">
+              <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-sm font-medium">
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
@@ -518,8 +518,8 @@ export default function SubscriptionPage() {
   );
 
   const choosePlanSection = (
-    <section id="choose-plan" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Choose your plan">
-      <h2 className="mb-2 text-lg font-semibold">Choose your plan</h2>
+    <section id="choose-plan" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Choose your plan">
+      <h2 className="mb-2 text-base font-semibold">Choose your plan</h2>
       <p className="mb-3 text-sm text-muted">
         Your shop does not have an active plan right now. Choose a plan below — if it starts with a
         free trial you can begin at once; otherwise we will make a bill, and your plan starts when
@@ -530,7 +530,7 @@ export default function SubscriptionPage() {
           {cycleToggle}
           {planCards("choose")}
           {allPlans.some((p) => p.trialDays) && !trialAlreadyUsed ? (
-            <label className="flex min-h-touch sm:min-h-10 items-center gap-2 text-sm">
+            <label className="flex min-h-touch sm:min-h-[38px] items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="h-5 w-5 shrink-0"
@@ -573,8 +573,8 @@ export default function SubscriptionPage() {
   );
 
   const planSection = sub ? (
-    <section id="your-plan" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Your plan">
-      <h2 className="mb-2 break-words text-lg font-semibold">Your plan: {sub.planName}</h2>
+    <section id="your-plan" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Your plan">
+      <h2 className="mb-2 break-words text-base font-semibold">Your plan: {sub.planName}</h2>
       <dl className="space-y-1 text-base">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <dt>Status</dt>
@@ -653,7 +653,7 @@ export default function SubscriptionPage() {
         <EntitlementList entitlements={sub.entitlements ?? []} />
       )}
       {sub.pendingPlanChangeStatus ? (
-        <div className="mt-4 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
+        <div className="mt-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
           <p className="break-words">
             You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
             at renewal{(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
@@ -732,8 +732,8 @@ export default function SubscriptionPage() {
 
   const changePlanSection =
     sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
-      <section id="change-plan" className="mt-4 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Change your plan">
-        <h2 className="mb-2 text-lg font-semibold">Change your plan</h2>
+      <section id="change-plan" className="mt-4 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Change your plan">
+        <h2 className="mb-2 text-base font-semibold">Change your plan</h2>
         <p className="mb-3 text-sm text-muted">
           A change starts when your current paid time ends
           {(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc ?? sub.trialEndsAtUtc)
@@ -755,8 +755,8 @@ export default function SubscriptionPage() {
     ) : null;
 
   const howToPaySection = (
-    <section id="how-to-pay" className="scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="How to pay">
-      <h2 className="mb-2 text-lg font-semibold">How to pay your bill</h2>
+    <section id="how-to-pay" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="How to pay">
+      <h2 className="mb-2 text-base font-semibold">How to pay your bill</h2>
       {instructions.isLoading ? (
         <SectionSkeleton label="payment details" />
       ) : instructions.isError ? (
@@ -774,7 +774,7 @@ export default function SubscriptionPage() {
       ) : (
         <ul className="mb-4 space-y-2">
           {activeInstructions.map((i) => (
-            <li key={i.id} className="rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
+            <li key={i.id} className="rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
               <span className="font-semibold">{paymentMethodLabel(i.method)}</span> —{" "}
               <span className="break-words">{i.accountTitle}</span>
               <span className="mt-1 flex flex-wrap items-center gap-2">
@@ -1050,7 +1050,7 @@ export default function SubscriptionPage() {
           ["#payments", "Payments"],
           ["#history", "History"],
         ].map(([href, label]) => (
-          <a key={href} href={href} className="inline-flex min-h-touch items-center rounded-full border border-line bg-surface px-4 font-semibold text-brand">
+          <a key={href} href={href} className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand">
             {label}
           </a>
         ))}
@@ -1058,7 +1058,7 @@ export default function SubscriptionPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {panelSettling ? (
-        <div role="status" aria-label="Loading your plan status" className="mb-4 rounded-xl border border-line bg-surface p-5">
+        <div role="status" aria-label="Loading your plan status" className="mb-4 rounded-card border border-line bg-surface p-4">
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="mt-2 h-5 w-3/4" />
         </div>
@@ -1087,8 +1087,8 @@ export default function SubscriptionPage() {
         </div>
       )}
 
-      <section id="bills" className="mt-6 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Bills">
-        <h2 className="mb-3 text-lg font-semibold">Bills</h2>
+      <section id="bills" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Bills">
+        <h2 className="mb-3 text-base font-semibold">Bills</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
         ) : invoices.isError ? (
@@ -1136,8 +1136,8 @@ export default function SubscriptionPage() {
         )}
       </section>
 
-      <section id="payments" className="mt-6 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Payments you told us about">
-        <h2 className="mb-3 text-lg font-semibold">Payments</h2>
+      <section id="payments" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Payments you told us about">
+        <h2 className="mb-3 text-base font-semibold">Payments</h2>
         {payments.isLoading ? (
           <SectionSkeleton label="payments" />
         ) : payments.isError ? (
@@ -1204,11 +1204,11 @@ export default function SubscriptionPage() {
       {/* G11: one collapsed History — past plan episodes and what happened,
           in plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
-      <section id="history" className="mt-6 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="History">
+      <section id="history" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="History">
         <details
           onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-lg font-semibold">
+          <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-base font-semibold">
             History
           </summary>
           <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
@@ -1276,13 +1276,13 @@ export default function SubscriptionPage() {
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">
           Need help with your plan or a bill?
           {SUPPORT_CONTACT.phone ? (
-            <a className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
+            <a className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
               Call <bdi>{SUPPORT_CONTACT.phone}</bdi>
             </a>
           ) : null}
           {SUPPORT_CONTACT.whatsApp ? (
             <a
-              className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand underline"
+              className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline"
               href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`}
               target="_blank"
               rel="noreferrer"
@@ -1292,7 +1292,7 @@ export default function SubscriptionPage() {
           ) : null}
           {SUPPORT_CONTACT.email ? (
             <a
-              className="inline-flex min-h-touch sm:min-h-10 items-center break-all font-semibold text-brand underline"
+              className="inline-flex min-h-touch sm:min-h-[38px] items-center break-all font-semibold text-brand underline"
               href={`mailto:${SUPPORT_CONTACT.email}`}
             >
               Email <bdi>{SUPPORT_CONTACT.email}</bdi>

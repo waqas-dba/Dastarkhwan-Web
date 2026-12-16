@@ -58,14 +58,14 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex shrink-0 items-center gap-2 rounded-xl px-3 min-h-touch sm:min-h-10 text-sm font-medium",
+    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch sm:min-h-[38px] text-sm font-medium",
     isActive ? "is-active" : "",
   );
 }
 
 function sheetCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex min-h-touch sm:min-h-10 items-center gap-3 rounded-xl px-3 text-base font-medium text-ink hover:bg-brand-soft/60",
+    "flex min-h-touch sm:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60",
     isActive ? "bg-brand-soft font-semibold text-brand-deep" : "",
   );
 }
@@ -173,13 +173,13 @@ export default function PlatformShell() {
 
   return (
     <div className="platform-shell min-h-screen bg-page lg:flex">
-      <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">Skip to platform workspace</a>
+      <a href="#platform-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-accent focus:px-4 focus:py-2 focus:font-semibold focus:text-accent-foreground">Skip to platform workspace</a>
       <aside className="platform-sidebar hidden h-screen w-64 shrink-0 flex-col lg:sticky lg:top-0 lg:flex" aria-label="Platform administration">
         <Link to="/platform" className="platform-brand flex items-center gap-3 px-5 py-5">
           <span className="platform-mark"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
           <span><span className="block text-base font-bold leading-tight">Dastarkhwan</span><span className="block text-[11px] font-semibold uppercase tracking-[0.14em]">Platform</span></span>
         </Link>
-        <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-xl px-3 py-2.5">
+        <div className="platform-rail-note mx-4 mb-4 flex items-center gap-2 rounded-card px-3 py-2.5">
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
           <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
         </div>
@@ -199,12 +199,12 @@ export default function PlatformShell() {
         <div className="platform-rail-footer px-5 py-4 text-xs">
           <button
             type="button"
-            className="flex min-h-touch sm:min-h-10 items-center font-semibold underline"
+            className="flex min-h-touch sm:min-h-[38px] items-center font-semibold underline"
             onClick={() => { setProfileSaved(false); setProfileName(null); setProfileOpen(true); }}
           >
             My profile
           </button>
-          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch sm:min-h-10 items-center font-semibold underline">
+          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch sm:min-h-[38px] items-center font-semibold underline">
             Set up my authenticator
           </Link>
           Dastarkhwan · Internal administration
@@ -217,7 +217,7 @@ export default function PlatformShell() {
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
-                className="min-h-touch sm:min-h-10 lg:hidden"
+                className="min-h-touch sm:min-h-[38px] lg:hidden"
                 aria-haspopup="dialog"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen(true)}
@@ -235,7 +235,7 @@ export default function PlatformShell() {
             <div className="flex items-center gap-2">
               {access.roles.length > 0 ? <span className="platform-role-pill hidden sm:inline-flex">{access.roles.join(" · ")}</span> : null}
               <ThemeToggle />
-              <Button variant="outline" className="platform-signout min-h-touch sm:min-h-10" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
+              <Button variant="outline" className="platform-signout min-h-touch sm:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
               </Button>
             </div>
@@ -272,7 +272,7 @@ export default function PlatformShell() {
               ) : null}
               <button
                 type="button"
-                className="flex min-h-touch sm:min-h-10 w-full items-center gap-3 rounded-xl px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60"
+                className="flex min-h-touch sm:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60"
                 onClick={() => {
                   setMenuOpen(false);
                   setProfileSaved(false);
@@ -285,7 +285,7 @@ export default function PlatformShell() {
               </button>
               <Link
                 to="/platform/login?setup=1"
-                className="flex min-h-touch sm:min-h-10 items-center gap-3 rounded-xl px-3 text-base font-medium text-ink hover:bg-brand-soft/60"
+                className="flex min-h-touch sm:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60"
                 onClick={() => setMenuOpen(false)}
               >
                 <KeyRound className="h-5 w-5 shrink-0" aria-hidden />
@@ -293,7 +293,7 @@ export default function PlatformShell() {
               </Link>
               <button
                 type="button"
-                className="flex min-h-touch sm:min-h-10 w-full items-center gap-3 rounded-xl px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60 disabled:opacity-60"
+                className="flex min-h-touch sm:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60 disabled:opacity-60"
                 disabled={signingOut}
                 onClick={() => {
                   setMenuOpen(false);
@@ -334,7 +334,7 @@ export default function PlatformShell() {
                 Display name
                 <input
                   id="platform-profile-name"
-                  className="mt-1 min-h-touch sm:min-h-10 w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
+                  className="mt-1 min-h-touch sm:min-h-[38px] w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
                   maxLength={200}
                   value={profileName ?? me.data.displayName ?? ""}
                   onChange={(e) => setProfileName(e.target.value)}
@@ -362,30 +362,30 @@ export default function PlatformShell() {
               <Skeleton className="h-24 w-full" />
             </div>
           ) : access.isError ? (
-            <div className="rounded-xl border border-line bg-surface p-6 text-center">
+            <div className="rounded-card border border-line bg-surface p-4 text-center">
               <p className="text-base font-medium text-ink">We could not load your platform access.</p>
               <p className="mt-1 text-sm text-muted">
                 Nothing is shown until we know what your role may open. Check your connection and try again.
               </p>
-              <Button className="mt-4 min-h-touch sm:min-h-10" onClick={() => void access.refetch()}>
+              <Button className="mt-4 min-h-touch sm:min-h-[38px]" onClick={() => void access.refetch()}>
                 Try again
               </Button>
             </div>
           ) : !access.data?.isMember ? (
-            <div className="rounded-xl border border-line bg-surface p-6 text-center">
+            <div className="rounded-card border border-line bg-surface p-4 text-center">
               <p className="text-base font-medium text-ink">This account is not a platform member.</p>
               <p className="mt-1 text-sm text-muted">
                 Ask a platform administrator to add you under Members &amp; roles, then sign in again.
               </p>
             </div>
           ) : !allowed ? (
-            <div className="rounded-xl border border-line bg-surface p-6 text-center">
+            <div className="rounded-card border border-line bg-surface p-4 text-center">
               <p className="text-base font-medium text-ink">This screen is not part of your role.</p>
               <p className="mt-1 text-sm text-muted">
                 Your role ({access.roles.join(", ") || "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
-              <Button className="mt-4 min-h-touch sm:min-h-10" onClick={() => navigate(firstAllowedPath(access.can))}>
+              <Button className="mt-4 min-h-touch sm:min-h-[38px]" onClick={() => navigate(firstAllowedPath(access.can))}>
                 Go to my work
               </Button>
             </div>

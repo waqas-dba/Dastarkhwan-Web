@@ -95,7 +95,7 @@ export function CallLink({
       href={`tel:${phone}`}
       aria-label={ariaLabel}
       className={cn(
-        "flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-surface px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95",
+        "flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-4 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95",
         className,
       )}
     >

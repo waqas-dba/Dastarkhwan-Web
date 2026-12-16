@@ -48,7 +48,7 @@ export function ShopInfoNav({
               onClick={onNavigate}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "flex min-h-touch items-center gap-2.5 rounded-xl px-3 text-base font-bold transition active:scale-[0.99]",
+                "flex min-h-touch items-center gap-2.5 rounded-card px-3 text-base font-bold transition active:scale-[0.99]",
                 isActive ? "bg-brand text-on-brand" : "text-ink hover:bg-brand-soft",
               )}
             >
@@ -103,7 +103,7 @@ export function ShopInfoNav({
               onFocus={() => void import("./ShopInfoPages")}
               aria-current={isActive ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition active:scale-95",
+                "inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control px-4 text-sm font-bold transition active:scale-95",
                 isActive
                   ? "bg-brand text-on-brand shadow-card"
                   : "bg-warm text-ink ring-1 ring-line hover:bg-brand-soft",
@@ -172,9 +172,9 @@ export function ShopMobileMenu({
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               {logoUrl ? (
-                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
+                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
               ) : (
-                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand">
                   {shopName.trim().charAt(0).toUpperCase() || "?"}
                 </span>
               )}
@@ -252,12 +252,12 @@ export function ShopNavbar({
     <img
       src={resolveMediaUrl(profile.logoUrl) ?? undefined}
       alt=""
-      className="h-9 w-9 shrink-0 rounded-xl object-cover ring-1 ring-line sm:h-10 sm:w-10"
+      className="h-9 w-9 shrink-0 rounded-card object-cover ring-1 ring-line sm:h-10 sm:w-10"
      referrerPolicy="no-referrer"/>
   ) : (
     <span
       aria-hidden
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
     >
       {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
     </span>
@@ -386,7 +386,7 @@ export function ShopHero({
   const statusPill = showStatus ? (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold",
+        "inline-flex items-center gap-1.5 rounded-badge px-3 py-1 text-sm font-bold",
         config.template === "modern"
           ? "bg-black/45 text-white"
           : "bg-brand-soft text-brand-deep",
@@ -413,7 +413,7 @@ export function ShopHero({
         ) : null}
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
           {profile.logoUrl ? (
-            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
+            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-card object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
           ) : null}
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">

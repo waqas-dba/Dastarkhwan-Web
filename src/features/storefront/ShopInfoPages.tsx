@@ -98,7 +98,7 @@ function ShopInfoShell({
         {header}
         <div className="mx-auto w-full max-w-6xl px-4 py-6" role="status" aria-label="Loading…">
           <Skeleton className="h-10 w-56" />
-          <Skeleton className="mt-6 h-64 w-full rounded-[20px]" />
+          <Skeleton className="mt-6 h-64 w-full rounded-card" />
         </div>
       </main>
     );
@@ -201,7 +201,7 @@ function BranchTimetable({ branch }: { branch: PublicBranch }) {
   return (
     <section
       aria-label={`Opening hours — ${branchLabel(branch)}`}
-      className="sf-info-card rounded-[20px] border border-line bg-surface p-4 shadow-card sm:p-5"
+      className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
     >
       <h2 className="text-xl font-extrabold tracking-tight text-ink">{branchLabel(branch)}</h2>
       <div className="mt-2">
@@ -220,13 +220,13 @@ function BranchTimetable({ branch }: { branch: PublicBranch }) {
                   key={dayNum}
                   className={cn(
                     "border-b border-line last:border-b-0",
-                    isToday && "rounded-lg bg-brand-soft font-extrabold text-ink",
+                    isToday && "rounded-control bg-brand-soft font-extrabold text-ink",
                   )}
                 >
                   <th scope="row" className="py-2.5 pe-3 ps-2 text-start font-semibold">
                     {DAY_NAMES[dayNum]}
                     {isToday ? (
-                      <span className="ms-2 rounded-full bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                      <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
                         Today
                       </span>
                     ) : null}
@@ -257,7 +257,7 @@ export function ShopHoursPage() {
     <ShopInfoShell active="hours" title="Opening hours">
       {(_profile, branches) =>
         branches.length === 0 ? (
-          <p className="rounded-[20px] border border-line bg-surface p-5 text-base text-ink shadow-card">
+          <p className="rounded-card border border-line bg-surface p-5 text-base text-ink shadow-card">
             This shop has no branch to show hours for yet.
           </p>
         ) : (
@@ -282,7 +282,7 @@ function WhatsAppButton({ number, label }: { number: string | null | undefined; 
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
+      className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
     >
       <MessageCircle className="h-5 w-5" aria-hidden /> {label}
     </a>
@@ -299,7 +299,7 @@ export function ShopContactPage() {
         );
         if (!hasShopContact && !hasBranchContact) {
           return (
-            <p className="rounded-[20px] border border-line bg-surface p-5 text-base text-ink shadow-card">
+            <p className="rounded-card border border-line bg-surface p-5 text-base text-ink shadow-card">
               This shop has not published a phone number or address yet. You can still order from the menu.
             </p>
           );
@@ -309,7 +309,7 @@ export function ShopContactPage() {
             {hasShopContact ? (
               <section
                 aria-label={`Contact ${profile.name}`}
-                className="sf-info-card rounded-[20px] border border-line bg-surface p-4 shadow-card sm:p-5"
+                className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
               >
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h2>
                 <p className="mt-1 text-base text-muted">Call or message us — we are happy to help.</p>
@@ -323,7 +323,7 @@ export function ShopContactPage() {
                       href={profile.websiteUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex min-h-touch items-center justify-center gap-2 rounded-full border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
+                      className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
                     >
                       <Globe className="h-5 w-5" aria-hidden />
                       {profile.websiteUrl.replace(/^https?:\/\//, "")}
@@ -341,7 +341,7 @@ export function ShopContactPage() {
                     <section
                       key={branch.code}
                       aria-label={`Contact — ${branchLabel(branch)}`}
-                      className="sf-info-card rounded-[20px] border border-line bg-surface p-4 shadow-card sm:p-5"
+                      className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
                     >
                       <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-ink">
                         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
@@ -358,7 +358,7 @@ export function ShopContactPage() {
                         <WhatsAppButton number={branch.whatsAppNumber} label="WhatsApp" />
                         <Link
                           to={`/s/${profile.slug}/b/${branch.code}`}
-                          className="flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                          className="flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 py-2.5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
                         >
                           <UtensilsCrossed className="h-5 w-5" aria-hidden />
                           Order from this branch
@@ -503,7 +503,7 @@ function BranchMap({
 
   if (pinned.length === 0) {
     return (
-      <div className="flex h-72 w-full items-center justify-center rounded-[20px] border border-line bg-warm p-5 text-center shadow-card lg:h-full lg:min-h-[420px]">
+      <div className="flex h-72 w-full items-center justify-center rounded-card border border-line bg-warm p-5 text-center shadow-card lg:h-full lg:min-h-[420px]">
         <p className="max-w-sm text-base font-semibold text-ink">
           Map pins are not published for these branches yet. The branch list still shows every branch and
           its address.
@@ -516,7 +516,7 @@ function BranchMap({
       ref={containerRef}
       role="application"
       aria-label="Map of branches"
-      className="z-0 h-72 w-full overflow-hidden rounded-[20px] border border-line shadow-card lg:h-full lg:min-h-[420px]"
+      className="z-0 h-72 w-full overflow-hidden rounded-card border border-line shadow-card lg:h-full lg:min-h-[420px]"
     />
   );
 }
@@ -554,14 +554,14 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search branch or area…"
-          className="min-h-touch sm:min-h-10 w-full rounded-full border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30"
+          className="min-h-touch sm:min-h-10 w-full rounded-control border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30"
         />
         {query ? (
           <button
             type="button"
             onClick={() => setQuery("")}
             aria-label="Clear search"
-            className="absolute end-1.5 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-ink transition hover:bg-brand-soft active:scale-95"
+            className="absolute end-1.5 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-control text-ink transition hover:bg-brand-soft active:scale-95"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -586,13 +586,13 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
         </div>
         <div className="order-2 lg:order-1">
           {filtered.length === 0 && branches.length > 0 ? (
-            <div className="rounded-[20px] border border-line bg-surface p-5 text-center shadow-card">
+            <div className="rounded-card border border-line bg-surface p-5 text-center shadow-card">
               <p className="text-base font-semibold text-ink">No branch matches your search.</p>
               <p className="mt-1 text-base text-muted">Try the area or city name instead.</p>
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="mx-auto mt-4 flex min-h-touch items-center justify-center rounded-full bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                className="mx-auto mt-4 flex min-h-touch items-center justify-center rounded-control bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
               >
                 Show all branches
               </button>
@@ -606,7 +606,7 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
                   <li key={branch.code}>
                     <div
                       className={cn(
-                        "sf-info-card rounded-[20px] border bg-surface p-4 shadow-card transition",
+                        "sf-info-card rounded-card border bg-surface p-4 shadow-card transition",
                         selected ? "border-brand ring-2 ring-brand/40" : "border-line",
                       )}
                     >
@@ -640,7 +640,7 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
                       </button>
                       <Link
                         to={`/s/${profile.slug}/b/${branch.code}`}
-                        className="mt-3 ms-7 inline-flex min-h-touch items-center justify-center gap-2 rounded-full bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                        className="mt-3 ms-7 inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
                       >
                         <UtensilsCrossed className="h-5 w-5" aria-hidden />
                         Order from here

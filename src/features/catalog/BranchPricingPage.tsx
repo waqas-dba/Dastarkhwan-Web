@@ -170,7 +170,7 @@ export default function BranchPricingPage() {
       {branches.data && branches.data.length > 1 && branch ? (
         <>
           {!canManage && !planBlocked ? (
-            <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+            <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
               You can look here. Changing needs menu permission.
             </p>
           ) : null}
@@ -184,7 +184,7 @@ export default function BranchPricingPage() {
                     type="button"
                     aria-pressed={branch.id === b.id}
                     onClick={() => setBranchId(b.id)}
-                    className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                    className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                       branch.id === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                     }`}
                   >
@@ -377,7 +377,7 @@ function BranchFoods({
 
   return (
     <section aria-label={`Foods at ${branch.name}`} className="mb-8">
-      <h2 className="mb-1 text-lg font-bold">Foods at {branch.name}</h2>
+      <h2 className="mb-1 text-base font-bold">Foods at {branch.name}</h2>
       <p className="mb-3 text-sm text-muted">
         Tap a price to make it different at {branch.name} only. “Use one price” puts it back to the
         price everywhere else.
@@ -448,12 +448,12 @@ function BranchFoodRow({
     ? discountedPreview(effectivePrice, discountDraftOf(product))
     : null;
   return (
-    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
+    <li className={`rounded-card border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-control object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
         ) : (
-          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg font-bold text-brand-deep">
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-brand-soft text-base font-bold text-brand-deep">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
@@ -518,7 +518,7 @@ function BranchFoodRow({
               disabled={!ready}
               aria-label={`Set a different price for ${item.productName} at ${branch.name}`}
               title="Tap to set a different price at this branch"
-              className="min-h-touch rounded-lg px-2 font-bold text-brand-deep underline decoration-dotted"
+              className="min-h-touch rounded-control px-2 font-bold text-brand-deep underline decoration-dotted"
               onClick={() => {
                 setPriceText(effectivePrice == null ? "" : String(effectivePrice));
                 setEditing(true);
@@ -598,7 +598,7 @@ function BranchChoices({
 
   return (
     <section aria-label={`Add-on choices at ${branch.name}`}>
-      <h2 className="mb-1 text-lg font-bold">Add-on choices at {branch.name}</h2>
+      <h2 className="mb-1 text-base font-bold">Add-on choices at {branch.name}</h2>
       <p className="mb-3 text-sm text-muted">
         An add-on choice normally adds the same extra price everywhere. Tap an extra price to make it
         different at {branch.name} only. “Use one price” puts it back.
@@ -687,7 +687,7 @@ function BranchChoiceRow({
       : { kind: "none", note: "No food uses this group yet, so customers do not see a change." };
   const label = (value: number) => (value > 0 ? `+${money(value)}` : "free");
   return (
-    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${choice.isActive ? "" : "opacity-75"}`}>
+    <li className={`rounded-card border border-line bg-surface px-3 py-3 ${choice.isActive ? "" : "opacity-75"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 basis-40 break-words">
           <span className="font-semibold">{choice.name}</span>{" "}
@@ -742,7 +742,7 @@ function BranchChoiceRow({
               disabled={!ready}
               aria-label={`Set a different extra price for ${choice.name} at ${branch.name}`}
               title="Tap to set a different extra price at this branch"
-              className="min-h-touch rounded-lg px-2 font-bold text-brand-deep underline decoration-dotted"
+              className="min-h-touch rounded-control px-2 font-bold text-brand-deep underline decoration-dotted"
               onClick={() => {
                 setPriceText(String(effective));
                 setEditing(true);

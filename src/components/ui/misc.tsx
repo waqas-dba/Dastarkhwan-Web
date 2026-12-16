@@ -11,7 +11,7 @@ export function Label({
   optional?: boolean;
 }) {
   return (
-    <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-ink">
+    <label htmlFor={htmlFor} className="mb-1 block text-[13px] font-medium text-ink">
       {children}
       {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
     </label>
@@ -38,7 +38,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
+        "inline-flex items-center gap-1 rounded-badge px-1.5 py-px text-xs font-semibold",
         tones[tone],
         className,
       )}
@@ -54,11 +54,11 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function SkeletonPage() {
   return (
-    <div className="space-y-4 p-4" role="status" aria-label="Loading">
-      <Skeleton className="h-8 w-1/2" />
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-24 w-full" />
+    <div className="space-y-3 p-3" role="status" aria-label="Loading">
+      <Skeleton className="h-7 w-1/2" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-20 w-full" />
     </div>
   );
 }
@@ -81,9 +81,9 @@ export function Switch({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex min-h-touch w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50 sm:min-h-10"
+      className="flex min-h-touch w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50 sm:min-h-control"
     >
-      <span className="text-[15px] text-ink">{label}</span>
+      <span className="text-sm text-ink">{label}</span>
       <span
         className={cn(
           "relative h-7 w-12 shrink-0 rounded-full transition-colors",

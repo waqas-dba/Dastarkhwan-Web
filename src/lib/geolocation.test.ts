@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatDistanceKm,
   haversineKm,
+  isGeolocationSupported,
   isValidLatLng,
   requestCurrentPosition,
 } from "./geolocation";
@@ -130,5 +131,15 @@ describe("requestCurrentPosition", () => {
       expect.any(Function),
       expect.objectContaining({ timeout: 4000, enableHighAccuracy: false }),
     );
+  });
+});
+
+describe("isGeolocationSupported", () => {
+  it("false without the API, true with a callable getCurrentPosition", () => {
+    expect(isGeolocationSupported()).toBe(false);
+    mockGeolocation({ getCurrentPosition: () => {} });
+    expect(isGeolocationSupported()).toBe(true);
+    mockGeolocation({});
+    expect(isGeolocationSupported()).toBe(false);
   });
 });

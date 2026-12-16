@@ -59,14 +59,20 @@ export default {
       fontFamily: {
         sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
       },
-      minHeight: { touch: "44px", touchlg: "48px", touchxl: "56px" },
-      borderRadius: { control: "14px", card: "20px", sheet: "28px" },
+      // Density standard (owner 2026-12-16): desktop control 38 /
+      // button 36 / option 34; phone touch floor stays 44 (touch).
+      minHeight: { touch: "44px", touchlg: "48px", touchxl: "56px", control: "38px", button: "36px", option: "34px" },
+      // Light radius: control/menu 6, option/badge 4, dialog/card 8,
+      // table 6, tab 5. `sheet` stays as a compat alias of dialog.
+      borderRadius: { control: "6px", menu: "6px", option: "4px", dialog: "8px", card: "8px", sheet: "8px", table: "6px", tab: "5px", badge: "4px" },
       // Type scale (tokens v2): body 16px base in index.css; these are
       // the named steps above it. Prefer them over ad-hoc text-[..px].
       fontSize: {
-        caption: ["13px", { lineHeight: "18px", fontWeight: "600" }],
-        title: ["24px", { lineHeight: "30px", fontWeight: "800" }],
-        section: ["18px", { lineHeight: "24px", fontWeight: "700" }],
+        caption: ["12px", { lineHeight: "16px", fontWeight: "600" }],
+        label: ["13px", { lineHeight: "18px", fontWeight: "600" }],
+        body: ["14px", { lineHeight: "20px" }],
+        title: ["20px", { lineHeight: "26px", fontWeight: "800" }],
+        section: ["16px", { lineHeight: "22px", fontWeight: "700" }],
         price: ["20px", { lineHeight: "24px", fontWeight: "700" }],
         display: ["clamp(2.1rem, 5vw, 3.2rem)", { lineHeight: "1.05", fontWeight: "800" }],
       },

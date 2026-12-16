@@ -272,19 +272,19 @@ export default function NewOrderPage() {
         <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Choose food">
           <div className="relative mb-3">
             <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touch sm:min-h-10 ps-10" />
+            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touch sm:min-h-[38px] ps-10" />
           </div>
           <ul className="max-h-[480px] space-y-2 overflow-auto">
             {visibleItems.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
+              <li key={item.id} className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
                 <span>
                   {item.productName}{" "}
                   <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                 </span>
-                <Button size="lg" className="min-h-touch sm:min-h-10 shrink-0" onClick={() => setPicking(item)}>
+                <Button size="lg" className="min-h-touch sm:min-h-[38px] shrink-0" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
                 </Button>
               </li>
@@ -305,7 +305,7 @@ export default function NewOrderPage() {
           </p>
         </section>
 
-        <section className="rounded-xl border border-line bg-surface p-5" aria-label="Order details">
+        <section className="rounded-card border border-line bg-surface p-4" aria-label="Order details">
           <Field label="Branch" htmlFor="noBranch">
             <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
               {branchOptions.map((b) => (
@@ -416,11 +416,11 @@ export default function NewOrderPage() {
                     <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Button size="lg" className="min-h-touch sm:min-h-10 min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                    <Button size="lg" className="min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
                       <Minus className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                    <Button size="lg" className="min-h-touch sm:min-h-10 min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                    <Button size="lg" className="min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
                       <Plus className="h-4 w-4" aria-hidden />
                     </Button>
                   </span>
@@ -429,7 +429,7 @@ export default function NewOrderPage() {
               );
             })}
           </ul>
-          <p className="mt-3 text-end text-lg font-bold">
+          <p className="mt-3 text-end text-base font-bold">
             About {pkr(totalPreview)}{" "}
             <span className="text-sm font-normal text-muted">
               (food{discountType !== "0" && !discProblem ? " after discount" : ""}; tax, service charge
@@ -438,7 +438,7 @@ export default function NewOrderPage() {
           </p>
 
           {can(PERM.ordersDiscount) ? (
-            <div className="mt-4 rounded-lg bg-brand-soft/60 p-3">
+            <div className="mt-4 rounded-control bg-brand-soft/60 p-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Discount" htmlFor="noDiscType">
                   <Select id="noDiscType" value={discountType} onChange={(e) => setDiscountType(e.target.value)}>
@@ -477,7 +477,7 @@ export default function NewOrderPage() {
             </Select>
           </Field>
 
-          <Button size="lg" className="mt-2 min-h-touchxl w-full text-lg" disabled={!canSave} onClick={() => void submit()}>
+          <Button size="lg" className="mt-2 min-h-touchxl w-full text-base" disabled={!canSave} onClick={() => void submit()}>
             {busy ? "Please wait…" : "Save this order"}
           </Button>
           {!canSave && !busy ? (

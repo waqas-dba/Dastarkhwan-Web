@@ -46,7 +46,7 @@ export default function PlatformDomainsPage() {
       ) : domains.isError ? (
         <ErrorState message="Could not load domains." onRetry={() => void domains.refetch()} />
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-strong/50 bg-surface p-6 text-center">
+        <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
           <Globe className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
           <p className="text-base text-ink">{all.length === 0 ? "No custom domains yet." : "No domains match your search."}</p>
           <p className="mt-1 text-sm text-muted">When a tenant connects their own address, it will appear here.</p>

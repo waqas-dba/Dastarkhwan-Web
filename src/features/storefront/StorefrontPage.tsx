@@ -48,7 +48,7 @@ import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 
 function ItemRowSkeleton() {
   return (
-    <div aria-hidden className="flex items-start gap-2 rounded-[16px] bg-surface p-2 shadow-sm">
+    <div aria-hidden className="flex items-start gap-2 rounded-card bg-surface p-2 shadow-sm">
       <div className="min-w-0 flex-1">
         <Skeleton className="h-5 w-3/5" />
         <Skeleton className="mt-1 h-4 w-full" />
@@ -62,10 +62,10 @@ function ItemRowSkeleton() {
 function MenuSkeleton() {
   return (
     <div aria-hidden>
-      <Skeleton className="mb-2 h-4 w-1/2 rounded-full" />
+      <Skeleton className="mb-2 h-4 w-1/2 rounded-control" />
       <div className="flex gap-2 py-1">
-        <Skeleton className="h-10 w-24 shrink-0 rounded-full" />
-        <Skeleton className="h-10 w-20 shrink-0 rounded-full" />
+        <Skeleton className="h-10 w-24 shrink-0 rounded-control" />
+        <Skeleton className="h-10 w-20 shrink-0 rounded-control" />
       </div>
       {[0, 1].map((section) => (
         <div key={section} className="pt-4">
@@ -85,8 +85,8 @@ function StorefrontSkeleton() {
   return (
     <main className="w-full pb-8" role="status" aria-label="Loading">
       <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="mb-4 h-16 w-48 rounded-full" />
-      <Skeleton className="mb-2 h-6 w-24 rounded-full" />
+      <Skeleton className="mb-4 h-16 w-48 rounded-control" />
+      <Skeleton className="mb-2 h-6 w-24 rounded-control" />
       <div className="mx-auto w-full max-w-6xl px-4">
         <MenuSkeleton />
       </div>
@@ -345,21 +345,21 @@ function StorefrontInner({
         {closed ? (
           <p
             role="status"
-            className="mt-3 flex items-center gap-2 rounded-[14px] bg-ink px-3 py-2.5 text-sm font-bold text-white shadow-card ring-1 ring-line"
+            className="mt-3 flex items-center gap-2 rounded-card bg-ink px-3 py-2.5 text-sm font-bold text-white shadow-card ring-1 ring-line"
           >
             <Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. Browse and order when we open.
           </p>
         ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
           <p
             role="status"
-            className="mt-3 rounded-[14px] bg-surface px-3 py-2.5 text-sm font-bold text-ink shadow-card ring-1 ring-line"
+            className="mt-3 rounded-card bg-surface px-3 py-2.5 text-sm font-bold text-ink shadow-card ring-1 ring-line"
           >
             This shop does not take online orders. Please call us.
           </p>
         ) : null}
 
         {unavailable.length > 0 && choice ? (
-          <div role="alert" className="mt-3 rounded-[14px] border border-danger/30 bg-danger/5 px-3 py-2.5">
+          <div role="alert" className="mt-3 rounded-card border border-danger/30 bg-danger/5 px-3 py-2.5">
             <p className="text-sm font-bold text-ink">
               {unavailable.length === 1 ? "1 item" : `${unavailable.length} items`} not available for {choiceLabel(choice)}:{" "}
               {unavailable.map((l) => l.name).join(", ")}.
@@ -405,12 +405,12 @@ function StorefrontInner({
 
         <div className="pt-1" id="menu">
           {!profile.digitalMenuEnabled ? (
-            <div className="sf-info-card rounded-[16px] border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
+            <div className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
               <p className="text-base font-semibold text-ink">This shop takes orders by phone. Please call us.</p>
               {phone ? (
                 <a
                   href={`tel:${phone}`}
-                  className="mx-auto mt-3 flex min-h-touch sm:min-h-10 w-fit items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                  className="mx-auto mt-3 flex min-h-touch sm:min-h-10 w-fit items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                 >
                   <Phone className="h-5 w-5" aria-hidden /> Call {phone}
                 </a>
@@ -421,7 +421,7 @@ function StorefrontInner({
               <MenuSkeleton />
             </div>
           ) : menuMissing || (menuError && !menu) ? (
-            <div role="alert" className="sf-info-card rounded-[16px] border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
+            <div role="alert" className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
               <p className="text-base font-semibold text-ink">
                 {menuMissing
                   ? "The menu is not ready yet. Please try again in a little while, or call the restaurant."
@@ -430,7 +430,7 @@ function StorefrontInner({
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <Button
                   size="lg"
-                  className="min-h-touch sm:min-h-10 rounded-full px-6 font-extrabold"
+                  className="min-h-touch sm:min-h-10 rounded-control px-6 font-extrabold"
                   onClick={() => void menuQuery.refetch()}
                   disabled={menuQuery.isFetching}
                 >
@@ -439,7 +439,7 @@ function StorefrontInner({
                 {phone ? (
                   <a
                     href={`tel:${phone}`}
-                    className="flex min-h-touch sm:min-h-10 items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                    className="flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                   >
                     <Phone className="h-5 w-5" aria-hidden /> Call us
                   </a>
@@ -455,7 +455,7 @@ function StorefrontInner({
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search food…"
-                    className="min-h-[44px] rounded-full border-line bg-surface ps-10 text-sm shadow-card"
+                    className="min-h-[44px] rounded-control border-line bg-surface ps-10 text-sm shadow-card"
                     aria-label="Search food…"
                   />
                   {search ? (
@@ -463,7 +463,7 @@ function StorefrontInner({
                       type="button"
                       onClick={() => setSearch("")}
                       aria-label="Clear search"
-                      className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-full text-muted"
+                      className="absolute end-1 top-1/2 flex min-h-touch min-w-touch -translate-y-1/2 items-center justify-center rounded-control text-muted"
                     >
                       <X className="h-4 w-4" aria-hidden />
                     </button>
@@ -488,14 +488,14 @@ function StorefrontInner({
                 <>
                   {/* View toggle: list / grid */}
                   <div className="mb-1 flex items-center justify-end gap-2 px-2">
-                                        <div className="flex items-center gap-1 rounded-full border border-line bg-warm p-1">
+                                        <div className="flex items-center gap-1 rounded-control border border-line bg-warm p-1">
                       <button
                         type="button"
                         onClick={() => setViewMode("grid")}
                         aria-pressed={viewMode === "grid"}
                         aria-label="Picture view"
                         className={cn(
-                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "grid"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -511,7 +511,7 @@ function StorefrontInner({
                         aria-pressed={viewMode === "list"}
                         aria-label="List view"
                         className={cn(
-                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "list"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -529,7 +529,7 @@ function StorefrontInner({
                         aria-pressed={viewMode === "compact"}
                         aria-label="Compact view"
                         className={cn(
-                          "flex min-h-touch min-w-touch items-center justify-center rounded-full transition active:scale-95",
+                          "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "compact"
                             ? "bg-brand text-on-brand shadow-card"
                             : "bg-transparent text-muted",
@@ -547,7 +547,7 @@ function StorefrontInner({
                   {filteredSections.map(({ section, idx }) => (
                     <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] sm:scroll-mt-[110px]">
                       <div className="mb-4 mt-8 flex items-center gap-2.5">
-                        <span aria-hidden className="h-4 w-1 rounded-full bg-accent" />
+                        <span aria-hidden className="h-4 w-1 rounded-control bg-accent" />
                         <h3 className="sf-section-title font-serif text-[10px] font-bold uppercase leading-tight tracking-[0.18em] text-brand-deep">
                           {section.name ?? "Menu"}
                         </h3>
@@ -569,13 +569,13 @@ function StorefrontInner({
                                 }
                               }}
                               className={cn(
-                                "cursor-pointer rounded-lg border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md",
+                                "cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md",
                                 item.isAvailable === false && "opacity-60",
                               )}
                               onClick={() => setSelectedItem(item)}
                             >
                               <div className="flex flex-col items-start sm:flex-row sm:items-center">
-                                <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-lg bg-warm sm:mb-0 sm:mr-3 sm:h-24 sm:w-24">
+                                <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:mr-3 sm:h-24 sm:w-24">
                                   {item.imageUrl ? (
                                     <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                                   ) : (
@@ -637,7 +637,7 @@ function StorefrontInner({
                                 }
                               }}
                               className={cn(
-                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-xl sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand",
+                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand",
                                 item.isAvailable === false && "opacity-60",
                               )}
                             >
@@ -658,7 +658,7 @@ function StorefrontInner({
                                 </p>
                               </div>
                               <div className="relative shrink-0">
-                                <div className="relative flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-xl bg-warm sm:h-[160px] sm:w-[160px]">
+                                <div className="relative flex h-[130px] w-[130px] items-center justify-center overflow-hidden rounded-card bg-warm sm:h-[160px] sm:w-[160px]">
                                   {item.imageUrl ? (
                                     <img
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -674,7 +674,7 @@ function StorefrontInner({
                                   )}
                                 </div>
                                 {item.isAvailable === false ? (
-                                  <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">
+                                  <span className="absolute inset-0 flex items-center justify-center rounded-card bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">
                                     Finished
                                   </span>
                                 ) : (
@@ -687,7 +687,7 @@ function StorefrontInner({
                                       handleCardAdd(item);
                                     }}
                                     aria-label={cardAddLabel(item)}
-                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-control bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                                   >
                                     {addedCode === item.orderCode ? <span aria-hidden className="text-base font-extrabold">✓</span> : <Plus className="h-5 w-5" aria-hidden />}
                                   </button>
@@ -707,9 +707,9 @@ function StorefrontInner({
                                   key={item.orderCode}
                                   className="min-w-0"
                                 >
-                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-[14px] bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
+                                  <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-card bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
-                                      <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-[14px] bg-warm">
+                                      <div className="relative aspect-square w-full shrink-0 overflow-hidden rounded-card bg-warm">
                                         {item.imageUrl ? (
                                           <img
                                             src={resolveMediaUrl(item.imageUrl) ?? undefined}
@@ -741,7 +741,7 @@ function StorefrontInner({
                                       </div>
                                     </button>
                                     {item.isAvailable === false ? (
-                                      <span className="absolute bottom-2 end-2 z-10 rounded-full bg-warm px-3 py-1 text-sm font-extrabold text-muted">
+                                      <span className="absolute bottom-2 end-2 z-10 rounded-badge bg-warm px-3 py-1 text-sm font-extrabold text-muted">
                                         Finished
                                       </span>
                                     ) : (
@@ -750,7 +750,7 @@ function StorefrontInner({
                                         disabled={!!addBlockedReason}
                                         onClick={() => handleCardAdd(item)}
                                         aria-label={cardAddLabel(item)}
-                                        className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                                        className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-card bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                                       >
                                         {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add To Cart")}
                                       </button>
@@ -778,9 +778,9 @@ function StorefrontInner({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               {profile.logoUrl ? (
-                <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover ring-1 ring-white/20" />
+                <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-card object-cover ring-1 ring-white/20" />
               ) : (
-                <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-lg font-extrabold">
+                <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-white/15 text-lg font-extrabold">
                   {profile.name.trim().charAt(0).toUpperCase() || "?"}
                 </span>
               )}
@@ -796,7 +796,7 @@ function StorefrontInner({
                 <a
                   key={idx}
                   href={`#menu-section-${idx}`}
-                  className="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-full px-3 text-sm font-bold underline-offset-4 transition hover:underline"
+                  className="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold underline-offset-4 transition hover:underline"
                 >
                   {section.name ?? "Menu"}
                 </a>
@@ -851,10 +851,10 @@ function ChoiceChips({ item }: { item: PublicMenuItem }) {
   return (
     <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
       {item.variants.length > 0 ? (
-        <span className="rounded-full bg-brand-soft px-2 py-0.5">{item.variants.length} {item.variants.length === 1 ? "size" : "sizes"}</span>
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">{item.variants.length} {item.variants.length === 1 ? "size" : "sizes"}</span>
       ) : null}
       {item.modifierGroups.length > 0 ? (
-        <span className="rounded-full bg-brand-soft px-2 py-0.5">Add-ons</span>
+        <span className="rounded-badge bg-brand-soft px-2 py-0.5">Add-ons</span>
       ) : null}
     </p>
   );
@@ -915,7 +915,7 @@ export default function StorefrontPage() {
   if (unknownBranch) {
     return (
       <main className="sf-root mx-auto max-w-3xl p-4" {...shopLookRootProps(profile)}>
-        <div role="alert" className="sf-info-card rounded-[16px] border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
+        <div role="alert" className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
           <h1 className="mb-1 text-xl font-bold text-ink">{profile.name}</h1>
           <p className="text-base text-ink">We could not find this branch. Pick one from the shop page.</p>
           <Link to={`/s/${slug}`} className="mt-1 inline-block">

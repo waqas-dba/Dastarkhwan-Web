@@ -4,10 +4,14 @@ import { LocationSheet } from "./LocationSheet";
 import type { PublicBranch } from "./types";
 
 /**
- * §19 automatic current location. Geolocation is mocked; the
- * customer stands in Mirpur (33.147, 73.751) beside "Mirpur Main".
- * Branch order is deliberately shuffled so sorting is proven, and
- * one Mirpur branch has no coordinates at all.
+ * Location permission is OPTIONAL (owner 2026-12-16): opening the
+ * popup never asks the browser for location — only the customer's
+ * tap on "Use My Current Location" does. City+branch are the
+ * mandatory selection and manual picking is immediately available
+ * in every permission state. Geolocation is mocked; the customer
+ * stands in Mirpur (33.147, 73.751) beside "Mirpur Main". Branch
+ * order is deliberately shuffled so sorting is proven, and one
+ * Mirpur branch has no coordinates at all.
  */
 const channels = {
   dineIn: false,
@@ -32,11 +36,15 @@ function mockGeolocation(impl: (ok: (p: unknown) => void, err: (e: unknown) => v
 }
 const nearMirpur = (ok: (p: unknown) => void) =>
   ok({ coords: { latitude: 33.147, longitude: 73.751 } });
+const locateButton = () =>
+  screen.getByRole("button", { name: /Use My Current Location/ });
+const tapLocate = () => fireEvent.click(locateButton());
 
-function renderSheet(onConfirm = vi.fn(), current = null as never) {
+function renderSheet(onConfirm = vi.fn(), current = null as never, mandatory = false) {
   return render(
     <LocationSheet
       open
+      mandatory={mandatory}
       shopName="Shop"
       branches={branches}
       current={current}
@@ -57,21 +65,38 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("§19 automatic current location", () => {
-  it("auto-locates on first open: nearest city filled, branches sorted with plain distances, branch NOT auto-selected", async () => {
+describe("optional location permission (tap only, never on open)", () => {
+  it("no automatic prompt on open — manual city+branch immediately available, Continue on manual pick", () => {
+    const getCurrentPosition = mockGeolocation(nearMirpur);
+    const onConfirm = vi.fn();
+    renderSheet(onConfirm, null as never, true);
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    // Manual flow works straight away in the mandatory gate.
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Lahore Main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ branchCode: "l1", city: "Lahore" }),
+    );
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(sessionStorage.length).toBe(0); // no session flag logic
+  });
+
+  it("granted on tap: nearest city filled, branches sorted with plain distances, branch NOT auto-selected", async () => {
     const getCurrentPosition = mockGeolocation(nearMirpur);
     const onConfirm = vi.fn();
     renderSheet(onConfirm);
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    tapLocate();
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     await screen.findByText(/Nearest city filled/);
-    // City auto-populated from the nearest branch's real address.
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Mirpur");
-    // Confirm still required: no branch preselected, Open Store off.
+    // Explicit branch selection still required.
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
     expect(onConfirm).not.toHaveBeenCalled();
-    // Sorted nearest-first; coordinate-less branch last, no fake
-    // distance; the far city is filtered out by the filled city.
     fireEvent.focus(screen.getByLabelText("Branch"));
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
     expect(options).toHaveLength(3);
@@ -80,29 +105,26 @@ describe("§19 automatic current location", () => {
     expect(options[1]).toMatch(/Mirpur Sector — 1\.\d km/);
     expect(options[2]).toContain("Mirpur Old");
     expect(options[2]).not.toMatch(/km| m\b/);
-    // Customer taps the branch, then confirms — only then it opens.
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ branchCode: "m1", city: "Mirpur" }),
     );
-    // Customer coordinates are never stored anywhere.
-    const stored = [...Array(sessionStorage.length)].map((_, i) =>
-      sessionStorage.getItem(sessionStorage.key(i) ?? ""),
-    );
-    expect(stored.join(" ")).not.toContain("33.147");
+    // Coordinates are never stored or exposed anywhere.
+    expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
   });
 
-  it("denied: plain message, manual flow unchanged, no auto re-prompt in the same session", async () => {
+  it("denied: small non-blocking message, manual flow completes, never re-prompts automatically", async () => {
     const getCurrentPosition = mockGeolocation((_ok, err) =>
       err({ code: 1, message: "denied" }),
     );
     const onConfirm = vi.fn();
     const first = renderSheet(onConfirm);
-    await screen.findByText("Location not available. Choose your city.");
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    tapLocate();
+    await screen.findByText("Location permission is off. Choose your city and branch.");
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-    // Manual city + branch search still completes the flow.
     fireEvent.focus(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
     fireEvent.focus(screen.getByLabelText("Branch"));
@@ -111,35 +133,73 @@ describe("§19 automatic current location", () => {
     expect(onConfirm).toHaveBeenCalledWith(
       expect.objectContaining({ branchCode: "l1", city: "Lahore" }),
     );
-    // Reopening in the same session does not prompt again…
+    // Reopening never prompts on its own…
     first.unmount();
     renderSheet();
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-    // …but the customer's own tap on the button retries explicitly.
-    fireEvent.click(screen.getByRole("button", { name: /Use my location/ }));
+    // …only the customer's own tap asks again.
+    tapLocate();
     expect(getCurrentPosition).toHaveBeenCalledTimes(2);
-    await screen.findByText("Location not available. Choose your city.");
+    await screen.findByText("Location permission is off. Choose your city and branch.");
   });
 
-  it("timeout via the button: locating state, then plain message, nothing blocked", async () => {
-    sessionStorage.setItem("dk.location.autoAttempted", "1"); // skip auto
+  it("device location unavailable: plain message, manual selection and Continue still work", async () => {
+    mockGeolocation((_ok, err) => err({ code: 2, message: "unavailable" }));
+    const onConfirm = vi.fn();
+    renderSheet(onConfirm, null as never, true);
+    tapLocate();
+    await screen.findByText(
+      "Location is not available on this device. Choose your city and branch.",
+    );
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ branchCode: "m1", city: "Mirpur" }),
+    );
+  });
+
+  it("timeout on tap: locating state ends, plain message, nothing blocked or stuck loading", async () => {
     let fail: ((e: unknown) => void) | null = null;
     mockGeolocation((_ok, err) => {
       fail = err;
     });
     renderSheet();
-    fireEvent.click(screen.getByRole("button", { name: /Use my location/ }));
+    tapLocate();
     const locating = screen.getByRole("button", { name: /Finding your location/ });
     expect(locating).toBeDisabled();
     expect(screen.getByText("Finding your nearest branch…")).toBeTruthy();
-    await act(async () => fail?.({ code: 3, message: "timeout" }));
-    await screen.findByText("Location not available. Choose your city.");
+    // Manual fields stay usable while locating.
     expect(screen.getByLabelText("City")).not.toBeDisabled();
+    await act(async () => fail?.({ code: 3, message: "timeout" }));
+    await screen.findByText(
+      "Finding your location took too long. Choose your city and branch.",
+    );
+    expect(locateButton()).not.toBeDisabled();
+    expect(screen.getByLabelText("City")).not.toBeDisabled();
+  });
+
+  it("unsupported browser: location action hidden, manual flow is the whole flow", () => {
+    // No navigator.geolocation at all (afterEach deletes it).
+    const onConfirm = vi.fn();
+    renderSheet(onConfirm, null as never, true);
+    expect(screen.queryByRole("button", { name: /Use My Current Location/ })).toBeNull();
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Lahore Main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ branchCode: "l1", city: "Lahore" }),
+    );
   });
 
   it("changing city after locating clears the branch; distances follow the new city", async () => {
     mockGeolocation(nearMirpur);
     renderSheet();
+    tapLocate();
     await screen.findByText(/Nearest city filled/);
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
@@ -158,6 +218,7 @@ describe("§19 automatic current location", () => {
       succeed = ok;
     });
     renderSheet();
+    tapLocate();
     fireEvent.focus(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
     await act(async () => succeed?.({ coords: { latitude: 33.147, longitude: 73.751 } }));
@@ -165,7 +226,7 @@ describe("§19 automatic current location", () => {
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Lahore");
   });
 
-  it("no branch coordinates: no locate button, no geolocation prompt, manual flow as §18", () => {
+  it("no branch coordinates: no locate button, manual flow as §18", () => {
     const getCurrentPosition = mockGeolocation(nearMirpur);
     render(
       <LocationSheet
@@ -178,11 +239,11 @@ describe("§19 automatic current location", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(screen.queryByRole("button", { name: /Use my location/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Use My Current Location/ })).toBeNull();
     expect(getCurrentPosition).not.toHaveBeenCalled();
   });
 
-  it("a locate result from a previous open is dropped after close + reopen", async () => {
+  it("a locate result from a previous open is dropped after close + reopen, with no new prompt", async () => {
     let succeed: ((p: unknown) => void) | null = null;
     const getCurrentPosition = mockGeolocation((ok) => {
       succeed = ok;
@@ -199,44 +260,16 @@ describe("§19 automatic current location", () => {
       />
     );
     const view = render(sheet(true));
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    tapLocate();
     expect(getCurrentPosition).toHaveBeenCalledTimes(1);
     view.rerender(sheet(false));
     view.rerender(sheet(true));
-    // The reopened popup is not stuck in the old locating state…
-    expect(screen.getByRole("button", { name: /Use my location/ })).not.toBeDisabled();
+    expect(locateButton()).not.toBeDisabled();
     await act(async () => succeed?.({ coords: { latitude: 33.147, longitude: 73.751 } }));
-    // …and the stale result does not fill the city behind the
-    // customer's back; distances from the previous open stay cleared.
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("");
     expect(screen.queryByText(/Nearest city filled/)).toBeNull();
-    expect(getCurrentPosition).toHaveBeenCalledTimes(1); // no re-prompt either
-  });
-
-  it("no auto prompt after a manual pick, even if branch coordinates arrive late", () => {
-    const getCurrentPosition = mockGeolocation(nearMirpur);
-    const sheet = (list: PublicBranch[]) => (
-      <LocationSheet
-        open
-        shopName="Shop"
-        branches={list}
-        current={null}
-        onConfirm={vi.fn()}
-        onJustBrowse={vi.fn()}
-        onClose={vi.fn()}
-      />
-    );
-    // First render: branches without coordinates (profile payload) —
-    // no auto attempt; the customer picks a city manually.
-    const view = render(
-      sheet(branches.map((b) => ({ ...b, latitude: null, longitude: null }))),
-    );
-    fireEvent.focus(screen.getByLabelText("City"));
-    fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
-    // Merged branch data with coordinates arrives: the permission
-    // prompt must not interrupt the manual flow already under way.
-    view.rerender(sheet(branches));
-    expect(getCurrentPosition).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Lahore");
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
   });
 
   it("nearest branch has no city: note asks for the city, branch stays gated on it", async () => {
@@ -256,11 +289,10 @@ describe("§19 automatic current location", () => {
         onClose={vi.fn()}
       />,
     );
+    tapLocate();
     await screen.findByText(/Choose your city/);
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("");
     expect(screen.getByLabelText("Branch")).toBeDisabled();
-    // Picking the city keeps the legacy nearest branch reachable,
-    // sorted first with its real distance.
     fireEvent.focus(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     fireEvent.focus(screen.getByLabelText("Branch"));
@@ -269,7 +301,7 @@ describe("§19 automatic current location", () => {
     expect(options[0]).toContain("Nearest");
   });
 
-  it("saved location: no auto prompt, saved city+branch preselected as before", () => {
+  it("saved location: no prompt, saved city+branch preselected, tap action still available", () => {
     const getCurrentPosition = mockGeolocation(nearMirpur);
     renderSheet(vi.fn(), {
       method: "delivery",
@@ -280,7 +312,6 @@ describe("§19 automatic current location", () => {
     expect(getCurrentPosition).not.toHaveBeenCalled();
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Lahore");
     expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
-    // The explicit button is still available.
-    expect(screen.getByRole("button", { name: /Use my location/ })).toBeTruthy();
+    expect(locateButton()).toBeTruthy();
   });
 });

@@ -725,7 +725,7 @@ export function PlanWizard({
               type="button"
               aria-current={i === step ? "step" : undefined}
               onClick={() => goToStep(i)}
-              className={`inline-flex min-h-touch items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
+              className={`inline-flex min-h-touch items-center gap-1 rounded-control px-2.5 py-1 text-xs font-medium ${
                 i === step ? "bg-brand text-on-brand" : i < step ? "bg-success/10 text-success" : "bg-line/60 text-muted"
               }`}
             >
@@ -748,7 +748,7 @@ export function PlanWizard({
           </Field>
           {/* Plan code is system-generated, never typed (owner directive
               2026-12-13): read-only display only, no editable textbox. */}
-          <div className="mb-3 rounded-lg border border-line px-3 py-2">
+          <div className="mb-3 rounded-control border border-line px-3 py-2">
             <span className="block text-sm font-medium text-ink">Plan code</span>
             <span className="block text-sm text-muted">
               {isCreate
@@ -787,7 +787,7 @@ export function PlanWizard({
               />
             </Field>
           </div>
-          <div className="mb-1 flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
+          <div className="mb-1 flex items-center justify-between gap-3 rounded-control border border-line px-3 py-2">
             <span className="text-sm">
               <Star className="me-1 inline h-4 w-4" aria-hidden /> Mark as recommended
             </span>
@@ -900,14 +900,14 @@ export function PlanWizard({
             <Plus className="h-4 w-4" aria-hidden /> New feature
           </Button>
           {inactiveInDraft.length > 0 ? (
-            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            <p role="alert" className="mb-3 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               This draft includes deactivated feature(s): {inactiveInDraft.map((f) => f.name || f.key).join(", ")}.
               Publishing is refused while a draft references a deactivated feature, and saving this draft removes
               them. Reactivate the feature on the Features page first if the plan should keep it.
             </p>
           ) : null}
           {deactivatedMandatory.length > 0 ? (
-            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            <p role="alert" className="mb-3 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               Required feature(s) switched off in the catalogue:{" "}
               {deactivatedMandatory.map((f) => f.name || f.key).join(", ")}. A required feature
               cannot be included while it is off, so this plan cannot meet the requirement until it
@@ -915,7 +915,7 @@ export function PlanWizard({
             </p>
           ) : null}
           {mandatoryCustom.length > 0 ? (
-            <p role="alert" className="mb-3 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            <p role="alert" className="mb-3 rounded-control border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               Custom feature(s) still marked Required:{" "}
               {mandatoryCustom.map((f) => f.name || f.key).join(", ")}. The system does not read
               custom keys, so they cannot be put on this plan or any plan — entering a limit here
@@ -936,7 +936,7 @@ export function PlanWizard({
               </p>
             </>
           ) : featuresError ? (
-            <div role="alert" className="rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+            <div role="alert" className="rounded-control border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
               <p className="mb-2">
                 Features could not be loaded, so this step cannot be checked — a required feature
                 might be missing. Try again before continuing.
@@ -957,7 +957,7 @@ export function PlanWizard({
           ) : (
             <>
               {missingMandatory.length > 0 ? (
-                <p role="alert" className="mb-3 rounded-lg border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
+                <p role="alert" className="mb-3 rounded-control border border-danger/50 bg-danger/5 px-3 py-2 text-sm">
                   Required feature(s) not yet included:{" "}
                   {missingMandatory
                     .map((k) => activeFeatures.find((f) => f.key === k)?.name || k)
@@ -986,7 +986,7 @@ export function PlanWizard({
                     choice.limit.trim() !== "" &&
                     Number(choice.limit) === 0;
                   return (
-                    <li key={f.key} className="rounded-lg border border-line px-3 py-2">
+                    <li key={f.key} className="rounded-control border border-line px-3 py-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="min-w-0">
                           <span className="block text-sm font-medium text-ink">
@@ -1100,7 +1100,7 @@ export function PlanWizard({
               </div>
             ))}
           </dl>
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
+          <div className="flex items-center justify-between gap-3 rounded-control border border-line px-3 py-2">
             <span className="text-sm">
               {publishNow ? (
                 <>

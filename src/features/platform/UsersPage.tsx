@@ -166,7 +166,7 @@ export default function UsersPage() {
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
       <Feedback success={success} error={error} />
       {issuedToken ? (
-        <div className="rounded-lg bg-brand-soft px-3 py-3" role="status">
+        <div className="rounded-control bg-brand-soft px-3 py-3" role="status">
           <p className="mb-1 text-sm font-semibold text-ink">
             Enrollment token for {issuedToken.email}
           </p>

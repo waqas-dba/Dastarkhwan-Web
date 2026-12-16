@@ -4,9 +4,11 @@
  * error wording inputs and distance maths stay identical.
  *
  * Privacy contract: coordinates are returned to the caller for the
- * immediate, visible purpose the customer just asked for (or the
- * one transparent auto-attempt when the Open Store popup first
- * opens). This helper never stores coordinates anywhere — no
+ * immediate, visible purpose the customer just asked for — the
+ * browser is asked ONLY on the customer's explicit tap (owner
+ * 2026-12-16: location permission is optional; city+branch are the
+ * mandatory selection, and opening the popup never prompts). This
+ * helper never stores coordinates anywhere — no
  * local/session storage, no background fetching, no watch. Frontend
  * coordinates are a display hint only; delivery eligibility and
  * authorization always remain the backend's verdict.
@@ -43,18 +45,27 @@ export function isValidLatLng(
 }
 
 /**
- * Ask the browser for the current position once. Never throws and
- * never prompts more than the browser itself decides to: callers
- * decide when asking is appropriate (explicit tap, or the single
- * transparent auto-attempt) and must not retry in a loop after a
- * denial. City-level accuracy is enough for nearest-branch display,
+ * Ask the browser for the current position once. Never throws.
+ * Callers ask ONLY from an explicit customer tap ("Use My Current
+ * Location") — never automatically on open — and must not retry
+ * in a loop after a denial. City-level accuracy is enough for nearest-branch display,
  * so high accuracy (slower, more battery) stays off by default.
  */
+/** True when this browser can be asked at all. Surfaces hide the
+ *  location action when false; manual selection is unaffected. */
+export function isGeolocationSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    "geolocation" in navigator &&
+    typeof navigator.geolocation?.getCurrentPosition === "function"
+  );
+}
+
 export function requestCurrentPosition(options?: {
   timeoutMs?: number;
   enableHighAccuracy?: boolean;
 }): Promise<GeolocationResult> {
-  if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+  if (!isGeolocationSupported()) {
     return Promise.resolve({ status: "unavailable" });
   }
   return new Promise((resolve) => {
