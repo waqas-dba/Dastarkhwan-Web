@@ -1563,10 +1563,13 @@ function CheckoutInner({
           </div>
         ) : profileQuery.isError || !profile ? (
           <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>
-            <p className="text-lg font-bold text-ink">We could not find this shop.</p>
+            <p className="text-lg font-bold text-ink">This shop could not be loaded.</p>
             <p className="mt-1 text-base text-muted">
-              The link may be old. Please check it and try again.
+              Your connection may have dropped, or the link may be old.
             </p>
+            <Button size="lg" className="mt-5 min-h-touch rounded-none px-6 text-base font-extrabold" onClick={() => void profileQuery.refetch()}>
+              Try again
+            </Button>
           </div>
         ) : profile && !profile.digitalMenuEnabled ? (
           <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>

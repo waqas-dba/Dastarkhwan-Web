@@ -4,7 +4,6 @@ import {
   CircleSlash,
   Minus,
   Plus,
-  ShoppingBasket,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +25,7 @@ import {
 } from "./cart";
 import type { PublicDealComponent, PublicMenuItem } from "./types";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { whatsAppContactLink } from "@/lib/whatsapp";
 
 function QtyStepper({
   quantity,
@@ -48,7 +48,7 @@ function QtyStepper({
         type="button"
         onClick={() => onChange(quantity - 1)}
         aria-label={`Less ${label}`}
-        className="flex h-10 w-10 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95"
+        className="flex h-11 w-11 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95"
       >
         <Minus className="h-5 w-5" aria-hidden />
       </button>
@@ -60,7 +60,7 @@ function QtyStepper({
         onClick={() => onChange(quantity + 1)}
         disabled={quantity >= MAX_LINE_QUANTITY || incrementDisabled}
         aria-label={`More ${label}`}
-        className="flex h-10 w-10 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95 disabled:opacity-40"
+        className="flex h-11 w-11 items-center justify-center bg-white/15 transition hover:bg-white/25 active:scale-95 disabled:opacity-40"
       >
         <Plus className="h-5 w-5" aria-hidden />
       </button>
@@ -576,45 +576,6 @@ export function ItemSheet({
   );
 }
 
-/** Sticky cart bar: one full-width primary action — count, total, view. */
-export function CartBar({
-  count,
-  total,
-  currency,
-  onView,
-}: {
-  count: number;
-  total: number;
-  currency?: string | null;
-  onView: () => void;
-}) {
-  if (count === 0) return null;
-  return (
-    <div className="sf-cart-dock fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-2">
-      <button
-        type="button"
-        onClick={onView}
-        aria-label={`View order, ${count} ${count === 1 ? "item" : "items"}, ${money(total, currency)}`}
-        className="mx-auto flex min-h-[60px] w-full max-w-3xl items-center justify-between gap-3 rounded-full bg-brand py-2 pe-2 ps-5 text-on-brand shadow-bar transition hover:bg-brand-deep active:scale-[0.99]"
-      >
-        <span className="flex items-center gap-2.5 text-base font-bold">
-          <span className="relative">
-            <ShoppingBasket className="h-6 w-6" aria-hidden />
-            <span className="absolute -end-2.5 -top-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-extrabold text-accent-foreground">
-              {count}
-            </span>
-          </span>
-          {count} {count === 1 ? "item" : "items"}
-        </span>
-        <span className="flex items-center gap-2 rounded-full bg-white/15 py-2.5 pe-4 ps-5 text-base font-extrabold">
-          View order · {money(total, currency)}
-          <ArrowRight className="h-5 w-5" aria-hidden />
-        </span>
-      </button>
-    </div>
-  );
-}
-
 function CartLinesList({
   lines,
   unavailableKeys,
@@ -740,11 +701,14 @@ export function CartDrawer({
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
-    <Dialog open={open} onClose={onClose} title="Your order" wide>
+    <Dialog open={open} onClose={onClose} title="Your order" wide compact>
       {lines.length === 0 ? (
-        <p className="py-4 text-base text-muted">
-          Your order is empty. Tap Add on any food you like.
-        </p>
+        <div className="py-4">
+          <p className="mb-3 text-base text-muted">Your order is empty. Tap Add on any food you like.</p>
+          <Button size="lg" className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={onClose}>
+            See the menu
+          </Button>
+        </div>
       ) : (
         <div className="space-y-4">
           <CartLinesList
@@ -793,15 +757,15 @@ export function WhatsAppFloatingButton({
 }: {
   phone: string | null | undefined;
 }) {
-  if (!phone) return null;
-  const waUrl = `https://wa.me/${phone.replace(/[^0-9]/g, "")}`;
+  const waUrl = whatsAppContactLink(phone);
+  if (!waUrl) return null;
   return (
     <a
       href={waUrl}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp"
-className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] p-4 text-white shadow-lg transition hover:bg-[#20bd5a] lg:bottom-4"
+className="fixed bottom-4 right-4 z-40 flex min-h-touch items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-base font-bold text-white shadow-lg transition hover:bg-[#20bd5a]"
     >
       <svg
         stroke="currentColor"
@@ -815,6 +779,7 @@ className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-cent
       >
         <path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z" />
       </svg>
+      WhatsApp
     </a>
   );
 }

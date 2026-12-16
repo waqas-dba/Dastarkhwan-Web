@@ -115,7 +115,7 @@ function renderTable() {
 async function addBurgerAndOpenDrawer() {
   // PS-13: Burger is plain (no sizes/extras) — one tap adds it, no sheet.
   fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
-  fireEvent.click(await screen.findByRole("button", { name: /View order/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
 }
 
 beforeEach(() => {
@@ -266,7 +266,7 @@ describe("table cart survives a reload", () => {
     await addBurgerAndOpenDrawer();
     first.unmount(); // tab reloaded or reclaimed by the phone
     renderTable();
-    await screen.findByRole("button", { name: /View order/i });
+    await screen.findByRole("button", { name: /Cart, 1 item/i });
   });
 
   it("another table's QR never inherits that cart", async () => {
@@ -284,7 +284,7 @@ describe("table cart survives a reload", () => {
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: /Add Burger/i });
-    expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
   });
 });
 
@@ -360,17 +360,17 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
   it("one tap adds a plain item, stepper steps in place, no sheet opens", async () => {
     renderTable();
     fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
-    // Stepper replaces Add; cart bar shows 1 item. No item sheet.
+    // Stepper replaces Add; header Cart shows 1 item. No item sheet.
     expect(await screen.findByRole("button", { name: "More Burger" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add ·/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /View order, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More Burger" }));
-    expect(await screen.findByRole("button", { name: /View order, 2 items/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart, 2 items/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
-    // Back to zero: Add returns, cart bar gone.
+    // Back to zero: Add returns, header Cart back to 0.
     expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /View order/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
   });
 
   it("guest dialog is a form: Enter (submit) sends; initial focus marked, no textarea", async () => {
@@ -412,7 +412,7 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     renderTable();
     // Menu card itself is greyed Finished; saved line is flagged in the drawer.
     expect(await screen.findByRole("button", { name: "Burger is finished" })).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: /View order/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
     expect(await screen.findByText("Finished — please remove this item")).toBeTruthy();
     expect(screen.getByText(/Finished — please remove Burger from your order/)).toBeTruthy();
     const send = screen.getByRole("button", { name: /Send order/i }) as HTMLButtonElement;

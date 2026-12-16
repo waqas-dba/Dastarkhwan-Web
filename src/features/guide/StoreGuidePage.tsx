@@ -433,8 +433,8 @@ export default function StoreGuidePage() {
                   },
                   {
                     icon: Plus,
-                    title: "Tap “Add a food”",
-                    body: "Write the food name and its price. A short line about the food helps customers choose.",
+                    title: "Tap “Add food”",
+                    body: "Write the food name and its price, and pick its group (like Burgers) or make a new group. A food needs a group. A short line about the food helps customers choose.",
                   },
                   {
                     icon: ImagePlus,
@@ -459,42 +459,42 @@ export default function StoreGuidePage() {
           {canCatalog ? (
             <GuideSection
               icon={Sandwich}
-              title="Make a deal-style item"
-              hint="One price, and the customer chooses the rest"
+              title="Make a deal"
+              hint="Foods together for one price"
             >
               <p className="mb-3 rounded-lg bg-brand-soft px-3 py-2 text-base text-ink">
-                There is no separate “Deals” button. Make one food with one price, then add
-                must-choose extras — for example “Choose your drink”. The price you set is the
-                price customers pay; the shop never shows a made-up saving.
+                A deal is foods sold together for one price, like a burger, chips and a drink.
+                Tap “Add deal” in the Menu builder, or open Deals in the menu. The shop only
+                shows “Save Rs. …” when the deal price is really lower than the foods together.
               </p>
               <Steps
                 steps={[
                   {
                     icon: Plus,
-                    title: "Add the deal as one food",
-                    body: "For example “Family Deal” with the full price for everything in it.",
+                    title: "Tap “Add deal”",
+                    body: "Write the deal name, like “Family Deal”, and the full price for everything in it. Pick its group, like Deals.",
                     link: { to: "/app/menu/builder", label: "Open Menu builder" },
                   },
                   {
                     icon: UtensilsCrossed,
-                    title: "Open the food from “All foods”",
-                    body: "Find the deal in the list and tap it to open its page.",
-                    link: { to: "/app/menu/products", label: "Open All foods" },
+                    title: "Pick the foods inside",
+                    body: "Add each food that is in the deal and how many of it. The foods must already be on your menu.",
+                    link: { to: "/app/menu/deals", label: "Open Deals" },
                   },
                   {
                     icon: ListPlus,
-                    title: "In “Extras and choices”, add a group",
-                    body: "Name it like a question: “Choose your drink”. Then turn on “Customer must choose” so nobody can skip it.",
+                    title: "Check the saving",
+                    body: "The screen shows what the foods cost together and what the customer saves. Deals cannot have sizes or add-ons.",
                   },
                   {
                     icon: Sandwich,
-                    title: "Add the choices",
-                    body: "Add each drink. Leave the extra price at 0 when it is already included in the deal price — or add a price if a choice costs more.",
+                    title: "Turn the deal on or off",
+                    body: "A deal that is turned off is hidden from customers until you turn it on again.",
                   },
                   {
                     icon: ListPlus,
-                    title: "Add more groups if the deal needs them",
-                    body: "For example “Choose your side” and “Choose your sauce”, each with “Customer must choose” turned on.",
+                    title: "If a food in the deal finishes",
+                    body: "The deal also stops selling until that food is back. You do not need to delete the deal.",
                   },
                   {
                     icon: Send,

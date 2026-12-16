@@ -1008,6 +1008,19 @@ export default function SubscriptionPage() {
   return (
     <div>
       <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
+      <nav aria-label="Plan and bills sections" className="mb-4 flex flex-wrap gap-2">
+        {[
+          ...(sub ? [["#your-plan", "My plan"]] : [["#choose-plan", "Choose a plan"]]),
+          ["#how-to-pay", "Pay a bill"],
+          ["#bills", "Bills"],
+          ["#payments", "Payments"],
+          ["#history", "History"],
+        ].map(([href, label]) => (
+          <a key={href} href={href} className="inline-flex min-h-touch items-center rounded-full border border-line bg-surface px-4 font-semibold text-brand">
+            {label}
+          </a>
+        ))}
+      </nav>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {panelSettling ? (
@@ -1035,7 +1048,7 @@ export default function SubscriptionPage() {
         </div>
       )}
 
-      <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="Bills">
+      <section id="bills" className="mt-6 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="Bills">
         <h2 className="mb-3 text-lg font-semibold">Bills</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
@@ -1152,7 +1165,7 @@ export default function SubscriptionPage() {
       {/* G11: one collapsed History — past plan episodes and what happened,
           in plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
-      <section className="mt-6 rounded-xl border border-line bg-surface p-5" aria-label="History">
+      <section id="history" className="mt-6 scroll-mt-20 rounded-xl border border-line bg-surface p-5" aria-label="History">
         <details
           onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
         >

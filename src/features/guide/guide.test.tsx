@@ -112,7 +112,7 @@ describe("StoreGuidePage", () => {
     for (const title of [
       "Getting started",
       "Adding food",
-      "Make a deal-style item",
+      "Make a deal",
       "Managing orders",
       "Managing employees",
       "Managing branches",
@@ -166,7 +166,7 @@ describe("StoreGuidePage", () => {
     expect(screen.getByText("Managing branches")).toBeInTheDocument();
     expect(screen.queryByText("Getting started")).not.toBeInTheDocument();
     expect(screen.queryByText("Adding food")).not.toBeInTheDocument();
-    expect(screen.queryByText("Make a deal-style item")).not.toBeInTheDocument();
+    expect(screen.queryByText("Make a deal")).not.toBeInTheDocument();
     expect(screen.queryByText("Managing employees")).not.toBeInTheDocument();
     // Branch view-only: no "add a branch" instruction, and no
     // finish-setup / open-the-branch steps either.
@@ -242,10 +242,10 @@ describe("StoreGuidePage", () => {
     expect(await screen.findByText(/Add employee.*write their details/)).toBeInTheDocument();
   });
 
-  it("deal guide is honest: no fake savings, must-choose extras", async () => {
+  it("deal guide teaches real Deals with honest savings", async () => {
     renderGuide();
-    expect(await screen.findByText(/never shows a made-up saving/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Choose your drink/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Customer must choose/).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/only\s+shows “Save Rs\./)).toBeInTheDocument();
+    expect(screen.getAllByText(/Add deal/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/no separate “Deals” button/)).not.toBeInTheDocument();
   });
 });

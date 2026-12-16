@@ -203,6 +203,7 @@ export default function SettingsPage() {
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Email</dt><dd><bdi>{account?.email ?? "—"}</bdi></dd></div>
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
         </dl>
+        <p className="mt-2 text-sm text-muted">Your email and mobile are how you sign in, so they cannot be changed here. If one is wrong, contact Dastarkhwan support.</p>
         {(tenants.data ?? []).length > 1 ? (
           <div className="mt-4 max-w-sm">
             <Field label="Switch business" htmlFor="switchTenant">
@@ -265,9 +266,10 @@ export default function SettingsPage() {
       ) : null}
 
       <section className="rounded-xl border border-danger/40 bg-surface p-5" aria-label="Delete account">
-        <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold text-danger">
+        <details open={deletionPending}>
+        <summary className="flex min-h-touch cursor-pointer items-center gap-2 text-lg font-semibold text-danger">
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
-        </h2>
+        </summary>
         <p className="mb-3 text-sm text-muted">
           This asks for your account to be deleted and closes it straight away: you will be
           signed out now and will not be able to sign back in. The Dastarkhwan team then
@@ -287,6 +289,7 @@ export default function SettingsPage() {
         <Button variant="destructive" className="min-h-touchlg" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </Button>
+        </details>
       </section>
 
       <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Ask to delete your account?">

@@ -46,7 +46,7 @@ import {
   type CartLine,
 } from "./cart";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { CartBar, CartDrawer, ItemCard, ItemSheet } from "./components";
+import { CartDrawer, ItemCard, ItemSheet } from "./components";
 import { isValidPkMobile, unavailableLines } from "./orderType";
 import type { PublicMenuItem, TableBill } from "./types";
 
@@ -580,7 +580,7 @@ export default function TablePage() {
   };
 
   return (
-    <main className="sf-root sf-journey w-full pb-28" {...shopLookRootProps(profile)}>
+    <main className="sf-root sf-journey w-full pb-8" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Restaurant + table identity, in the shop's own colours: the guest
           always knows whose menu this is and which table the food goes to. */}
@@ -620,6 +620,17 @@ export default function TablePage() {
                 </h1>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label={`Cart, ${count} ${count === 1 ? "item" : "items"}`}
+              className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-full bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
+            >
+              Cart
+              {count > 0 ? (
+                <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1 text-xs font-extrabold text-accent-foreground">{count}</span>
+              ) : null}
+            </button>
             {slug ? (
               <Link
                 to={`/s/${slug}`}
@@ -907,7 +918,6 @@ export default function TablePage() {
         disabledReason={billAsked ? "Your bill has been asked for — please tell our staff to order more" : null}
         onAdd={(line) => setLines((prev) => addLine(prev, line))}
       />
-      <CartBar count={count} total={total} currency={cartCurrency} onView={() => setDrawerOpen(true)} />
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}

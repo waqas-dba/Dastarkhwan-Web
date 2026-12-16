@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CartBar, CartDrawer, ItemCard, ItemSheet, itemNeedsChoices, itemSoldOut } from "./components";
+import { CartDrawer, WhatsAppFloatingButton, ItemCard, ItemSheet, itemNeedsChoices, itemSoldOut } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import type { CartLine } from "./cart";
 import type { PublicMenuItem } from "./types";
@@ -252,17 +252,14 @@ describe("item sheet selection rules", () => {
   });
 });
 
-describe("floating cart pill", () => {
-  it("hidden when empty; shows count and total and opens the drawer", () => {
-    const onView = vi.fn();
-    const { rerender } = render(<CartBar count={0} total={0} currency="PKR" onView={onView} />);
-    expect(screen.queryByRole("button", { name: /View order/ })).toBeNull();
-    rerender(<CartBar count={3} total={1450} currency="PKR" onView={onView} />);
-    const pill = screen.getByRole("button", { name: /View order, 3 items/ });
-    expect(pill).toHaveTextContent(/View order/);
-    expect(pill).toHaveTextContent(/1,?450/);
-    fireEvent.click(pill);
-    expect(onView).toHaveBeenCalledTimes(1);
+describe("WhatsApp floating button (owner: no sticky bottom cart bar)", () => {
+  it("local number becomes a deliverable wa.me link with a word label; landline hides", () => {
+    const { rerender } = render(<WhatsAppFloatingButton phone="0300 1234567" />);
+    const link = screen.getByRole("link", { name: /Chat on WhatsApp/ });
+    expect(link).toHaveAttribute("href", "https://wa.me/923001234567");
+    expect(link).toHaveTextContent("WhatsApp");
+    rerender(<WhatsAppFloatingButton phone="051-1234567" />);
+    expect(screen.queryByRole("link", { name: /Chat on WhatsApp/ })).toBeNull();
   });
 });
 

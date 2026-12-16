@@ -13,7 +13,6 @@ import {
 import { ErrorState } from "@/components/shared";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { getBranches, getProfile, whatsAppLink } from "./api";
 import { areaOf, branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
 import { shopLookRootProps } from "./shopLook";
@@ -78,7 +77,7 @@ function ShopInfoShell({
       profile={profile}
       active={active}
       cartCount={storedCartCount(slug, saved?.branchCode)}
-      onCart={() => navigate(`/s/${slug}`)}
+      onCart={() => navigate(`/s/${slug}?cart=1`)}
       homeHref={`/s/${slug}`}
       locationLabel={
         saved

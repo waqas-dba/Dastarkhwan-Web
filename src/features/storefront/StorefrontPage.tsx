@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Clock,
@@ -18,7 +18,7 @@ import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, useCart } from "./cart";
-import { CartBar, CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
+import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import {
   loadLocation,
@@ -82,7 +82,7 @@ function MenuSkeleton() {
 
 function StorefrontSkeleton() {
   return (
-    <main className="w-full pb-24" role="status" aria-label="Loading">
+    <main className="w-full pb-8" role="status" aria-label="Loading">
       <Skeleton className="h-12 w-full rounded-none" />
       <Skeleton className="mb-4 h-16 w-48 rounded-full" />
       <Skeleton className="mb-2 h-6 w-24 rounded-full" />
@@ -139,7 +139,14 @@ function StorefrontInner({
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
+  // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
+  const [addedCode, setAddedCode] = useState<string | null>(null);
+  const markAdded = (code: string) => {
+    setAddedCode(code);
+    window.setTimeout(() => setAddedCode((c) => (c === code ? null : c)), 1600);
+  };
   const [activeSection, setActiveSection] = useState(0);
   const [selectedCategoryIdx, setSelectedCategoryIdx] = useState<number | null>(null);
   const [choiceLoadedFor, setChoiceLoadedFor] = useState<string | null>(null);
@@ -186,10 +193,6 @@ function StorefrontInner({
     placeholderData: (prev) => prev,
   });
   const menu = menuQuery.data;
-  const shopCurrency =
-    cart.lines.find((l) => l.currency)?.currency ??
-    menu?.sections.flatMap((sec) => sec.items).find((i) => i.currency)?.currency ??
-    null;
   const menuLoading = menuEnabled && menuQuery.isLoading;
   const menuUpdating = menuQuery.isPlaceholderData && menuQuery.isFetching;
   const menuError = menuQuery.isError;
@@ -263,7 +266,7 @@ function StorefrontInner({
   };
 
   const noOnlineOrdering = !closed && options.length === 0;
-  const phone = branch?.phone ?? null;
+  const phone = branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
   const checkoutBlockedReason = !locationConfirmed
@@ -288,7 +291,7 @@ function StorefrontInner({
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
   return (
-    <main className="sf-root w-full pb-24" {...shopLookRootProps(profile)}>
+    <main className="sf-root w-full pb-8" {...shopLookRootProps(profile)}>
       <ShopNavbar
         profile={profile}
         cartCount={cart.count}
@@ -521,6 +524,16 @@ function StorefrontInner({
                           {section.items.map((item) => (
                             <div
                               key={item.orderCode}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={item.name}
+                              onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget) return;
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  setSelectedItem(item);
+                                }
+                              }}
                               className={cn(
                                 "cursor-pointer rounded-lg border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md",
                                 item.isAvailable === false && "opacity-60",
@@ -559,12 +572,12 @@ function StorefrontInner({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         if (itemNeedsChoices(item)) setSelectedItem(item);
-                                        else cart.add(buildCartLine(item, { quantity: 1 }));
+                                        else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); }
                                       }}
                                       aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                      className="mt-auto self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                      className="mt-auto min-h-touch self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95"
                                     >
-                                      Add to Cart
+                                      {addedCode === item.orderCode ? "Added ✓" : "Add to Cart"}
                                     </button>
                                   ) : null}
                                 </div>
@@ -583,6 +596,7 @@ function StorefrontInner({
                               aria-label={item.name}
                               onClick={() => setSelectedItem(item)}
                               onKeyDown={(e) => {
+                                if (e.target !== e.currentTarget) return;
                                 if (e.key === "Enter" || e.key === " ") {
                                   e.preventDefault();
                                   setSelectedItem(item);
@@ -635,12 +649,12 @@ function StorefrontInner({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       if (itemNeedsChoices(item)) setSelectedItem(item);
-                                      else cart.add(buildCartLine(item, { quantity: 1 }));
+                                      else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); }
                                     }}
                                     aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-2 -right-2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 sm:h-10 sm:w-10"
+                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95"
                                   >
-                                    <Plus className="h-5 w-5" aria-hidden />
+                                    {addedCode === item.orderCode ? <span aria-hidden className="text-base font-extrabold">✓</span> : <Plus className="h-5 w-5" aria-hidden />}
                                   </button>
                                 ) : null}
                               </div>
@@ -698,11 +712,11 @@ function StorefrontInner({
                                     ) : !addDisabledReason ? (
                                       <button
                                         type="button"
-                                        onClick={() => (itemNeedsChoices(item) ? setSelectedItem(item) : cart.add(buildCartLine(item, { quantity: 1 })))}
+                                        onClick={() => { if (itemNeedsChoices(item)) setSelectedItem(item); else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); } }}
                                         aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
                                         className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98]"
                                       >
-                                        Add To Cart
+                                        {addedCode === item.orderCode ? "Added ✓" : "Add To Cart"}
                                       </button>
                                     ) : null}
                                   </div>
@@ -777,9 +791,6 @@ function StorefrontInner({
         disabledReason={addDisabledReason}
         onAdd={(line) => cart.add(line)}
       />
-      <div className="lg:hidden">
-        <CartBar count={cart.count} total={cart.displayTotal} currency={shopCurrency} onView={() => setDrawerOpen(true)} />
-      </div>
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -789,7 +800,7 @@ function StorefrontInner({
         onRemove={cart.remove}
         checkoutBlockedReason={checkoutBlockedReason}
         onCheckout={goCheckout}
-        checkoutLabel="Place order"
+        checkoutLabel="Continue"
       />
       <WhatsAppFloatingButton phone={phone} />
     </main>
