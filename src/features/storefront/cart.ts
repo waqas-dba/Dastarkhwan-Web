@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { haversineKm } from "@/lib/geolocation";
 import type { PublicDealComponent, PublicMenu, PublicMenuItem, PublicMenuVariant, PublicOrderLineRequest } from "./types";
 
 export interface CartModifierSelection {
@@ -482,20 +483,15 @@ export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult
 }
 
 /** Great-circle distance in km — the checkout radius hint (the server
- *  re-checks at placement and its verdict wins). */
+ *  re-checks at placement and its verdict wins). Maths lives in the
+ *  shared geolocation helper (§19); this keeps the cart-side name. */
 export function distanceKm(
   aLat: number,
   aLng: number,
   bLat: number,
   bLng: number,
 ): number {
-  const rad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = rad(bLat - aLat);
-  const dLng = rad(bLng - aLng);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+  return haversineKm({ lat: aLat, lng: aLng }, { lat: bLat, lng: bLng });
 }
 
 /** B9 checkout validate-first: ray-casting point-in-polygon over the

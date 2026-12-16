@@ -38,6 +38,7 @@ import {
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
+import { requestCurrentPosition } from "@/lib/geolocation";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   channelName,
@@ -508,32 +509,25 @@ function CheckoutForm({
     setMapOpen(true);
   };
 
-  const useMyLocation = () => {
+  const useMyLocation = async () => {
     setLocNote(null);
-    if (!("geolocation" in navigator)) {
-      setLocNote(
-        "Your phone cannot share your location. You can drop the pin yourself on the map — your address above is still needed.",
-      );
-      openMap();
+    // Shared §19 helper: typed ok/denied/unavailable/timeout, both
+    // coordinates or neither — a half location is never sent.
+    const result = await requestCurrentPosition();
+    if (result.status === "ok") {
+      setCoords(result.coords);
+      setLocNote("Location added. You can move the pin on the map if it is not exact.");
+      if (mapOpen) setMapSeed((n) => n + 1);
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        // Both coordinates or neither — a half location is never sent.
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocNote("Location added. You can move the pin on the map if it is not exact.");
-        if (mapOpen) setMapSeed((n) => n + 1);
-      },
-      () => {
-        // Denied/unavailable is not a dead end: the address still counts
-        // and the pin can be dropped by hand. An existing pin is kept.
-        setLocNote(
-          "Location permission was not given. You can drop the pin yourself on the map — your address above is still needed.",
-        );
-        openMap();
-      },
-      { timeout: 10_000 },
+    // Denied/unavailable is not a dead end: the address still counts
+    // and the pin can be dropped by hand. An existing pin is kept.
+    setLocNote(
+      result.status === "denied"
+        ? "Location permission was not given. You can drop the pin yourself on the map — your address above is still needed."
+        : "Your phone cannot share your location. You can drop the pin yourself on the map — your address above is still needed.",
     );
+    openMap();
   };
 
   // Primary tap (§5.3): validate synchronously first; only a valid form

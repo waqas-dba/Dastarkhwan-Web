@@ -1,0 +1,115 @@
+/**
+ * The ONE browser-geolocation helper (§19). Every surface that asks
+ * "where is the customer?" goes through here so permission handling,
+ * error wording inputs and distance maths stay identical.
+ *
+ * Privacy contract: coordinates are returned to the caller for the
+ * immediate, visible purpose the customer just asked for (or the
+ * one transparent auto-attempt when the Open Store popup first
+ * opens). This helper never stores coordinates anywhere — no
+ * local/session storage, no background fetching, no watch. Frontend
+ * coordinates are a display hint only; delivery eligibility and
+ * authorization always remain the backend's verdict.
+ */
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export type GeolocationResult =
+  | { status: "ok"; coords: LatLng }
+  | { status: "denied" }
+  | { status: "unavailable" }
+  | { status: "timeout" };
+
+/** A coordinate pair we may do maths with: finite, in range, and not
+ *  the (0, 0) "never set" sentinel some payloads carry. */
+export function isValidLatLng(
+  lat: number | null | undefined,
+  lng: number | null | undefined,
+): lat is number {
+  return (
+    typeof lat === "number" &&
+    typeof lng === "number" &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
+  );
+}
+
+/**
+ * Ask the browser for the current position once. Never throws and
+ * never prompts more than the browser itself decides to: callers
+ * decide when asking is appropriate (explicit tap, or the single
+ * transparent auto-attempt) and must not retry in a loop after a
+ * denial. City-level accuracy is enough for nearest-branch display,
+ * so high accuracy (slower, more battery) stays off by default.
+ */
+export function requestCurrentPosition(options?: {
+  timeoutMs?: number;
+  enableHighAccuracy?: boolean;
+}): Promise<GeolocationResult> {
+  if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+    return Promise.resolve({ status: "unavailable" });
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        // Both coordinates or neither — a half/invalid location is
+        // never handed to callers as if it were real.
+        resolve(
+          isValidLatLng(lat, lng)
+            ? { status: "ok", coords: { lat, lng } }
+            : { status: "unavailable" },
+        );
+      },
+      (err) => {
+        // GeolocationPositionError codes: 1 denied, 2 unavailable,
+        // 3 timeout. Anything unknown is honestly "unavailable".
+        resolve({
+          status:
+            err.code === 1 ? "denied" : err.code === 3 ? "timeout" : "unavailable",
+        });
+      },
+      {
+        timeout: options?.timeoutMs ?? 10_000,
+        enableHighAccuracy: options?.enableHighAccuracy ?? false,
+        maximumAge: 0,
+      },
+    );
+  });
+}
+
+/** Great-circle distance in kilometres between two points. */
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Plain distance words for low-literacy customers: metres under a
+ * kilometre (rounded to the nearest 50 m, "under 100 m" when very
+ * close), one decimal under 10 km ("1.2 km"), whole kilometres
+ * beyond that ("12 km"). Never more precision than GPS deserves.
+ */
+export function formatDistanceKm(km: number): string {
+  if (!Number.isFinite(km) || km < 0) return "";
+  if (km < 0.1) return "under 100 m";
+  if (km < 1) {
+    const metres = Math.round((km * 1000) / 50) * 50;
+    return metres >= 1000 ? "1.0 km" : `${metres} m`; // never "1000 m"
+  }
+  if (km < 10) return `${km.toFixed(1)} km`;
+  return `${Math.round(km)} km`;
+}

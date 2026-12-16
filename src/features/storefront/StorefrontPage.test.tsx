@@ -19,6 +19,7 @@ const fixture = vi.hoisted(() => ({
   soldOut: false,
   sizedItem: false,
   menuFails: false,
+  manyItems: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -152,6 +153,12 @@ vi.mock("@/lib/api/client", () => ({
                     variants: [],
                     modifierGroups: [],
                   },
+              ...(fixture.manyItems
+                ? Array.from({ length: 9 }, (_, i) => ({
+                    name: `Side ${i + 1}`, description: null, imageUrl: null, price: 100 + i,
+                    orderCode: `9-${i}.0`, isAvailable: true, variants: [], modifierGroups: [],
+                  }))
+                : []),
             ],
           },
         ],
@@ -191,6 +198,7 @@ describe("browse-first order type (GloriaFood)", () => {
     fixture.soldOut = false;
     fixture.sizedItem = false;
     fixture.menuFails = false;
+    fixture.manyItems = false;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
@@ -204,8 +212,14 @@ describe("browse-first order type (GloriaFood)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
-    // Browsing works, ordering does not until a location is confirmed.
-    expect(screen.queryByRole("button", { name: "Add Zinger Burger to cart" })).toBeNull();
+    // Browsing works, ordering does not until a location is confirmed —
+    // but the Add button is still on the card (owner 2026-12-16: it was
+    // missing); tapping it reopens the location popup, adds nothing.
+    const add = screen.getByRole("button", { name: /Add Zinger Burger to cart — choose delivery or pickup first/ });
+    fireEvent.click(add);
+    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getAllByRole("button", { name: /Choose delivery or pickup and your branch/ }).length).toBeGreaterThan(0);
   });
 
@@ -282,7 +296,7 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
   });
 
-  it("closed shop: menu browsable, closed words shown, no add buttons", async () => {
+  it("closed shop: menu browsable, closed words shown, Add present but disabled", async () => {
     fixture.isOpen = false;
     localStorage.setItem(
       "dk.location.shop",
@@ -291,7 +305,10 @@ describe("browse-first order type (GloriaFood)", () => {
     renderShop();
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
     expect(screen.getAllByText(/Closed now/).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Add Zinger Burger to cart" })).toBeNull();
+    // Add stays on the card, disabled with the plain reason — never missing.
+    const add = screen.getByRole("button", { name: "Zinger Burger: Closed now" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(add.textContent).toContain("Closed now");
   });
 
   it("no dine-in choice is ever offered on the storefront", async () => {
@@ -357,6 +374,7 @@ describe("browse-first order type (GloriaFood)", () => {
     renderShop();
     expect(await screen.findByText(/could not load the menu/)).toBeTruthy();
     fixture.menuFails = false;
+    fixture.manyItems = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
   });
@@ -400,6 +418,87 @@ describe("browse-first order type (GloriaFood)", () => {
     expect(screen.getByText(/Starting/)).toBeTruthy();
     expect(screen.getByText(/350/)).toBeTruthy();
     expect(screen.getByText(/2 sizes/)).toBeTruthy();
+  });
+
+  /* Regression (owner 2026-12-16): the Add button must be on every
+   * product card in every layout — Compact (default), List, Picture —
+   * and in search results (same cards). It was hidden whenever ordering
+   * was gated (no location yet / closed / call-to-order). */
+  describe.each([
+    ["Compact view", null],
+    ["List view", "List view"],
+    ["Picture view", "Picture view"],
+  ] as const)("Add button on cards — %s", (_label, toggle) => {
+    const pickLayout = async () => {
+      await screen.findByText("Zinger Burger");
+      if (toggle) fireEvent.click(screen.getByRole("button", { name: toggle }));
+    };
+    const seedLocation = () =>
+      localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+
+    it("simple food: Add visible, tap adds, repeat tap updates the same line", async () => {
+      seedLocation();
+      renderShop();
+      await pickLayout();
+      const add = await screen.findByRole("button", { name: "Add Zinger Burger to cart" });
+      fireEvent.click(add);
+      // Added ✓ feedback on text buttons; the List + shows ✓.
+      expect(add.textContent).toContain("✓");
+      fireEvent.click(add);
+      await waitFor(() => {
+        const lines = JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]");
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({ orderCode: "1-0.0", quantity: 2, unitPrice: 450 });
+      });
+    });
+
+    it("no location yet: Add visible, tap opens location popup and adds nothing", async () => {
+      renderShop();
+      await screen.findByRole("heading", { name: "Open Store" });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await pickLayout();
+      fireEvent.click(screen.getByRole("button", { name: /Add Zinger Burger to cart — choose delivery or pickup first/ }));
+      expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+      expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    });
+
+    it("closed: Add visible but disabled with the reason", async () => {
+      fixture.isOpen = false;
+      seedLocation();
+      renderShop();
+      await pickLayout();
+      const add = screen.getByRole("button", { name: "Zinger Burger: Closed now" }) as HTMLButtonElement;
+      expect(add.disabled).toBe(true);
+    });
+
+    it("sold out: plain Finished state, no Add", async () => {
+      fixture.soldOut = true;
+      seedLocation();
+      renderShop();
+      await pickLayout();
+      expect(screen.getByText("Finished")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Add Zinger Burger/ })).toBeNull();
+    });
+
+    it("sized food with required add-ons: Add opens choices, never bypasses", async () => {
+      fixture.sizedItem = true;
+      seedLocation();
+      renderShop();
+      await pickLayout();
+      fireEvent.click(await screen.findByRole("button", { name: "Choose options for Zinger Burger" }));
+      expect(await screen.findByText(/Must pick/)).toBeTruthy();
+      expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    });
+  });
+
+  it("search results keep the Add button (Compact default)", async () => {
+    fixture.manyItems = true;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.change(screen.getByLabelText("Search food…"), { target: { value: "zinger" } });
+    expect(screen.getByRole("button", { name: "Add Zinger Burger to cart" })).toBeTruthy();
+    expect(screen.queryByText("Side 1")).toBeNull();
   });
 
 });

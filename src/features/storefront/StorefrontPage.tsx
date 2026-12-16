@@ -290,6 +290,35 @@ function StorefrontInner({
 
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
+  // The Add button is ALWAYS on an available food's card (owner report
+  // 2026-12-16: it was missing). Ordering stays gated exactly as before —
+  // only the button's behaviour changes: before a location is confirmed
+  // tapping Add opens the location popup instead of the button silently
+  // not existing; when ordering is off (closed / call-to-order / menu
+  // updating) the button stays, disabled, with the plain reason on it.
+  const addNeedsLocation = !closed && !locationConfirmed && options.length > 0;
+  const addBlockedReason = addNeedsLocation ? null : addDisabledReason;
+  const handleCardAdd = (item: PublicMenuItem) => {
+    if (addNeedsLocation) {
+      setSheetOpen(true);
+      return;
+    }
+    if (addBlockedReason) return;
+    if (itemNeedsChoices(item)) setSelectedItem(item);
+    else {
+      cart.add(buildCartLine(item, { quantity: 1 }));
+      markAdded(item.orderCode);
+    }
+  };
+  const cardAddLabel = (item: PublicMenuItem) =>
+    addNeedsLocation
+      ? `Add ${item.name} to cart — choose delivery or pickup first`
+      : addBlockedReason
+        ? `${item.name}: ${addBlockedReason}`
+        : itemNeedsChoices(item)
+          ? `Choose options for ${item.name}`
+          : `Add ${item.name} to cart`;
+
   return (
     <main className="sf-root w-full pb-8" {...shopLookRootProps(profile)}>
       <ShopNavbar
@@ -566,18 +595,18 @@ function StorefrontInner({
                                   ) : null}
                                   <DealInfo item={item} />
                                   <ChoiceChips item={item} />
-                                  {item.isAvailable !== false && !addDisabledReason ? (
+                                  {item.isAvailable !== false ? (
                                     <button
                                       type="button"
+                                      disabled={!!addBlockedReason}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        if (itemNeedsChoices(item)) setSelectedItem(item);
-                                        else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); }
+                                        handleCardAdd(item);
                                       }}
-                                      aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                      className="mt-auto min-h-touch self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95"
+                                      aria-label={cardAddLabel(item)}
+                                      className="mt-auto min-h-touch self-end rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
-                                      {addedCode === item.orderCode ? "Added ✓" : "Add to Cart"}
+                                      {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add to Cart")}
                                     </button>
                                   ) : null}
                                 </div>
@@ -643,20 +672,21 @@ function StorefrontInner({
                                   <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">
                                     Finished
                                   </span>
-                                ) : !addDisabledReason ? (
+                                ) : (
                                   <button
                                     type="button"
+                                    disabled={!!addBlockedReason}
+                                    title={addBlockedReason ?? undefined}
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      if (itemNeedsChoices(item)) setSelectedItem(item);
-                                      else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); }
+                                      handleCardAdd(item);
                                     }}
-                                    aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95"
+                                    aria-label={cardAddLabel(item)}
+                                    className="absolute -bottom-2 -right-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-brand text-on-brand shadow-card ring-2 ring-surface transition hover:scale-110 hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                                   >
                                     {addedCode === item.orderCode ? <span aria-hidden className="text-base font-extrabold">✓</span> : <Plus className="h-5 w-5" aria-hidden />}
                                   </button>
-                                ) : null}
+                                )}
                               </div>
                             </div>
                           ))}
@@ -709,16 +739,17 @@ function StorefrontInner({
                                       <span className="absolute bottom-2 end-2 z-10 rounded-full bg-warm px-3 py-1 text-sm font-extrabold text-muted">
                                         Finished
                                       </span>
-                                    ) : !addDisabledReason ? (
+                                    ) : (
                                       <button
                                         type="button"
-                                        onClick={() => { if (itemNeedsChoices(item)) setSelectedItem(item); else { cart.add(buildCartLine(item, { quantity: 1 })); markAdded(item.orderCode); } }}
-                                        aria-label={itemNeedsChoices(item) ? `Choose options for ${item.name}` : `Add ${item.name} to cart`}
-                                        className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98]"
+                                        disabled={!!addBlockedReason}
+                                        onClick={() => handleCardAdd(item)}
+                                        aria-label={cardAddLabel(item)}
+                                        className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-[10px] bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                                       >
-                                        {addedCode === item.orderCode ? "Added ✓" : "Add To Cart"}
+                                        {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add To Cart")}
                                       </button>
-                                    ) : null}
+                                    )}
                                   </div>
                                 </div>
                               ))}
