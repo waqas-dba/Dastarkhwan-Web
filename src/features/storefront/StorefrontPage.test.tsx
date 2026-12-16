@@ -182,7 +182,7 @@ function renderShop(initial = "/s/shop") {
   );
 }
 
-describe("browse-first order type (GloriaFood)", () => {
+describe("mandatory location gate + order type (GloriaFood)", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -203,30 +203,38 @@ describe("browse-first order type (GloriaFood)", () => {
   });
 
 
-  it("first visit: location popup opens; close-to-browse gates ordering", async () => {
+  it("first visit: mandatory popup, menu not rendered, no dismissal, Continue required", async () => {
     renderShop();
-    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
     // Real branch-derived city/branch, never invented; single branch preselects.
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Mirpur");
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("Main");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    // No close-to-browse any more (owner 2026-12-16): no X, no Cancel,
+    // Escape does nothing, and the menu is not in the DOM behind it.
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByText("Zinger Burger")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.queryByText("Zinger Burger")).toBeNull();
+    // Preselect alone is not a bypass: Continue is the only way in.
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
-    // Browsing works, ordering does not until a location is confirmed —
-    // but the Add button is still on the card (owner 2026-12-16: it was
-    // missing); tapping it reopens the location popup, adds nothing.
-    const add = screen.getByRole("button", { name: /Add Zinger Burger to cart — choose delivery or pickup first/ });
-    fireEvent.click(add);
-    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
-    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getAllByRole("button", { name: /Choose delivery or pickup and your branch/ }).length).toBeGreaterThan(0);
+  });
+
+  it("cart deep link (?cart=1) cannot bypass the gate", async () => {
+    renderShop("/s/shop?cart=1");
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    expect(screen.queryByText("Zinger Burger")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Zinger Burger")).toBeTruthy();
   });
 
   it("confirming delivery + branch enables ordering and remembers it", async () => {
     renderShop();
-    await screen.findByRole("heading", { name: "Open Store" });
-    fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
+    await screen.findByRole("heading", { name: "Choose your location" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
       method: "delivery",
@@ -261,7 +269,9 @@ describe("browse-first order type (GloriaFood)", () => {
     );
     renderShop();
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Open Store" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    expect(screen.queryByText("Zinger Burger")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("header location control reopens popup to change method, same branch", async () => {
@@ -313,7 +323,7 @@ describe("browse-first order type (GloriaFood)", () => {
 
   it("no dine-in choice is ever offered on the storefront", async () => {
     renderShop();
-    await screen.findByRole("heading", { name: "Open Store" });
+    await screen.findByRole("heading", { name: "Choose your location" });
     expect(screen.queryByRole("button", { name: /Eat here|Dine-in/ })).toBeNull();
   });
 
@@ -452,14 +462,18 @@ describe("browse-first order type (GloriaFood)", () => {
       });
     });
 
-    it("no location yet: Add visible, tap opens location popup and adds nothing", async () => {
+    it("no location yet: menu unreachable behind the mandatory gate, nothing can be added", async () => {
       renderShop();
-      await screen.findByRole("heading", { name: "Open Store" });
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-      await pickLayout();
-      fireEvent.click(screen.getByRole("button", { name: /Add Zinger Burger to cart — choose delivery or pickup first/ }));
-      expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+      await screen.findByRole("heading", { name: "Choose your location" });
+      // With the mandatory gate the no-location Add state is
+      // unreachable on the normal storefront: no card, no Add button.
+      expect(screen.queryByText("Zinger Burger")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Add Zinger Burger/ })).toBeNull();
       expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+      // Continue (single branch preselected) is the way in; then Add works.
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      await pickLayout();
+      expect(screen.getByRole("button", { name: "Add Zinger Burger to cart" })).toBeTruthy();
     });
 
     it("closed: Add visible but disabled with the reason", async () => {

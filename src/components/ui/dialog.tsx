@@ -54,6 +54,7 @@ export function useModalBehaviour(
   onClose: () => void,
   ref: RefObject<HTMLElement | null>,
   initialFocusClose = false,
+  dismissible = true,
 ) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -81,9 +82,14 @@ export function useModalBehaviour(
     const node = ref.current;
     const marked = node?.querySelector<HTMLElement>("[data-dialog-initial]");
     const closeBtn = node?.querySelector<HTMLElement>("[data-dialog-close]");
-    const initial = initialFocusClose
-      ? closeBtn
-      : marked
+    // Non-dismissible (mandatory gate): focus the dialog itself so a
+    // screen reader announces the title and no field auto-opens its
+    // dropdown; Tab then moves to the first control inside.
+    const initial = !dismissible
+      ? node
+      : initialFocusClose
+        ? closeBtn
+        : marked
         ? (marked as HTMLButtonElement).disabled
           ? closeBtn
           : marked
@@ -96,7 +102,9 @@ export function useModalBehaviour(
     const onKey = (e: KeyboardEvent) => {
       if (!isTop()) return;
       if (e.key === "Escape") {
-        onCloseRef.current();
+        // Non-dismissible dialog (mandatory location gate): Escape
+        // must not close it. Tab trap below still applies.
+        if (dismissible) onCloseRef.current();
         return;
       }
       if (e.key !== "Tab" || !node) return;
@@ -124,7 +132,7 @@ export function useModalBehaviour(
       unlockBodyScroll();
       previouslyFocused?.focus?.();
     };
-  }, [open, initialFocusClose, ref]);
+  }, [open, initialFocusClose, ref, dismissible]);
 }
 
 export type DialogSize = "sm" | "md" | "lg";
@@ -140,6 +148,7 @@ export function Dialog({
   initialFocusClose,
   rounded,
   compact,
+  dismissible = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -159,11 +168,15 @@ export function Dialog({
    *  for auto-opening sheets where focusing a choice invites an
    *  accidental Enter (storefront order-type popup). */
   initialFocusClose?: boolean;
+  /** false = mandatory dialog: no close X, backdrop click and Escape
+   *  do nothing (store location gate, owner 2026-12-16). The only way
+   *  out is the dialog's own confirm action. */
+  dismissible?: boolean;
 }) {
   void rounded;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useModalBehaviour(open, onClose, ref, initialFocusClose);
+  useModalBehaviour(open, onClose, ref, initialFocusClose && dismissible, dismissible);
 
   if (!open) return null;
   const effectiveSize: DialogSize = size ?? (wide ? "lg" : "md");
@@ -171,7 +184,11 @@ export function Dialog({
     // z-[60]: above the phone bottom bar (z-50) — a dialog whose footer
     // buttons sit under that bar is untappable on mobile.
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4" role="presentation">
-      <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      {dismissible ? (
+        <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      ) : (
+        <div aria-hidden className="absolute inset-0 bg-black/60" />
+      )}
       <div
         ref={ref}
         role="dialog"
@@ -202,15 +219,17 @@ export function Dialog({
           >
             {title}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            data-dialog-close
-            className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-10 sm:min-w-10"
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
+          {dismissible ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              data-dialog-close
+              className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-10 sm:min-w-10"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          ) : null}
         </div>
         <div
           className={cn(

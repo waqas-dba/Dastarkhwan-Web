@@ -3,9 +3,9 @@ import { mockApi, type MockState } from "./mockApi";
 
 /**
  * Public store journeys (mock API — layout/flow only).
- * Location-first ordering (2026-12-14 directive supersedes browse-first
- * no-popup): popup on first visit, close-to-browse gates ordering,
- * confirm enables it. Sold-out, guest details, overflow checks.
+ * Mandatory location gate (owner 2026-12-16): popup on first visit,
+ * no dismissal, menu only after Continue. Sold-out, guest details,
+ * overflow checks.
  */
 
 function state(): MockState {
@@ -62,6 +62,7 @@ test("sold-out item is shown and cannot be added", async ({ page }) => {
 
 test("remembered guest details prefill checkout and clear in one tap", async ({ page }) => {
   await mockApi(page, state());
+  await seedLocation(page);
   await page.goto("/s/shop");
   await page.evaluate(() => {
     localStorage.setItem(

@@ -51,6 +51,17 @@ export function saveLocation(slug: string, location: SavedLocation): void {
   }
 }
 
+/** Forget a saved location that no longer validates (branch gone or
+ *  method withdrawn), so the mandatory gate asks again instead of
+ *  trusting stale storage on the next visit. */
+export function clearLocation(slug: string): void {
+  try {
+    localStorage.removeItem(storageKey(slug));
+  } catch {
+    /* storage blocked — the gate still re-asks this visit */
+  }
+}
+
 const norm = (v: string | null | undefined) => (v ?? "").trim();
 
 /** Distinct real cities from branch addresses, in branch order. */

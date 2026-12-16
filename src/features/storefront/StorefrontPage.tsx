@@ -20,6 +20,7 @@ import { getBranches, getMenu, getProfile } from "./api";
 import { buildCartLine, CartProvider, useCart } from "./cart";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
+import { LocationGate } from "./LocationGate";
 import {
   loadLocation,
   mergeBranches,
@@ -180,10 +181,14 @@ function StorefrontInner({
   const choice = locationConfirmed ? savedLocation.method : null;
   const options = useMemo(() => orderOptions(branch), [branch]);
   const closed = isBranchClosed(branch);
-  const choiceReady = !!branch && choiceLoadedFor === branch.code;
-  const autoOpenSheet =
-    choiceReady && !!profile.digitalMenuEnabled && !locationConfirmed && branches.length > 0;
-  const showSheet = sheetOpen ?? autoOpenSheet;
+  void choiceLoadedFor;
+  // Mandatory location gate (owner 2026-12-16): LocationGate owns the
+  // first visit and does not render this page until a valid
+  // city+branch is confirmed, so there is no auto-open browse sheet
+  // here any more. This sheet is only the change-location entry for a
+  // customer already inside (dismissible), plus the harmless
+  // no-location Add fallback in gate-exempt shops.
+  const showSheet = sheetOpen === true;
 
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
   const menuQuery = useQuery({
@@ -857,6 +862,7 @@ function ChoiceChips({ item }: { item: PublicMenuItem }) {
 
 export default function StorefrontPage() {
   const { slug = "", branchCode } = useParams<{ slug: string; branchCode?: string }>();
+  const navigate = useNavigate();
   const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), staleTime: 60_000 });
   const profile = profileQuery.data;
   // One branch source for the whole page: the dedicated public branches
@@ -885,10 +891,18 @@ export default function StorefrontPage() {
     });
   }, [profile]);
 
-  const { branch, unknownBranch } = useMemo(
-    () => (profile ? resolveBranch(branches, branchCode) : { branch: undefined, unknownBranch: false }),
-    [profile, branches, branchCode],
-  );
+  const { branch, unknownBranch } = useMemo(() => {
+    if (!profile) return { branch: undefined, unknownBranch: false };
+    if (branchCode) return resolveBranch(branches, branchCode);
+    // No branch in the URL: a valid saved branch is this customer's
+    // branch (refresh / home link must not re-ask); a stale saved
+    // branch falls back to the default branch and the gate re-asks
+    // with a plain note instead of a not-found page.
+    const savedCode = loadLocation(slug)?.branchCode;
+    const effective =
+      savedCode && branches.some((b) => b.code === savedCode) ? savedCode : undefined;
+    return resolveBranch(branches, effective);
+  }, [profile, branches, branchCode, slug]);
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
@@ -913,8 +927,29 @@ export default function StorefrontPage() {
   }
 
   return (
-    <CartProvider slug={slug} branchCode={branch?.code ?? null}>
-      <StorefrontInner slug={slug} profile={profile} branch={branch} branches={branches} />
-    </CartProvider>
+    <LocationGate
+      slug={slug}
+      profile={profile}
+      branches={branches}
+      branchesLoading={branchesQuery.isLoading}
+      branchesError={branchesQuery.isError}
+      onRetryBranches={() => void branchesQuery.refetch()}
+      // Only a branch named in the URL is "required" (preselect +
+      // re-ask if it differs from the saved branch). The default
+      // main branch on a plain /s/:slug visit must not preselect
+      // itself in a multi-branch shop.
+      requiredBranchCode={branchCode ? (branch?.code ?? null) : null}
+      onConfirmed={(next) => {
+        if (branch && next.branchCode !== branch.code) {
+          navigate(`/s/${slug}/b/${next.branchCode}`);
+        }
+      }}
+    >
+      {() => (
+        <CartProvider slug={slug} branchCode={branch?.code ?? null}>
+          <StorefrontInner slug={slug} profile={profile} branch={branch} branches={branches} />
+        </CartProvider>
+      )}
+    </LocationGate>
   );
 }

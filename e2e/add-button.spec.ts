@@ -45,19 +45,17 @@ for (const layout of ["Compact view", "List view", "Picture view"] as const) {
   });
 }
 
-test("no location yet: Add still on card, tap opens location popup", async ({ page }, testInfo) => {
+test("no location yet: mandatory gate first, Add appears after Continue", async ({ page }, testInfo) => {
   await mockApi(page, state());
   await page.goto("/s/shop");
-  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  const add = page.getByRole("button", {
-    name: /Add Zinger Burger to cart — choose delivery or pickup first/,
-  });
-  await expect(add).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
+  // Menu (and its Add buttons) are not rendered behind the gate.
+  await expect(page.getByText("Zinger Burger")).toHaveCount(0);
   if (SHOT_DIR) {
-    await add.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOT_DIR}/no-location-${testInfo.project.name}.png` });
   }
-  await add.click();
-  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add Zinger Burger to cart" });
+  await expect(add).toBeVisible();
+  await expect(add).toBeEnabled();
 });

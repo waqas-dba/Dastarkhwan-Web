@@ -149,6 +149,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("table QR dine-in", () => {
+  it("mandatory location gate does NOT block table QR: menu + ordering with no saved location", async () => {
+    localStorage.clear();
+    renderTable();
+    expect((await screen.findAllByText(/Table 4/)).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Choose your location" })).toBeNull();
+    expect(localStorage.getItem("dk.location.shop")).toBeNull();
+    // Ordering path is live: Add works without any city/branch pick.
+    fireEvent.click(screen.getByRole("button", { name: /Add Burger/i }));
+    expect(await screen.findByRole("button", { name: /Cart,/i })).toBeTruthy();
+  });
+
   it("send order & continue to WhatsApp: one order, bill auto-refreshes, token stripped from URL", async () => {
     renderTable();
     expect((await screen.findAllByText(/Table 4/)).length).toBeGreaterThan(0);

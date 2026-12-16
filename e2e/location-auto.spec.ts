@@ -73,12 +73,12 @@ test("located: nearest city auto-filled, branches sorted by distance, confirm st
   await context.setGeolocation({ latitude: 33.701, longitude: 73.001 });
   await mockBranches(page);
   await page.goto("/s/shop");
-  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await expect(page.getByText(/Nearest city filled/)).toBeVisible();
   await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("Mirpur");
   // Never auto-open the nearest branch: nothing selected yet.
   await expect(page.getByRole("combobox", { name: "Branch" })).toHaveValue("");
-  await expect(page.getByRole("button", { name: "Open Store" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await page.getByRole("combobox", { name: "Branch" }).click();
   const options = page.getByRole("option");
   await expect(options).toHaveCount(2);
@@ -92,8 +92,8 @@ test("located: nearest city auto-filled, branches sorted by distance, confirm st
   await shot(page, "located");
   // Customer taps the nearest branch, then confirms.
   await options.first().click();
-  await expect(page.getByRole("button", { name: "Open Store" })).toBeEnabled();
-  await page.getByRole("button", { name: "Open Store" }).click();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -101,7 +101,7 @@ test("denied: plain message, manual city+branch flow unchanged", async ({ page }
   // No geolocation grant: Chromium answers PERMISSION_DENIED.
   await mockBranches(page);
   await page.goto("/s/shop");
-  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await expect(
     page.getByText("Location not available. Choose your city."),
   ).toBeVisible();
@@ -116,6 +116,6 @@ test("denied: plain message, manual city+branch flow unchanged", async ({ page }
   await page.getByRole("option", { name: /Lahore/ }).click();
   await page.getByRole("combobox", { name: "Branch" }).click();
   await page.getByRole("option", { name: /Gulberg/ }).click();
-  await page.getByRole("button", { name: "Open Store" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

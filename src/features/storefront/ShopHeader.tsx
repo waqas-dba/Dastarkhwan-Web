@@ -318,6 +318,7 @@ export function ShopNavbar({
           <button
             type="button"
             onClick={onCart}
+            aria-label={cartCount > 0 ? `Cart, ${cartCount} item${cartCount === 1 ? "" : "s"}` : "Cart"}
             className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-bold text-ink transition hover:text-brand-deep active:scale-95"
           >
             <span className="relative flex shrink-0 items-center justify-center">

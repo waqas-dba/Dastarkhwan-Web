@@ -45,23 +45,19 @@ test("storefront + checkout smoke: location popup, add, place pickup order", asy
   const s = state([]);
   await mockApi(page, s);
   await page.goto("/s/shop");
-  // Location first (2026-12-14): popup, pick Pickup + branch, confirm.
-  await expect(page.getByText("Choose delivery or pickup, then select your location.")).toBeVisible();
+  // Mandatory location first (owner 2026-12-16): popup, pick Pickup
+  // (single branch preselected), Continue — menu only after that.
+  await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
+  await expect(page.getByText("Zinger Burger")).toHaveCount(0);
   await page.getByRole("button", { name: "Pickup", exact: true }).click();
-  await page.getByLabel("Branch", { exact: true }).selectOption("main");
-  await page.getByRole("button", { name: "Confirm location" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Ordering: Pickup · Main/ })).toBeVisible();
   await page.getByRole("button", { name: "Add Zinger Burger to cart" }).first().click();
-  const width = page.viewportSize()?.width ?? 0;
-  if (width >= 1024) {
-    // Desktop: navbar Cart opens the order drawer.
-    await page.getByRole("button", { name: /Cart/ }).first().click();
-    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
-  } else {
-    await page.getByRole("button", { name: /View order/ }).first().click();
-    await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Place order" }).click();
-  }
+  // Navbar Cart opens the order drawer at every width (no sticky
+  // cart bar since owner ruling 2026-12-16).
+  await page.getByRole("button", { name: /Cart/ }).first().click();
+  await page.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("button", { name: /Place order/ })).toBeVisible();
   await page.locator("#co-name").fill("Guest One");
   await page.locator("#co-phone").fill("03217778888");

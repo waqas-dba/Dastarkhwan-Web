@@ -152,6 +152,12 @@ beforeEach(() => {
   openBlocked = false;
   sessionStorage.clear();
   localStorage.clear();
+  // Mandatory location gate: checkout tests start as a customer who
+  // already chose city+branch on the shop page (gate-specific tests
+  // below clear this).
+  localStorage.setItem("dk.location.shop", JSON.stringify({
+    method: "pickup", branchCode: "main", city: null, area: null,
+  }));
   sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([
     { key: "X||", orderCode: "1-0.0", name: "Item", unitPrice: 100, quantity: 1, modifiers: [] },
   ]));
@@ -169,16 +175,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("checkout order-type switch (root-cause regression)", () => {
-  it("no choice carried in → nothing preselected, place waits; tap Delivery: address, fee and COD appear; placed body is delivery", async () => {
+  it("saved location method preselects checkout; tap Delivery: address, fee and COD appear; placed body is delivery", async () => {
     renderCheckout("/s/shop/checkout?branch=main");
     await fillContact();
-    // Browse-first consistency: "please choose" with NOTHING preselected
-    // (pickup used to be silently selected under that prompt).
-    expect(screen.getByText("Please choose delivery or pickup.")).toBeTruthy();
-    const radios = [...document.querySelectorAll('input[name="orderType"]')] as HTMLInputElement[];
-    expect(radios.every((r) => !r.checked)).toBe(true);
-    expect(placeButton()).toBeDisabled();
-    expect(screen.getByText(/Please choose delivery or pickup above/)).toBeTruthy();
+    // The mandatory gate means a method was explicitly chosen with
+    // the branch; checkout preselects that saved method (pickup).
+    expect(screen.queryByText(/Please choose delivery or pickup/)).toBeNull();
+    const pickupCard = document
+      .querySelector('input[name="orderType"][value="0"]')
+      ?.closest("label");
+    expect(pickupCard?.className).toContain("border-brand");
     expect(document.querySelector("#co-address")).toBeNull();
     tapType("2");
     // The bug: string "2" vs strict === 2 hid all of this.
@@ -729,5 +735,34 @@ describe("checkout menu-check fail-closed (R-02)", () => {
     fireEvent.click(placeButton());
     await screen.findByText(/Order placed/i);
     expect(fx.placed).toHaveLength(1);
+  });
+});
+
+
+describe("mandatory location gate on checkout deep links", () => {
+  it("no saved location: checkout content absent, popup non-dismissible, Continue enters checkout", async () => {
+    localStorage.removeItem("dk.location.shop");
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Place order/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Branch named by the link preselects; Continue still required.
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("button", { name: /Place order/i })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
+      branchCode: "main",
+    });
+  });
+
+  it("stale saved branch: gate re-asks before checkout", async () => {
+    localStorage.setItem("dk.location.shop", JSON.stringify({
+      method: "delivery", branchCode: "gone", city: null, area: null,
+    }));
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(await screen.findByText(/no longer available/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Place order/i })).toBeNull();
   });
 });

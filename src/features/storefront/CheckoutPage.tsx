@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -28,7 +28,9 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getMenu, getProfile, placeOrder } from "./api";
+import { getBranches, getMenu, getProfile, placeOrder } from "./api";
+import { LocationGate } from "./LocationGate";
+import { loadLocation, mergeBranches } from "./location";
 import {
   closeWhatsAppWindow,
   hasOrderWhatsApp,
@@ -1472,20 +1474,38 @@ function CheckoutInner({
   branchCode?: string | null;
   typeParam?: string | null;
 }) {
+  const navigate = useNavigate();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug),
   });
   const profile = profileQuery.data;
-  const { branch, unknownBranch } = profile
-    ? resolveBranch(profile.branches, branchCode)
-    : { branch: undefined, unknownBranch: false };
+  // Same one branch list as the shop page (endpoint, profile fallback)
+  // so the mandatory location gate validates against live branches.
+  const branchesQuery = useQuery({
+    queryKey: ["public", "branches", slug],
+    queryFn: () => getBranches(slug),
+    enabled: !!slug,
+    staleTime: 60_000,
+  });
+  const branches = mergeBranches(branchesQuery.data, profile?.branches);
+  const { branch, unknownBranch } = (() => {
+    if (!profile) return { branch: undefined, unknownBranch: false };
+    if (branchCode) return resolveBranch(branches, branchCode);
+    // No ?branch=: the saved location's branch is the checkout branch
+    // (deep link / refresh must not lose it); stale saved falls back
+    // and the gate re-asks instead of a not-found page.
+    const savedCode = loadLocation(slug)?.branchCode;
+    const effective =
+      savedCode && branches.some((b) => b.code === savedCode) ? savedCode : undefined;
+    return resolveBranch(branches, effective);
+  })();
 
   const area = [branch?.address?.locality, branch?.address?.city]
     .filter(Boolean)
     .join(", ");
 
-  return (
+  const page = (
     <main className="sf-root sf-journey w-full" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Journey header: the restaurant's own colours and name stay on
@@ -1608,7 +1628,9 @@ function CheckoutInner({
               initialChoice={
                 typeParam === "delivery" || typeParam === "pickup"
                   ? typeParam
-                  : loadChoice(slug, branch?.code)
+                  : (loadLocation(slug)?.branchCode === branch?.code
+                      ? loadLocation(slug)!.method
+                      : loadChoice(slug, branch?.code))
               }
             />
           </CartProvider>
@@ -1616,6 +1638,35 @@ function CheckoutInner({
       </div>
       <ShopJourneyFooter profile={profile} branch={branch} />
     </main>
+  );
+
+  // Mandatory location gate (owner 2026-12-16): a checkout deep link
+  // cannot bypass city+branch selection. Loading / shop-not-found /
+  // unknown-branch states render as before; the gate itself exempts
+  // phone-only shops and shops with no orderable branch.
+  if (!profile || unknownBranch) return page;
+  return (
+    <LocationGate
+      slug={slug}
+      profile={profile}
+      branches={branches}
+      branchesLoading={branchesQuery.isLoading}
+      branchesError={branchesQuery.isError}
+      onRetryBranches={() => void branchesQuery.refetch()}
+      // Only an explicit ?branch= is required/preselected; without
+      // it the saved branch (already resolved above) is the branch.
+      requiredBranchCode={branchCode ? (branch?.code ?? null) : null}
+      onConfirmed={(next) => {
+        if (next.branchCode !== branchCode || next.method !== typeParam) {
+          navigate(
+            `/s/${slug}/checkout?branch=${next.branchCode}&type=${next.method}`,
+            { replace: true },
+          );
+        }
+      }}
+    >
+      {() => page}
+    </LocationGate>
   );
 }
 

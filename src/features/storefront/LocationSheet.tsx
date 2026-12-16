@@ -22,9 +22,18 @@ import type { PublicBranch } from "./types";
  * take an online order (delivery or pickup) are offered. Changing the
  * city clears the branch. No arbitrary auto-select: a single branch
  * overall preselects (existing rule), a saved location preselects its
- * own city+branch, otherwise the customer picks. Closing without
- * confirming means browse-only; ordering stays gated until a location
- * is confirmed. Delivery eligibility stays the backend's verdict.
+ * own city+branch, otherwise the customer picks. Delivery
+ * eligibility stays the backend's verdict.
+ *
+ * Mandatory gate (owner 2026-12-16, reverses close-to-browse): in
+ * `mandatory` mode there is no close X, no Cancel/skip, no backdrop
+ * or Escape dismissal and the menu is not rendered behind the popup
+ * at all (LocationGate) — one Continue button, enabled only with a
+ * valid city+branch, is the only way in. A single eligible branch
+ * (or a branch named by the link the customer opened) may preselect
+ * city+branch, but Continue is still required: no silent bypass.
+ * The same sheet in change-location mode (already inside the shop
+ * with a valid selection) stays dismissible with Cancel.
  *
  * §19 automatic current location: on the first open of a tab session
  * (only when the customer has no saved location and at least one
@@ -34,7 +43,7 @@ import type { PublicBranch } from "./types";
  * each distance plainly. A clear "Use my location" button is always
  * there for an explicit retry. The branch itself is NEVER
  * auto-selected — the nearest is suggested (sorted first, labelled
- * "Nearest") and the customer taps it, then Open Store. Denied /
+ * "Nearest") and the customer taps it, then Continue. Denied /
  * unavailable / timeout leaves the manual flow untouched with one
  * plain line. Coordinates are used in memory for the distance maths
  * and discarded; only per-branch distances are kept while the popup
@@ -52,6 +61,10 @@ export function LocationSheet({
   current,
   notice,
   loading,
+  mandatory = false,
+  preselectBranchCode,
+  loadError = false,
+  onRetryLoad,
   onConfirm,
   onJustBrowse,
   onClose,
@@ -63,8 +76,16 @@ export function LocationSheet({
   notice?: string | null;
   /** Branch list still loading. */
   loading?: boolean;
+  /** Mandatory first-visit gate: non-dismissible, Continue only. */
+  mandatory?: boolean;
+  /** Branch named by the opened link (branch URL / checkout param):
+   *  preselect its city+branch; Continue is still required. */
+  preselectBranchCode?: string | null;
+  /** Branch list failed to load and no fallback copy exists. */
+  loadError?: boolean;
+  onRetryLoad?: () => void;
   onConfirm: (location: SavedLocation) => void;
-  onJustBrowse: () => void;
+  onJustBrowse?: () => void;
   onClose: () => void;
 }) {
   const [method, setMethod] = useState<OrderChoice>(current?.method ?? "delivery");
@@ -213,10 +234,21 @@ export function LocationSheet({
       current?.method ??
         (branches.some((b) => branchOffers(b, "delivery")) ? "delivery" : "pickup"),
     );
+    const preselect = preselectBranchCode
+      ? eligible.find((b) => b.code === preselectBranchCode)
+      : null;
     const savedBranch = current
       ? eligible.find((b) => b.code === current.branchCode)
       : null;
-    if (savedBranch) {
+    if (preselect) {
+      setCity(preselect.address?.city?.trim() ?? "");
+      setBranchCode(preselect.code);
+      if (current && branchOffers(preselect, current.method)) {
+        setMethod(current.method);
+      } else if (!branchOffers(preselect, method)) {
+        setMethod(branchOffers(preselect, "delivery") ? "delivery" : "pickup");
+      }
+    } else if (savedBranch) {
       setCity(savedBranch.address?.city?.trim() ?? "");
       setBranchCode(savedBranch.code);
     } else if (eligible.length === 1) {
@@ -266,7 +298,13 @@ export function LocationSheet({
   const anyDelivery = branches.some((b) => branchOffers(b, "delivery"));
   const anyPickup = branches.some((b) => branchOffers(b, "pickup"));
   const selected = cityBranches.find((b) => b.code === branchCode) ?? null;
-  const canConfirm = !!selected && branchOffers(selected, method) && !loading;
+  // City is part of the mandatory selection: when branches carry real
+  // cities the chosen city must be present (a legacy branch with no
+  // city saved stays confirmable once explicitly preselected/picked).
+  const cityOk =
+    !cityMandatory || city.trim() !== "" || !(selected?.address?.city ?? "").trim();
+  const canConfirm =
+    !!selected && cityOk && branchOffers(selected, method) && !loading;
 
   const pickCity = (next: string) => {
     userTouchedRef.current = true;
@@ -287,14 +325,17 @@ export function LocationSheet({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Open Store"
+      title={mandatory ? "Choose your location" : "Open Store"}
       size="sm"
-      initialFocusClose
+      dismissible={!mandatory}
+      initialFocusClose={!mandatory}
       footer={
         <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={onJustBrowse}>
-            Cancel
-          </Button>
+          {!mandatory ? (
+            <Button variant="outline" className="flex-1" onClick={onJustBrowse}>
+              Cancel
+            </Button>
+          ) : null}
           <Button
             className="flex-1"
             disabled={!canConfirm}
@@ -309,7 +350,7 @@ export function LocationSheet({
               })
             }
           >
-            {loading ? "Loading…" : "Open Store"}
+            {loading ? "Loading…" : mandatory ? "Continue" : "Open Store"}
           </Button>
         </div>
       }
@@ -320,6 +361,27 @@ export function LocationSheet({
           <p role="alert" className="rounded-xl bg-warm px-3 py-2 text-sm font-semibold text-ink">
             {notice}
           </p>
+        ) : null}
+        {mandatory ? (
+          <p className="text-sm font-semibold text-muted">
+            Choose delivery or pickup, your city and branch to see the menu.
+          </p>
+        ) : null}
+        {loading ? (
+          <p role="status" className="flex items-center gap-2 text-sm font-semibold text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading branches…
+          </p>
+        ) : loadError ? (
+          <div role="alert" className="rounded-xl bg-warm px-3 py-2">
+            <p className="text-sm font-semibold text-ink">
+              We could not load the branches. Please check your connection.
+            </p>
+            {onRetryLoad ? (
+              <Button variant="outline" size="sm" className="mt-2" onClick={onRetryLoad}>
+                Try again
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         <div
           className="grid grid-cols-2 gap-1 rounded-full border border-line bg-warm p-1"
@@ -356,7 +418,7 @@ export function LocationSheet({
             {method === "delivery" ? "Pickup" : "Delivery"} above.
           </p>
         ) : null}
-        {branches.length === 0 && !loading ? (
+        {branches.length === 0 && !loading && !loadError ? (
           <p className="text-sm font-semibold text-muted">
             No branch is available right now. Please call the shop to order.
           </p>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Dialog } from "./dialog";
 import { Input } from "./input";
 
@@ -87,6 +87,26 @@ describe("Dialog §16 standard", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+  it("dismissible={false}: no close X, Escape and backdrop do nothing, focus stays inside", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="Choose your location" dismissible={false}
+        footer={<button>Continue</button>}>
+        <label htmlFor="gate-city">City</label>
+        <Input id="gate-city" />
+      </Dialog>,
+    );
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    const overlay = screen.getByRole("dialog").parentElement!;
+    fireEvent.click(overlay.firstElementChild!);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // Initial focus lands on the dialog itself (title announced, no
+    // field dropdown auto-opened), not a (missing) close button.
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+  });
+
   it("nested dialogs: one Escape closes only the top dialog", () => {
     function NestedHarness() {
       const [outer, setOuter] = useState(true);

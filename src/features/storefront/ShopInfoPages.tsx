@@ -19,6 +19,7 @@ import { shopLookRootProps } from "./shopLook";
 import { mergeBranches } from "./location";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
+import { LocationGate } from "./LocationGate";
 import { loadLocation, saveLocation } from "./location";
 import { storedCartCount } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
@@ -64,7 +65,7 @@ function ShopInfoShell({
 }) {
   const { slug = "" } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { profileQuery, profile, branches } = useShop(slug);
+  const { profileQuery, branchesQuery, profile, branches } = useShop(slug);
   const [locationOpen, setLocationOpen] = useState(false);
   const [saved, setSaved] = useState(() => loadLocation(slug));
 
@@ -113,7 +114,21 @@ function ShopInfoShell({
     );
   }
 
+  // Mandatory location gate (owner 2026-12-16): shop info pages are
+  // inside the storefront, so a first visit here asks city+branch
+  // first, exactly like the menu — no side door around the gate.
+  // The change-location sheet below stays dismissible once inside.
   return (
+    <LocationGate
+      slug={slug}
+      profile={profile}
+      branches={branches}
+      branchesLoading={branchesQuery.isLoading}
+      branchesError={branchesQuery.isError}
+      onRetryBranches={() => void branchesQuery.refetch()}
+      onConfirmed={(location) => setSaved(location)}
+    >
+      {() => (
     <main className="sf-root w-full pb-16" {...shopLookRootProps(profile)}>
       {header}
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
@@ -135,6 +150,8 @@ function ShopInfoShell({
         onClose={() => setLocationOpen(false)}
       />
     </main>
+      )}
+    </LocationGate>
   );
 }
 

@@ -98,6 +98,13 @@ function renderPage(path: string, element: React.ReactNode) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  // Mandatory location gate: info-page tests start inside the shop;
+  // the gate test below clears this.
+  localStorage.setItem("dk.location.shop", JSON.stringify({
+    method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt",
+  }));
   fixture.shopPhone = "+923001234567";
   fixture.shopWhatsApp = "+923001234567";
   fixture.branchPhone = "+923009876543";
@@ -195,5 +202,22 @@ describe("ShopNavbar info links", () => {
     expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/s/shop/branches");
     const menuLinks = screen.getAllByRole("link", { name: "Menu" });
     expect(menuLinks.some((a) => a.getAttribute("href") === "/s/shop#menu")).toBe(true);
+  });
+});
+
+
+describe("mandatory location gate on shop info pages", () => {
+  it("first visit to Hours asks city+branch first; Continue enters", async () => {
+    localStorage.removeItem("dk.location.shop");
+    renderPage("/s/shop/hours", <ShopHoursPage />);
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Opening hours" })).toBeTruthy();
   });
 });
