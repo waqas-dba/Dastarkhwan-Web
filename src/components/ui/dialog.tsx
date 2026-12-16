@@ -55,6 +55,12 @@ export function useModalBehaviour(
   ref: RefObject<HTMLElement | null>,
   initialFocusClose = false,
   dismissible = true,
+  /** Focus the sheet/container itself on open instead of its first
+   *  field — for sheets whose first field is a search box (phone More
+   *  sheet): auto-focusing it raises the phone keyboard over the sheet
+   *  before the person has chosen anything (shell review F-1). The
+   *  field still focuses on tap, and Tab from the container enters it. */
+  focusContainer = false,
 ) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -85,7 +91,7 @@ export function useModalBehaviour(
     // Non-dismissible (mandatory gate): focus the dialog itself so a
     // screen reader announces the title and no field auto-opens its
     // dropdown; Tab then moves to the first control inside.
-    const initial = !dismissible
+    const initial = !dismissible || focusContainer
       ? node
       : initialFocusClose
         ? closeBtn
@@ -112,14 +118,25 @@ export function useModalBehaviour(
         node.querySelectorAll<HTMLElement>(
           "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
         ),
-      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        // offsetParent is null for children of a fixed sheet (the phone
+        // More menu), which silently emptied this list and let Tab
+        // escape; computed display/visibility is the honest check.
+      ).filter((el) => {
+        if (el === document.activeElement) return true;
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+      });
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;
-      if (e.shiftKey && document.activeElement === first) {
+      // Focus may sit on the container itself (focusContainer /
+      // non-dismissible): Tab enters at the first control and
+      // Shift+Tab at the last, never escaping behind the sheet.
+      const outsideList = !focusable.includes(document.activeElement as HTMLElement);
+      if (e.shiftKey && (document.activeElement === first || outsideList)) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (document.activeElement === last || outsideList)) {
         e.preventDefault();
         first.focus();
       }
@@ -132,7 +149,7 @@ export function useModalBehaviour(
       unlockBodyScroll();
       previouslyFocused?.focus?.();
     };
-  }, [open, initialFocusClose, ref, dismissible]);
+  }, [open, initialFocusClose, ref, dismissible, focusContainer]);
 }
 
 export type DialogSize = "sm" | "md" | "lg";

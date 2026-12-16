@@ -19,7 +19,8 @@ import {
 import { qk } from "@/lib/api/queryKeys";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
-import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { PaymentTab } from "./BranchDetailPage";
 import { percentError } from "./validate";

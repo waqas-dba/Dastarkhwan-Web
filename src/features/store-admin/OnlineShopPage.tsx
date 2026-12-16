@@ -19,7 +19,8 @@ import {
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
-import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 import { normalizeSlug, slugError } from "./validate";

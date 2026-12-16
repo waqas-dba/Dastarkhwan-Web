@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -49,10 +50,22 @@ export default function ReportsPage() {
   const allowed = canSeeReports(can);
   const branchCtx = useBranch();
   const [downloadErr, setDownloadErr] = useState<string | null>(null);
-  const [preset, setPreset] = useState("week");
-  const [customFrom, setCustomFrom] = useState(() => pktDaysAgo(6));
-  const [customTo, setCustomTo] = useState(() => pktToday());
-  const [branchId, setBranchId] = useState("");
+  // Report filters live in the URL (shareable, Back/refresh-safe).
+  const [params, setParams] = useSearchParams();
+  const preset = params.get("preset") ?? "week";
+  const customFrom = params.get("from") ?? pktDaysAgo(6);
+  const customTo = params.get("to") ?? pktToday();
+  const branchId = params.get("branchId") ?? "";
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setPreset = (v: string) => setParam("preset", v === "week" ? "" : v);
+  const setCustomFrom = (v: string) => setParam("from", v);
+  const setCustomTo = (v: string) => setParam("to", v);
+  const setBranchId = (v: string) => setParam("branchId", v);
   // R-3: ranges are Pakistan shop days converted to UTC instants.
   const range = useMemo(
     () => (preset === "custom" ? pktCustomRange(customFrom, customTo) : pktRange(preset)),

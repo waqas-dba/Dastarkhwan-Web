@@ -18,7 +18,8 @@ import {
 import { qk } from "@/lib/api/queryKeys";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi } from "./api";

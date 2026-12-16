@@ -1,0 +1,767 @@
+import { visibleRefetchInterval } from "@/lib/polling";
+import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
+import { PERM } from "@/lib/permissions";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, ChevronLeft, ChevronRight, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getSessionTenantId } from "@/lib/auth/session";
+import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { logout, switchTenant } from "@/features/auth/api";
+import { ordersApi } from "@/features/orders/api";
+import { clearAllCachedData, resetAllCachedData } from "../providers";
+import { SkeletonPage } from "@/components/ui/misc";
+import { ThemeToggle } from "@/lib/theme/ThemeToggle";
+import {
+  branchSelectorRelevant,
+  breadcrumbFor,
+  isMobileBarTabActive,
+  isNavItemActive,
+  mobileBarTabs,
+  mobileMorePinned,
+  mobileMoreRest,
+  requirementMet,
+  routeRequirement,
+  searchNav,
+  visibleNav,
+  type NavItem,
+} from "../nav";
+import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { isClosedBranchStatus } from "@/lib/branch/branchState";
+import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
+import { Input, Select } from "@/components/ui/input";
+import { useModalBehaviour } from "@/components/ui/dialog";
+import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
+import { SkipLink, useFocusMainOnRouteChange } from "./shared";
+import { Breadcrumb } from "./Breadcrumb";
+import { NavSearch } from "./NavSearch";
+
+
+/** One nav list for sidebar rail/expanded, tablet drawer and phone More.
+ *  Rail mode: icon + tooltip + aria-label (tablet 768–1023 always,
+ *  desktop when collapsed); labels and group headings return when
+ *  expanded. Active = longest route match (no double-lighting).
+ *
+ *  Rail tooltip (shell review F-2): rendered through a portal with
+ *  fixed positioning from the link's rect. The old absolutely
+ *  positioned span sat inside the nav's overflow-y-auto scroll box,
+ *  where overflow-x computes to auto — the tooltip was clipped to the
+ *  72px rail and never actually showed. The native `title` stays as a
+ *  fallback but is withdrawn while the custom tooltip is up, so the
+ *  two never stack. */
+export function NavList({
+  items,
+  allItems,
+  pathname,
+  unreadCount,
+  mode,
+  collapsed = false,
+  onNavigate,
+  dark = false,
+}: {
+  items: NavItem[];
+  allItems: NavItem[];
+  pathname: string;
+  unreadCount: number;
+  mode: "rail" | "expanded" | "more";
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  dark?: boolean;
+}) {
+  const labelClass =
+    mode === "rail" ? (collapsed ? "hidden" : "hidden lg:inline") : "inline";
+  const headingClass =
+    mode === "rail" ? (collapsed ? "hidden" : "hidden lg:block") : "block";
+  const [tooltip, setTooltip] = useState<{ to: string; label: string; top: number; left: number } | null>(null);
+  const showTooltip = (item: NavItem, el: HTMLElement) => {
+    // Labels are already visible on expanded desktop — no tooltip there.
+    if (mode !== "rail" || (!collapsed && window.innerWidth >= 1024)) return;
+    const rect = el.getBoundingClientRect();
+    setTooltip({ to: item.to, label: item.label, top: rect.top + rect.height / 2, left: rect.right + 8 });
+  };
+  const hideTooltip = () => setTooltip(null);
+  // A fixed tooltip must not float away from its link when the nav
+  // scrolls or the window resizes under it.
+  useEffect(() => {
+    if (!tooltip) return;
+    window.addEventListener("scroll", hideTooltip, true);
+    window.addEventListener("resize", hideTooltip);
+    return () => {
+      window.removeEventListener("scroll", hideTooltip, true);
+      window.removeEventListener("resize", hideTooltip);
+    };
+  }, [tooltip]);
+  return (
+    <>
+      {items.map((item, idx) => {
+        const active = isNavItemActive(allItems, item, pathname);
+        const badge =
+          (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0;
+        return (
+          <Fragment key={item.to}>
+            {item.group && items[idx - 1]?.group !== item.group ? (
+              <>
+                <p className={cn("px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted lg:pb-0.5 lg:pt-2", headingClass)}>
+                  {item.group}
+                </p>
+                {mode === "rail" ? (
+                  <div aria-hidden className={cn("mx-3 my-2 border-t border-white/10", collapsed ? "block" : "block lg:hidden")} />
+                ) : null}
+              </>
+            ) : null}
+            <NavLink
+              to={item.to}
+              end={item.to === "/app" || item.to === "/app/store"}
+              onClick={() => {
+                hideTooltip();
+                onNavigate?.();
+              }}
+              onMouseEnter={(e) => showTooltip(item, e.currentTarget)}
+              onMouseLeave={hideTooltip}
+              onFocus={(e) => showTooltip(item, e.currentTarget)}
+              onBlur={hideTooltip}
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
+              title={mode === "rail" && tooltip?.to !== item.to ? item.label : undefined}
+              className={cn(
+                // Density (shell review F-5): 44px touch rows on
+                // phone/tablet; compact 36px rows on desktop (lg),
+                // where a pointer — not a thumb — does the work.
+                "workspace-nav-link group relative flex min-h-touch items-center gap-2.5 rounded-control px-3 text-sm",
+                mode === "rail" && "justify-center lg:min-h-button lg:justify-start",
+                mode === "rail" && collapsed && "lg:justify-center",
+                active
+                  ? dark
+                    ? "is-active bg-brand font-semibold text-on-brand"
+                    : "is-active bg-brand-soft font-semibold text-brand-deep"
+                  : dark
+                    ? "hover:bg-white/10"
+                    : "hover:bg-brand-soft/60",
+              )}
+            >
+              <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+              <span className={cn("min-w-0 truncate", labelClass)}>{item.label}</span>
+              {badge ? (
+                <span className={cn("ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger", labelClass === "inline" ? "" : collapsed ? "hidden" : "hidden lg:inline")}>
+                  {unreadCount}
+                </span>
+              ) : null}
+              {badge && mode === "rail" ? (
+                <span aria-hidden className={cn("absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger", collapsed ? "" : "lg:hidden")} />
+              ) : null}
+            </NavLink>
+          </Fragment>
+        );
+      })}
+      {tooltip
+        ? createPortal(
+            <span
+              aria-hidden
+              data-rail-tooltip
+              style={{ top: tooltip.top, left: tooltip.left }}
+              className="pointer-events-none fixed z-[70] -translate-y-1/2 whitespace-nowrap rounded-control bg-ink px-2 py-1 text-xs font-semibold text-surface shadow-pop"
+            >
+              {tooltip.label}
+            </span>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}
+
+/** Permission-aware tenant shell: the navigation renders only what
+ *  GET /access/me allows (whole-business ∪ selected branch). */
+export function TenantShell() {
+  return (
+    <BranchProvider>
+      <TenantShellInner />
+    </BranchProvider>
+  );
+}
+
+function TenantShellInner() {
+  useFocusMainOnRouteChange();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { can, canTenant, isLoading, access, isError: accessError, error: accessErr, refetch: refetchAccess } = usePermissions();
+  const branchCtx = useBranch();
+  const location = useLocation();
+
+  // Session bootstrap: sign-in and silent refresh issue UNSCOPED tokens (no
+  // tenant claim) by design, and every workspace API needs a tenant scope —
+  // without this step a returning owner lands on a dashboard that can only
+  // say "no shop yet" and a navigation with no permissions, even though they
+  // have a business. Enter the default (else first) business automatically;
+  // the Settings "Switch business" action remains for changing it later.
+  const { isSignedIn, accessToken, user } = useTenantSession();
+  const myTenants = useMyTenants();
+  const switchAttemptedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isSignedIn || getSessionTenantId()) return;
+    const tenants = myTenants.data;
+    if (!tenants || tenants.length === 0) return;
+    const target = tenants.find((x) => x.isDefault) ?? tenants[0];
+    if (!target?.tenantId) return;
+    // Re-key the attempt guard by the CURRENT token (AUTH-FE-02): a
+    // silent refresh un-scopes the token, and the guard that only
+    // remembered the tenant id blocked re-scoping forever — the
+    // workspace stayed unscoped until reload/re-login. A fresh
+    // unscoped token is a fresh attempt; the same token never loops.
+    const attemptKey = `${user?.id ?? ""}:${target.tenantId}:${accessToken ?? ""}`;
+    if (switchAttemptedFor.current === attemptKey) return;
+    switchAttemptedFor.current = attemptKey;
+    void switchTenant(target.tenantId)
+      .then(() => resetAllCachedData(queryClient))
+      .catch(() => {
+        if (switchAttemptedFor.current === attemptKey) switchAttemptedFor.current = null;
+      });
+  }, [isSignedIn, accessToken, user?.id, myTenants.data, queryClient]);
+  const unread = useQuery({
+    queryKey: ["orders", "notifications", "unread"],
+    queryFn: ordersApi.unreadCount,
+    enabled: can(PERM.ordersView),
+    refetchInterval: visibleRefetchInterval(30_000),
+  });
+  // Incremental order polling (~5s, cursor) + toast/beep for new orders.
+  // Branch/permission scoping is server-side; targeted cache updates only.
+  const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
+  const visible = visibleNav(can, canTenant);
+  // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
+  // plus a labelled "More" button that opens a sheet with everything else
+  // the person may open (permission-true, same rules as the sidebar).
+  const barItems = mobileBarTabs(can, canTenant);
+  const morePinned = mobileMorePinned(can, canTenant);
+  const moreItems = mobileMoreRest(can, canTenant);
+  const currentBusiness =
+    myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
+    myTenants.data?.find((t) => t.isDefault) ??
+    myTenants.data?.[0];
+  const switchBusiness = async (tenantId: string) => {
+    if (!tenantId || tenantId === currentBusiness?.tenantId) return;
+    await switchTenant(tenantId);
+    resetAllCachedData(queryClient);
+    navigate("/app", { replace: true });
+  };
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [moreQuery, setMoreQuery] = useState("");
+  const moreSheetRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  // Desktop sidebar collapsed-to-rail preference, persisted per
+  // user+business (never a token; same discipline as branchState).
+  // Default expanded — icon-only is opt-in, never forced.
+  const collapseKey = `dk-shell-collapsed:${user?.id ?? ""}:${getSessionTenantId() ?? ""}`;
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(collapseKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(collapseKey) === "1");
+    } catch {
+      setCollapsed(false);
+    }
+  }, [collapseKey]);
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      try {
+        window.localStorage.setItem(collapseKey, c ? "0" : "1");
+      } catch {
+        /* preference only */
+      }
+      return !c;
+    });
+  // Drawer / More / search close on navigate (tablet drawer included).
+  useEffect(() => {
+    setMenuOpen(false);
+    setDrawerOpen(false);
+    setMoreQuery("");
+  }, [location.pathname]);
+  useModalBehaviour(drawerOpen, () => setDrawerOpen(false), drawerRef);
+  // Ctrl/Cmd+K opens searchable navigation from anywhere in the workspace.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  let matches: ReturnType<typeof useMatches> = [];
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- unconditional; throws only outside a data router (tests)
+    matches = useMatches();
+  } catch {
+    matches = [];
+  }
+  const handleGroup = [...matches]
+    .reverse()
+    .map((m) => (m.handle as { group?: string } | undefined)?.group)
+    .find(Boolean);
+  const showBranch = branchSelectorRelevant(location.pathname) && branchCtx.branches.length > 0;
+  // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
+  // focusContainer (F-1): opening More must not focus its search field
+  // and raise the phone keyboard over the pinned Plan & bills; the
+  // sheet itself takes focus and search focuses only on tap.
+  useModalBehaviour(menuOpen, () => setMenuOpen(false), moreSheetRef, false, true, true);
+  // Direct-URL guard: an unassigned screen shows a plain refusal, never a
+  // broken screen or raw server error. Only enforced once /access/me has
+  // answered — pre-setup owners (no tenant yet) are not locked out.
+  const requirement = routeRequirement(location.pathname);
+  const refused = !!access && !!requirement && !requirementMet(can, canTenant, requirement);
+  // D-10 + REV-E-01: a gated direct URL waits for /access/me instead
+  // of mounting the page and firing queries that can only refuse.
+  // "Access not answered yet" is loading even when the query is
+  // disabled (pre-scope bootstrap) or was cache-cleared by the
+  // re-scope — isLoading alone is false in both, which mounted the
+  // page (manager saw "no store yet", never the refusal). Only a
+  // signed-in person with NO business at all is exempt (pre-setup).
+  // O-02: /access/me only runs once /tenants/me has answered (the
+  // permissions query is keyed/enabled by the current tenant), so a
+  // myTenants failure with no data leaves access forever unanswered
+  // and accessError forever false — guardLoading hung on the
+  // skeleton. A blocking myTenants error is a guard error with its
+  // own retry, exactly like an access error. (Cached tenants data
+  // does not block: access can still answer from it.)
+  const myTenantsBlockingError = myTenants.isError && !myTenants.data;
+  const guardLoading =
+    !!requirement &&
+    !access &&
+    !accessError &&
+    !myTenantsBlockingError &&
+    !(myTenants.data && myTenants.data.length === 0);
+  const guardError = !!requirement && !access && (accessError || myTenantsBlockingError);
+  const retryGuard = async () => {
+    if (myTenantsBlockingError) await myTenants.refetch();
+    else await refetchAccess();
+  };
+  // No branch and no whole-business job: say so plainly instead of empty
+  // screens. Settings stays reachable so the person can sign out.
+  const noBranchAccess =
+    !!access &&
+    !branchCtx.isLoading &&
+    !branchCtx.branchesUnavailable &&
+    branchCtx.branches.length === 0 &&
+    !branchCtx.hasTenantWideAccess &&
+    !location.pathname.startsWith("/app/settings");
+  // R-04: every branch this person works at is Closed — no operational
+  // context exists (backend reports no permissions), so say so plainly
+  // instead of rendering screens that can only refuse. Settings stays
+  // reachable; whole-business users keep working across the business.
+  const closedOnlyAccess =
+    !!access &&
+    !branchCtx.isLoading &&
+    !branchCtx.branchesUnavailable &&
+    branchCtx.branches.length > 0 &&
+    branchCtx.branches.every((b) => isClosedBranchStatus(b.status)) &&
+    !branchCtx.hasTenantWideAccess &&
+    !location.pathname.startsWith("/app/settings");
+  const selectedStatus = branchCtx.selectedBranch
+    ? branchStatusLabel(branchCtx.selectedBranch.status)
+    : "";
+  const unreadCount = unread.data ?? 0;
+
+  const signOut = async () => {
+    const confirmed = await logout();
+    // G-01: no cached orders/customers/billing may survive sign-out on a
+    // shared device (the providers subscription is the safety net).
+    clearAllCachedData(queryClient);
+    // An unconfirmed server logout is surfaced on the login screen;
+    // the pending-logout marker retries it instead of resurrecting.
+    navigate(confirmed ? "/login" : "/login?logoutFailed=1", { replace: true });
+  };
+
+  return (
+    <div className="workspace-shell flex min-h-screen bg-warm">
+      <SkipLink />
+      {matches.length > 0 ? <ScrollRestoration /> : null}
+      <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={visible} />
+      <aside
+        className={cn(
+          "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface md:flex",
+          collapsed ? "lg:w-[72px]" : "lg:w-60",
+        )}
+        aria-label="Main menu"
+      >
+        <div className="flex items-center gap-2.5 px-3 pb-1 pt-3 lg:px-4">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-brand text-on-brand">
+            <StoreIcon className="h-5 w-5" aria-hidden />
+          </span>
+          <span className={cn("min-w-0", collapsed ? "hidden" : "hidden lg:block")}>
+            <span className="block text-base font-bold leading-tight text-brand-deep">Dastarkhwan</span>
+            <span className="block text-[11px] font-medium tracking-wide text-muted">RESTAURANT WORKSPACE</span>
+          </span>
+        </div>
+        {currentBusiness?.tenantName ? (
+          <p className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "hidden" : "hidden lg:block")}>
+            {currentBusiness.tenantName}
+          </p>
+        ) : null}
+        {(myTenants.data?.length ?? 0) > 1 ? (
+          <div className={cn("px-2 py-1", collapsed ? "hidden" : "hidden lg:block")}>
+            <label htmlFor="business-select" className="sr-only">Business</label>
+            <Select
+              id="business-select"
+              aria-label="Business"
+              value={currentBusiness?.tenantId ?? ""}
+              onChange={(e) => void switchBusiness(e.target.value)}
+              className="w-full"
+            >
+              {(myTenants.data ?? []).map((t) => (
+                <option key={t.tenantId} value={t.tenantId}>{t.tenantName ?? "Business"}</option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 lg:space-y-px" aria-label="Workspace">
+          {isLoading ? (
+            <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+          ) : (
+            <NavList items={visible} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark />
+          )}
+        </nav>
+        {/* Tablet: expand the rail into a drawer. Desktop: collapse toggle. */}
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-expanded={drawerOpen}
+          aria-controls="tenant-tablet-drawer"
+          aria-label="Open full menu"
+          title="Open full menu"
+          className="m-2 flex min-h-touch items-center justify-center gap-2.5 rounded-control px-3 hover:bg-white/10 lg:hidden"
+        >
+          <PanelLeft className="h-5 w-5 shrink-0" aria-hidden />
+        </button>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+          title={collapsed ? "Expand menu" : "Collapse menu"}
+          className={cn(
+            "m-2 hidden min-h-touch items-center gap-2.5 rounded-control px-3 text-sm hover:bg-white/10 lg:m-1 lg:flex lg:min-h-button",
+            collapsed && "justify-center",
+          )}
+        >
+          {collapsed ? <ChevronRight className="h-5 w-5 shrink-0" aria-hidden /> : <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden />}
+          <span className={collapsed ? "hidden" : "inline"}>Collapse</span>
+        </button>
+        <ThemeToggle
+          onDarkBar
+          className={cn("m-2 justify-start px-3 lg:m-1 lg:min-h-button", collapsed ? "[&_span]:hidden" : "max-lg:[&_span]:hidden max-lg:justify-center")}
+        />
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          aria-label="Sign out"
+          title="Sign out"
+          className={cn(
+            "m-2 flex min-h-touch items-center gap-2.5 rounded-control px-3 text-start hover:bg-white/10 lg:m-1 lg:min-h-button",
+            collapsed ? "justify-center" : "max-lg:justify-center",
+          )}
+        >
+          <LogOut className="h-5 w-5 shrink-0" aria-hidden />
+          <span className={collapsed ? "hidden" : "hidden lg:inline"}>Sign out</span>
+        </button>
+      </aside>
+
+      {/* Tablet drawer (768–1023): full labels over the rail; closes on
+          navigate, backdrop, or Escape (§16 modal behaviour). */}
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-40 hidden md:block lg:hidden">
+          <button type="button" aria-label="Close menu" tabIndex={-1} onClick={() => setDrawerOpen(false)} className="absolute inset-0 cursor-default bg-ink/40" />
+          <nav
+            ref={drawerRef}
+            id="tenant-tablet-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Main menu"
+            tabIndex={-1}
+            className="workspace-sidebar absolute inset-y-0 start-0 flex w-64 flex-col overflow-y-auto border-e border-line px-2 py-3 shadow-pop outline-none"
+          >
+            <div className="flex items-center justify-between px-2 pb-2">
+              <span className="truncate text-sm font-bold text-brand-deep">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
+              <button type="button" aria-label="Close menu" onClick={() => setDrawerOpen(false)} className="flex min-h-touch min-w-touch items-center justify-center rounded-control hover:bg-white/10">
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+            {isLoading ? (
+              <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+            ) : (
+              <NavList items={visible} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
+            )}
+            <button type="button" onClick={() => void signOut()} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10">
+              <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
+            </button>
+          </nav>
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
+          <div className="mx-auto flex h-12 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
+            <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Find a screen (Ctrl+K)"
+              className="ms-auto flex min-h-touch items-center gap-2 rounded-control border border-line px-3 text-sm text-muted hover:bg-brand-soft"
+            >
+              <Search className="h-4 w-4" aria-hidden />
+              <span className="hidden xl:inline">Find a screen</span>
+              <kbd className="hidden rounded border border-line px-1 text-[11px] xl:inline">Ctrl K</kbd>
+            </button>
+            {showBranch ? (
+              <div className="w-44 shrink-0 lg:w-52">
+                <BranchSelector compact />
+              </div>
+            ) : null}
+            {can(PERM.ordersCreate) ? (
+              <Link to="/app/orders/new" className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-brand px-3 text-sm font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
+                <Plus className="h-4 w-4" aria-hidden /> New order
+              </Link>
+            ) : null}
+            {can(PERM.ordersView) ? (
+              <Link to="/app/notifications" aria-label="Alerts" className="relative inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control px-2 text-sm font-semibold text-ink hover:bg-brand-soft">
+                <Bell className="h-5 w-5" aria-hidden />
+                <span className="hidden lg:inline">Alerts</span>
+                {unreadCount > 0 ? <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
+              </Link>
+            ) : null}
+          </div>
+        </header>
+        <header className="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
+          <div className="flex h-12 items-center justify-between gap-1 px-3">
+            <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
+              <StoreIcon className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="truncate">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Find a screen"
+                className="flex min-h-touch min-w-touch items-center justify-center rounded-control text-ink hover:bg-brand-soft"
+              >
+                <Search className="h-5 w-5" aria-hidden />
+              </button>
+              <ThemeToggle className="[&_span]:hidden px-2" />
+              {can(PERM.ordersView) ? (
+                <Link to="/app/notifications" aria-label="Alerts" className="relative inline-flex min-h-touch items-center gap-1 rounded-control px-2 text-sm font-semibold">
+                  <Bell className="h-5 w-5" aria-hidden /> Alerts
+                  {unreadCount > 0 ? (
+                    <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
+                  ) : null}
+                </Link>
+              ) : null}
+            </div>
+          </div>
+          {showBranch ? (
+            <div className="flex items-center gap-2 border-t border-line px-3 py-1">
+              <BranchSelector compact />
+            </div>
+          ) : null}
+        </header>
+        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-6 md:pb-6 md:pt-4">
+          {guardLoading ? (
+            <SkeletonPage />
+          ) : guardError ? (
+            <ErrorState
+              message={problemMessage(myTenantsBlockingError ? myTenants.error : accessErr)}
+              onRetry={() => void retryGuard()}
+            />
+          ) : refused ? (
+            <>
+              <AccessDeniedState />
+              <p className="text-center">
+                <Link to="/app" className="font-semibold text-brand">Go to Home</Link>
+              </p>
+            </>
+          ) : noBranchAccess ? (
+            <AccessDeniedState
+              title="No branch yet"
+              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Manage employees page."
+            />
+          ) : closedOnlyAccess ? (
+            <AccessDeniedState
+              title={branchCtx.branches.length === 1 ? "This branch is closed" : "Your branches are closed"}
+              body="There is no work to show here while the branch is closed. Ask the owner if you should be working at another branch."
+            />
+          ) : (
+            <>
+              {branchCtx.selectedBranch && selectedStatus && selectedStatus !== "Open" ? (
+                <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+                  {branchCtx.selectedBranch.name} is {selectedStatus.toLowerCase()}
+                  {selectedStatus === "Paused" ? " — work here is paused until the owner opens it again." : "."}
+                </p>
+              ) : null}
+              {breadcrumbFor(location.pathname)?.parent ? (
+                <div className="md:hidden">
+                  <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
+                </div>
+              ) : null}
+              <PlanGateBanner />
+              <Outlet />
+              <OrderAlertToasts
+                toasts={orderAlerts.toasts}
+                dismiss={orderAlerts.dismiss}
+                soundMode={orderAlerts.soundMode}
+                setSound={orderAlerts.setSound}
+                onOpen={(orderId) => navigate(`/app/orders/${orderId}`)}
+              />
+            </>
+          )}
+        </main>
+
+        {/* Phone "More" sheet: everything the person may open that is not in
+            the bottom bar (Plan & bills for the owner, My shop, Manage employees,
+            Settings…) plus Sign out. It sits below the bottom bar (z-40 vs
+            z-50) so the More button stays tappable to close it. */}
+        {menuOpen ? (
+          <div className="fixed inset-0 z-40 flex flex-col justify-end md:hidden">
+            <button
+              type="button"
+              aria-label="Close menu"
+              tabIndex={-1}
+              onClick={() => setMenuOpen(false)}
+              className="flex-1 cursor-default bg-ink/40"
+            />
+            <nav
+              ref={moreSheetRef}
+              id="tenant-mobile-nav"
+              role="dialog"
+              aria-modal="true"
+              aria-label="More"
+              tabIndex={-1}
+              className="max-h-[75vh] overflow-y-auto rounded-t-sheet border-t border-line bg-surface px-2 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-pop outline-none"
+            >
+              {isLoading ? (
+                <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+              ) : (
+                <>
+                  <div className="relative px-1 pb-2">
+                    <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+                    <Input
+                      type="search"
+                      inputMode="search"
+                      autoComplete="off"
+                      aria-label="Find a screen"
+                      placeholder="Find a screen… try “tax”"
+                      value={moreQuery}
+                      onChange={(e) => setMoreQuery(e.target.value)}
+                      className="min-h-touch ps-10"
+                    />
+                  </div>
+                  {moreQuery.trim() ? (
+                    searchNav(visible, moreQuery).length === 0 ? (
+                      <p className="px-3 py-3 text-sm text-muted" role="status">
+                        No screen matches “{moreQuery}”.
+                      </p>
+                    ) : (
+                      <NavList items={searchNav(visible, moreQuery)} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                    )
+                  ) : (
+                    <>
+                      {morePinned.length > 0 ? (
+                        <>
+                          <p className="px-3 pb-1 pt-1 text-xs font-bold uppercase tracking-wide text-muted">Pinned</p>
+                          <NavList items={morePinned.map((i) => ({ ...i, group: undefined }))} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                        </>
+                      ) : null}
+                      <NavList items={moreItems} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-sm hover:bg-brand-soft/60"
+                  >
+                    <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
+                  </button>
+                </>
+              )}
+            </nav>
+          </div>
+        ) : null}
+
+        <nav
+          className="workspace-mobile-bar fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
+          aria-label="Quick menu"
+        >
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${barItems.length + 1}, 1fr)` }}>
+            {barItems.map((item) => {
+              const isActive = isMobileBarTabActive(barItems, item, location.pathname);
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === "/app"}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
+                    item.prominent
+                      ? "font-bold text-white"
+                      : isActive
+                        ? "font-semibold text-brand-deep"
+                        : "text-muted",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "relative flex items-center justify-center",
+                      item.prominent
+                        ? "-mt-6 h-14 w-14 rounded-full border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar"
+                        : "h-7 w-12 rounded-control",
+                      item.prominent && isActive && "ring-4 ring-white/80",
+                      !item.prominent && isActive && "bg-brand-soft",
+                    )}
+                  >
+                    <item.icon className={item.prominent ? "h-7 w-7" : "h-5 w-5"} aria-hidden />
+                    {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
+                      <span className="absolute -end-0.5 -top-1 rounded-control bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
+                        {unreadCount}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className={item.prominent && isActive ? "underline underline-offset-4" : undefined}>
+                    {item.label}
+                  </span>
+                </NavLink>
+              );
+            })}
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="tenant-mobile-nav"
+              onClick={() => setMenuOpen((open) => !open)}
+              className={cn(
+                "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
+                menuOpen ? "font-semibold text-brand-deep" : "text-muted",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-7 w-12 items-center justify-center rounded-control",
+                  menuOpen && "bg-brand-soft",
+                )}
+              >
+                {menuOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
+              </span>
+              <span>More</span>
+            </button>
+          </div>
+        </nav>
+      </div>
+    </div>
+  );
+}
+

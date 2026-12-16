@@ -10,6 +10,7 @@ import {
   UtensilsCrossed,
   ClipboardList,
   CreditCard,
+  Eye,
   Home,
   LayoutGrid,
   Menu as MenuIcon,
@@ -115,45 +116,56 @@ export interface NavItem {
    *  day's main action is findable by thumb and by eye. Only set on
    *  mobile-bar clones, never on NAV itself. */
   prominent?: boolean;
+  /** Plain words a person may type in nav search for this screen
+   *  (tax, riders, colours…). Search only — never a route or label. */
+  synonyms?: string[];
 }
 
 export const NAV: NavItem[] = [
-  // IA (redesign 2026-12-14): jobs, not modules — Today / Menu / Shop /
-  // People & money / Account. Alerts, Shop look and Own web address are
-  // first-class entries here (previously bell-only / hub-only), gated
-  // exactly as their routes are.
-  { to: "/app", label: "Home", icon: Home, group: "Today" },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Today", requirement: { allOf: [PERM.ordersView] } },
+  // IA (Complete Management shell, owner Parts 1-17): Overview /
+  // Operations / Menu / Store / Customers / Business / Team / Settings.
+  // Labels, paths and gates are unchanged from the jobs IA except the
+  // owner-ruled additions: Preview promoted into Menu nav, the store
+  // overview item renamed "Shop overview" (group Overview is Home),
+  // Reports under Business, and Tax reachable via search synonym on
+  // Orders & payments (no invented Tax route). Entitlements never gate
+  // nav visibility; plan notes stay in-page.
+  { to: "/app", label: "Home", icon: Home, group: "Overview", synonyms: ["today", "dashboard", "overview"] },
+  {
+    to: "/app/notifications",
+    label: "Alerts",
+    icon: Bell,
+    group: "Overview",
+    requirement: { allOf: [PERM.ordersView] },
+    synonyms: ["notifications", "new orders", "bell"],
+  },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Operations", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    group: "Today",
+    group: "Operations",
     requirement: { anyOf: [PERM.ordersCreate] },
+    synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Today", requirement: { allOf: [PERM.kitchenView] } },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Operations", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
   {
     to: "/app/delivery",
     label: "Delivery",
     icon: Bike,
-    group: "Today",
+    group: "Operations",
     // Board needs orders.view; delivery settings need store.manage.
     // Either one opens the Delivery area (the other tab stays hidden).
     requirement: { anyOf: [PERM.ordersView, PERM.storeManage] },
+    synonyms: ["riders", "rider", "delivery area", "delivery fee", "zones"],
   },
   {
     to: "/app/tables",
     label: "Tables",
     icon: LayoutGrid,
-    group: "Today",
+    group: "Operations",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
-  },
-  {
-    to: "/app/notifications",
-    label: "Alerts",
-    icon: Bell,
-    group: "Today",
-    requirement: { allOf: [PERM.ordersView] },
+    synonyms: ["dine in", "table sessions"],
   },
   {
     to: "/app/menu/builder",
@@ -161,6 +173,7 @@ export const NAV: NavItem[] = [
     icon: MenuIcon,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["edit menu", "publish menu", "put live"],
   },
   {
     to: "/app/menu/products",
@@ -170,6 +183,17 @@ export const NAV: NavItem[] = [
     // Menu view: branch staff may look at the foods; changing them stays
     // whole-business catalog.manage (actions on the page are gated so).
     requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] },
+    synonyms: ["foods", "items", "products", "dishes"],
+  },
+  {
+    to: "/app/menu/preview",
+    label: "Preview",
+    icon: Eye,
+    group: "Menu",
+    // Promoted from chip-only (buried = absent): same whole-business
+    // catalog.manage gate as its route guard.
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["see menu", "customer view", "check menu"],
   },
   {
     to: "/app/menu/addons",
@@ -177,6 +201,7 @@ export const NAV: NavItem[] = [
     icon: Layers,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["extras", "add ons", "toppings", "options"],
   },
   {
     to: "/app/menu/deals",
@@ -184,6 +209,7 @@ export const NAV: NavItem[] = [
     icon: Percent,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["offers", "bundles", "discount deals"],
   },
   {
     to: "/app/menu/branch-prices",
@@ -197,6 +223,7 @@ export const NAV: NavItem[] = [
     // branch prices are set by the owner / store manager only. Widening
     // needs an owner decision, not a silent nav change.
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["price per branch", "different price"],
   },
   {
     to: "/app/menu/import",
@@ -204,30 +231,32 @@ export const NAV: NavItem[] = [
     icon: Upload,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+    synonyms: ["spreadsheet", "excel", "upload menu", "download menu"],
   },
-  { to: "/app/store", label: "Overview", icon: LayoutDashboard, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] } },
-  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
-  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/online", label: "Online shop", icon: ShoppingBag, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/storefront", label: "Shop look & colours", icon: Palette, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
-  { to: "/app/store/domains", label: "Own web address", icon: Globe, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true } },
+  { to: "/app/store", label: "Shop overview", icon: LayoutDashboard, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop status", "pause shop", "close shop"] },
+  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop name", "phone", "address", "logo"] },
+  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Store", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
+  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["qr code", "qr", "table qr"] },
+  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
+  { to: "/app/store/online", label: "Online shop", icon: ShoppingBag, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address"] },
+  { to: "/app/store/storefront", label: "Shop look & colours", icon: Palette, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["colours", "colors", "theme", "logo", "design"] },
+  { to: "/app/store/domains", label: "Own web address", icon: Globe, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
+  { to: "/app/customers", label: "Customers", icon: Users, group: "Customers", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Business", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
   {
     to: "/app/team",
     label: "Manage employees",
     icon: Users,
-    group: "People & money",
+    group: "Team",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
+    synonyms: ["staff", "employees", "jobs", "roles", "team"],
   },
-  { to: "/app/customers", label: "Customers", icon: Users, group: "People & money", requirement: CUSTOMERS },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "People & money", requirement: REPORTS },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "People & money", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Account" },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Settings", synonyms: ["account", "password", "appearance", "dark mode", "switch business"] },
   // Store Guide: visual help for every signed-in person; the page itself
   // permission-gates its sections, so no requirement here (kitchen-only
   // staff still get their orders section).
-  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Account" },
+  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Settings", synonyms: ["help", "how to", "tutorial"] },
 ];
 
 export function visibleNav(
@@ -297,6 +326,139 @@ export function mobileMoreNav(
 ): NavItem[] {
   const bar = new Set(mobileBarTabs(can, canTenant).map((i) => i.to));
   return visibleNav(can, canTenant).filter((i) => !bar.has(i.to));
+}
+
+/** Plan & bills is pinned at the top of the phone More sheet for
+ *  subscription.view holders (owner acceptance: ≤2 taps from anywhere —
+ *  More, then Plan & bills, visible without scrolling/searching).
+ *  Permission-true: it is simply absent for everyone else. The rest of
+ *  More keeps normal grouped order without duplicating the pinned item. */
+export function mobileMorePinned(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  return mobileMoreNav(can, canTenant).filter((i) => i.to === "/app/subscription");
+}
+
+export function mobileMoreRest(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  return mobileMoreNav(can, canTenant).filter((i) => i.to !== "/app/subscription");
+}
+
+/** Searchable navigation over VISIBLE items only (permission-true: a
+ *  screen the person is not assigned to never appears, even by synonym).
+ *  Plain synonyms carry low-literacy words (tax, riders, colours) to the
+ *  real screen; no invented destinations. Empty query = all visible. */
+export function searchNav(items: NavItem[], query: string): NavItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  const words = q.split(/\s+/);
+  return items.filter((item) => {
+    const hay = [item.label, item.group ?? "", ...(item.synonyms ?? [])]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** Which sidebar/More item is lit: longest matching route wins, so
+ *  /app/orders/new lights New order only (not Orders too) and a branch
+ *  detail lights Branches. Home and Shop overview match exactly. */
+export function isNavItemActive(items: NavItem[], item: NavItem, pathname: string): boolean {
+  const matchLength = (candidate: NavItem): number => {
+    if (candidate.to === "/app" || candidate.to === "/app/store")
+      return pathname === candidate.to ? candidate.to.length : -1;
+    return pathname === candidate.to || pathname.startsWith(`${candidate.to}/`)
+      ? candidate.to.length
+      : -1;
+  };
+  const mine = matchLength(item);
+  if (mine < 0) return false;
+  return items.every((other) => other === item || matchLength(other) < mine);
+}
+
+export interface Breadcrumb {
+  /** Nav group; null when it would only repeat the page title or the
+   *  parent label (Customers/Settings — shell review F-6). */
+  group: string | null;
+  /** Ancestor destinations for detail routes (links), outermost first;
+   *  empty on top-level screens, where the page H1 already carries the
+   *  title and the breadcrumb shows only the group. */
+  ancestors: { to: string; label: string }[];
+  /** Immediate parent (last ancestor); null on top-level screens. */
+  parent: { to: string; label: string } | null;
+  /** Detail segment label (e.g. "Order", "Branch"); null top-level. */
+  current: string | null;
+}
+
+const DETAIL_PARENTS: { prefix: string; parentTo: string; current: string }[] = [
+  { prefix: "/app/orders/new", parentTo: "/app/orders", current: "New order" },
+  { prefix: "/app/orders/", parentTo: "/app/orders", current: "Order" },
+  { prefix: "/app/tables/", parentTo: "/app/tables", current: "Table session" },
+  { prefix: "/app/menu/products/", parentTo: "/app/menu/products", current: "Food" },
+  { prefix: "/app/customers/", parentTo: "/app/customers", current: "Customer" },
+  { prefix: "/app/store/branches/", parentTo: "/app/store/branches", current: "Branch" },
+];
+
+/** Breadcrumb from the nav model (single source): group + ancestors for
+ *  detail routes. Receipt nests under its order (Operations › Orders ›
+ *  Order › Receipt). A group that merely repeats the screen/parent
+ *  label is dropped, and a top-level screen left with nothing but its
+ *  own title (Customers, Settings) gets no breadcrumb at all — the H1
+ *  already says it. Unknown paths → null. */
+export function breadcrumbFor(pathname: string): Breadcrumb | null {
+  const detail = DETAIL_PARENTS.find(
+    (d) => pathname.startsWith(d.prefix) && pathname.length > d.prefix.length || pathname === d.prefix.replace(/\/$/, "") && d.prefix.endsWith("/new"),
+  );
+  const parentTo = detail?.parentTo;
+  const item =
+    NAV.filter(
+      (i) =>
+        i.to === parentTo ||
+        (i.to !== "/app" && (pathname === i.to || pathname.startsWith(`${i.to}/`))) ||
+        (i.to === "/app" && pathname === "/app"),
+    ).sort((a, b) => b.to.length - a.to.length)[0] ?? null;
+  if (!item) return null;
+  const group = item.group && item.group !== item.label ? item.group : null;
+  if (detail && pathname !== item.to) {
+    const ancestors = [{ to: item.to, label: item.label }];
+    let current = detail.current;
+    const receipt = pathname.match(/^(\/app\/orders\/[^/]+)\/receipt$/);
+    if (receipt?.[1]) {
+      ancestors.push({ to: receipt[1], label: "Order" });
+      current = "Receipt";
+    }
+    return {
+      // Group repeating the parent label adds nothing (Customers › …).
+      group: group === item.label ? null : group,
+      ancestors,
+      parent: ancestors[ancestors.length - 1] ?? null,
+      current,
+    };
+  }
+  if (!group) return null;
+  return { group, ancestors: [], parent: null, current: null };
+}
+
+/** Screens where the working-branch selector changes what is shown.
+ *  Everywhere else (menu building, shop settings, plan, account) the
+ *  selector is noise and is not rendered. Authorization is separate:
+ *  the selector itself renders nothing without an authorized branch. */
+const BRANCH_RELEVANT = [
+  "/app/orders",
+  "/app/kitchen",
+  "/app/delivery",
+  "/app/tables",
+  "/app/notifications",
+  "/app/reports",
+  "/app/menu/branch-prices",
+  "/app/store/branches",
+];
+export function branchSelectorRelevant(pathname: string): boolean {
+  if (pathname === "/app") return true;
+  return BRANCH_RELEVANT.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 /** Which bottom-bar tab is lit for a pathname. Longest matching route wins,

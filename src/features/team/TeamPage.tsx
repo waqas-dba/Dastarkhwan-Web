@@ -88,17 +88,25 @@ export default function TeamPage() {
         title="Manage employees"
         subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
       />
+      <nav aria-label="Team sections" className="mb-3 flex gap-1.5">
+        <a href="#team-employees" className="flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-brand-soft">Employees</a>
+        {canReadRoles ? (
+          <a href="#team-jobs" className="flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-brand-soft">Jobs (roles)</a>
+        ) : null}
+      </nav>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
+      <div id="team-employees" className="scroll-mt-16">
       <EmployeesSection
         tenantId={tenantId}
         canAssignWholeBusiness={canAssignWholeBusiness}
         onAssignWholeBusiness={(userId, name) => setAssignFor({ userId, name })}
       />
+      </div>
 
       {canReadRoles ? (
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Roles">
+        <section id="team-jobs" className="scroll-mt-16 rounded-card border border-line bg-surface p-4" aria-label="Roles">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Jobs (roles)

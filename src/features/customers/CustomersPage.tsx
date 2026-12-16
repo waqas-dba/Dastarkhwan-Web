@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
+import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -36,8 +38,32 @@ const CUSTOMERS_GATE_COPY =
 export function CustomersPage() {
   const { canTenant } = usePermissions();
   const allowed = canSeeCustomers(canTenant);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  // Filters + master–detail selection live in the URL, so Back and
+  // refresh restore the exact list view (canonical detail route
+  // /app/customers/:id unchanged; phone taps navigate straight there).
+  const [params, setParams] = useSearchParams();
+  const search = params.get("search") ?? "";
+  const page = Math.max(1, Number(params.get("page") ?? 1) || 1);
+  const setSearch = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("search", value);
+    else next.delete("search");
+    next.delete("page");
+    setParams(next, { replace: true });
+  };
+  const setPage = (nextPage: number) => {
+    const next = new URLSearchParams(params);
+    if (nextPage > 1) next.set("page", String(nextPage));
+    else next.delete("page");
+    setParams(next, { replace: true });
+  };
+  const selectedCustomerId = params.get("customer");
+  // Selection pushes with scroll preserved; Close replaces so Back
+  // after Close does not reopen the pane (shell review F-3).
+  const selectCustomer = (id: string | null) => {
+    const { next, options } = masterDetailSelection(params, "customer", id);
+    setParams(next, options);
+  };
   const customers = useQuery({
     queryKey: ["orders", "customers", search, page],
     queryFn: () => customersApi.list(search, page),
@@ -62,10 +88,7 @@ export function CustomersPage() {
           aria-label="Search customers"
           placeholder="Search by name or phone…"
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
+          onChange={(e) => setSearch(e.target.value)}
           className="min-h-touch sm:min-h-[38px] ps-10"
         />
       </div>
@@ -77,10 +100,50 @@ export function CustomersPage() {
           body={search.trim() ? "Try a different name or phone number." : "Customers appear here after their first order."}
         />
       ) : null}
+      <MasterDetail
+        pane={(() => {
+          const c = (customers.data?.items ?? []).find((x) => x.id === selectedCustomerId);
+          if (!selectedCustomerId) return null;
+          return (
+            <DetailPane title={c?.displayName ?? "Customer"} onClose={() => selectCustomer(null)}>
+              {c ? (
+                <>
+                  <p className="text-sm text-muted">
+                    <bdi>{c.normalizedPhone}</bdi> · {c.orderCount} orders · last {formatDate(c.lastOrderAtUtc)}
+                    {c.hasNotes ? " · Has notes" : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted">This customer is not on the current page of the list.</p>
+              )}
+              <Link
+                to={`/app/customers/${selectedCustomerId}`}
+                className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
+              >
+                Open full customer
+              </Link>
+            </DetailPane>
+          );
+        })()}
+        list={
+          <>
       <ul className="space-y-2">
         {(customers.data?.items ?? []).map((c) => (
           <li key={c.id}>
-            <Link to={`/app/customers/${c.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface p-4">
+            <Link
+              to={`/app/customers/${c.id}`}
+              aria-current={c.id === selectedCustomerId ? "true" : undefined}
+              onClick={(e) => {
+                if (window.matchMedia("(min-width: 1280px)").matches && !e.metaKey && !e.ctrlKey) {
+                  e.preventDefault();
+                  selectCustomer(c.id);
+                }
+              }}
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface p-3",
+                c.id === selectedCustomerId && "border-brand ring-1 ring-brand",
+              )}
+            >
               <span>
                 <span className="font-semibold">{c.displayName}</span>{" "}
                 <bdi className="text-sm text-muted">{c.normalizedPhone}</bdi>
@@ -95,15 +158,18 @@ export function CustomersPage() {
       </ul>
       {customers.data && customers.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
           <span className="text-base text-muted" role="status">
             Showing {(page - 1) * 30 + 1}–{(page - 1) * 30 + customers.data.items.length} of{" "}
             {customers.data.totalCount} customers · page {page} of{" "}
             {Math.ceil(customers.data.totalCount / 30)}
           </span>
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage(page + 1)}>Next</Button>
         </div>
       ) : null}
+          </>
+        }
+      />
     </div>
   );
 }

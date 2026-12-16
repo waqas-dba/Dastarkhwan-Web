@@ -16,7 +16,8 @@ import {
 } from "@/components/shared";
 import { qk } from "@/lib/api/queryKeys";
 import { usePermissions } from "@/lib/auth/useSession";
-import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { BranchTablesTab, QrTab } from "./BranchDetailPage";
 

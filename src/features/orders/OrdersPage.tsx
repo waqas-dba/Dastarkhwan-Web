@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { ApiProblem } from "@/lib/api/problem";
 import { apiDownload } from "@/lib/api/client";
@@ -96,6 +97,18 @@ export default function OrdersPage() {
   const clearFilters = () => {
     setSearch("");
     setParams(new URLSearchParams(), { replace: true });
+  };
+
+  // Master–detail (wide screens): ?order= selects a pane beside the
+  // list; the canonical /app/orders/:id route is unchanged and phone
+  // taps still navigate straight to it. Selection pushes history with
+  // scroll preserved (Back closes the pane); Close replaces, so Back
+  // after Close does not reopen it (shell review F-3).
+  const selectedOrderId = params.get("order");
+  const selectedOrder = (orders.data?.items ?? []).find((o) => o.id === selectedOrderId) ?? null;
+  const selectOrder = (id: string | null) => {
+    const { next, options } = masterDetailSelection(params, "order", id);
+    setParams(next, options);
   };
 
   const exportCsv = async () => {
@@ -283,12 +296,57 @@ export default function OrdersPage() {
           <EmptyState title="No orders here" body="When customers order, they will appear here." />
         )
       ) : null}
-      <ul className="space-y-3">
+      <MasterDetail
+        pane={
+          selectedOrder ? (
+            <DetailPane title={`Order ${selectedOrder.orderNumber}`} onClose={() => selectOrder(null)}>
+              <p className="text-sm text-muted">
+                {selectedOrder.customerName} · {orderTypeLabel(selectedOrder.orderType)} ·{" "}
+                {orderChannelLabel(selectedOrder.channel)} · {formatDateTime(selectedOrder.createdAtUtc)}
+              </p>
+              <p className="mt-2 text-lg font-extrabold text-price">{pkr(selectedOrder.total)}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <OrderStatusBadge status={selectedOrder.status} />
+                <PaymentStatusBadge status={selectedOrder.paymentStatus} />
+                <FulfillmentBadge status={selectedOrder.fulfillmentStatus} />
+              </div>
+              <Link
+                to={`/app/orders/${selectedOrder.id}`}
+                className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
+              >
+                Open full order
+              </Link>
+            </DetailPane>
+          ) : selectedOrderId ? (
+            <DetailPane title="Order" onClose={() => selectOrder(null)}>
+              <p className="text-sm text-muted">This order is not on the current page of the list.</p>
+              <Link
+                to={`/app/orders/${selectedOrderId}`}
+                className="mt-3 inline-flex min-h-touch items-center rounded-control bg-brand px-4 text-sm font-semibold text-on-brand"
+              >
+                Open full order
+              </Link>
+            </DetailPane>
+          ) : null
+        }
+        list={
+          <>
+      <ul className="space-y-2">
         {(orders.data?.items ?? []).map((o) => (
           <li key={o.id}>
             <Link
               to={`/app/orders/${o.id}`}
-              className="block min-h-[72px] border border-line bg-surface p-4 hover:border-brand rounded-card"
+              aria-current={o.id === selectedOrderId ? "true" : undefined}
+              onClick={(e) => {
+                if (window.matchMedia("(min-width: 1280px)").matches && !e.metaKey && !e.ctrlKey) {
+                  e.preventDefault();
+                  selectOrder(o.id);
+                }
+              }}
+              className={cn(
+                "block border border-line bg-surface p-3 hover:border-brand rounded-card",
+                o.id === selectedOrderId && "border-brand ring-1 ring-brand",
+              )}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-base font-bold">
@@ -322,6 +380,9 @@ export default function OrdersPage() {
           <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
         </div>
       ) : null}
+          </>
+        }
+      />
       {can(PERM.ordersCreate) ? (
         <div className="sticky bottom-20 z-10 mt-4 sm:hidden">
           {planBlocked ? (

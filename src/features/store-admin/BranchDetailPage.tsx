@@ -10,7 +10,8 @@ import { AccessDeniedState, Field, PageHeader, ErrorState, SuccessNote, ConfirmD
 import { useBranch } from "@/lib/branch/BranchContext";
 import { useCurrentTenant } from "@/lib/auth/useSession";
 import { EmployeesSection } from "@/features/team/EmployeesSection";
-import { useBusyGuard, useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useBusyGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";

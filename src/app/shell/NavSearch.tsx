@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Search, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { searchNav, type NavItem } from "../nav";
+import { useModalBehaviour } from "@/components/ui/dialog";
+
+/**
+ * Searchable navigation (Ctrl/Cmd+K): permission-true — only screens the
+ * person may open are listed, plain synonyms included (tax → Orders &
+ * payments, riders → Delivery). Keyboard-complete: type to filter,
+ * ↑/↓ to move, Enter to go, Escape to close. Navigation goes through
+ * the router, so unsaved-changes blockers still intercept.
+ */
+export function NavSearch({
+  open,
+  onClose,
+  items,
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: NavItem[];
+}) {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const results = searchNav(items, query);
+
+  useModalBehaviour(open, onClose, panelRef);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setActive(0);
+      // Focus after the modal behaviour's own focus handling.
+      const t = window.setTimeout(() => inputRef.current?.focus(), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [open ]);
+
+  useEffect(() => {
+    setActive((a) => Math.min(a, Math.max(0, results.length - 1)));
+  }, [results.length]);
+
+  if (!open) return null;
+
+  const go = (item: NavItem | undefined) => {
+    if (!item) return;
+    onClose();
+    navigate(item.to);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 pt-[10vh]">
+      <button
+        type="button"
+        aria-label="Close search"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 cursor-default bg-ink/40"
+      />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Find a screen"
+        tabIndex={-1}
+        className="relative w-full max-w-md rounded-card border border-line bg-surface shadow-pop outline-none"
+      >
+        <div className="flex items-center gap-2 border-b border-line px-3">
+          <Search className="h-5 w-5 shrink-0 text-muted" aria-hidden />
+          <input
+            ref={inputRef}
+            type="search"
+            inputMode="search"
+            autoComplete="off"
+            aria-label="Find a screen"
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="nav-search-results"
+            aria-activedescendant={results[active] ? `nav-search-${results[active].to}` : undefined}
+            placeholder="Find a screen… try “tax” or “riders”"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActive((a) => Math.min(a + 1, results.length - 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((a) => Math.max(a - 1, 0));
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                go(results[active]);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+            className="min-h-touch w-full min-w-0 bg-transparent text-base text-ink outline-none placeholder:text-muted"
+          />
+          <button
+            type="button"
+            aria-label="Close search"
+            onClick={onClose}
+            className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-muted hover:bg-brand-soft"
+          >
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+        {results.length === 0 ? (
+          <p className="px-4 py-4 text-sm text-muted" role="status">
+            No screen matches “{query}”. Try a plain word like orders, menu, tax or staff.
+          </p>
+        ) : (
+          <ul id="nav-search-results" role="listbox" aria-label="Screens" className="max-h-[50vh] overflow-y-auto p-1.5">
+            {results.map((item, idx) => (
+              <li key={item.to} role="option" id={`nav-search-${item.to}`} aria-selected={idx === active}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onMouseEnter={() => setActive(idx)}
+                  onClick={() => go(item)}
+                  className={cn(
+                    "flex min-h-touch w-full items-center gap-2.5 rounded-control px-3 text-start text-sm",
+                    idx === active ? "bg-brand-soft font-semibold text-brand-deep" : "text-ink",
+                  )}
+                >
+                  <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.group ? <span className="shrink-0 text-xs text-muted">{item.group}</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

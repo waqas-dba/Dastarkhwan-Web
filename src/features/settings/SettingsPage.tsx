@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { PERM } from "@/lib/permissions";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
-import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
 import { PasswordInput } from "@/features/auth/pages";
 import {
@@ -18,22 +17,14 @@ import {
   PASSWORD_TOO_LONG,
   PASSWORD_TOO_SHORT,
 } from "@/features/auth/schemas";
-import { storeApi } from "@/features/store-admin/api";
 import { AppearanceSection } from "./AppearanceSection";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
 export default function SettingsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useTenantSession();
   const tenants = useMyTenants();
-  const { can, canTenant } = usePermissions();
-  const canReadStore = can(PERM.storeView) || canTenant(PERM.storeManage);
-  const store = useQuery({
-    queryKey: ["store"],
-    queryFn: storeApi.getStore,
-    enabled: canReadStore,
-    retry: false,
-  });
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
@@ -56,6 +47,9 @@ export default function SettingsPage() {
   const deletionPending = deletionRequest.data?.status === 0;
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [nameBusy, setNameBusy] = useState(false);
+  const unsavedDialog = useUnsavedGuard(
+    (!!currentPw || !!newPw || !!confirmPw || nameDraft !== null) && !pwBusy && !nameBusy,
+  );
 
   // The session user only comes from login/refresh payloads and can be
   // stale (or blank after onboarding step 1 in older sessions). Refresh it
@@ -150,6 +144,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" subtitle="Your account and safety." />
+      {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {me.isError ? (
@@ -251,19 +246,6 @@ export default function SettingsPage() {
           with your new password.
         </p>
       </section>
-
-      {canTenant(PERM.storeManage) && store.data ? (
-        <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Online shop">
-          <h2 className="mb-2 text-base font-semibold">Online shop</h2>
-          <p className="text-base text-muted">
-            Your shop address, look and sharing live in one place:{" "}
-            <Link className="font-semibold text-brand" to="/app/store/online">
-              Online shop
-            </Link>
-            .
-          </p>
-        </section>
-      ) : null}
 
       <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Delete account">
         <details open={deletionPending}>

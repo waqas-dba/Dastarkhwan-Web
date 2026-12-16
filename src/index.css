@@ -160,9 +160,9 @@ img { max-width: 100%; }
 .workspace-mobile-bar .bg-brand-soft { background: rgb(255 255 255 / .14); }
 .workspace-sidebar > div:first-child { min-height: 56px; }
 .workspace-sidebar nav { scrollbar-width: thin; scrollbar-color: rgb(var(--color-strong) / .35) transparent; }
-.workspace-sidebar nav p { margin-top: .75rem; letter-spacing: .11em; font-size: .72rem; }
+.workspace-sidebar nav p { margin-top: .5rem; letter-spacing: .11em; font-size: .72rem; }
 .workspace-nav-link { position: relative; transition: color .16s ease, background .16s ease, transform .16s ease; }
-.workspace-nav-link:hover { transform: translateX(2px); }
+/* No hover translate: rail tooltips must not jitter (management shell). */
 .workspace-nav-link.is-active { box-shadow: inset 3px 0 0 rgb(var(--color-brand)); }
 .workspace-topbar { background: rgb(var(--color-surface) / .96); backdrop-filter: blur(18px); }
 .workspace-main { padding-block: clamp(.75rem, 2vw, 1.25rem); }

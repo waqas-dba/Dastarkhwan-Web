@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
 
@@ -98,6 +98,15 @@ const PlatformOperations = lazy(() => import("@/features/platform/OperationsPage
 const PlatformErasure = lazy(() => import("@/features/platform/ErasurePage"));
 const PlatformDomains = lazy(() => import("@/features/platform/DomainsPage"));
 
+/** Duplicate tables alias canonicalised: /app/tables/:sessionId (legacy
+ *  deep links) redirects to /app/tables/sessions/:sessionId, preserving
+ *  the query string. Both URLs keep working; one canonical route. */
+function TableSessionAlias() {
+  const { sessionId = "" } = useParams();
+  const location = useLocation();
+  return <Navigate to={`/app/tables/sessions/${sessionId}${location.search}`} replace />;
+}
+
 const wrap = (el: React.ReactNode) => <Suspense fallback={<LoadingFallback />}>{el}</Suspense>;
 
 export const router = createBrowserRouter([
@@ -170,42 +179,42 @@ export const router = createBrowserRouter([
       </RequireTenant>
     ),
     children: [
-      { index: true, element: wrap(<DashboardPage />) },
-      { path: "orders", element: wrap(<OrdersPage />) },
-      { path: "orders/new", element: wrap(<NewOrderPage />) },
-      { path: "orders/:id", element: wrap(<OrderDetailPage />) },
-      { path: "orders/:id/receipt", element: wrap(<ReceiptPage />) },
-      { path: "kitchen", element: wrap(<KitchenPage />) },
-      { path: "delivery", element: wrap(<DeliveryPage />) },
-      { path: "notifications", element: wrap(<NotificationsPage />) },
-      { path: "tables", element: wrap(<TablesPage />) },
-      { path: "tables/sessions/:sessionId", element: wrap(<SessionDetailPage />) },
-      { path: "tables/:sessionId", element: wrap(<SessionDetailPage />) },
-      { path: "menu/products", element: wrap(<ProductsPage />) },
-      { path: "menu/products/new", element: wrap(<ProductEditorPage />) },
-      { path: "menu/products/:id", element: wrap(<ProductEditorPage />) },
-      { path: "menu/builder", element: wrap(<MenuBuilderPage />) },
-      { path: "menu/addons", element: wrap(<AddonGroupsPage />) },
-      { path: "menu/deals", element: wrap(<DealsPage />) },
-      { path: "menu/branch-prices", element: wrap(<BranchPricingPage />) },
-      { path: "menu/preview", element: wrap(<PreviewPage />) },
-      { path: "menu/import", element: wrap(<ImportPage />) },
-      { path: "customers", element: wrap(<CustomersPage />) },
-      { path: "customers/:id", element: wrap(<CustomerDetailPage />) },
-      { path: "reports", element: wrap(<ReportsPage />) },
-      { path: "store", element: wrap(<StoreOverviewPage />) },
-      { path: "store/details", element: wrap(<StorePage />) },
-      { path: "store/tables-qr", element: wrap(<TablesQrPage />) },
-      { path: "store/orders-payments", element: wrap(<OrdersPaymentsPage />) },
-      { path: "store/online", element: wrap(<OnlineShopPage />) },
-      { path: "store/storefront", element: wrap(<StorefrontThemePage />) },
-      { path: "store/domains", element: wrap(<DomainsPage />) },
-      { path: "store/branches", element: wrap(<BranchesPage />) },
-      { path: "store/branches/:branchId/:section?", element: wrap(<BranchDetailPage />) },
-      { path: "team", element: wrap(<TeamPage />) },
-      { path: "subscription", element: wrap(<SubscriptionPage />) },
-      { path: "settings", element: wrap(<SettingsPage />) },
-      { path: "guide", element: wrap(<StoreGuidePage />) },
+      { index: true, handle: { group: "Overview" }, element: wrap(<DashboardPage />) },
+      { path: "orders", handle: { group: "Operations" }, element: wrap(<OrdersPage />) },
+      { path: "orders/new", handle: { group: "Operations" }, element: wrap(<NewOrderPage />) },
+      { path: "orders/:id", handle: { group: "Operations" }, element: wrap(<OrderDetailPage />) },
+      { path: "orders/:id/receipt", handle: { group: "Operations" }, element: wrap(<ReceiptPage />) },
+      { path: "kitchen", handle: { group: "Operations" }, element: wrap(<KitchenPage />) },
+      { path: "delivery", handle: { group: "Operations" }, element: wrap(<DeliveryPage />) },
+      { path: "notifications", handle: { group: "Overview" }, element: wrap(<NotificationsPage />) },
+      { path: "tables", handle: { group: "Operations" }, element: wrap(<TablesPage />) },
+      { path: "tables/sessions/:sessionId", handle: { group: "Operations" }, element: wrap(<SessionDetailPage />) },
+      { path: "tables/:sessionId", handle: { group: "Operations" }, element: <TableSessionAlias /> },
+      { path: "menu/products", handle: { group: "Menu" }, element: wrap(<ProductsPage />) },
+      { path: "menu/products/new", handle: { group: "Menu" }, element: wrap(<ProductEditorPage />) },
+      { path: "menu/products/:id", handle: { group: "Menu" }, element: wrap(<ProductEditorPage />) },
+      { path: "menu/builder", handle: { group: "Menu" }, element: wrap(<MenuBuilderPage />) },
+      { path: "menu/addons", handle: { group: "Menu" }, element: wrap(<AddonGroupsPage />) },
+      { path: "menu/deals", handle: { group: "Menu" }, element: wrap(<DealsPage />) },
+      { path: "menu/branch-prices", handle: { group: "Menu" }, element: wrap(<BranchPricingPage />) },
+      { path: "menu/preview", handle: { group: "Menu" }, element: wrap(<PreviewPage />) },
+      { path: "menu/import", handle: { group: "Menu" }, element: wrap(<ImportPage />) },
+      { path: "customers", handle: { group: "Customers" }, element: wrap(<CustomersPage />) },
+      { path: "customers/:id", handle: { group: "Customers" }, element: wrap(<CustomerDetailPage />) },
+      { path: "reports", handle: { group: "Business" }, element: wrap(<ReportsPage />) },
+      { path: "store", handle: { group: "Store" }, element: wrap(<StoreOverviewPage />) },
+      { path: "store/details", handle: { group: "Store" }, element: wrap(<StorePage />) },
+      { path: "store/tables-qr", handle: { group: "Store" }, element: wrap(<TablesQrPage />) },
+      { path: "store/orders-payments", handle: { group: "Store" }, element: wrap(<OrdersPaymentsPage />) },
+      { path: "store/online", handle: { group: "Store" }, element: wrap(<OnlineShopPage />) },
+      { path: "store/storefront", handle: { group: "Store" }, element: wrap(<StorefrontThemePage />) },
+      { path: "store/domains", handle: { group: "Store" }, element: wrap(<DomainsPage />) },
+      { path: "store/branches", handle: { group: "Store" }, element: wrap(<BranchesPage />) },
+      { path: "store/branches/:branchId/:section?", handle: { group: "Store" }, element: wrap(<BranchDetailPage />) },
+      { path: "team", handle: { group: "Team" }, element: wrap(<TeamPage />) },
+      { path: "subscription", handle: { group: "Business" }, element: wrap(<SubscriptionPage />) },
+      { path: "settings", handle: { group: "Settings" }, element: wrap(<SettingsPage />) },
+      { path: "guide", handle: { group: "Settings" }, element: wrap(<StoreGuidePage />) },
       { path: "*", element: <NotFoundPage home="/app" /> },
     ],
   },

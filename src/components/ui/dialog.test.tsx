@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Dialog } from "./dialog";
+import { Dialog, useModalBehaviour } from "./dialog";
 import { Input } from "./input";
 
 /** Owner bug 2026-12-10: typing one character in a plan/feature text box
@@ -128,5 +128,33 @@ describe("Dialog §16 standard", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Outer" })).toBeNull();
     expect(document.body.style.overflow).toBe("");
+  });
+});
+
+describe("useModalBehaviour focusContainer (More sheet, shell review F-1)", () => {
+  function SheetHarness() {
+    const ref = useRef<HTMLElement>(null);
+    useModalBehaviour(true, () => {}, ref, false, true, true);
+    return (
+      <nav ref={ref} role="dialog" aria-label="More" tabIndex={-1}>
+        <input type="search" aria-label="Find a screen" />
+        <a href="/app/subscription">Plan &amp; bills</a>
+      </nav>
+    );
+  }
+
+  it("focuses the sheet, not its search field, so no phone keyboard opens", () => {
+    render(<SheetHarness />);
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "More" }));
+    expect(document.activeElement).not.toBe(screen.getByRole("searchbox"));
+  });
+
+  it("Tab from the container enters the sheet; Shift+Tab wraps to the last item", () => {
+    render(<SheetHarness />);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+    screen.getByRole("dialog", { name: "More" }).focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Plan & bills" }));
   });
 });

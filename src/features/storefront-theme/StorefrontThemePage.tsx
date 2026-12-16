@@ -22,7 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ErrorState, PageHeader, ScopeBanner, SuccessNote, problemMessage } from "@/components/shared";
-import { useUnsavedGuard } from "@/features/catalog/catalogUi";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { ApiProblem } from "@/lib/api/problem";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";

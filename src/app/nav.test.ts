@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, mobileBarTabs, mobileMoreNav, requirementMet, routeRequirement, visibleNav } from "./nav";
+import { branchSelectorRelevant, breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -34,22 +34,22 @@ describe("permission-true nav", () => {
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "Menu builder", "All foods", "Add-on groups", "Deals", "Branch prices", "Import / Export",
-      "Branches", "Tables & QR", "Manage employees", "Customers", "Reports", "Settings", "Guide",
+      "Home", "Alerts", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export",
+      "Branches", "Tables & QR", "Customers", "Reports", "Manage employees", "Settings", "Guide",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "All foods", "Branches", "Settings", "Guide"]);
+    expect(labels(WAITER)).toEqual(["Home", "Alerts", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings", "Guide"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Home", "Orders", "Kitchen", "Delivery", "Alerts", "Branches", "Settings", "Guide"]);
+    expect(labels(KITCHEN)).toEqual(["Home", "Alerts", "Orders", "Kitchen", "Delivery", "Branches", "Settings", "Guide"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "Alerts", "All foods", "Branches", "Customers", "Reports", "Settings", "Guide",
+      "Home", "Alerts", "Orders", "New order", "Delivery", "All foods", "Branches", "Customers", "Reports", "Settings", "Guide",
     ]);
   });
 
@@ -130,7 +130,8 @@ describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
     const more = mobileMoreNav(() => true);
     const menu = more.map((i) => i.label);
     expect(menu).toContain("Plan & bills");
-    expect(menu).toContain("Overview");
+    expect(menu).toContain("Shop overview");
+    expect(menu).toContain("Preview");
     expect(menu).toContain("Online shop");
     expect(menu).toContain("Shop look & colours");
     expect(menu).toContain("Own web address");
@@ -159,9 +160,11 @@ describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
 });
 
 describe("redesign IA groups and new nav entries", () => {
-  it("owner groups run Today / Menu / Shop / People & money / Account in order", () => {
+  it("owner groups run Overview / Operations / Menu / Store / Customers / Business / Team / Settings in order", () => {
     const groups = visibleNav(() => true).map((i) => i.group);
-    expect([...new Set(groups)]).toEqual(["Today", "Menu", "Shop", "People & money", "Account"]);
+    expect([...new Set(groups)]).toEqual([
+      "Overview", "Operations", "Menu", "Store", "Customers", "Business", "Team", "Settings",
+    ]);
   });
 
   it("Alerts needs orders.view; Shop look and Own web address need whole-business store.manage", () => {
@@ -196,7 +199,7 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).toContain("Branches");
     expect(labels).toContain("Manage employees");
     expect(labels).toContain("All foods");
-    expect(labels).not.toContain("Overview");
+    expect(labels).not.toContain("Shop overview");
     expect(labels).not.toContain("Shop details");
     expect(labels).not.toContain("Menu builder");
     expect(labels).not.toContain("Add-on groups");
@@ -224,5 +227,101 @@ describe("branch-only access (2026-12-12)", () => {
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers/abc"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/reports"))).toBe(true);
+  });
+});
+
+
+describe("management shell program", () => {
+  it("Preview is a first-class Menu nav entry with the route gate", () => {
+    const preview = visibleNav(() => true).find((i) => i.to === "/app/menu/preview");
+    expect(preview?.label).toBe("Preview");
+    expect(preview?.group).toBe("Menu");
+    expect(labels(WAITER)).not.toContain("Preview");
+    expect(mobileMoreNav(() => true).map((i) => i.label)).toContain("Preview");
+  });
+
+  it("Plan & bills is pinned first in More for subscription.view, absent otherwise", () => {
+    expect(mobileMorePinned(() => true).map((i) => i.label)).toEqual(["Plan & bills"]);
+    expect(mobileMoreRest(() => true).map((i) => i.label)).not.toContain("Plan & bills");
+    expect(mobileMorePinned(canFor(["subscription.view"])).map((i) => i.label)).toEqual(["Plan & bills"]);
+    for (const perms of [MANAGER, CASHIER, WAITER, KITCHEN, []])
+      expect(mobileMorePinned(canFor(perms))).toEqual([]);
+  });
+
+  it("nav search finds plain synonyms and never leaks unassigned screens", () => {
+    const owner = visibleNav(() => true);
+    expect(searchNav(owner, "tax").map((i) => i.label)).toEqual(["Orders & payments"]);
+    expect(searchNav(owner, "riders").map((i) => i.label)).toEqual(["Delivery"]);
+    expect(searchNav(owner, "colours").map((i) => i.label)).toContain("Shop look & colours");
+    expect(searchNav(owner, "staff").map((i) => i.label)).toContain("Manage employees");
+    expect(searchNav(owner, "bills").map((i) => i.label)).toContain("Plan & bills");
+    // Waiter: tax/plan screens are not assigned — search must not surface them.
+    const waiter = visibleNav(canFor(WAITER));
+    expect(searchNav(waiter, "tax")).toEqual([]);
+    expect(searchNav(waiter, "bills")).toEqual([]);
+    expect(searchNav(waiter, "")).toEqual(waiter);
+  });
+
+  it("breadcrumb: group only top-level, parent link on detail, receipt nests", () => {
+    expect(breadcrumbFor("/app/orders")).toEqual({ group: "Operations", ancestors: [], parent: null, current: null });
+    expect(breadcrumbFor("/app")).toEqual({ group: "Overview", ancestors: [], parent: null, current: null });
+    expect(breadcrumbFor("/app/orders/abc")).toEqual({
+      group: "Operations",
+      ancestors: [{ to: "/app/orders", label: "Orders" }],
+      parent: { to: "/app/orders", label: "Orders" },
+      current: "Order",
+    });
+    // Receipt nests under its own order, not just the orders list.
+    expect(breadcrumbFor("/app/orders/abc/receipt")).toEqual({
+      group: "Operations",
+      ancestors: [
+        { to: "/app/orders", label: "Orders" },
+        { to: "/app/orders/abc", label: "Order" },
+      ],
+      parent: { to: "/app/orders/abc", label: "Order" },
+      current: "Receipt",
+    });
+    expect(breadcrumbFor("/app/store/branches/x/hours")).toEqual({
+      group: "Store",
+      ancestors: [{ to: "/app/store/branches", label: "Branches" }],
+      parent: { to: "/app/store/branches", label: "Branches" },
+      current: "Branch",
+    });
+    expect(breadcrumbFor("/app/menu/preview")?.group).toBe("Menu");
+    expect(breadcrumbFor("/app/subscription")?.group).toBe("Business");
+    expect(breadcrumbFor("/app/unknown-thing")).toBeNull();
+  });
+
+  it("breadcrumb: group never duplicates the H1 (Customers/Settings, F-6)", () => {
+    // Group == page title: no breadcrumb at all on the top-level screen.
+    expect(breadcrumbFor("/app/customers")).toBeNull();
+    expect(breadcrumbFor("/app/settings")).toBeNull();
+    // Detail keeps the parent link without repeating it as the group.
+    expect(breadcrumbFor("/app/customers/abc")).toEqual({
+      group: null,
+      ancestors: [{ to: "/app/customers", label: "Customers" }],
+      parent: { to: "/app/customers", label: "Customers" },
+      current: "Customer",
+    });
+    // Guide sits in the Settings group but its title differs: group stays.
+    expect(breadcrumbFor("/app/guide")?.group).toBe("Settings");
+  });
+
+  it("active item is longest match only (no Orders + New order double-light)", () => {
+    const owner = visibleNav(() => true);
+    const byLabel = (l: string) => owner.find((i) => i.label === l)!;
+    expect(isNavItemActive(owner, byLabel("New order"), "/app/orders/new")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/new")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/abc")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store/details")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Shop details"), "/app/store/details")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Home"), "/app/orders")).toBe(false);
+  });
+
+  it("branch selector only where branch context changes the screen", () => {
+    for (const p of ["/app", "/app/orders", "/app/orders/abc", "/app/kitchen", "/app/delivery", "/app/reports", "/app/menu/branch-prices"])
+      expect(branchSelectorRelevant(p), p).toBe(true);
+    for (const p of ["/app/menu/builder", "/app/store/details", "/app/subscription", "/app/settings", "/app/team", "/app/customers"])
+      expect(branchSelectorRelevant(p), p).toBe(false);
   });
 });

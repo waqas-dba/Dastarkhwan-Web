@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsRequirement, routeRequirement, visibleNav } from "./nav";
+import { meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, routeRequirement, visibleNav } from "./nav";
 import { EDITABLE_PERMISSIONS, PERMISSIONS } from "@/lib/permissions";
 
 /** Role-matrix (owner directive): representative permission sets per
@@ -40,5 +40,36 @@ describe("role matrix", () => {
   it("legacy permissions are not offered in the role editor", () => {
     expect(EDITABLE_PERMISSIONS.some((p) => p.name.startsWith("sales."))).toBe(false);
     expect(EDITABLE_PERMISSIONS.some((p) => p.name.startsWith("products."))).toBe(false);
+  });
+});
+
+describe("management shell role matrix", () => {
+  const CASHIER = ["orders.create","orders.view","store.view","catalog.view","billing.view","payments.confirm"];
+  const WAITER = ["orders.view","orders.create","tables.view","store.view","catalog.view"];
+  it("Plan & bills pinned in mobile More only for subscription.view holders", () => {
+    expect(mobileMorePinned(can(OWNER)).map((i) => i.label)).toEqual(["Plan & bills"]);
+    for (const role of [MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
+      expect(mobileMorePinned(can(role))).toEqual([]);
+      const mobile = [...mobileBarTabs(can(role)), ...mobileMoreNav(can(role))].map((i) => i.label);
+      expect(mobile).not.toContain("Plan & bills");
+    }
+  });
+  it("Preview in Menu nav for catalog managers only; kitchen keeps delivery/alerts", () => {
+    expect(visibleNav(can(OWNER)).map((i) => i.label)).toContain("Preview");
+    expect(visibleNav(can(MANAGER)).map((i) => i.label)).toContain("Preview");
+    for (const role of [STAFF, KITCHEN, CASHIER, WAITER])
+      expect(visibleNav(can(role)).map((i) => i.label)).not.toContain("Preview");
+    // Preserved visibility (not silently changed by the shell round):
+    const kitchen = visibleNav(can(KITCHEN)).map((i) => i.label);
+    expect(kitchen).toContain("Delivery");
+    expect(kitchen).toContain("Alerts");
+    expect(kitchen).toContain("Kitchen");
+  });
+  it("groups are the management hierarchy for every role", () => {
+    const order = ["Overview","Operations","Menu","Store","Customers","Business","Team","Settings"];
+    for (const role of [OWNER, MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
+      const groups = [...new Set(visibleNav(can(role)).map((i) => i.group))];
+      expect(groups).toEqual(order.filter((g) => groups.includes(g)));
+    }
   });
 });
