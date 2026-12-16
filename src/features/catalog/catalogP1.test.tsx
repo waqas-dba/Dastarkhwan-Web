@@ -25,6 +25,8 @@ const state = vi.hoisted(() => ({
   getProductDetail: vi.fn(),
   createVariant: vi.fn(),
   deleteVariant: vi.fn(),
+  createProduct: vi.fn(),
+  createSection: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -48,6 +50,8 @@ vi.mock("./api", async (importOriginal) => {
       getProductDetail: state.getProductDetail,
       createVariant: state.createVariant,
       deleteVariant: state.deleteVariant,
+      createProduct: state.createProduct,
+      createSection: state.createSection,
     },
     publishAffectedMenus: vi.fn(async () => ({ published: [], failed: [], notLive: [], warnings: [] })),
   };
@@ -397,5 +401,30 @@ describe("sizes/add-ons in builder Edit panel (owner report 2026-12-14)", () => 
     fireEvent.click(screen.getByRole("button", { name: "Delete size Large" }));
     fireEvent.click(await screen.findByRole("button", { name: "Yes, delete size" }));
     await waitFor(() => expect(state.deleteVariant).toHaveBeenCalledWith("p1", "v1"));
+  });
+});
+
+describe("group required to add a food (owner rule 2026-12-16)", () => {
+  it("save with no group is blocked; making a new group allows save", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Fries" });
+    state.createSection.mockResolvedValue({ id: "s9", name: "Sides" });
+    state.addItem.mockResolvedValue({ id: "i9" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    await screen.findByRole("heading", { name: "Add a food" });
+    fireEvent.change(document.getElementById("addFoodName")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("addFoodPrice")!, { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    expect((await screen.findAllByText("Pick a group for this food, or make a new group.")).length).toBeGreaterThan(0);
+    expect(state.createProduct).not.toHaveBeenCalled();
+    expect(state.addItem).not.toHaveBeenCalled();
+    // Make a new group, then save works and the food lands in that group.
+    fireEvent.click(screen.getByRole("button", { name: "+ New group" }));
+    fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.addItem).toHaveBeenCalledWith("m1", expect.objectContaining({ productId: "p9", sectionId: "s9" })));
   });
 });

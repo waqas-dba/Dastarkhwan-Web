@@ -29,6 +29,7 @@ export function PutOnMenu({
   const [groupId, setGroupId] = useState<string>("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
 
   const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
   const containing = useQuery({
@@ -53,11 +54,20 @@ export function PutOnMenu({
   const put = () =>
     guard(async () => {
       if (!chosenMenu) return;
+      // Owner rule 2026-12-16: without a group, do not add a food.
+      if (!groupId) {
+        setGroupError(groups.length === 0
+          ? "This menu has no groups yet. Make a group in the Menu Builder first, then put this food in it."
+          : "Pick a group for this food, or make a new group in the Menu Builder.");
+        document.getElementById("putOnMenuGroup")?.focus();
+        return;
+      }
+      setGroupError(null);
       setErr(null);
       setMsg(null);
       try {
         const menuDetail = detail.data ?? (await catalogApi.getMenu(chosenMenu.id));
-        const sectionId = groupId || null;
+        const sectionId = groupId;
         await catalogApi.addItem(chosenMenu.id, {
           productId,
           sectionId,
@@ -142,15 +152,15 @@ export function PutOnMenu({
               ))}
             </Select>
           </Field>
-          <Field label="Group" htmlFor="putOnMenuGroup">
+          <Field label="Group" htmlFor="putOnMenuGroup" error={groupError ?? undefined}>
             <Select
               id="putOnMenuGroup"
               value={groupId}
-              onChange={(e) => setGroupId(e.target.value)}
+              onChange={(e) => { setGroupId(e.target.value); setGroupError(null); }}
               className="max-w-[240px]"
               disabled={detail.isLoading || detail.isError}
             >
-              <option value="">No group</option>
+              <option value="">Pick a group</option>
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}

@@ -2210,10 +2210,14 @@ function AddFoodPanel({
   const [photoUploading, setPhotoUploading] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
   const dirty = !!(name.trim() || price.trim() || description.trim() || kitchenNote.trim() || photo || discount.enabled || dealComponents.length > 0 || !dealSelling || (newGroup ?? "").trim());
+  // Callback identity changes every parent render; depend on dirty only,
+  // or cleanup/effect ping-pong (false/true) loops forever while typing.
+  const dirtyCallback = useRef(onDirtyChange);
+  dirtyCallback.current = onDirtyChange;
   useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
+    dirtyCallback.current?.(dirty);
+    return () => dirtyCallback.current?.(false);
+  }, [dirty]);
   // Remember what a failed multi-step save already created, so a retry
   // finishes the job instead of minting a duplicate group/food.
   const createdSectionId = useRef<string | null>(null);
@@ -2245,7 +2249,10 @@ function AddFoodPanel({
     };
     const noteProblem = lengthProblem(kitchenNote, CATALOG_LIMITS.prepNotes, "The kitchen note");
     if (noteProblem) nextErrors.kitchenNote = noteProblem;
-    if (newGroup !== null && !newGroup.trim()) nextErrors.group = "Write the new group's name, or pick a group above.";
+    // Owner rule 2026-12-16: without a group, do not create/add a food.
+    if (newGroup === null && groupId === null)
+      nextErrors.group = "Pick a group for this food, or make a new group.";
+    else if (newGroup !== null && !newGroup.trim()) nextErrors.group = "Write the new group's name, or pick a group above.";
     else if (newGroup !== null) {
       const groupProblem = lengthProblem(newGroup, CATALOG_LIMITS.sectionName, "The group name");
       if (groupProblem) nextErrors.group = groupProblem;
@@ -2427,6 +2434,9 @@ function AddFoodPanel({
       {fieldErrors.group ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
       <div className="mb-4">
         <p className="mb-2 text-sm font-medium">Group</p>
+        {sections.length === 0 && newGroup === null ? (
+          <p className="mb-2 text-sm text-muted">No groups yet. Tap “+ New group” and write a group name, like Burgers or Drinks — a food needs a group.</p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {sections.map((s) => (
             <button
@@ -2443,17 +2453,6 @@ function AddFoodPanel({
               {!s.isActive ? " (hidden)" : ""}
             </button>
           ))}
-          <button
-            type="button"
-            aria-pressed={newGroup === null && groupId === null}
-            className={chipClass(newGroup === null && groupId === null)}
-            onClick={() => {
-              setGroupId(null);
-              setNewGroup(null);
-            }}
-          >
-            No group
-          </button>
           <button
             type="button"
             aria-pressed={newGroup !== null}
@@ -2555,21 +2554,43 @@ function AddFoodPanel({
                     </span>
                     <Button
                       size="sm"
-                      onClick={() =>
+                      onClick={() => {
+                        if (newGroup === null && groupId === null) {
+                          setFieldErrors((e) => ({ ...e, group: "Pick a group for this food, or make a new group." }));
+                          setError("Pick a group for this food, or make a new group.");
+                          return;
+                        }
+                        if (newGroup !== null && !newGroup.trim()) {
+                          setFieldErrors((e) => ({ ...e, group: "Write the new group's name, or pick a group above." }));
+                          setError("Write the new group's name, or pick a group above.");
+                          return;
+                        }
                         void run(
-                          () =>
-                            catalogApi.addItem(menuId, {
+                          async () => {
+                            let sectionId = groupId;
+                            if (newGroup !== null) {
+                              if (!createdSectionId.current) {
+                                const created = await catalogApi.createSection(menuId, {
+                                  name: newGroup.trim(),
+                                  displayOrder: nextDisplayOrder(detail.sections),
+                                });
+                                createdSectionId.current = created.id;
+                              }
+                              sectionId = createdSectionId.current;
+                            }
+                            await catalogApi.addItem(menuId, {
                               productId: prod.id,
-                              sectionId: newGroup === null ? groupId : null,
+                              sectionId,
                               price: null,
                               description: null,
-                              displayOrder: nextOrderFor(newGroup === null ? groupId : null),
+                              displayOrder: nextOrderFor(sectionId),
                               isAvailable: true,
                               dineIn: true,
                               takeaway: true,
                               whatsAppOrdering: true,
                               delivery: true,
-                            }),
+                            });
+                          },
                           notShowing
                             ? `${prod.name} added, but customers will not see it yet — ${
                                 !prod.isActive
@@ -2580,8 +2601,8 @@ function AddFoodPanel({
                           { noLiveClaim: notShowing },
                         ).then((r) => {
                           if (r.ok) onClose();
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Plus className="h-4 w-4" aria-hidden /> Add
                     </Button>
@@ -2649,10 +2670,14 @@ function ItemEditPanel({
     name !== null || photo !== undefined || price !== null ||
     placementDescription !== null || groupId !== undefined || description !== null || kitchenNote !== null || ways !== null ||
     discount !== null || dealComponents !== null || dealSelling !== null;
+  // Callback identity changes every parent render; depend on dirty only,
+  // or cleanup/effect ping-pong (false/true) loops forever while typing.
+  const dirtyCallback = useRef(onDirtyChange);
+  dirtyCallback.current = onDirtyChange;
   useEffect(() => {
-    onDirtyChange?.(dirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
+    dirtyCallback.current?.(dirty);
+    return () => dirtyCallback.current?.(false);
+  }, [dirty]);
 
   const shownName = name ?? p?.name ?? item.productName;
   const shownPhoto = photo === undefined ? (p?.imageUrl ?? null) : photo;
@@ -2830,9 +2855,9 @@ function ItemEditPanel({
         >
           <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownPrice} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
         </Field>
-        <Field label="Group" htmlFor={`group-${item.id}`}>
-          <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => setGroupId(e.target.value || null)} className="max-w-[220px]">
-            <option value="">No group</option>
+        <Field label="Group" htmlFor={`group-${item.id}`} helper={shownGroup === null ? "This food has no group yet. You can save other changes, or pick a group to put it in one." : undefined}>
+          <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => { if (e.target.value) setGroupId(e.target.value); }} className="max-w-[220px]">
+            {shownGroup === null ? <option value="">No group yet — pick a group</option> : null}
             {sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}

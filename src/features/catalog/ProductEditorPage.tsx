@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
@@ -81,6 +81,21 @@ export default function ProductEditorPage() {
     enabled: isDeal,
   });
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Owner rule 2026-12-16: without a group, do not create/add a food.
+  // A new food here picks (or makes) its group on the main menu first.
+  const [newGroupId, setNewGroupId] = useState("");
+  const [newGroupName, setNewGroupName] = useState<string | null>(null);
+  const defaultMenu = useQuery({
+    queryKey: ["catalog", "menu", "default"],
+    queryFn: () => catalogApi.getDefaultMenu(),
+    enabled: isNew,
+  });
+  const defaultMenuDetail = useQuery({
+    queryKey: ["catalog", "menu", defaultMenu.data?.id],
+    queryFn: () => catalogApi.getMenu(defaultMenu.data?.id as string),
+    enabled: isNew && !!defaultMenu.data,
+  });
+  const newFoodGroups = (defaultMenuDetail.data?.sections ?? []).filter((sec) => sec.isActive);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -190,7 +205,17 @@ export default function ProductEditorPage() {
       form.prepNotes.trim().length > CATALOG_LIMITS.prepNotes
         ? `The kitchen note is too long — please keep it under ${CATALOG_LIMITS.prepNotes} characters.`
         : null;
+    const groupProblem = isNew
+      ? newGroupName !== null
+        ? newGroupName.trim()
+          ? null
+          : "Write the new group's name, or pick a group above."
+        : newGroupId
+          ? null
+          : "Pick a group for this food, or make a new group."
+      : null;
     const nextFieldErrors: Record<string, string> = {
+      ...(groupProblem ? { group: groupProblem } : {}),
       ...(validated.errors.name ? { name: validated.errors.name } : {}),
       ...(validated.errors.description ? { description: validated.errors.description } : {}),
       ...(validated.errors.price ? { basePrice: validated.errors.price } : {}),
@@ -202,10 +227,11 @@ export default function ProductEditorPage() {
     setFieldErrors(nextFieldErrors);
     if (Object.keys(nextFieldErrors).length > 0) {
       setErr("Please fix the marked fields below, then save again.");
-      const firstId = ["pname", "pdesc", "pprice", "p-deal-search", "p-discount-value", "pprep"].find((fid) =>
+      const firstId = ["pname", "pdesc", "pprice", "pgroup", "p-deal-search", "p-discount-value", "pprep"].find((fid) =>
         fid === "pname" ? nextFieldErrors.name
         : fid === "pdesc" ? nextFieldErrors.description
         : fid === "pprice" ? nextFieldErrors.basePrice
+        : fid === "pgroup" ? nextFieldErrors.group
         : fid === "p-deal-search" ? nextFieldErrors.dealComponents
         : fid === "p-discount-value" ? nextFieldErrors.discount
         : nextFieldErrors.prepNotes,
@@ -247,14 +273,38 @@ export default function ProductEditorPage() {
       if (isNew) {
         const created = await catalogApi.createProduct(body);
         if (isDeal && !selling) await catalogApi.deactivateProduct(created.id);
+        // Put it on the main menu in its group straight away.
+        const menuId = defaultMenu.data?.id;
+        if (menuId) {
+          let sectionId = newGroupId;
+          if (newGroupName !== null) {
+            const section = await catalogApi.createSection(menuId, {
+              name: newGroupName.trim(),
+              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
+            });
+            sectionId = section.id;
+          }
+          await catalogApi.addItem(menuId, {
+            productId: created.id,
+            sectionId,
+            price: null,
+            description: null,
+            displayOrder: (defaultMenuDetail.data?.items ?? []).filter((i) => i.sectionId === sectionId).length,
+            isAvailable: true,
+            dineIn: true,
+            takeaway: true,
+            whatsAppOrdering: true,
+            delivery: true,
+          });
+        }
         loadedForm.current = JSON.stringify(form);
         loadedDiscount.current = JSON.stringify(discount);
         loadedComponents.current = JSON.stringify(dealComponents);
         loadedSelling.current = selling;
         setMsg(
           isDeal
-            ? `Deal saved${selling ? "" : ", turned off"}. It is not on your menu yet — put it on your menu below.`
-            : "Food saved. It is not on your menu yet — put it on your menu below, and add sizes or extras if you need them.",
+            ? `Deal saved${selling ? "" : ", turned off"} and put on your menu in its group.`
+            : "Food saved and put on your menu in its group. Add sizes or extras below if you need them.",
         );
         navigate(`/app/menu/products/${created.id}`, { replace: true });
       } else {
@@ -384,6 +434,39 @@ export default function ProductEditorPage() {
               </p>
             </div>
           </>
+        ) : null}
+        {isNew ? (
+          <Field label="Group" htmlFor="pgroup" helper="Like Burgers or Drinks. Every food needs a group." error={fieldErrors.group}>
+            <Select
+              id="pgroup"
+              value={newGroupName !== null ? "__new" : newGroupId}
+              onChange={(e) => {
+                if (e.target.value === "__new") { setNewGroupName(""); }
+                else { setNewGroupName(null); setNewGroupId(e.target.value); }
+              }}
+              className="max-w-[280px]"
+              disabled={!canManage || defaultMenuDetail.isLoading}
+            >
+              <option value="">Pick a group</option>
+              {newFoodGroups.map((g) => (
+                <option key={g.id} value={g.id}>{g.name}</option>
+              ))}
+              <option value="__new">+ New group</option>
+            </Select>
+            {newGroupName !== null ? (
+              <Input
+                id="pgroup-name"
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="New group name, e.g. Burgers"
+                className="mt-2 min-h-touchlg max-w-[280px] text-base"
+                disabled={!canManage}
+              />
+            ) : null}
+            {newFoodGroups.length === 0 && !defaultMenuDetail.isLoading && newGroupName === null ? (
+              <p className="mt-1 text-sm text-muted">No groups yet — choose “+ New group” and write a group name.</p>
+            ) : null}
+          </Field>
         ) : null}
         <DiscountFields
           idPrefix="p"
