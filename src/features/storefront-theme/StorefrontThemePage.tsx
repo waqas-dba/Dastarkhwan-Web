@@ -308,7 +308,7 @@ export default function StorefrontThemePage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touchlg"
+                      className="min-h-touch sm:min-h-10"
                       disabled={!canManage || idx === 0}
                       aria-label={`Move ${SECTION_LABELS[key]} up`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "up") })}
@@ -318,7 +318,7 @@ export default function StorefrontThemePage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-h-touchlg"
+                      className="min-h-touch sm:min-h-10"
                       disabled={!canManage || idx === draft.sectionOrder.length - 1}
                       aria-label={`Move ${SECTION_LABELS[key]} down`}
                       onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "down") })}
@@ -418,7 +418,7 @@ function TemplateCard({
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={`min-h-touchlg rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
+      className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${
         selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
       }`}
     >
@@ -479,7 +479,7 @@ function ColorPicker({
               aria-checked={selected}
               disabled={disabled}
               onClick={() => onChange(name)}
-              className={`flex min-h-touchlg items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
+              className={`flex min-h-touch sm:min-h-10 items-center gap-2 rounded-full border-2 py-1.5 pe-4 ps-1.5 disabled:opacity-60 ${
                 selected ? "border-brand bg-brand-soft/50" : "border-line bg-surface"
               }`}
             >

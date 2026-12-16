@@ -168,7 +168,7 @@ export function PutOnMenu({
               ))}
             </Select>
           </Field>
-          <Button size="lg" className="min-h-touchxl" disabled={busy || !chosenMenu || detail.isLoading} onClick={() => void put()}>
+          <Button size="lg" disabled={busy || !chosenMenu || detail.isLoading} onClick={() => void put()}>
             <Plus className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Put on my menu"}
           </Button>
         </div>

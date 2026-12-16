@@ -184,7 +184,7 @@ export default function OnlineShopPage() {
       <SectionCard title="Shop look and own web address">
         <ul className="grid gap-2 sm:grid-cols-2">
           <li>
-            <Link to="/app/store/storefront" className="flex min-h-touchlg items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store/storefront" className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
               <Palette className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Shop look & colours</span>
@@ -193,7 +193,7 @@ export default function OnlineShopPage() {
             </Link>
           </li>
           <li>
-            <Link to="/app/store/domains" className="flex min-h-touchlg items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store/domains" className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60">
               <Globe className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Your own web address</span>

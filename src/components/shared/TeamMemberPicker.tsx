@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Select } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useCurrentTenant, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { PERM } from "@/lib/permissions";
@@ -57,13 +57,6 @@ export function TeamMemberPicker({
     retry: false,
   });
 
-  if (members.isLoading && tenantId) {
-    return (
-      <Select id={id} disabled value="">
-        <option value="">Loading your team…</option>
-      </Select>
-    );
-  }
   const items =
     branchStaff.isSuccess && branchStaff.data.length > 0
       ? branchStaff.data.map((person) => ({
@@ -76,21 +69,29 @@ export function TeamMemberPicker({
         ? []
         : (members.data?.items ?? []);
   const known = items.some((m) => m.userId === value) || value === user?.id;
+  // §17: staff lists can be long — searchable picker, same values.
   return (
-    <Select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{nobodyLabel}</option>
-      {user ? (
-        <option value={user.id}>Me{user.displayName ? ` (${user.displayName})` : ""}</option>
-      ) : null}
-      {value && !known ? <option value={value}>{value} (current)</option> : null}
-      {items
-        .filter((m) => m.userId !== user?.id)
-        .map((m) => (
-          <option key={m.userId} value={m.userId}>
-            {memberLabel(m)}
-            {m.isOwner ? " — owner" : ""}
-          </option>
-        ))}
-    </Select>
+    <SearchableSelect
+      id={id}
+      value={value}
+      onChange={onChange}
+      disabled={disabled}
+      loading={members.isLoading && !!tenantId}
+      placeholder="Search a name"
+      emptyText="No person found."
+      options={[
+        { value: "", label: nobodyLabel },
+        ...(user
+          ? [{ value: user.id, label: `Me${user.displayName ? ` (${user.displayName})` : ""}` }]
+          : []),
+        ...(value && !known ? [{ value, label: `${value} (current)` }] : []),
+        ...items
+          .filter((m) => m.userId !== user?.id)
+          .map((m) => ({
+            value: m.userId,
+            label: `${memberLabel(m)}${m.isOwner ? " — owner" : ""}`,
+          })),
+      ]}
+    />
   );
 }

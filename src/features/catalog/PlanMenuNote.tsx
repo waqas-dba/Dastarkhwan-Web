@@ -31,10 +31,8 @@ export function PlanMenuNote() {
   const canSeePlans = canTenant(PERM.subscriptionView);
   if (!blocked) return null;
   return (
-    <div className="mb-4 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-      Your plan does not include the online menu, so menu changes are paused — adding or changing foods, sizes,
-      extras and prices, and putting the menu live, need a plan with the online menu. You can still look at
-      everything here.
+    <div className="mb-2 rounded-lg bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+      Your plan does not include the online menu, so menu changes are paused.
       {canSeePlans ? (
         <>
           {" "}

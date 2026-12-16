@@ -62,7 +62,7 @@ const MapPicker = lazy(() =>
    token utilities .sf-root remaps to the shop's published colours, so the
    pages match the storefront whatever shared CSS the menu lane adds. */
 const CARD = "rounded-[20px] border border-line bg-surface p-5 shadow-card";
-const INPUT = "min-h-touchlg rounded-xl text-base";
+const INPUT = "min-h-touch sm:min-h-10 rounded-xl text-base";
 const RADIO_CARD =
   "flex min-h-[64px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 transition focus-within:[outline:3px_solid_var(--focus-ring)] focus-within:outline-offset-2 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100";
 
@@ -757,7 +757,7 @@ function CheckoutForm({
             </Link>
             <Link
               to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
-              className="inline-flex min-h-touchlg items-center justify-center px-3 text-base font-bold text-brand-deep underline"
+              className="inline-flex min-h-touch sm:min-h-10 items-center justify-center px-3 text-base font-bold text-brand-deep underline"
             >
               Back to the menu
             </Link>
@@ -919,7 +919,7 @@ function CheckoutForm({
           {savedGuest ? (
             <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
               <span>Saved on this phone from your last order — check them before you place this order.</span>
-              <button type="button" onClick={forgetGuest} className="min-h-touchlg px-1 font-extrabold text-brand-deep underline">
+              <button type="button" onClick={forgetGuest} className="min-h-touch sm:min-h-10 px-1 font-extrabold text-brand-deep underline">
                 Clear saved details
               </button>
             </p>
@@ -955,7 +955,7 @@ function CheckoutForm({
           {/* Explicit opt-in only: nothing is saved on this phone unless
               the customer ticks this. Unticking removes saved details
               straight away; the typed fields stay for this order. */}
-          <label htmlFor="co-remember" className="flex min-h-touchlg cursor-pointer items-start gap-3 rounded-xl bg-warm px-3 py-3">
+          <label htmlFor="co-remember" className="flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-xl bg-warm px-3 py-3">
             <input
               id="co-remember"
               type="checkbox"
@@ -1061,7 +1061,7 @@ function CheckoutForm({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-touchlg w-full rounded-full font-bold"
+                    className="min-h-touch sm:min-h-10 w-full rounded-full font-bold"
                     onClick={() => {
                       setCoords(null);
                       setLocNote(null);
@@ -1311,7 +1311,7 @@ function CheckoutForm({
                   <button
                     type="button"
                     aria-label={`Remove ${line.name}`}
-                    className="min-h-touchlg px-2 text-sm font-bold text-danger underline"
+                    className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-danger underline"
                     disabled={mutation.isPending || waState === "preparing"}
                     onClick={() => cart.remove(line.key)}
                   >
@@ -1325,7 +1325,7 @@ function CheckoutForm({
                     <button
                       type="button"
                       aria-label={`One less ${line.name}`}
-                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
                       onClick={() => cart.setQty(line.key, line.quantity - 1)}
                     >
@@ -1337,7 +1337,7 @@ function CheckoutForm({
                     <button
                       type="button"
                       aria-label={`One more ${line.name}`}
-                      className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-full bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
                       onClick={() => cart.setQty(line.key, line.quantity + 1)}
                     >
@@ -1505,7 +1505,7 @@ function CheckoutInner({
           <div className="flex items-center justify-between gap-3">
             <Link
               to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-              className="inline-flex min-h-touchlg items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>

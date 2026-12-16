@@ -604,13 +604,6 @@ export function dealSavingsPreview(
   };
 }
 
-/** Backend refusal: a food inside a deal cannot be deleted. */
-export function isProductInDealError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const e = err as { code?: unknown };
-  return e.code === "catalog.product_in_deal";
-}
-
 export interface ValidatedProductFields {
   errors: ProductFieldErrors;
   /** Parsed usual price (null = priced by sizes / not set yet). */
@@ -688,13 +681,6 @@ export function validateProductFields(fields: {
     }
   }
   return { errors, priceValue, discountValue };
-}
-
-/** Backend refusal: a food that was ordered before cannot be deleted. */
-export function isProductHasOrdersError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  const e = err as { code?: unknown; status?: unknown };
-  return e.code === "catalog.product_has_orders";
 }
 
 /** Which price leg currently prices a placement, in plain words. */

@@ -61,7 +61,7 @@ export default function NotificationsPage() {
         title="Order alerts"
         subtitle="Orders that arrived and orders that were cancelled."
         action={
-          <Button variant="outline" className="min-h-touchlg" disabled={marking} onClick={() => void markAll()}>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }
@@ -111,12 +111,12 @@ export default function NotificationsPage() {
       )}
       {total > PAGE_SIZE ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
           <span className="text-base text-muted" role="status">
             Showing {(page - 1) * PAGE_SIZE + 1}–{(page - 1) * PAGE_SIZE + items.length} of{" "}
             {total} alerts · page {page} of {Math.ceil(total / PAGE_SIZE)}
           </span>
-          <Button variant="outline" className="min-h-touchlg" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
     </div>

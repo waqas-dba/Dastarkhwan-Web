@@ -102,7 +102,7 @@ export default function PreviewPage() {
     <div>
       <PageHeader
         title="Preview your menu"
-        subtitle="See your menu as a customer would — including changes that are not live yet."
+        subtitle="Your menu as customers see it."
         action={
           <Link to="/app/menu/builder">
             <Button size="compact" variant="outline">Back to Menu builder</Button>
@@ -112,14 +112,12 @@ export default function PreviewPage() {
       <PlanMenuNote />
       <div
         role="status"
-        className="mb-4 flex items-start gap-2 rounded-2xl border border-warning/60 bg-warning/10 p-4"
+        className="mb-2.5 flex items-start gap-2 rounded-2xl border border-warning/60 bg-warning/10 px-3 py-2"
       >
         <Eye className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
-        <p className="text-base">
-          <span className="font-bold">Preview Mode.</span>{" "}
-          <span className="text-muted">
-            This is only a look at your draft menu. Customers cannot order from here, and nothing here
-            changes your live menu.
+        <p className="text-sm">
+          <span className="font-bold">Preview.</span>{" "}
+          <span className="text-muted">Customers cannot order from here.
             {detail.data
               ? detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges
                 ? " This menu is live and has no unpublished changes."
@@ -138,7 +136,7 @@ export default function PreviewPage() {
         />
       ) : null}
       {!menuKnown ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="status">
+        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
           That menu link was not recognised, so your main menu is shown instead.
         </p>
       ) : null}
@@ -173,7 +171,7 @@ export default function PreviewPage() {
               id="previewMenuPick"
               value={menuId ?? ""}
               onChange={(e) => setSelectedMenuId(e.target.value)}
-              className="min-h-touchlg max-w-[240px] text-base"
+              className="max-w-[240px]"
             >
               {(menus.data ?? [])
                 .filter((m) => !isArchivedMenu(m.status) || m.id === menuId)
@@ -193,7 +191,7 @@ export default function PreviewPage() {
                 type="button"
                 aria-pressed={branchId === null}
                 onClick={() => setBranchId(null)}
-                className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                   branchId === null ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                 }`}
               >
@@ -205,7 +203,7 @@ export default function PreviewPage() {
                   type="button"
                   aria-pressed={branchId === b.id}
                   onClick={() => setBranchId(b.id)}
-                  className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                  className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                     branchId === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -217,7 +215,7 @@ export default function PreviewPage() {
         ) : null}
       </div>
       {branch && detail.data && detail.data.branchIds.length > 0 && !detail.data.branchIds.includes(branch.id) ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="status">
+        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
           This menu is not shown at {branch.name}. You are still seeing its foods and that branch's
           different prices, so you can check them.
         </p>
@@ -264,7 +262,7 @@ export default function PreviewPage() {
                   key={s.id}
                   type="button"
                   onClick={() => jumpTo(`preview-group-${s.id}`)}
-                  className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base"
+                  className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
                 >
                   {s.name}
                 </button>
@@ -273,7 +271,7 @@ export default function PreviewPage() {
               <button
                 type="button"
                 onClick={() => jumpTo("preview-group-other")}
-                className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base"
+                className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
               >
                 Other foods
               </button>
@@ -484,7 +482,7 @@ function PreviewFoodDialog({
     .filter(Boolean) as string[];
   const needsSize = variants.length > 0 && !chosenVariant;
   const stepperBtn =
-    "flex min-h-touchlg min-w-touchlg items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
+    "flex min-w-touch sm:min-w-10 items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
 
   return (
     <Dialog open onClose={onClose} title={item.productName} wide>
@@ -520,7 +518,7 @@ function PreviewFoodDialog({
           <ul className="space-y-1">
             {variants.map((v) => (
               <li key={v.id}>
-                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-base">
+                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
                   <input
                     type="radio"
                     name={`preview-size-${item.id}`}

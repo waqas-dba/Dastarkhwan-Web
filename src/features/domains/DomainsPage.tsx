@@ -344,7 +344,7 @@ function DomainCard({
           </p>
           <RecordRow label="Name" value={verification.recordName} />
           <RecordRow label="Value" value={verification.recordValue} />
-          <label className="mb-3 flex min-h-touchlg items-center gap-2 text-sm font-medium text-ink">
+          <label className="mb-3 flex min-h-touch sm:min-h-10 items-center gap-2 text-sm font-medium text-ink">
             <input
               type="checkbox"
               className="h-5 w-5"

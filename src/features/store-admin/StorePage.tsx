@@ -362,7 +362,7 @@ export default function StorePage() {
       </SectionCard>
 
       <details className="mb-6 rounded-2xl border border-line bg-surface p-4">
-        <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-bold text-ink">
+        <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-base font-bold text-ink">
           Advanced settings (only if support asks you)
         </summary>
         <p className="mb-3 mt-1 text-sm text-muted">

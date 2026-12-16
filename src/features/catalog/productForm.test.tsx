@@ -152,7 +152,7 @@ describe("DeleteProductDialog", () => {
     state.listMenusContainingProduct.mockResolvedValue([]);
   });
 
-  it("names the food and consequences; confirm deletes and reports", async () => {
+  it("simple confirm exactly: Delete product? / permanent / Cancel / Delete", async () => {
     state.deleteProduct.mockResolvedValue({});
     const onDone = vi.fn();
     const onClose = vi.fn();
@@ -163,18 +163,23 @@ describe("DeleteProductDialog", () => {
         onDone={onDone}
       />,
     );
-    expect(screen.getByText(/removed from your menus, with its sizes and add-ons/)).toBeTruthy();
-    expect(screen.getByText(/cannot be undone/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    expect(screen.getByRole("heading", { name: "Delete product?" })).toBeTruthy();
+    expect(screen.getByText("This product will be permanently removed from your menu.")).toBeTruthy();
+    expect(screen.queryByText(/ordered before|turn it off|old orders/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(state.deleteProduct).toHaveBeenCalledWith("p1");
     expect(onDone.mock.calls[0]?.[0]).toMatchObject({ kind: "deleted", isError: false });
     expect(onClose).toHaveBeenCalled();
+    // Review fix: no republish after delete — the backend live-check
+    // removes it at once; republishing would push other draft
+    // changes live and could falsely report the old menu still seen.
+    expect(state.listMenusContainingProduct).not.toHaveBeenCalled();
   });
 
-  it("409 product_has_orders offers Turn off product in the same dialog", async () => {
-    state.deleteProduct.mockRejectedValue({ code: "catalog.product_has_orders", status: 409 });
-    state.deactivateProduct.mockResolvedValue({});
+  it("ordered product deletes too — no Turn-off fallback is ever offered", async () => {
+    // Backend contract 2026-12-16: product_has_orders 409 is gone.
+    state.deleteProduct.mockResolvedValue({});
     const onDone = vi.fn();
     render(
       <DeleteProductDialog
@@ -183,15 +188,37 @@ describe("DeleteProductDialog", () => {
         onDone={onDone}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
-    expect(await screen.findByText(/was ordered before, so it cannot be deleted/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Turn off product" }));
+    expect(screen.queryByRole("button", { name: /turn off/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(state.deactivateProduct).toHaveBeenCalledWith("p1");
-    expect(onDone.mock.calls[0]?.[0]).toMatchObject({ kind: "turnedOff", isError: false });
+    expect(state.deactivateProduct).not.toHaveBeenCalled();
   });
 
-  it("other failures stay in the dialog with an honest message", async () => {
+  it("busy state prevents a duplicate delete", async () => {
+    let release!: () => void;
+    state.deleteProduct.mockImplementation(
+      () => new Promise((res) => { release = () => res({}); }),
+    );
+    const onDone = vi.fn();
+    render(
+      <DeleteProductDialog
+        product={{ id: "p1", name: "Burger", isActive: true }}
+        onClose={vi.fn()}
+        onDone={onDone}
+      />,
+    );
+    const btn = screen.getByRole("button", { name: "Delete" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(screen.getByRole("button", { name: /Deleting/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await waitFor(() => expect(state.deleteProduct).toHaveBeenCalledTimes(1));
+    release();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(state.deleteProduct).toHaveBeenCalledTimes(1);
+  });
+
+  it("other failures stay in the dialog with a short plain message", async () => {
     state.deleteProduct.mockRejectedValue(new Error("down"));
     const onDone = vi.fn();
     render(
@@ -201,19 +228,18 @@ describe("DeleteProductDialog", () => {
         onDone={onDone}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Something went wrong/);
     expect(onDone).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Yes, delete it" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 });
 
-describe("DescriptionField (optional, count, short guidance)", () => {
-  it("labels optional, shows count /50 and 2-line guidance; empty is fine", () => {
+describe("DescriptionField (optional, count)", () => {
+  it("labels optional, shows count /100; empty is fine", () => {
     render(<DescriptionField id="d1" value="" onChange={vi.fn()} />);
     expect(screen.getByText(/Description/)).toHaveTextContent(/optional/);
     expect(screen.getByText("0 / 100")).toBeTruthy();
-    expect(screen.getByText(/first 2 lines on the card/)).toBeTruthy();
     expect(validateProductFields({ ...base, description: "" }).errors).toEqual({});
     expect(CATALOG_LIMITS.description).toBe(100);
     expect(CATALOG_LIMITS.placementDescription).toBe(100);

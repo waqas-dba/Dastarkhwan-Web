@@ -50,6 +50,7 @@ export function ImageUpload({
   disabled,
   onUploadingChange,
   previewClassName,
+  collapsible,
 }: {
   id: string;
   purpose: UploadPurpose;
@@ -61,11 +62,14 @@ export function ImageUpload({
   onUploadingChange?: (uploading: boolean) => void;
   /** Tailwind sizing for the preview picture (logo square, cover wide…). */
   previewClassName?: string;
+  /** Menu forms: empty photo hides behind one "Add photo" button. */
+  collapsible?: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showLink, setShowLink] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
@@ -112,10 +116,17 @@ export function ImageUpload({
   // file chip + auth-blob opener instead.
   const isImage = !isProof && !imgBroken && (isImageUpload(null, value) || looksLikeWebAddress);
 
+  if (collapsible && !value && !expanded && !disabled) {
+    return (
+      <Button type="button" size="compact" variant="outline" onClick={() => setExpanded(true)} aria-expanded={false}>
+        <Camera className="h-4 w-4" aria-hidden /> Add photo
+      </Button>
+    );
+  }
   return (
     <div>
       {value ? (
-        <div className="mb-3">
+        <div className="mb-2">
           {isImage ? (
             <img
               src={resolveMediaUrl(value) ?? undefined}
@@ -125,7 +136,7 @@ export function ImageUpload({
               loading="lazy"
               decoding="async"
               onError={() => setImgBroken(true)}
-              className={previewClassName ?? "h-24 w-24 rounded-lg object-cover"}
+              className={previewClassName ?? "h-16 w-16 rounded-lg object-cover"}
             />
           ) : (
             <p className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-soft/60 px-3 py-2 text-sm">
@@ -155,9 +166,10 @@ export function ImageUpload({
         disabled={disabled || busy}
         onChange={(e) => void pick(e.target.files?.[0])}
       />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         <Button
           type="button"
+          size="compact"
           variant="outline"
           disabled={disabled || busy}
           onClick={() => fileRef.current?.click()}
@@ -168,6 +180,7 @@ export function ImageUpload({
         {value && !disabled ? (
           <Button
             type="button"
+            size="compact"
             variant="ghost"
             onClick={() => {
               setFileName(null);
@@ -177,7 +190,7 @@ export function ImageUpload({
             <Trash2 className="h-5 w-5" aria-hidden /> Remove
           </Button>
         ) : null}
-        <Button type="button" variant="ghost" onClick={() => setShowLink((s) => !s)} aria-expanded={showLink}>
+        <Button type="button" size="compact" variant="ghost" onClick={() => setShowLink((s) => !s)} aria-expanded={showLink}>
           <Link2 className="h-5 w-5" aria-hidden /> or paste a link instead
         </Button>
       </div>

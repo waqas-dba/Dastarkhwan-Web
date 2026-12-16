@@ -193,3 +193,15 @@ describe("sold-out cart revalidation + weekly hours", () => {
     expect(weeklyHoursOf(undefined, fmt)).toBeNull();
   });
 });
+
+describe("deleted product in cart", () => {
+  it("line whose product was deleted (absent from menu) is unavailable, never silently dropped", () => {
+    const line = {
+      key: "k1", orderCode: "DELETED-1", name: "Old Burger", imageUrl: null,
+      unitPrice: 450, quantity: 1, variantOrderCode: null, variantName: null,
+      modifiers: [], currency: "PKR",
+    } as CartLine;
+    const menu = { storeName: "Shop", branchCode: "main", sections: [] } as unknown as PublicMenu;
+    expect(unavailableLines([line], menu)).toEqual([line]);
+  });
+});

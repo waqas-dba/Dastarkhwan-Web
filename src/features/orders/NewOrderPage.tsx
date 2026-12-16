@@ -275,7 +275,7 @@ export default function NewOrderPage() {
         <section className="rounded-xl border border-line bg-surface p-5" aria-label="Choose food">
           <div className="relative mb-3">
             <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touchlg ps-10" />
+            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touch sm:min-h-10 ps-10" />
           </div>
           <ul className="max-h-[480px] space-y-2 overflow-auto">
             {visibleItems.map((item) => (
@@ -284,7 +284,7 @@ export default function NewOrderPage() {
                   {item.productName}{" "}
                   <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                 </span>
-                <Button size="lg" className="min-h-touchlg shrink-0" onClick={() => setPicking(item)}>
+                <Button size="lg" className="min-h-touch sm:min-h-10 shrink-0" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
                 </Button>
               </li>
@@ -416,11 +416,11 @@ export default function NewOrderPage() {
                     <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                    <Button size="lg" className="min-h-touch sm:min-h-10 min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
                       <Minus className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                    <Button size="lg" className="min-h-touchlg min-w-touchlg" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                    <Button size="lg" className="min-h-touch sm:min-h-10 min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
                       <Plus className="h-4 w-4" aria-hidden />
                     </Button>
                   </span>

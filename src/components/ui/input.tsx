@@ -12,8 +12,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       id={id ?? autoId}
       name={name ?? id ?? autoId}
       className={cn(
-        "min-h-touch w-full rounded-control border border-strong bg-surface px-3 text-base text-ink",
-        "placeholder:text-muted disabled:opacity-50",
+        "min-h-touch w-full rounded-control border border-strong bg-surface px-3 text-base text-ink sm:min-h-10 sm:text-[15px]",
+        "placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger",
         className,
       )}
       {...props}
@@ -34,7 +34,7 @@ export const Textarea = forwardRef<
     id={id ?? autoId}
     name={name ?? id ?? autoId}
     className={cn(
-      "min-h-[72px] w-full rounded-control border border-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-muted disabled:opacity-50",
+      "min-h-16 w-full rounded-control border border-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger sm:text-[15px]",
       className,
     )}
     {...props}
@@ -52,7 +52,7 @@ export const Select = forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<H
       id={id ?? autoId}
       name={name ?? id ?? autoId}
       className={cn(
-        "min-h-touch w-full rounded-control border border-strong bg-surface px-3 text-base text-ink disabled:opacity-50",
+        "min-h-touch w-full rounded-control border border-strong bg-surface px-3 pe-8 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger sm:min-h-10 sm:text-[15px]",
         className,
       )}
       {...props}

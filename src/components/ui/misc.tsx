@@ -38,7 +38,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold",
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
         tones[tone],
         className,
       )}
@@ -81,9 +81,9 @@ export function Switch({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex min-h-touchlg w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50"
+      className="flex min-h-touch w-full items-center justify-between gap-3 py-1 text-start disabled:opacity-50 sm:min-h-10"
     >
-      <span className="text-base text-ink">{label}</span>
+      <span className="text-[15px] text-ink">{label}</span>
       <span
         className={cn(
           "relative h-7 w-12 shrink-0 rounded-full transition-colors",

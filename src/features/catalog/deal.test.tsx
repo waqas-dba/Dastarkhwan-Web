@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import {
   dealComponentsSummary,
@@ -199,7 +199,7 @@ function EditorHarness({ dealPrice = 649 }: { dealPrice?: number | null }) {
 describe("DealComponentsEditor", () => {
   it("search, add, quantity stepper, remove; deals are never candidates", () => {
     render(<EditorHarness />);
-    expect(screen.getByText(/Deals cannot have sizes or add-ons/)).toBeTruthy();
+    expect(screen.getByText(/Pick foods you already sell/)).toBeTruthy();
     // Another deal is not offered as a component.
     expect(screen.queryByRole("button", { name: "Add Old Deal to the deal" })).toBeNull();
     // Already-added food is not offered again (distinct).
@@ -248,8 +248,12 @@ describe("DeleteProductDialog in a deal", () => {
     state.listMenusContainingProduct.mockResolvedValue([]);
   });
 
-  it("409 product_in_deal explains plainly and offers no delete/turn-off", async () => {
-    state.deleteProduct.mockRejectedValue({ code: "catalog.product_in_deal", status: 409 });
+  it("409 product_in_deal shows the server plain message, no Turn-off fallback", async () => {
+    const { ApiProblem } = await import("@/lib/api/problem");
+    state.deleteProduct.mockRejectedValue(
+      new ApiProblem(409, "catalog.product_in_deal",
+        "This product is in the Family Deal. Remove it from that deal first, then delete it."),
+    );
     const onDone = vi.fn();
     render(
       <DeleteProductDialog
@@ -258,16 +262,14 @@ describe("DeleteProductDialog in a deal", () => {
         onDone={onDone}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Yes, delete it" }));
-    expect(await screen.findByText(/part of a deal, so it cannot be deleted/)).toBeTruthy();
-    expect(screen.getByText(/Take it out of the deal first/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Yes, delete it" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Turn off product" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Go back" })).toBeTruthy();
-    await waitFor(() => expect(onDone).not.toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Family Deal/);
+    expect(screen.queryByRole("button", { name: /turn off/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
-  it("deleting a deal itself says the foods inside are kept", () => {
+  it("deleting a deal itself uses the simple confirm", () => {
     render(
       <DeleteProductDialog
         product={{ id: "deal1", name: "Burger Deal", isActive: true, isDeal: true }}
@@ -275,7 +277,8 @@ describe("DeleteProductDialog in a deal", () => {
         onDone={vi.fn()}
       />,
     );
-    expect(screen.getByText(/foods inside it are kept/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Delete deal?" })).toBeTruthy();
+    expect(screen.getByText("This product will be permanently removed from your menu.")).toBeTruthy();
   });
 });
 

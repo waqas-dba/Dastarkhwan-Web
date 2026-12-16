@@ -376,7 +376,7 @@ function StorefrontInner({
               {phone ? (
                 <a
                   href={`tel:${phone}`}
-                  className="mx-auto mt-3 flex min-h-touchlg w-fit items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                  className="mx-auto mt-3 flex min-h-touch sm:min-h-10 w-fit items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                 >
                   <Phone className="h-5 w-5" aria-hidden /> Call {phone}
                 </a>
@@ -396,7 +396,7 @@ function StorefrontInner({
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <Button
                   size="lg"
-                  className="min-h-touchlg rounded-full px-6 font-extrabold"
+                  className="min-h-touch sm:min-h-10 rounded-full px-6 font-extrabold"
                   onClick={() => void menuQuery.refetch()}
                   disabled={menuQuery.isFetching}
                 >
@@ -405,7 +405,7 @@ function StorefrontInner({
                 {phone ? (
                   <a
                     href={`tel:${phone}`}
-                    className="flex min-h-touchlg items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                    className="flex min-h-touch sm:min-h-10 items-center gap-2 rounded-full border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                   >
                     <Phone className="h-5 w-5" aria-hidden /> Call us
                   </a>

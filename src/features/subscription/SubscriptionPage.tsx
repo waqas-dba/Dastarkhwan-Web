@@ -62,7 +62,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       <Button
         size="sm"
         variant="outline"
-        className="min-h-touchlg"
+        className="min-h-touch sm:min-h-10"
         aria-label={`Copy ${label}`}
         onClick={() => {
           void (async () => {
@@ -490,7 +490,7 @@ export default function SubscriptionPage() {
           </ul>
           {readAlerts.length > 0 ? (
             <details className="mt-3">
-              <summary className="flex min-h-touchlg cursor-pointer items-center text-sm font-medium">
+              <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-sm font-medium">
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
@@ -530,7 +530,7 @@ export default function SubscriptionPage() {
           {cycleToggle}
           {planCards("choose")}
           {allPlans.some((p) => p.trialDays) && !trialAlreadyUsed ? (
-            <label className="flex min-h-touchlg items-center gap-2 text-sm">
+            <label className="flex min-h-touch sm:min-h-10 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="h-5 w-5 shrink-0"
@@ -916,15 +916,15 @@ export default function SubscriptionPage() {
         title: `Start ${plan.name}?`,
         body: free
           ? trial
-            ? `${plan.name} is free for ${plan.trialDays} days first, and it does not cost anything after that either. There is nothing to pay.`
-            : `${plan.name} does not cost anything — there is nothing to pay. Confirm below to choose it.`
+            ? `${plan.name} is free for ${plan.trialDays} days first, and free after that too — nothing to pay.`
+            : `${plan.name} is free — nothing to pay.`
           : trial
-            ? `${plan.name} is free for ${plan.trialDays} days first — no payment now. After that it is ${money(price, plan.currency)} every ${cycleWord}. Nothing is charged online; when payment is due ${methodsPhrase}.`
+            ? `Free for ${plan.trialDays} days. Then ${money(price, plan.currency)} every ${cycleWord} — ${methodsPhrase}.`
             : plan.trialDays && trialAlreadyUsed
-              ? `Your shop already had its free trial, so there is no trial this time. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment.`
+              ? `No trial this time (already used). Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`
               : plan.trialDays && !startTrial
-                ? `You chose not to start with the free trial. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`
-                : `We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`,
+                ? `No trial. Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`
+                : `Bill: ${money(price, plan.currency)} every ${cycleWord}. ${plan.name} starts when we confirm your payment.`,
         confirmLabel: "Start this plan",
         reasonLabel: null as string | null,
         destructive: false,
@@ -953,8 +953,8 @@ export default function SubscriptionPage() {
         title: `Change to ${plan.name}?`,
         body:
           price === 0
-            ? `Your plan changes to ${plan.name} from ${from ? formatDate(from) : "your next renewal"}. ${plan.name} does not cost anything, and there is no charge today — ${sub?.planName ?? "your current plan"} stays your plan until then.`
-            : `Your plan changes to ${plan.name} (${money(price, plan.currency)} every ${cycleWord}) from ${from ? formatDate(from) : "your next renewal"}. No charge today — ${sub?.planName ?? "your current plan"} stays your plan until then, and the new price starts at renewal.`,
+            ? `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (free). No charge today.`
+            : `From ${from ? formatDate(from) : "your next renewal"}, your plan is ${plan.name} (${money(price, plan.currency)} every ${cycleWord}). No charge today.`,
         confirmLabel: "Save plan change",
         reasonLabel: "Why are you changing?" as string | null,
         destructive: false,
@@ -968,7 +968,7 @@ export default function SubscriptionPage() {
     if (confirm.kind === "withdraw") {
       return {
         title: "Keep your current plan?",
-        body: `The change to ${sub?.pendingPlanName ?? "the other plan"} will be withdrawn. ${sub?.planName ?? "Your current plan"} stays your plan, just as it is now.`,
+        body: `The change to ${sub?.pendingPlanName ?? "the other plan"} will be withdrawn. Your plan stays as it is.`,
         confirmLabel: "Yes, keep my current plan",
         reasonLabel: null as string | null,
         destructive: false,
@@ -983,7 +983,7 @@ export default function SubscriptionPage() {
       const paymentId = confirm.paymentId;
       return {
         title: "Withdraw this payment?",
-        body: `The payment of ${confirm.amount} you told us about will be withdrawn, so we will not check it. The bill stays unpaid — you can tell us about a payment again whenever you are ready.`,
+        body: `The payment of ${confirm.amount} will be withdrawn and not checked. The bill stays unpaid.`,
         confirmLabel: "Yes, withdraw it",
         reasonLabel: null as string | null,
         destructive: false,
@@ -1012,7 +1012,7 @@ export default function SubscriptionPage() {
       title: "Cancel your plan?",
       body:
         status === "Pending"
-          ? "This plan has not started because it is not paid yet. Cancelling ends it straight away and cancels its bill — nothing is due. You can choose a plan again whenever you are ready."
+          ? "This unpaid plan and its bill will close now. Nothing is due."
           : status === "Trialing"
             ? `Your free trial will end on ${formatDate(sub?.trialEndsAtUtc ?? sub?.currentPeriodEndsAtUtc)} and will not turn into a paid plan. Your shop will stop taking orders after that.`
             : status === "PastDue"
@@ -1208,7 +1208,7 @@ export default function SubscriptionPage() {
         <details
           onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="flex min-h-touchlg cursor-pointer items-center text-lg font-semibold">
+          <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-lg font-semibold">
             History
           </summary>
           <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
@@ -1276,13 +1276,13 @@ export default function SubscriptionPage() {
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">
           Need help with your plan or a bill?
           {SUPPORT_CONTACT.phone ? (
-            <a className="inline-flex min-h-touchlg items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
+            <a className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
               Call <bdi>{SUPPORT_CONTACT.phone}</bdi>
             </a>
           ) : null}
           {SUPPORT_CONTACT.whatsApp ? (
             <a
-              className="inline-flex min-h-touchlg items-center font-semibold text-brand underline"
+              className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand underline"
               href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`}
               target="_blank"
               rel="noreferrer"
@@ -1292,7 +1292,7 @@ export default function SubscriptionPage() {
           ) : null}
           {SUPPORT_CONTACT.email ? (
             <a
-              className="inline-flex min-h-touchlg items-center break-all font-semibold text-brand underline"
+              className="inline-flex min-h-touch sm:min-h-10 items-center break-all font-semibold text-brand underline"
               href={`mailto:${SUPPORT_CONTACT.email}`}
             >
               Email <bdi>{SUPPORT_CONTACT.email}</bdi>

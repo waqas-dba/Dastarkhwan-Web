@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Copy, Plus, Search, Trash2 } from "lucide-react";
 import { PERM } from "@/lib/permissions";
@@ -106,7 +105,7 @@ export default function AddonGroupsPage() {
     <div>
       <PageHeader
         title="Add-on groups"
-        subtitle="Groups of choices customers can add, like “Drink choice” or “Extra cheese”. One group can be used by many foods — change it once, and every food using it changes."
+        subtitle="Choice groups used by many foods."
         action={
           canManage ? (
             <Button size="compact" onClick={() => { setCreating((v) => !v); setEditingId(null); }}>
@@ -117,9 +116,8 @@ export default function AddonGroupsPage() {
       />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
-          You can look at add-on groups here. Changing them needs menu permission — ask the owner if
-          something needs changing.
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+          You can look here. Changing needs menu permission.
         </p>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -143,7 +141,7 @@ export default function AddonGroupsPage() {
           placeholder="Find a group, choice or food…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-h-touchlg ps-10 text-base"
+          className="ps-10"
         />
       </div>
       <div className="mb-4 flex flex-wrap gap-1.5" role="group" aria-label="Show groups">
@@ -161,7 +159,7 @@ export default function AddonGroupsPage() {
             type="button"
             aria-pressed={filter === chip.value}
             onClick={() => setFilter(chip.value)}
-            className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+            className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
               filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
             }`}
           >
@@ -196,7 +194,7 @@ export default function AddonGroupsPage() {
         />
       ) : null}
       {groups.data && groups.data.length > 0 && visible.length === 0 ? (
-        <p className="text-base text-muted">No group matches. Clear the search or pick “All”.</p>
+        <p className="text-sm text-muted">No group matches. Clear the search or pick “All”.</p>
       ) : null}
 
       <ul className="space-y-3">
@@ -207,7 +205,7 @@ export default function AddonGroupsPage() {
             <li key={g.id} className={`rounded-2xl border border-line bg-surface p-3 sm:p-4 ${g.isActive ? "" : "opacity-75"}`}>
               <div className="flex flex-wrap items-start gap-2">
                 <span className="min-w-0 flex-1 basis-48">
-                  <span className="text-base font-bold">{g.name}</span>{" "}
+                  <span className="text-[15px] font-bold">{g.name}</span>{" "}
                   {!g.isActive ? <Badge tone="neutral">Off</Badge> : null}{" "}
                   {problem ? <Badge tone="danger">Needs fixing</Badge> : null}
                   <span className="block text-sm text-muted">
@@ -303,13 +301,6 @@ export default function AddonGroupsPage() {
         })}
       </ul>
 
-      <p className="mt-4 text-sm text-muted">
-        To take a group off one food only, open that food in{" "}
-        <Link to="/app/menu/builder" className="font-semibold text-brand underline">Menu builder</Link>{" "}
-        or <Link to="/app/menu/products" className="font-semibold text-brand underline">All foods</Link>{" "}
-        and remove it there — the group stays for the other foods.
-      </p>
-
       <ConfirmDialog
         open={deleteTarget !== null}
         title={deleteTarget ? `Delete “${deleteTarget.name}” for every food?` : "Delete this group?"}
@@ -375,7 +366,7 @@ function FoodPicker({
         placeholder="Find a food…"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="mb-2 min-h-touchlg max-w-[320px] text-base"
+        className="mb-2 max-w-[320px]"
       />
       {foods.length === 0 ? (
         <p className="text-sm text-muted">No foods yet. Add foods first, then come back and tick them here.</p>
@@ -383,7 +374,7 @@ function FoodPicker({
         <ul className="max-h-64 space-y-1 overflow-auto rounded-xl border border-line p-2">
           {shown.map((f) => (
             <li key={f.id}>
-              <label className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-base">
+              <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
                 <input
                   type="checkbox"
                   className="h-5 w-5 shrink-0"
@@ -446,7 +437,7 @@ function RulesFields({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Drink choice"
-          className="min-h-touchlg max-w-[320px] text-base"
+          className="max-w-[320px]"
         />
       </Field>
       <div className="mb-3 max-w-[320px]">
@@ -462,10 +453,10 @@ function RulesFields({
       </div>
       <div className="mb-4 flex flex-wrap gap-3">
         <Field label="Fewest choices" htmlFor={`${idPrefix}-min`}>
-          <Input id={`${idPrefix}-min`} type="number" inputMode="numeric" min={0} step={1} value={min} onChange={(e) => setMin(e.target.value)} className="min-h-touchlg max-w-[130px] text-base" />
+          <Input id={`${idPrefix}-min`} type="number" inputMode="numeric" min={0} step={1} value={min} onChange={(e) => setMin(e.target.value)} className="max-w-[130px]" />
         </Field>
         <Field label="Most choices" htmlFor={`${idPrefix}-max`}>
-          <Input id={`${idPrefix}-max`} type="number" inputMode="numeric" min={1} step={1} value={max} onChange={(e) => setMax(e.target.value)} className="min-h-touchlg max-w-[130px] text-base" />
+          <Input id={`${idPrefix}-max`} type="number" inputMode="numeric" min={1} step={1} value={max} onChange={(e) => setMax(e.target.value)} className="max-w-[130px]" />
         </Field>
       </div>
     </>
@@ -606,7 +597,7 @@ function CreateGroupPanel({
               placeholder="Choice name, e.g. Coke"
               value={choice.name}
               onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)))}
-              className="min-h-touchlg max-w-[240px] text-base"
+              className="max-w-[240px]"
             />
             <Input
               aria-label={`Extra price for choice ${index + 1}`}
@@ -614,7 +605,7 @@ function CreateGroupPanel({
               placeholder={`Extra ${currencyLabel()} (0 = free)`}
               value={choice.price}
               onChange={(e) => setChoices((cs) => cs.map((c, i) => (i === index ? { ...c, price: e.target.value } : c)))}
-              className="min-h-touchlg max-w-[170px] text-base"
+              className="max-w-[170px]"
             />
             {choices.length > 1 ? (
               <Button
@@ -770,7 +761,7 @@ function EditGroupPanel({
     <div className="mt-3 border-t border-line pt-3">
       <h3 className="mb-2 font-semibold">Change “{group.name}”</h3>
       {warning ? (
-        <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="status">
+        <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3" role="status">
           {warning}
         </p>
       ) : (
@@ -814,13 +805,13 @@ function EditGroupPanel({
                   aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName}
                   value={choiceDraft.name}
                   onChange={(e) => setChoiceDraft((d) => ({ ...d, name: e.target.value }))}
-                  className="min-h-touchlg max-w-[200px] text-base" autoFocus
+                  className="max-w-[200px]" autoFocus
                 />
                 <Input
                   aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01"
                   value={choiceDraft.price}
                   onChange={(e) => setChoiceDraft((d) => ({ ...d, price: e.target.value }))}
-                  className="min-h-touchlg max-w-[140px] text-base"
+                  className="max-w-[140px]"
                 />
                 <Button
                   size="compact" disabled={busy || !choiceDraft.name.trim()}
@@ -856,15 +847,15 @@ function EditGroupPanel({
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 basis-40 text-base">
+                <span className="min-w-0 flex-1 basis-40">
                   {choice.name} — {choice.priceDelta > 0 ? `+${money(choice.priceDelta)}` : "free"}
                   {!choice.isActive ? <span className="text-muted"> (off)</span> : null}
                 </span>
                 <span className="flex flex-wrap gap-1">
-                  <Button size="compact" variant="ghost" className="min-w-[40px] px-1" aria-label={`Move choice ${choice.name} up`} disabled={busy} onClick={() => moveChoice(choice, -1)}>
+                  <Button size="compact" variant="ghost" className="min-w-touch px-1" aria-label={`Move choice ${choice.name} up`} disabled={busy} onClick={() => moveChoice(choice, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button size="compact" variant="ghost" className="min-w-[40px] px-1" aria-label={`Move choice ${choice.name} down`} disabled={busy} onClick={() => moveChoice(choice, 1)}>
+                  <Button size="compact" variant="ghost" className="min-w-touch px-1" aria-label={`Move choice ${choice.name} down`} disabled={busy} onClick={() => moveChoice(choice, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
                   <Button
@@ -905,7 +896,7 @@ function EditGroupPanel({
           placeholder="Choice name, e.g. Extra cheese"
           value={newChoice.name}
           onChange={(e) => setNewChoice((c) => ({ ...c, name: e.target.value }))}
-          className="min-h-touchlg max-w-[240px] text-base"
+          className="max-w-[240px]"
         />
         <Input
           aria-label="Extra price"
@@ -913,7 +904,7 @@ function EditGroupPanel({
           placeholder={`Extra ${currencyLabel()} (0 = free)`}
           value={newChoice.price}
           onChange={(e) => setNewChoice((c) => ({ ...c, price: e.target.value }))}
-          className="min-h-touchlg max-w-[170px] text-base"
+          className="max-w-[170px]"
         />
         <Button
           size="compact" disabled={busy || !newChoice.name.trim()}

@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
@@ -348,17 +348,13 @@ export default function ProductEditorPage() {
       />
       <PageHeader
         title={isNew ? (isDeal ? "Add a deal" : "Add a food") : isDeal ? "Change deal" : "Change food"}
-        subtitle={
-          isDeal
-            ? "Foods sold together for one price. Deals cannot have sizes or add-ons."
-            : "Basics first, then sizes, add-ons, and where it is sold."
-        }
+        subtitle={isDeal ? "Foods sold together for one price." : undefined}
       />
       {isDeal && detail.data ? (
-        <p className="mb-4"><DealBadge product={detail.data.product} /></p>
+        <p className="mb-2"><DealBadge product={detail.data.product} /></p>
       ) : null}
       <PlanMenuNote />
-      <div className="mb-4"><SeeAsCustomerLink /></div>
+      <div className="mb-2"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? (
         <div className="mb-4">
@@ -366,7 +362,7 @@ export default function ProductEditorPage() {
           {err === CONFLICT_MESSAGE ? (
             <Button
               variant="outline"
-              className="mt-2 min-h-touchlg"
+              className="mt-2"
               onClick={() => {
                 formLoadedFor.current = null;
                 loadedForm.current = null;
@@ -379,15 +375,10 @@ export default function ProductEditorPage() {
           ) : null}
         </div>
       ) : null}
-      <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Basics">
-        <h2 className="mb-1 text-lg font-bold">Basics</h2>
-        <p className="mb-4 text-base text-muted">
-          {isDeal
-            ? "Photo, name, deal price and the foods inside. The group (like Deals or Burgers) is chosen where the deal is sold, below — a deal can sit in a different group on each menu."
-            : "Photo, name and price are enough to start. The group (like Burgers or Drinks) is chosen where the food is sold, below — a food can sit in a different group on each menu."}
-        </p>
-        <div className="mb-4">
-          <p className="mb-1 text-base font-medium text-ink">Photo <span className="font-normal text-muted">(optional — foods with photos sell more)</span></p>
+      <section className="mb-4 rounded-2xl border border-line bg-surface p-3.5 sm:p-5" aria-label="Basics">
+        <h2 className="mb-2 text-base font-bold sm:text-lg">Basics</h2>
+        <div className="mb-2.5">
+          <p className="mb-1 text-sm font-semibold text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
           <ImageUpload
             id="pimage"
             purpose="menu-item"
@@ -395,21 +386,22 @@ export default function ProductEditorPage() {
             onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
             onUploadingChange={setPhotoUploading}
             disabled={!canManage}
+            collapsible
           />
           {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
         </div>
         <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname">
-          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder={isDeal ? "e.g. Burger Deal" : "e.g. Chicken Burger"} className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
+          <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder={isDeal ? "e.g. Burger Deal" : "e.g. Chicken Burger"} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
         <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? "One price for everything in the deal. Same price everywhere — only a branch can be different." : "Same price everywhere — only a branch can be different. If this food has sizes, customer pays the size price, so you can leave this empty."}>
-            <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
+        <div className="grid gap-x-4 sm:grid-cols-2">
+          <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
+            <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
             {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
           </Field>
-          <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Only your staff see this. Customers never see it.">
-            <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" className="min-h-touchlg text-base" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
+          <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Staff only.">
+            <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
             {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
           </Field>
         </div>
@@ -427,7 +419,7 @@ export default function ProductEditorPage() {
               disabled={!canManage}
               excludeProductId={isNew ? null : id}
             />
-            <div className="mb-4 rounded-2xl border border-line p-3">
+            <div className="mb-1">
               <Switch label="Selling this deal" checked={selling} disabled={!canManage} onChange={setSelling} />
               <p className="text-sm text-muted">
                 {selling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
@@ -436,7 +428,7 @@ export default function ProductEditorPage() {
           </>
         ) : null}
         {isNew ? (
-          <Field label="Group" htmlFor="pgroup" helper="Like Burgers or Drinks. Every food needs a group." error={fieldErrors.group}>
+          <Field label="Group" htmlFor="pgroup" helper="Every food needs a group." error={fieldErrors.group}>
             <Select
               id="pgroup"
               value={newGroupName !== null ? "__new" : newGroupId}
@@ -459,7 +451,7 @@ export default function ProductEditorPage() {
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="New group name, e.g. Burgers"
-                className="mt-2 min-h-touchlg max-w-[280px] text-base"
+                className="mt-2 max-w-[280px]"
                 disabled={!canManage}
               />
             ) : null}
@@ -478,24 +470,20 @@ export default function ProductEditorPage() {
           disabled={!canManage}
         />
         {!canManage ? (
-          <p className="text-base text-muted">You can look at this food here. Changing it needs menu permission — ask the owner if something needs changing.</p>
+          <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
         ) : null}
       </section>
 
       {!isNew && detail.data ? (
         <>
-          {isDeal ? (
-            <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Sizes and add-ons">
-              <p className="text-base text-muted">Deals cannot have sizes or add-ons.</p>
-            </section>
-          ) : (
+          {isDeal ? null : (
             <>
               <VariantsEditor productId={id as string} variants={detail.data.variants} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
               <ModifierGroupsEditor productId={id as string} groups={detail.data.modifierGroups} currency={detail.data.product.currency} canManage={canManage} onChanged={afterChange} />
             </>
           )}
           <section aria-label="Where it's sold">
-            <h2 className="mb-3 text-lg font-bold">Where it&apos;s sold</h2>
+            <h2 className="mb-2 text-base font-bold sm:text-lg">Where it&apos;s sold</h2>
             <PutOnMenu productId={id as string} productName={detail.data.product.name} canManage={canManage} />
             <WhereSold
               productId={id as string}
@@ -510,31 +498,17 @@ export default function ProductEditorPage() {
           </section>
         </>
       ) : isNew && isDeal ? (
-        <section className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Sizes and add-ons">
-          <p className="text-base text-muted">Deals cannot have sizes or add-ons. Save the deal, then put it on your menu below.</p>
-        </section>
+        <p className="mb-4 text-sm text-muted">Save the deal, then put it on your menu below.</p>
       ) : isNew ? (
         <>
-          <section id="sizes" className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-            <h2 className="mb-1 text-lg font-bold">Sizes</h2>
-            <p className="text-base text-muted">Save the food first — then add sizes here, each with its own price (for example Small and Large).</p>
-          </section>
-          <section id="add-ons" className="mb-6 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-            <h2 className="mb-1 text-lg font-bold">Add-ons (extras)</h2>
-            <p className="text-base text-muted">After saving, add add-on groups here — for example “Extra cheese” with its extra price, and must-choose groups like a drink choice.</p>
-          </section>
+          <p className="mb-4 text-sm text-muted">Save the food first — then add sizes and add-ons here.</p>
         </>
       ) : null}
 
       {!isNew && canManage && detail.data ? (
-        <section className="mb-6 rounded-2xl border border-danger/40 bg-surface p-4 sm:p-5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
-          <h2 className="mb-1 text-lg font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
-          <p className="mb-3 text-base text-muted">
-            {isDeal
-              ? "Removes the deal from your menus. The foods inside it are kept. A deal that was ordered before cannot be deleted — turn it off instead."
-              : "Removes it from your menus with its sizes and add-ons. A food that was ordered before cannot be deleted — turn it off instead."}
-          </p>
-          <Button variant="destructive" className="min-h-touchlg" disabled={busy} onClick={() => setDeleteOpen(true)}>
+        <section className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-danger/40 bg-surface px-3.5 py-2.5" aria-label={isDeal ? "Delete this deal" : "Delete this food"}>
+          <h2 className="text-[15px] font-bold">{isDeal ? "Delete this deal" : "Delete this food"}</h2>
+          <Button variant="destructive" size="compact" disabled={busy} onClick={() => setDeleteOpen(true)}>
             Delete {detail.data.product.name}
           </Button>
         </section>
@@ -542,17 +516,11 @@ export default function ProductEditorPage() {
       <DeleteProductDialog
         product={deleteOpen && detail.data ? detail.data.product : null}
         onClose={() => setDeleteOpen(false)}
-        onDone={(result) => {
-          if (result.kind === "deleted") {
-            loadedForm.current = JSON.stringify(form);
-            loadedDiscount.current = JSON.stringify(discount);
-            void invalidateCatalogAndStorefront(queryClient);
-            navigate("/app/menu/products");
-            return;
-          }
-          if (result.isError) { setErr(result.message); setMsg(null); }
-          else { setMsg(result.message); setErr(null); }
-          void invalidateCatalogAndStorefront(queryClient).then(() => detail.refetch());
+        onDone={() => {
+          loadedForm.current = JSON.stringify(form);
+          loadedDiscount.current = JSON.stringify(discount);
+          void invalidateCatalogAndStorefront(queryClient);
+          navigate("/app/menu/products");
         }}
       />
       {canManage ? (
@@ -561,7 +529,7 @@ export default function ProductEditorPage() {
           aria-label={isDeal ? "Save this deal" : "Save this food"}
           className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-lg md:bottom-4"
         >
-          <span className="min-w-0 flex-1 basis-40 text-base">
+          <span className="min-w-0 flex-1 basis-40">
             {busy ? (
               <span className="font-semibold">Saving…</span>
             ) : photoUploading ? (
@@ -582,7 +550,7 @@ export default function ProductEditorPage() {
           </span>
           <Button
             size="lg"
-            className="min-h-touchxl flex-1 sm:flex-none"
+            className="flex-1 sm:flex-none"
             onClick={() => void save()}
             disabled={busy || photoUploading}
           >
@@ -736,14 +704,14 @@ export function WhereSold({
     <div className="mb-6 space-y-4">
       {err ? <ErrorState message={err} /> : null}
       {detailsLoading || detailsFailed ? (
-        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4 text-base" role="alert">
+        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4" role="alert">
           {detailsFailed
             ? "Some menus could not be checked, so this list may be missing a place where this food is sold."
             : "Still checking some menus — this list may grow in a moment."}{" "}
           {detailsFailed ? (
             <button
               type="button"
-              className="font-semibold text-brand underline min-h-touchlg"
+              className="font-semibold text-brand underline"
               onClick={() => details.forEach((q) => q.isError && void q.refetch())}
             >
               Try again
@@ -752,7 +720,7 @@ export function WhereSold({
         </p>
       ) : null}
       {branches.isError ? (
-        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4 text-base" role="alert">
+        <p className="rounded-2xl border border-warning/50 bg-warning/10 p-4" role="alert">
           Branch prices cannot be shown — your sign-in cannot list branches. The menu places below still work.
         </p>
       ) : null}
@@ -768,7 +736,7 @@ export function WhereSold({
         return (
           <section key={item.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label={`${productName} on ${menuName}`}>
             <div className="mb-1 flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-bold">
+              <h3 className="text-[15px] font-bold">
                 {menuName} · {groupName ?? "No group"}
               </h3>
               <Badge tone={isPublished ? "success" : "warning"}>{isPublished ? "Live" : "Not live yet"}</Badge>
@@ -776,7 +744,7 @@ export function WhereSold({
             </div>
             {item.price != null ? (
               <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
-                <p className="text-base">
+                <p>
                   This menu had a different price ({money(item.price, item.currency ?? currency)}), so
                   customers here pay that
                   {foodPrice != null ? `, not the one price (${money(foodPrice, currency)})` : ""}.
@@ -784,7 +752,7 @@ export function WhereSold({
                 {canManage ? (
                   <Button
                     variant="outline"
-                    className="mt-2 min-h-touchlg"
+                    className="mt-2"
                     disabled={busy || saveFirst}
                     onClick={() =>
                       void act(
@@ -819,7 +787,7 @@ export function WhereSold({
             <div className="grid sm:grid-cols-2">
               {channels.map(({ key, label }) => (
                 <span key={key} className="flex items-center justify-between gap-2">
-                  <span className="text-base">{label}</span>
+                  <span>{label}</span>
                   {canManage ? (
                     <AvailabilitySwitch
                       checked={item[key]}
@@ -855,7 +823,7 @@ export function WhereSold({
             </div>
             {servedBranches.length > 1 || servedOverrides.length > 0 ? (
               <details className="mt-4 border-t border-line pt-3">
-                <summary className="flex min-h-touchlg cursor-pointer flex-wrap items-center gap-2 text-base font-semibold">
+                <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-base font-semibold">
                   Different price at a branch
                   {servedOverrides.filter((o) => overrideDiffers(o)).length > 0 ? (
                     <Badge tone="info">
@@ -935,7 +903,7 @@ export function WhereSold({
                                 placeholder={hasSizes ? "Size price applies" : "One price"}
                                 disabled={!overridesReady || busy || hasSizes}
                                 onChange={(e) => setDraft({ price: e.target.value })}
-                                className="min-h-touchlg max-w-[180px] text-base"
+                                className="max-w-[180px]"
                               />
                             </label>
                             <AvailabilitySwitch
@@ -947,13 +915,12 @@ export function WhereSold({
                               busy={busy}
                               onToggle={() => setDraft({ isAvailable: !draft.isAvailable })}
                             />
-                            <Button className="min-h-touchlg" disabled={!overridesReady || busy} onClick={saveBranch}>
+                            <Button disabled={!overridesReady || busy} onClick={saveBranch}>
                               Save for {branch.name}
                             </Button>
                             {existing && overrideDiffers(existing) ? (
                               <Button
                                 variant="ghost"
-                                className="min-h-touchlg"
                                 disabled={!overridesReady || busy}
                                 aria-label={`Use the one price for ${productName} at ${branch.name}`}
                                 onClick={() =>
@@ -978,7 +945,7 @@ export function WhereSold({
                             ) : null}
                           </div>
                         ) : (
-                          <p className="text-base text-muted">
+                          <p className="text-sm text-muted">
                             {existing && overrideDiffers(existing)
                               ? `${existing.price != null ? `Price here ${money(existing.price, item.currency ?? currency)}` : "One price"} · ${existing.isAvailable ? "Sold here" : "Not sold here"}`
                               : "Same one price here."}

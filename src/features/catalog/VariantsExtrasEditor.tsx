@@ -91,23 +91,22 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
   };
 
   return (
-    <section id="sizes" className="mb-6 scroll-mt-24 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <h2 className="mb-1 text-lg font-bold">Sizes</h2>
-      <p className="mb-4 text-sm text-muted">Customer pays the size price. Sizes have their own full price — for example Small {money(300, currency)} and Large {money(500, currency)}. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
+    <section id="sizes" className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3.5 sm:p-5">
+      <h2 className="mb-1 text-base font-bold sm:text-lg">Sizes</h2>
+      <p className="mb-2.5 text-sm text-muted">Customer pays the size price.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       <ul className="mb-4 space-y-2">
         {sorted.map((v) => (
-          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-base">
+          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-1.5 text-[15px]">
             <span>
               {v.name} — <bdi className="font-semibold">{money(v.price, currency)}</bdi> {v.isActive ? "" : <span className="text-muted">(off)</span>}
             </span>
             {canManage ? (
               editingId === v.id ? (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="min-h-touchlg max-w-[180px] text-base" autoFocus />
-                  <Input aria-label={`New price for ${v.name}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="min-h-touchlg max-w-[160px] text-base" />
+                  <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} value={editName} onChange={(e) => setEditName(e.target.value)} className="max-w-[180px]" autoFocus />
+                  <Input aria-label={`New price for ${v.name}`} type="number" inputMode="decimal" min={0} step="0.01" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="max-w-[160px]" />
                   <Button
-                    className="min-h-touchlg"
                     disabled={!editName.trim() || busy}
                     onClick={() => {
                       const parsed = parseMoney(editPrice, { label: "size price" });
@@ -135,23 +134,22 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
                   >
                     Save size
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" onClick={() => setEditingId(null)}>
+                  <Button size="compact" variant="ghost" onClick={() => setEditingId(null)}>
                     Go back
                   </Button>
                 </span>
               ) : (
                 <span className="flex flex-wrap gap-2">
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Move size ${v.name} up`} onClick={() => move(v, -1)}>
+                  <Button size="compact" variant="ghost" aria-label={`Move size ${v.name} up`} onClick={() => move(v, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Move size ${v.name} down`} onClick={() => move(v, 1)}>
+                  <Button size="compact" variant="ghost" aria-label={`Move size ${v.name} down`} onClick={() => move(v, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button className="min-h-touchlg" variant="outline" onClick={() => void act(() => catalogApi.toggleVariant(productId, v.id, !v.isActive), v.isActive ? `Size “${v.name}” turned off.` : `Size “${v.name}” turned on.`)}>
+                  <Button size="compact" variant="outline" onClick={() => void act(() => catalogApi.toggleVariant(productId, v.id, !v.isActive), v.isActive ? `Size “${v.name}” turned off.` : `Size “${v.name}” turned on.`)}>
                     {v.isActive ? "Turn off" : "Turn on"}
                   </Button>
                   <Button
-                    className="min-h-touchlg"
                     variant="ghost"
                     aria-label={`Change size ${v.name}`}
                     onClick={() => {
@@ -163,7 +161,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
                   >
                     Change
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Delete size ${v.name}`} onClick={() => setDeleteId(v.id)}>
+                  <Button size="compact" variant="ghost" aria-label={`Delete size ${v.name}`} onClick={() => setDeleteId(v.id)}>
                     <Trash2 className="h-4 w-4" aria-hidden /> Delete
                   </Button>
                 </span>
@@ -174,8 +172,8 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
       </ul>
       {canManage ? (
         <div className="flex flex-wrap gap-2">
-          <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="min-h-touchlg max-w-[240px] text-base" />
-          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder={`Price (${currencyLabel(currency)})`} value={price} onChange={(e) => setPrice(e.target.value)} className="min-h-touchlg max-w-[180px] text-base" />
+          <Input aria-label="Size name" maxLength={CATALOG_LIMITS.variantName} placeholder="Size name, e.g. Large" value={name} onChange={(e) => setName(e.target.value)} className="max-w-[240px]" />
+          <Input aria-label="Size price" type="number" inputMode="decimal" min={0} step="0.01" placeholder={`Price (${currencyLabel(currency)})`} value={price} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
           <Button
             disabled={!name.trim() || price.trim() === "" || busy}
             onClick={() => {
@@ -212,7 +210,7 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
       <ConfirmDialog
         open={deleteId !== null}
         title="Delete this size?"
-        body="Customers will no longer see this size once the menu updates. Old orders keep the size name and price they were sold at."
+        body="Customers will no longer see this size."
         confirmLabel="Yes, delete size"
         destructive
         onClose={() => setDeleteId(null)}
@@ -332,14 +330,14 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   };
 
   return (
-    <section id="add-ons" className="mb-6 scroll-mt-24 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <h2 className="mb-1 text-lg font-bold">Add-ons (extras)</h2>
-      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. A group can be used by many foods: use a group you already made below, or make a new one here and reuse it on other foods later. Changing a shared group changes it for every food that uses it — each group below says which foods those are. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
+    <section id="add-ons" className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3.5 sm:p-5">
+      <h2 className="mb-1 text-base font-bold sm:text-lg">Add-ons (extras)</h2>
+      <p className="mb-2.5 text-sm text-muted">Extras add their price on top. A group can be used by many foods — changing it changes every food using it.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
         return (
-          <div key={g.id} className="mb-4 rounded-lg border border-line p-3">
+          <div key={g.id} className="mb-2.5 rounded-lg border border-line p-2.5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">
                 {g.name}{" "}
@@ -352,14 +350,13 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               </span>
               {canManage ? (
                 <span className="flex flex-wrap gap-2">
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
+                  <Button size="compact" variant="ghost" aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
+                  <Button size="compact" variant="ghost" aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
                   <Button
-                    className="min-h-touchlg"
                     variant="ghost"
                     onClick={() => {
                       setGroupDraft({ name: g.name, required: g.isRequired, min: String(g.minSelections), max: String(g.maxSelections) });
@@ -368,10 +365,10 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   >
                     Change rules
                   </Button>
-                  <Button className="min-h-touchlg" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
+                  <Button size="compact" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
                     {g.isActive ? "Turn off" : "Turn on"}
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
+                  <Button size="compact" variant="ghost" aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
                     <Trash2 className="h-4 w-4" aria-hidden /> Remove from this food
                   </Button>
                 </span>
@@ -394,20 +391,19 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             ) : null}
             {editingGroupId === g.id && canManage ? (
               <div className="mb-3 flex flex-wrap items-end gap-2 rounded-lg bg-brand-soft/50 p-3">
-                <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="min-h-touchlg max-w-[220px] text-base" />
+                <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} value={groupDraft.name} onChange={(e) => setGroupDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[220px]" />
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">Fewest choices</span>
-                  <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="min-h-touchlg max-w-[120px] text-base" />
+                  <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={groupDraft.min} onChange={(e) => setGroupDraft((d) => ({ ...d, min: e.target.value }))} className="max-w-[120px]" />
                 </label>
                 <label className="block">
                   <span className="mb-1 block text-sm font-medium">Most choices</span>
-                  <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="min-h-touchlg max-w-[120px] text-base" />
+                  <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={groupDraft.max} onChange={(e) => setGroupDraft((d) => ({ ...d, max: e.target.value }))} className="max-w-[120px]" />
                 </label>
                 <div className="min-w-[200px]">
                   <Switch checked={groupDraft.required} onChange={(v) => setGroupDraft((d) => ({ ...d, required: v, min: v ? (d.min === "0" ? "1" : d.min) : "0" }))} label="Customer must choose" />
                 </div>
                 <Button
-                  className="min-h-touchlg"
                   disabled={!groupDraft.name.trim() || busy}
                   onClick={() => {
                     const min = parseCount(groupDraft.min, "Fewest choices");
@@ -444,17 +440,16 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             ) : null}
             <ul className="mb-2 space-y-1">
               {sortByDisplayOrder(g.modifiers).map((m) => (
-                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-base">
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-1.5 text-[15px]">
                   <span>
                     {m.name} — {m.priceDelta > 0 ? `+${money(m.priceDelta, currency)}` : "free"} {m.isActive ? "" : "(off)"}
                   </span>
                   {canManage ? (
                     editingModId === m.id ? (
                       <span className="flex flex-wrap items-center gap-2">
-                        <Input aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="min-h-touchlg max-w-[200px] text-base" autoFocus />
-                        <Input aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="min-h-touchlg max-w-[140px] text-base" />
+                        <Input aria-label="Choice name" maxLength={CATALOG_LIMITS.modifierName} value={modDraft.name} onChange={(e) => setModDraft((d) => ({ ...d, name: e.target.value }))} className="max-w-[200px]" autoFocus />
+                        <Input aria-label="Extra price" type="number" inputMode="decimal" min={0} step="0.01" value={modDraft.price} onChange={(e) => setModDraft((d) => ({ ...d, price: e.target.value }))} className="max-w-[140px]" />
                         <Button
-                          className="min-h-touchlg"
                           disabled={!modDraft.name.trim() || busy}
                           onClick={() => {
                             const parsed = parseMoney(modDraft.price, { allowEmpty: true, label: "extra price" });
@@ -490,20 +485,19 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                         >
                           Save choice
                         </Button>
-                        <Button className="min-h-touchlg" variant="ghost" onClick={() => setEditingModId(null)}>
+                        <Button size="compact" variant="ghost" onClick={() => setEditingModId(null)}>
                           Go back
                         </Button>
                       </span>
                     ) : (
                       <span className="flex flex-wrap gap-1">
-                        <Button className="min-h-touchlg" variant="ghost" aria-label={`Move choice ${m.name} up`} onClick={() => moveModifier(g, m, -1)}>
+                        <Button size="compact" variant="ghost" aria-label={`Move choice ${m.name} up`} onClick={() => moveModifier(g, m, -1)}>
                           <ArrowUp className="h-4 w-4" aria-hidden />
                         </Button>
-                        <Button className="min-h-touchlg" variant="ghost" aria-label={`Move choice ${m.name} down`} onClick={() => moveModifier(g, m, 1)}>
+                        <Button size="compact" variant="ghost" aria-label={`Move choice ${m.name} down`} onClick={() => moveModifier(g, m, 1)}>
                           <ArrowDown className="h-4 w-4" aria-hidden />
                         </Button>
                         <Button
-                          className="min-h-touchlg"
                           variant="ghost"
                           onClick={() => {
                             setModDraft({ name: m.name, price: String(m.priceDelta) });
@@ -512,10 +506,10 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                         >
                           Change
                         </Button>
-                        <Button className="min-h-touchlg" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
+                        <Button size="compact" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
                           {m.isActive ? "Turn off" : "Turn on"}
                         </Button>
-                        <Button className="min-h-touchlg" variant="ghost" aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>
+                        <Button size="compact" variant="ghost" aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>
                           <Trash2 className="h-4 w-4" aria-hidden /> Delete
                         </Button>
                       </span>
@@ -532,7 +526,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   placeholder="Choice name, e.g. Extra cheese"
                   value={modInputs[g.id]?.name ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: e.target.value, price: s[g.id]?.price ?? "" } }))}
-                  className="min-h-touchlg max-w-[240px] text-base"
+                  className="max-w-[240px]"
                 />
                 <Input
                   aria-label="Extra price"
@@ -543,10 +537,9 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   placeholder={`Extra ${currencyLabel(currency)} (0 = free)`}
                   value={modInputs[g.id]?.price ?? ""}
                   onChange={(e) => setModInputs((s) => ({ ...s, [g.id]: { name: s[g.id]?.name ?? "", price: e.target.value } }))}
-                  className="min-h-touchlg max-w-[160px] text-base"
+                  className="max-w-[160px]"
                 />
                 <Button
-                  className="min-h-touchlg"
                   disabled={!(modInputs[g.id]?.name ?? "").trim() || busy}
                   onClick={() => {
                     const parsed = parseMoney(modInputs[g.id]?.price ?? "", { allowEmpty: true, label: "extra price" });
@@ -598,16 +591,16 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
       {canManage ? (
         <div className="rounded-lg bg-brand-soft/60 p-3">
           <p className="mb-2 font-semibold">Make a new group of choices</p>
-          <p className="mb-2 text-sm text-muted">The new group starts on this food. Afterwards you can use it on other foods too — from those foods, or from the Add-on groups screen.</p>
+          
           <div className="flex flex-wrap items-end gap-2">
-            <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="min-h-touchlg max-w-[240px] text-base" />
+            <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="max-w-[240px]" />
             <label className="block">
               <span className="mb-1 block text-sm font-medium">Fewest choices</span>
-              <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="min-h-touchlg max-w-[120px] text-base" />
+              <Input aria-label="Fewest choices" type="number" inputMode="numeric" min={0} step={1} value={gMin} onChange={(e) => setGMin(e.target.value)} className="max-w-[120px]" />
             </label>
             <label className="block">
               <span className="mb-1 block text-sm font-medium">Most choices</span>
-              <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="min-h-touchlg max-w-[120px] text-base" />
+              <Input aria-label="Most choices allowed" type="number" inputMode="numeric" min={1} step={1} value={gMax} onChange={(e) => setGMax(e.target.value)} className="max-w-[120px]" />
             </label>
             <div className="min-w-[220px]">
               <Switch
@@ -662,15 +655,12 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               <Plus className="h-5 w-5" aria-hidden /> Add group
             </Button>
           </div>
-          <p className="mt-1 flex items-center gap-1 text-xs text-muted">
-            <Trash2 className="h-3 w-3" aria-hidden /> Deleting a size, group or choice is safe: old orders keep the name and price they were sold at.
-          </p>
         </div>
       ) : null}
       <ConfirmDialog
         open={deleteGroupId !== null}
         title="Remove this group from this food?"
-        body="Only this food loses the group. The group and its choices stay for every other food that uses them, and you can add it back here any time. To delete the group for every food, use the Add-on groups screen. Old orders stay correct."
+        body="Only this food loses the group. Other foods keep it."
         confirmLabel="Yes, remove from this food"
         destructive
         onClose={() => setDeleteGroupId(null)}
@@ -683,7 +673,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
       <ConfirmDialog
         open={deleteMod !== null}
         title="Delete this choice?"
-        body="Customers will no longer see this choice once the menu updates. Old orders stay correct."
+        body="Customers will no longer see this choice."
         confirmLabel="Yes, delete choice"
         destructive
         onClose={() => setDeleteMod(null)}
@@ -729,7 +719,7 @@ function ExistingGroupPicker({
     "all",
   );
   return (
-    <div className="mb-4 rounded-lg border border-line p-3">
+    <div className="mb-2.5 rounded-lg border border-line p-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 basis-48 font-semibold">Use a group you already made</p>
         <Button
@@ -753,7 +743,7 @@ function ExistingGroupPicker({
               placeholder="Find a group, choice or food…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-touchlg max-w-[360px] ps-10 text-base"
+              className="max-w-[360px] ps-10"
             />
           </div>
           {allGroups.isLoading ? <p className="text-sm text-muted">Loading your groups…</p> : null}
@@ -770,7 +760,7 @@ function ExistingGroupPicker({
           <ul className="max-h-64 space-y-1 overflow-auto">
             {available.map((g) => (
               <li key={g.id}>
-                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-base">
+                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2">
                   <input
                     type="checkbox"
                     className="h-5 w-5 shrink-0"

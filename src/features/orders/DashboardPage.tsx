@@ -384,7 +384,7 @@ export default function DashboardPage() {
                         >
                           <Link
                             to={`/app/orders/${o.id}`}
-                            className="block min-h-touchlg"
+                            className="block min-h-touch sm:min-h-10"
                             aria-label={`Open order ${o.orderNumber}`}
                           >
                             <span className="flex flex-wrap items-baseline justify-between gap-2">
@@ -450,7 +450,7 @@ export default function DashboardPage() {
                                     answered yet.{" "}
                                     <button
                                       type="button"
-                                      className="font-semibold text-brand underline min-h-touchlg"
+                                      className="font-semibold text-brand underline min-h-touch sm:min-h-10"
                                       onClick={() => void detail?.refetch()}
                                     >
                                       Try again
@@ -470,7 +470,7 @@ export default function DashboardPage() {
                   </ul>
                   <Link
                     to={`/app/orders?status=0${branchParam}`}
-                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touchlg rounded-control"
+                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-10 rounded-control"
                   >
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
@@ -518,7 +518,7 @@ export default function DashboardPage() {
                   Some counts could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touchlg"
+                    className="font-semibold text-brand underline min-h-touch sm:min-h-10"
                     onClick={() => void counts.refetch()}
                   >
                     Try again
@@ -558,7 +558,7 @@ export default function DashboardPage() {
                   Today&apos;s sales could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touchlg"
+                    className="font-semibold text-brand underline min-h-touch sm:min-h-10"
                     onClick={() => void summary.refetch()}
                   >
                     Try again
@@ -635,7 +635,7 @@ export default function DashboardPage() {
                       href={`/s/${store.data.slug}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-1 flex items-center font-semibold text-brand min-h-touchlg"
+                      className="mt-1 flex items-center font-semibold text-brand min-h-touch sm:min-h-10"
                     >
                       See my shop as customers see it
                     </a>

@@ -343,7 +343,7 @@ export function TablesPage() {
                       {session ? (
                         <Link
                           to={sessionPath(session.id)}
-                          className={`block min-h-touchlg rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}
+                          className={`block min-h-touch sm:min-h-10 rounded-xl border-2 bg-surface p-4 ${STATE_CARD[state]}`}
                           aria-label={`${table.name}, ${TABLE_STATE_LABEL[state]}. Open its bill.`}
                         >
                           {card}
@@ -369,7 +369,7 @@ export function TablesPage() {
           {canManageHere && activeBranch ? (
             <p className="mt-4 text-sm text-muted">
               Need to add tables or print QR codes?{" "}
-              <Link className="inline-flex min-h-touchlg items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
+              <Link className="inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
                 Set up tables &amp; QR
               </Link>
             </p>
@@ -560,7 +560,7 @@ export function SessionDetailPage() {
 
   return (
     <div>
-      <Link to="/app/tables" className="mb-2 inline-flex min-h-touchlg items-center font-semibold text-brand">
+      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch sm:min-h-10 items-center font-semibold text-brand">
         ← All tables
       </Link>
       <PageHeader

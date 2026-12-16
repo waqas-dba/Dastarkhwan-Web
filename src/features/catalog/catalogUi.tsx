@@ -168,17 +168,17 @@ export function AvailabilitySwitch({
       }
       disabled={disabled || busy}
       onClick={onToggle}
-      className="flex min-h-touchlg items-center gap-2.5 rounded-xl px-2 text-start disabled:opacity-50"
+      className="flex min-h-touch items-center gap-2 rounded-xl px-1.5 text-start disabled:opacity-50 sm:min-h-10"
     >
       <span
         aria-hidden
-        className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-strong/50"}`}
+        className={`relative h-7 w-[46px] shrink-0 rounded-full transition-colors ${checked ? "bg-brand" : "bg-strong/50"}`}
       >
         <span
-          className={`absolute top-[3px] h-[26px] w-[26px] rounded-full bg-white shadow transition-all ${checked ? "end-[3px]" : "start-[3px]"}`}
+          className={`absolute top-[3px] h-[22px] w-[22px] rounded-full bg-white shadow transition-all ${checked ? "end-[3px]" : "start-[3px]"}`}
         />
       </span>
-      <span className={`text-base font-semibold ${checked ? "text-brand-deep" : "text-warning"}`}>
+      <span className={`text-sm font-semibold ${checked ? "text-brand-deep" : "text-warning"}`}>
         {busy ? "Saving…" : word}
       </span>
     </button>
@@ -210,15 +210,15 @@ export function PublishBar({
     <div
       role="region"
       aria-label="Publish your menu"
-      className="sticky bottom-20 z-20 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-warning/60 bg-surface p-3 shadow-lg md:bottom-4"
+      className="sticky bottom-20 z-20 mt-4 flex flex-wrap items-center gap-2.5 rounded-2xl border border-warning/60 bg-surface p-2.5 shadow-lg md:bottom-4"
     >
       <span aria-hidden className="h-3 w-3 shrink-0 rounded-full bg-warning" />
       <span className="min-w-0 flex-1 basis-48">
-        <span className="block text-base font-bold">{headline}</span>
+        <span className="block text-[15px] font-bold">{headline}</span>
         <span className="block text-sm text-muted">{detail}</span>
       </span>
       {canManage ? (
-        <Button size="lg" className="min-h-touchxl flex-1 sm:flex-none" disabled={busy} onClick={onPublish}>
+        <Button size="lg" className="flex-1 sm:flex-none" disabled={busy} onClick={onPublish}>
           {busy ? "Putting live…" : actionLabel}
         </Button>
       ) : (

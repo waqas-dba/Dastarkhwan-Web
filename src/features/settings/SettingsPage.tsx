@@ -177,7 +177,7 @@ export default function SettingsPage() {
               {nameDraft === null ? (
                 <>
                   <span>{account?.displayName ?? "—"}</span>
-                  <Button size="sm" variant="outline" className="min-h-touchlg" onClick={() => setNameDraft(account?.displayName ?? "")}>
+                  <Button size="sm" variant="outline" className="min-h-touch sm:min-h-10" onClick={() => setNameDraft(account?.displayName ?? "")}>
                     Change name
                   </Button>
                 </>
@@ -190,10 +190,10 @@ export default function SettingsPage() {
                     onChange={(e) => setNameDraft(e.target.value)}
                     className="w-56"
                   />
-                  <Button size="sm" className="min-h-touchlg" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
+                  <Button size="sm" className="min-h-touch sm:min-h-10" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
                     {nameBusy ? "Saving…" : "Save name"}
                   </Button>
-                  <Button size="sm" variant="ghost" className="min-h-touchlg" disabled={nameBusy} onClick={() => setNameDraft(null)}>
+                  <Button size="sm" variant="ghost" className="min-h-touch sm:min-h-10" disabled={nameBusy} onClick={() => setNameDraft(null)}>
                     Cancel
                   </Button>
                 </>
@@ -221,7 +221,7 @@ export default function SettingsPage() {
             </Field>
           </div>
         ) : null}
-        <Button variant="outline" className="mt-2 min-h-touchlg" onClick={() => void doLogout()}>
+        <Button variant="outline" className="mt-2 min-h-touch sm:min-h-10" onClick={() => void doLogout()}>
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
       </section>
@@ -286,7 +286,7 @@ export default function SettingsPage() {
             </Button>
           </div>
         ) : null}
-        <Button variant="destructive" className="min-h-touchlg" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
+        <Button variant="destructive" className="min-h-touch sm:min-h-10" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </Button>
         </details>

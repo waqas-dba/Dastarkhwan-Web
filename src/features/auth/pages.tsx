@@ -50,7 +50,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-label={show ? "Hide password" : "Show password"}
-        className="absolute end-0 top-0 flex min-h-touchlg min-w-touchlg items-center justify-center text-muted"
+        className="absolute end-0 top-0 flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center text-muted"
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
       </button>
@@ -76,7 +76,7 @@ export const RememberMeField = forwardRef<
   return (
     <label
       htmlFor={id}
-      className="mb-2 flex min-h-touchlg cursor-pointer items-start gap-3 rounded-lg px-1 py-2"
+      className="mb-2 flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-lg px-1 py-2"
     >
       <input
         ref={ref}
@@ -136,7 +136,7 @@ function ErrorSummary({
           <li key={id}>
             <a
               href={`#${id}`}
-              className="inline-flex min-h-touchlg items-center underline"
+              className="inline-flex min-h-touch sm:min-h-10 items-center underline"
               onClick={(ev) => {
                 ev.preventDefault();
                 document.getElementById(id)?.focus();
@@ -288,18 +288,18 @@ export function RegisterPage() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"By creating an account you agree to the"}{" "}
-        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/terms">
+        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/terms">
           {"Terms"}
         </Link>{" "}
         {"and"}{" "}
-        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/privacy">
+        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/privacy">
           {"Privacy Policy"}
         </Link>{" "}
         {"."}
       </p>
       <p className="mt-4 text-center text-sm text-muted">
         {"Already have an account?"}{" "}
-        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/login">
+        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/login">
           {"Sign in"}
         </Link>
       </p>
@@ -455,7 +455,7 @@ export function LoginPage() {
         {/* Forgot-password sits with the password field, where people look
             for it when they cannot remember it (Auth Forms Review F7). */}
         <p className="mb-2 text-end text-sm">
-          <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/forgot-password">
+          <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/forgot-password">
             {"Forgot your password?"}
           </Link>
         </p>
@@ -468,7 +468,7 @@ export function LoginPage() {
       </form>
       <p className="mt-4 text-center text-sm text-muted">
         {"New here?"}{" "}
-        <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/register">
+        <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/register">
           {"Get started — choose your plan"}
         </Link>
       </p>
@@ -574,7 +574,7 @@ export function ForgotPasswordPage() {
         <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
         {forPlatform ? (
           <p className="mt-4 text-sm">
-            <Link className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand" to="/platform/login">
+            <Link className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand" to="/platform/login">
               Back to staff sign in
             </Link>
           </p>

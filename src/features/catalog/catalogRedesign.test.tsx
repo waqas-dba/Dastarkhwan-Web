@@ -359,7 +359,7 @@ describe("publish bar session count + scroll padding (review cycle 1)", () => {
 });
 
 describe("compact phone actions (owner 2026-12-15)", () => {
-  it("Add food / Add deal / Add group: one nowrap row, 40px compact buttons", async () => {
+  it("Add food / Add deal / Add group: one nowrap row, compact 44px-phone buttons", async () => {
     state.listAllMenus.mockResolvedValue([menu(true)]);
     state.getDefaultMenu.mockResolvedValue(menu(true));
     state.getMenu.mockResolvedValue(detail(true));
@@ -370,21 +370,22 @@ describe("compact phone actions (owner 2026-12-15)", () => {
     const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
     expect(labels).toEqual(["Add food", "Add deal", "Add group"]);
     for (const b of row.querySelectorAll("button")) {
-      // compact size: >=40px touch height, tight padding/text on phone,
-      // normal large button from sm up; flex-1 min-w-0 = fits 360px.
-      expect(b.className).toContain("min-h-[40px]");
+      // compact size: 44px touch target on phone, 40px desktop, tight
+      // padding/text; flex-1 min-w-0 = fits 360px.
+      expect(b.className).toContain("min-h-touch");
+      expect(b.className).toContain("sm:min-h-10");
       expect(b.className).toContain("px-2.5");
       expect(b.className).toContain("text-[13px]");
-      expect(b.className).toContain("sm:min-h-touchlg");
+      expect(b.className).toContain("sm:min-h-10");
       expect(b.className).toContain("min-w-0");
       expect(b.className).toContain("whitespace-nowrap");
       expect(b.className).not.toContain("min-h-touchxl");
     }
     // Group header actions are compact too (Add / Rename / Hide / arrows).
     const rename = screen.getByRole("button", { name: "Rename group Burgers" });
-    expect(rename.className).toContain("min-h-[40px]");
+    expect(rename.className).toContain("min-h-touch");
     const edit = screen.getByRole("button", { name: /Edit/ });
-    expect(edit.className).toContain("min-h-[40px]");
+    expect(edit.className).toContain("min-h-touch");
   });
 });
 

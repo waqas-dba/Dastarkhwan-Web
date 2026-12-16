@@ -317,7 +317,7 @@ describe("table identity + guest details (design lane)", () => {
     expect(identity!.parentElement!.className).toContain("flex-wrap");
     const link = screen.getByRole("link", { name: "See the shop page" });
     expect(link.getAttribute("href")).toBe("/s/shop");
-    expect(link.className).toContain("min-h-touchlg"); // 48px target
+    expect(link.className).toContain("min-h-touch"); // 44px phone target
   });
 
   it("bill asked for: Add is disabled with the plain reason on the card", async () => {

@@ -212,7 +212,7 @@ export default function StoreOverviewPage() {
             <li key={item.to}>
               <Link
                 to={item.to}
-                className="flex min-h-touchlg items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60"
+                className="flex min-h-touch sm:min-h-10 items-start gap-3 rounded-xl border border-line p-4 hover:bg-brand-soft/60"
               >
                 <item.icon className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
                 <span>

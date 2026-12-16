@@ -124,7 +124,7 @@ export default function KitchenPage() {
             aria-label="Branch"
             value={activeBranch}
             onChange={(e) => chooseBranch(e.target.value)}
-            className="min-h-touchlg max-w-[240px] border-white/40 bg-brand-fixed text-white"
+            className="min-h-touch sm:min-h-10 max-w-[240px] border-white/40 bg-brand-fixed text-white"
           >
             {namedBranches.length > 0
               ? namedBranches.map((b) => (

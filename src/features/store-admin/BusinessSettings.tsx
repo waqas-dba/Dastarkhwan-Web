@@ -184,7 +184,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       {hasMore ? (
         <Button
           variant="outline"
-          className="mt-3 min-h-touchlg"
+          className="mt-3 min-h-touch sm:min-h-10"
           disabled={loadingMore}
           onClick={() => {
             if (showStore && store.hasNextPage) void store.fetchNextPage();

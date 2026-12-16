@@ -43,7 +43,7 @@ export function SubscriptionStatusPanel({
         panel.cta.action === "contact" && contactHref ? (
           <a
             href={contactHref}
-            className="mt-3 inline-flex min-h-touchlg items-center rounded-lg bg-brand px-4 text-[15px] font-semibold text-on-brand"
+            className="mt-3 inline-flex min-h-touch sm:min-h-10 items-center rounded-lg bg-brand px-4 text-[15px] font-semibold text-on-brand"
           >
             {panel.cta.label}
           </a>

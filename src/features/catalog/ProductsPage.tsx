@@ -191,39 +191,39 @@ export default function ProductsPage() {
     <div>
       <PageHeader
         title="Your foods"
-        subtitle="Everything you sell. Your menu screen is the easy way to add and arrange foods."
+        subtitle="Everything you sell."
         action={
           <div className="flex flex-wrap gap-2">
             {canManage ? (
               <Link to="/app/menu/import">
-                <Button variant="outline" className="min-h-touchlg">
+                <Button variant="outline">
                   <Upload className="h-5 w-5" aria-hidden /> Bring in a list
                 </Button>
               </Link>
             ) : null}
             {canExport ? (
               <>
-                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="min-h-touchlg max-w-[220px] text-base">
+                <Select aria-label="Which menu to save a copy of" value={exportMenuId} onChange={(e) => setExportMenuId(e.target.value)} className="max-w-[190px]">
                   <option value="">Main menu</option>
                   {(menus.data ?? []).filter((m) => !m.isDefault && !isArchivedMenu(m.status)).map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </Select>
-                <Button variant="outline" className="min-h-touchlg" disabled={busy} onClick={() => void exportCsv()}>
+                <Button variant="outline" disabled={busy} onClick={() => void exportCsv()}>
                   <Download className="h-5 w-5" aria-hidden /> Save a copy of this menu
                 </Button>
               </>
             ) : null}
             {canManage ? (
               <Link to="/app/menu/products/new?deal=1">
-                <Button size="lg" variant="outline" className="min-h-touchxl">
+                <Button variant="outline">
                   <Plus className="h-5 w-5" aria-hidden /> Add deal
                 </Button>
               </Link>
             ) : null}
             {canManage ? (
               <Link to="/app/menu/products/new">
-                <Button size="lg" className="min-h-touchxl">
+                <Button>
                   <Plus className="h-5 w-5" aria-hidden /> Add food
                 </Button>
               </Link>
@@ -238,34 +238,8 @@ export default function ProductsPage() {
           menu. Ask the shop owner if you need a copy.
         </p>
       ) : null}
-      <div className="mb-4"><SeeAsCustomerLink /></div>
-      {canExport ? (
-        <details className="mb-4 rounded-2xl border border-line bg-surface p-4 text-sm text-muted">
-          <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold text-ink">
-            What a saved copy does not bring back
-          </summary>
-          <p className="mt-2">
-            A saved copy carries groups, foods, prices, sizes and extras. It is <strong>not</strong> a full backup.
-            Bringing it back in will <strong>not</strong> restore:
-          </p>
-          <ul className="mt-1 list-disc ps-5">
-            <li>photos</li>
-            <li>branch prices, or which foods are sold at which branch</li>
-            <li>which branches show the menu</li>
-            <li>whether a food or group is on, off, hidden, or not selling</li>
-            <li>
-              the order foods and groups already on the menu appear in — brought-in foods and groups are added
-              after the existing ones, in the order they appear in the file
-            </li>
-            <li>where customers can order each food (table, takeaway, delivery, WhatsApp)</li>
-            <li>kitchen notes and menu-only wording for a food</li>
-            <li>sizes or extras that are turned off, and price changes to sizes/extras that already exist</li>
-            <li>whether a menu had a different price from the one price</li>
-            <li>the currency (prices come back in the shop's usual currency)</li>
-          </ul>
-        </details>
-      ) : null}
-      <div className="relative mb-4">
+      <div className="mb-2"><SeeAsCustomerLink /></div>
+      <div className="relative mb-2">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
           aria-label="Find a food"
@@ -275,10 +249,10 @@ export default function ProductsPage() {
             setSearch(e.target.value);
             setParam("search", e.target.value.trim());
           }}
-          className="min-h-touchlg ps-10 text-base"
+          className="ps-10"
         />
       </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <div className="flex gap-1" role="group" aria-label="Show foods">
           {[
             { value: "", label: "All foods" },
@@ -290,7 +264,7 @@ export default function ProductsPage() {
               type="button"
               aria-pressed={statusFilter === chip.value}
               onClick={() => setParam("status", chip.value)}
-              className={`min-h-touch rounded-full border px-4 text-base font-bold transition active:scale-95 ${
+              className={`min-h-touch rounded-full border px-3 text-sm sm:min-h-9 font-bold transition active:scale-95 ${
                 statusFilter === chip.value
                   ? "border-brand bg-brand text-on-brand"
                   : "border-line bg-surface text-ink"
@@ -304,7 +278,7 @@ export default function ProductsPage() {
           aria-label="Sort foods"
           value={sort}
           onChange={(e) => setParam("sort", e.target.value === "name" ? "" : e.target.value)}
-          className="min-h-touch max-w-[200px] text-base"
+          className="min-h-touch max-w-[200px]"
         >
           <option value="name">Name A–Z</option>
           <option value="priceAsc">Price: low to high</option>
@@ -339,9 +313,8 @@ export default function ProductsPage() {
         </div>
       ) : null}
       {!canManage && !planBlocked ? (
-        <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
-          You can look at your foods here. Adding or changing foods needs menu permission — ask the owner if
-          something needs changing.
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+          You can look here. Changing needs menu permission.
         </p>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -349,7 +322,7 @@ export default function ProductsPage() {
         <div className="mb-4">
           <ErrorState message={err} />
           {republishProductId ? (
-            <Button className="mt-2 min-h-touchlg" disabled={busy} onClick={() => void republish(republishProductId)}>
+            <Button className="mt-2" disabled={busy} onClick={() => void republish(republishProductId)}>
               Put live now
             </Button>
           ) : null}
@@ -406,7 +379,7 @@ export default function ProductsPage() {
                   {p.name} <DealBadge product={p} /> <DiscountBadge product={p} />
                 </Link>
                 {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
-                <p className="text-base text-muted">
+                <p className="text-sm text-muted">
                   {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "Priced by sizes"}
                 </p>
                 <SizesAddonsSummary p={p} />
@@ -427,7 +400,7 @@ export default function ProductsPage() {
         </ul>
       ) : view === "table" ? (
         <div className="overflow-x-auto rounded-2xl border border-line bg-surface">
-          <table className="w-full min-w-[560px] text-start text-base">
+          <table className="w-full min-w-[560px] text-start">
             <thead>
               <tr className="border-b border-line text-muted">
                 <th className="p-3 text-start font-bold">Food</th>
@@ -483,7 +456,7 @@ export default function ProductsPage() {
             )}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touchlg items-center text-base font-bold text-ink">
+                <Link to={`/app/menu/products/${p.id}`} className="flex items-center text-base font-bold text-ink">
                   {p.name}
                 </Link>
                 {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
@@ -491,16 +464,15 @@ export default function ProductsPage() {
                 <DiscountBadge product={p} />
               </div>
               {p.description ? <p className="line-clamp-2 text-sm text-muted">{p.description}</p> : null}
-              <p className="text-base text-muted">{p.basePrice != null ? `${p.isDeal ? "Deal price" : "Price"} ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No price yet — priced by sizes"}</p>
+              <p className="text-sm text-muted">{p.basePrice != null ? `${p.isDeal ? "Deal price" : "Price"} ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No price yet — priced by sizes"}</p>
               <SizesAddonsSummary p={p} />
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link to={`/app/menu/products/${p.id}`}>
-                  <Button className="min-h-touchlg" variant="outline">{canManage ? "Change" : "View"}</Button>
+                  <Button variant="outline">{canManage ? "Change" : "View"}</Button>
                 </Link>
                 {canManage ? (
                   <>
                     <Button
-                      className="min-h-touchlg"
                       variant="outline"
                       disabled={busy}
                       onClick={() =>
@@ -513,10 +485,10 @@ export default function ProductsPage() {
                     >
                       {p.isActive ? "Stop selling" : "Start selling"}
                     </Button>
-                    <Button className="min-h-touchlg" variant="ghost" disabled={busy} onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
+                    <Button variant="ghost" disabled={busy} onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
-                    <Button className="min-h-touchlg" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
+                    <Button variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
                       Delete
                     </Button>
                   </>
@@ -547,7 +519,6 @@ export default function ProductsPage() {
           if (result.isError) {
             setErr(result.message);
             setMsg(null);
-            if (result.kind === "turnedOff" && deleteTarget) setRepublishProductId(deleteTarget.id);
           } else {
             setMsg(result.message);
             setErr(null);

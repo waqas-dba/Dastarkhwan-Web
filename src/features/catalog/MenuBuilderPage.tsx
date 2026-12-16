@@ -294,8 +294,8 @@ export default function MenuBuilderPage() {
         title="Your menu"
         subtitle={
           detail.data?.menu.isPublished
-            ? "This menu is live. Changes go live for customers straight away."
-            : "Customers cannot see this menu yet. Changes stay here until you tap “Put live now”."
+            ? "Live for customers."
+            : "Not live yet — tap “Put live now” when ready."
         }
         action={
           detail.data ? (
@@ -332,7 +332,7 @@ export default function MenuBuilderPage() {
         }
       />
       <PlanMenuNote />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <SeeAsCustomerLink />
         {/* Links show for whole-business catalog.manage even when the
             plan pauses writes: Preview is read-only and has no nav
@@ -340,7 +340,7 @@ export default function MenuBuilderPage() {
         {canTenant(PERM.catalogManage) ? <MenuScreenLinks menuId={menuId} /> : null}
       </div>
       {menuList.length > 1 ? (
-        <div className="mb-4 max-w-xs">
+        <div className="mb-2 max-w-xs">
           <label htmlFor="menuPick" className="mb-1 block text-sm font-medium">
             Which menu are you changing?
           </label>
@@ -440,27 +440,21 @@ export default function MenuBuilderPage() {
         wide
       >
         {builderDirty ? (
-          <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
-            You have unsaved changes in an open panel — they are not included in this check, the
-            preview, or what goes live. Save or close that panel first if they should go live too.
+          <p className="mb-2.5 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+            Unsaved changes in an open panel will not go live. Save that panel first.
           </p>
         ) : null}
         {publishCheckLoading ? (
-          <p className="text-base text-muted" role="status">Checking your menu before it goes live…</p>
+          <p className="text-sm text-muted" role="status">Checking your menu before it goes live…</p>
         ) : publishCheckError ? (
           <div>
             <ErrorState message={`The check could not be done. ${publishCheckError}`} />
             {publishFailed ? (
-              <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
-                It could not go live. Customers still see the previous menu exactly as it was —
-                nothing was half-published. Fix the problem shown on the page, then try again.
+              <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
+                It could not go live. Customers still see the previous menu.
               </p>
             ) : null}
-            <p className="mt-2 text-sm text-muted">
-              Nothing has changed for customers. You can try the check again, or put the menu live
-              without it — if something is wrong, putting it live will say what to fix and customers
-              will keep seeing the previous menu.
-            </p>
+            <p className="mt-2 text-sm text-muted">Try the check again, or put the menu live without it.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <Button size="compact" variant="outline" onClick={openPublishCheck}>Check again</Button>
               <Button size="compact" disabled={busy} onClick={confirmPublish}>
@@ -471,18 +465,18 @@ export default function MenuBuilderPage() {
           </div>
         ) : publishCheck ? (
           <div>
-            <p className="mb-3 text-base">
+            <p className="mb-3">
               <span className="font-bold">{publishCheckSummary(publishCheck)}</span>
               <span className="block text-sm text-muted">
                 {publishCheck.isPublished
                   ? publishCheck.hasUnpublishedChanges
-                    ? "Customers still see the previous menu. Putting this live replaces it with what you see here."
+                    ? "Customers still see the previous menu until you put this live."
                     : "This menu is already live with no unpublished changes."
-                  : "Customers cannot see this menu yet. Putting it live makes it the menu they order from."}
+                  : "Customers cannot see this menu yet."}
               </span>
             </p>
             {publishFailed ? (
-              <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
+              <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3" role="alert">
                 It could not go live.{" "}
                 {publishCheck.isPublished
                   ? "Customers still see the previous menu exactly as it was — nothing was half-published."
@@ -497,7 +491,7 @@ export default function MenuBuilderPage() {
                 </p>
                 <ul className="space-y-2">
                   {publishCheck.problems.map((problem, index) => (
-                    <li key={index} className="rounded-xl border border-danger/40 p-3 text-base">
+                    <li key={index} className="rounded-xl border border-danger/40 px-3 py-2 text-sm">
                       <span>
                         {problem.productName && !problem.message.includes(problem.productName)
                           ? `${problem.productName}: ${problem.message}`
@@ -524,14 +518,14 @@ export default function MenuBuilderPage() {
                 </ul>
               </div>
             ) : (
-              <p className="mb-3 rounded-xl bg-success/10 p-3 text-base font-medium text-success" role="status">
+              <p className="mb-2.5 rounded-xl bg-success/10 px-3 py-2 text-sm font-medium text-success" role="status">
                 No problems found. This menu is ready to go live.
               </p>
             )}
             {publishWarningTexts(publishCheck).length > 0 ? (
               <div className="mb-3">
                 <p className="mb-1 font-semibold">Please check:</p>
-                <ul className="list-disc ps-5 text-base text-muted">
+                <ul className="list-disc ps-5 text-sm text-muted">
                   {publishWarningTexts(publishCheck).map((warning, index) => (
                     <li key={index}>{warning}</li>
                   ))}
@@ -574,7 +568,7 @@ export default function MenuBuilderPage() {
       <ConfirmDialog
         open={unpublishConfirm}
         title="Take this menu offline?"
-        body="Customers will stop seeing this menu. Nothing is deleted — you can put it live again any time with “Put live now”. Making changes here will not put it back live by itself."
+        body="Customers will stop seeing this menu. You can put it live again any time."
         confirmLabel="Yes, take it offline"
         onClose={() => setUnpublishConfirm(false)}
         onConfirm={() => {
@@ -592,7 +586,7 @@ export default function MenuBuilderPage() {
       <ConfirmDialog
         open={archiveConfirm}
         title="Close this menu for good?"
-        body="This menu will be closed for good — there is no way to reopen it, and it cannot be changed afterwards. Customers will not see it any more. Your other menus keep working."
+        body="This menu closes for good and cannot be reopened. Customers will not see it."
         confirmLabel="Yes, close it"
         destructive
         onClose={() => setArchiveConfirm(false)}
@@ -970,25 +964,19 @@ function Builder({
   return (
     <div>
       {archived ? (
-        <p className="mb-4 rounded-xl border border-line bg-surface p-4" role="status">
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm" role="status">
           <span className="font-semibold">This menu is closed.</span>{" "}
-          <span className="text-muted">
-            It cannot be changed or put live again, and customers do not see it. Pick another menu above to keep
-            working.
-          </span>
+          <span className="text-muted">Pick another menu above.</span>
         </p>
       ) : null}
       {!archived && !detail.menu.isPublished ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-4" role="status">
-          <span className="font-semibold">This menu is not live yet.</span>{" "}
-          <span className="text-muted">
-            Customers cannot see it. You can change everything here safely — nothing goes live until you tap
-            “Put live now” at the top.
-          </span>
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
+          <span className="font-semibold">Not live yet.</span>{" "}
+          <span className="text-muted">Customers cannot see it until you tap “Put live now”.</span>
         </p>
       ) : null}
       {detail.menu.servingWarning ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-4" role="alert">
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
           {detail.menu.servingWarning}
         </p>
       ) : null}
@@ -1001,13 +989,9 @@ function Builder({
         </div>
       ) : null}
       {!archived && !detail.menu.isDefault ? (
-        <p className="mb-4 rounded-xl border border-line bg-surface p-4" role="status">
-          <span className="font-semibold">This is not your main menu.</span>{" "}
-          <span className="text-muted">
-            Customers are shown one menu: your main menu first. This menu only shows where the main menu does not
-            apply (for example, at a branch the main menu is not shown at) — publishing it does not replace the
-            main menu.
-          </span>
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm" role="status">
+          <span className="font-semibold">Not your main menu.</span>{" "}
+          <span className="text-muted">Customers mainly see the main menu.</span>
         </p>
       ) : null}
       {branchesError ? (
@@ -1017,9 +1001,11 @@ function Builder({
           menu below still works — ask the owner if a branch price needs changing.
         </p>
       ) : null}
-      {/* Which branch is this menu for? Always stated, never implied. */}
-      <div className="mb-4 rounded-xl border border-line bg-surface p-4">
-        <p className="text-base">
+      {/* Which branch is this menu for? Stated when it can differ;
+          a single-branch shop needs no card before the first food. */}
+      {branches.length > 1 || branchesError ? (
+      <div className="mb-2 rounded-xl border border-line bg-surface px-3 py-2">
+        <p className="text-sm">
           {branchesError ? (
             <>
               <span className="font-semibold">This menu is for:</span> {branchLabel}
@@ -1028,11 +1014,7 @@ function Builder({
           ) : branches.length > 1 && detail.branchIds.length === 0 ? (
             <>
               <span className="font-semibold">Shared menu</span>
-              <span className="text-muted">
-                {" "}
-                — all branches sell from this menu and these prices. A branch only differs where you set a
-                different price or mark a food not sold there.
-              </span>
+              <span className="text-muted"> — all branches sell from this menu.</span>
             </>
           ) : (
             <>
@@ -1046,7 +1028,7 @@ function Builder({
               type="button"
               aria-pressed={branchViewId === null}
               onClick={() => setBranchViewId(null)}
-              className={`min-h-touch rounded-full border px-4 py-2 font-medium ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+              className={`min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
             >
               Shared menu
             </button>
@@ -1058,7 +1040,7 @@ function Builder({
                   type="button"
                   aria-pressed={branchViewId === b.id}
                   onClick={() => setBranchViewId(b.id)}
-                  className={`min-h-touch rounded-full border px-4 py-2 font-medium ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+                  className={`min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
                 >
                   {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
                 </button>
@@ -1097,11 +1079,11 @@ function Builder({
           </>
         ) : null}
       </div>
+      ) : null}
 
       {branchViewId === null && !canManage && !archived && !accessLoading && !planBlocked ? (
-        <p className="mb-5 rounded-xl border border-line bg-surface p-4 text-muted">
-          You can look at the menu here. Changing foods, prices or branches needs menu permission — ask the owner
-          if something needs changing.
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+          You can look here. Changing needs menu permission.
         </p>
       ) : null}
       {branchViewId !== null && branches.length > 1 ? (
@@ -1167,7 +1149,7 @@ function Builder({
               placeholder="Find a food…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-touchlg ps-10 text-base"
+              className="ps-10"
             />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1187,7 +1169,7 @@ function Builder({
                   type="button"
                   aria-pressed={filter === chip.value}
                   onClick={() => setFilter(chip.value)}
-                  className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                  className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                     filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -1242,7 +1224,7 @@ function Builder({
       ) : null}
 
       {branchViewId === null && isEmptyMenu && canManage ? (
-        <div className="mb-6 rounded-xl border border-line bg-surface p-5 text-center">
+        <div className="mb-3 rounded-xl border border-line bg-surface p-3.5 sm:p-5 text-center">
           <h2 className="mb-2 text-xl font-semibold">Start your menu</h2>
           <p className="mb-4 text-muted">Tap the groups you sell. You can change them any time.</p>
           <div className="mb-5 flex flex-wrap justify-center gap-2">
@@ -1251,7 +1233,7 @@ function Builder({
                 key={g}
                 type="button"
                 onClick={() => void createGroup(g)}
-                className="min-h-[40px] rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
+                className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
               >
                 + {g}
               </button>
@@ -1386,7 +1368,7 @@ function Builder({
               ))}
             </ul>
             {items.length === 0 ? (
-              <p className="text-base text-muted">
+              <p className="text-sm text-muted">
                 Nothing in this group yet.
                 {canManage ? (
                   <>
@@ -1430,7 +1412,7 @@ function Builder({
             type="button"
             aria-expanded={filtering || !collapsed["__other"]}
             onClick={() => toggleCollapsed("__other")}
-            className="mb-2 flex min-h-touchlg w-full items-center gap-2 text-start"
+            className="mb-2 flex w-full items-center gap-2 text-start"
           >
             {filtering || !collapsed["__other"] ? (
               <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
@@ -1514,7 +1496,7 @@ function Builder({
           className="mb-6 rounded-xl border border-line bg-surface p-4"
           onToggle={(e) => setBulkOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Change many foods at once</summary>
+          <summary className="flex cursor-pointer items-center text-base font-semibold">Change many foods at once</summary>
           <p className="mb-3 mt-2 text-sm text-muted">
             Tick foods above, then choose. Ticked: {selectedItems.length}
             {hiddenTickedCount > 0 ? (
@@ -1699,7 +1681,7 @@ function GroupHeader({
   if (renaming) {
     return (
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="min-h-touchlg max-w-[260px] text-base" autoFocus />
+        <Input aria-label="Group name" value={name} maxLength={CATALOG_LIMITS.sectionName} onChange={(e) => setName(e.target.value)} className="max-w-[260px]" autoFocus />
         <Button
           size="compact"
           disabled={!name.trim()}
@@ -1735,7 +1717,7 @@ function GroupHeader({
             onDragEnd={onDragEnd}
             title="Drag to move this group — drop it on another group to put it before that group, or in the dashed box after the last group to put it last"
             aria-hidden
-            className="hidden min-h-touchlg cursor-grab items-center px-1 text-muted lg:flex"
+            className="hidden cursor-grab items-center px-1 text-muted lg:flex"
           >
             <GripVertical className="h-5 w-5" aria-hidden />
           </span>
@@ -1745,7 +1727,7 @@ function GroupHeader({
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? "Show" : "Hide"} foods in ${section.name}`}
           onClick={onToggleCollapsed}
-          className="flex min-h-touchlg min-w-0 flex-1 items-center gap-2 rounded-xl text-start"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-xl text-start"
         >
           {collapsed ? (
             <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
@@ -1786,10 +1768,10 @@ function GroupHeader({
           >
             {section.isActive ? "Hide group" : "Show group"}
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(-1)}>
+          <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move group ${section.name} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(-1)}>
             <ArrowUp className="h-5 w-5" aria-hidden />
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(1)}>
+          <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move group ${section.name} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(1)}>
             <ArrowDown className="h-5 w-5" aria-hidden />
           </Button>
           <Button
@@ -1967,7 +1949,7 @@ function ItemRow({
   };
   return (
     <li
-      className={`rounded-2xl border border-line bg-surface px-3 py-3 ${finished ? "opacity-75" : ""}`}
+      className={`rounded-2xl border border-line bg-surface px-2.5 py-2 ${finished ? "opacity-75" : ""}`}
       onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
       onDrop={dragEnabled ? (e) => { e.preventDefault(); e.stopPropagation(); onDropOn?.(); } : undefined}
     >
@@ -1979,13 +1961,13 @@ function ItemRow({
             onDragEnd={onDragEnd}
             title="Drag to move this food — drop it on a food to put it before that food, or on a group's list to put it at the end of that group"
             aria-hidden
-            className="hidden min-h-touchlg cursor-grab items-center px-1 text-muted lg:flex"
+            className="hidden cursor-grab items-center px-1 text-muted lg:flex"
           >
             <GripVertical className="h-5 w-5" aria-hidden />
           </span>
         ) : null}
         {bulkOpen && canManage ? (
-          <label className="flex min-h-touchlg min-w-touchlg cursor-pointer items-center justify-center">
+          <label className="flex min-w-touch sm:min-w-10 cursor-pointer items-center justify-center">
             <input
               type="checkbox"
               aria-label={`Tick ${item.productName} for changing many at once`}
@@ -1996,22 +1978,22 @@ function ItemRow({
           </label>
         ) : null}
         {product?.imageUrl ? (
-          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover sm:h-14 sm:w-14" loading="lazy" decoding="async" width={56} height={56}  referrerPolicy="no-referrer"/>
         ) : (
-          <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
+          <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-lg font-bold text-brand-deep sm:h-14 sm:w-14">
             {item.productName.trim().charAt(0).toUpperCase() || "?"}
           </span>
         )}
         <span className="min-w-0 flex-1 basis-36 break-words">
-          <span className="text-base font-semibold">{item.productName}</span>{" "}
+          <span className="text-[15px] font-semibold">{item.productName}</span>{" "}
           {finished ? <Badge tone="warning">Sold out</Badge> : null}
           {!item.productIsActive ? <Badge tone="danger">Not selling anywhere</Badge> : null}{" "}
           <DealBadge product={product} /> <DiscountBadge product={product} />
           <DealComponentsLine product={product} />
           {item.description ? (
-            <span className="line-clamp-2 break-words text-sm font-normal text-muted">Menu wording: {item.description}</span>
+            <span className="line-clamp-1 break-words text-sm font-normal text-muted">Menu wording: {item.description}</span>
           ) : product?.description ? (
-            <span className="line-clamp-2 break-words text-sm font-normal text-muted">{product.description}</span>
+            <span className="line-clamp-1 break-words text-sm font-normal text-muted">{product.description}</span>
           ) : null}
         </span>
         {priceEditing && canManage ? (
@@ -2046,7 +2028,7 @@ function ItemRow({
             type="button"
             aria-label={sized ? `Change sizes of ${item.productName}` : `Change price of ${item.productName}`}
             title={sized ? "Tap to change sizes" : "Tap to change the price"}
-            className="min-h-touchlg rounded-xl px-2 text-start text-base font-bold text-brand-deep underline decoration-dotted"
+            className="min-h-touch rounded-xl px-2 text-start text-[15px] font-bold text-brand-deep underline decoration-dotted sm:min-h-10"
             onClick={() => {
               if (sized) {
                 if (!editing) onEditToggle();
@@ -2091,10 +2073,10 @@ function ItemRow({
               onToggle={onToggleSelling}
             />
             <span className="flex-1 sm:hidden" />
-            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(-1)}>
+            <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move ${item.productName} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(-1)}>
               <ArrowUp className="h-5 w-5" aria-hidden />
             </Button>
-            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(1)}>
+            <Button size="compact" variant="ghost" className="min-w-touch px-1 sm:min-w-10" aria-label={`Move ${item.productName} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(1)}>
               <ArrowDown className="h-5 w-5" aria-hidden />
             </Button>
             <Button size="compact" variant="outline" className="whitespace-nowrap" aria-expanded={editing} onClick={onEditToggle}>
@@ -2131,9 +2113,8 @@ function AddGroupPanel({
   const [name, setName] = useState("");
   const suggestions = remainingSuggestions(existingNames);
   return (
-    <div className="mb-5 rounded-xl border border-line bg-surface p-4">
+    <div className="mb-3 rounded-xl border border-line bg-surface p-3.5">
       <h3 className="mb-2 font-semibold">Add a group</h3>
-      <p className="mb-3 text-sm text-muted">A group is a heading on your menu, like Burgers or Drinks.</p>
       {suggestions.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-2">
           {suggestions.map((g) => (
@@ -2141,7 +2122,7 @@ function AddGroupPanel({
               key={g}
               type="button"
               onClick={() => onCreate(g)}
-              className="min-h-[40px] rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
+              className="min-h-touch rounded-full border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-touch sm:px-4 sm:py-2 sm:text-base"
             >
               + {g}
             </button>
@@ -2375,33 +2356,25 @@ function AddFoodPanel({
   };
 
   const chipClass = (active: boolean) =>
-    `min-h-touch rounded-full border px-4 py-2 font-medium ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
+    `min-h-touch rounded-full border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
 
   return (
-    <div className="mb-5 rounded-xl border-2 border-brand/40 bg-surface p-4">
-      <h3 className="mb-3 text-lg font-semibold">{isDealMode ? "Add a deal" : "Add a food"}</h3>
-      {isDealMode ? (
-        <p className="mb-3 text-base text-muted">
-          A deal is foods sold together for one price, like a burger, chips and a drink. Deals cannot
-          have sizes or add-ons.
-        </p>
-      ) : null}
+    <div className="mb-3 rounded-xl border-2 border-brand/40 bg-surface p-3.5">
+      <h3 className="mb-2 text-base font-semibold sm:text-lg">{isDealMode ? "Add a deal" : "Add a food"}</h3>
       {error ? (
         <div className="mb-3">
           <ErrorState message={error} />
         </div>
       ) : null}
-      <div className="mb-4">
-        <p className="mb-1 text-sm font-medium">
-          Photo <span className="font-normal text-muted">(foods with photos sell more)</span>
-        </p>
-        <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
+      <div className="mb-2.5">
+        <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
+        <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
       </div>
       <Field label={isDealMode ? "Deal name" : "Food name"} htmlFor="addFoodName" error={fieldErrors.name}>
         <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDealMode ? "e.g. Burger Deal" : "e.g. Chicken Burger"} autoFocus />
       </Field>
       <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
-      <Field label={isDealMode ? "Deal price (Rs.)" : "Price (Rs.)"} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? "One price for everything in the deal." : undefined}>
+      <Field label={isDealMode ? "Deal price (Rs.)" : "Price (Rs.)"} htmlFor="addFoodPrice" error={fieldErrors.price} >
         <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
       </Field>
       {isDealMode ? (
@@ -2423,7 +2396,7 @@ function AddFoodPanel({
         usualPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
       />
       {isDealMode ? (
-        <div className="mb-4 rounded-2xl border border-line p-3">
+        <div className="mb-1">
           <Switch label="Selling this deal" checked={dealSelling} onChange={setDealSelling} />
           <p className="text-sm text-muted">
             {dealSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
@@ -2432,10 +2405,10 @@ function AddFoodPanel({
       ) : null}
       {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
       {fieldErrors.group ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
-      <div className="mb-4">
-        <p className="mb-2 text-sm font-medium">Group</p>
+      <div className="mb-2.5">
+        <p className="mb-1.5 text-sm font-semibold">Group</p>
         {sections.length === 0 && newGroup === null ? (
-          <p className="mb-2 text-sm text-muted">No groups yet. Tap “+ New group” and write a group name, like Burgers or Drinks — a food needs a group.</p>
+          <p className="mb-2 text-sm text-muted">No groups yet — tap “+ New group”. A food needs a group.</p>
         ) : null}
         <div className="flex flex-wrap gap-2">
           {sections.map((s) => (
@@ -2483,21 +2456,19 @@ function AddFoodPanel({
       <button
         type="button"
         aria-expanded={moreOpen}
-        className="mb-3 flex min-h-touch items-center gap-1 font-semibold text-brand"
+        className="mb-2 flex min-h-touch items-center gap-1 text-sm font-semibold text-brand sm:min-h-9"
         onClick={() => setMoreOpen((v) => !v)}
       >
         More options <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {moreOpen ? (
         <div className="mb-4">
-          <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
+          <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Staff only." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
           </Field>
-          {isDealMode ? (
-            <p className="text-sm text-muted">Deals cannot have sizes or add-ons.</p>
-          ) : (
-            <p className="text-sm text-muted">Sizes and extras (like “Extra cheese +Rs 50”) can be added after saving — tap Edit on the food.</p>
-          )}
+          {!isDealMode ? (
+            <p className="text-sm text-muted">Sizes and extras can be added after saving — tap Edit.</p>
+          ) : null}
         </div>
       ) : null}
 
@@ -2516,8 +2487,8 @@ function AddFoodPanel({
       </div>
 
       {!isDealMode && existingProducts.length > 0 ? (
-        <details className="mt-5 border-t border-line pt-3">
-          <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Already added a food before? Put it on this menu</summary>
+        <details className="mt-3 border-t border-line pt-2">
+          <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold sm:min-h-9">Already added a food? Put it on this menu</summary>
           <Input
             aria-label="Find a food you already added"
             placeholder="Find a food…"
@@ -2815,8 +2786,8 @@ function ItemEditPanel({
   };
 
   return (
-    <div className="mt-3 border-t border-line pt-3">
-      <h3 className="mb-3 font-semibold">
+    <div className="mt-2.5 border-t border-line pt-2.5">
+      <h3 className="mb-2 font-semibold">
         Change {item.productName} {isDeal ? <DealBadge product={p} /> : null}
       </h3>
       {error ? (
@@ -2832,30 +2803,24 @@ function ItemEditPanel({
           />
         </div>
       ) : null}
-      <div className="mb-4">
-        <p className="mb-1 text-sm font-medium">Photo</p>
-        <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} />
+      <div className="mb-2.5">
+        <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
+        <ImageUpload id={`photo-${item.id}`} purpose="menu-item" value={shownPhoto} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
       </div>
       <Field label={isDeal ? "Deal name" : "Food name"} htmlFor={`name-${item.id}`} error={fieldErrors.name}>
         <Input id={`name-${item.id}`} maxLength={CATALOG_LIMITS.productName} value={shownName} onChange={(e) => setName(e.target.value)} />
       </Field>
       <DescriptionField id={`desc-${item.id}`} value={description ?? p?.description ?? ""} onChange={setDescription} error={fieldErrors.description} />
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-x-4">
         <Field
           label={plainPriceLabel(p?.currency, isDeal)}
           htmlFor={`price-${item.id}`}
-          helper={
-            activeVariants.length > 0
-              ? "Customer pays the size price. This price is only used if sizes are removed."
-              : isDeal
-                ? "One price for everything in the deal. Same price everywhere."
-                : "Same price everywhere."
-          }
+          helper={activeVariants.length > 0 ? "Customer pays the size price." : undefined}
           error={fieldErrors.price}
         >
           <Input id={`price-${item.id}`} type="number" inputMode="decimal" min={0} step="0.01" value={shownPrice} onChange={(e) => setPrice(e.target.value)} className="max-w-[180px]" />
         </Field>
-        <Field label="Group" htmlFor={`group-${item.id}`} helper={shownGroup === null ? "This food has no group yet. You can save other changes, or pick a group to put it in one." : undefined}>
+        <Field label="Group" htmlFor={`group-${item.id}`} helper={shownGroup === null ? "Pick a group for this food." : undefined}>
           <Select id={`group-${item.id}`} value={shownGroup ?? ""} onChange={(e) => { if (e.target.value) setGroupId(e.target.value); }} className="max-w-[220px]">
             {shownGroup === null ? <option value="">No group yet — pick a group</option> : null}
             {sections.map((s) => (
@@ -2869,7 +2834,7 @@ function ItemEditPanel({
       </div>
 
       {hadDifferentMenuPrice ? (
-        <p className="mb-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="status">
+        <p className="mb-2.5 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="status">
           This menu had a different price ({money(item.price as number, item.currency ?? p?.currency)}), and
           that is the price shown above. When you save, this becomes the one price everywhere this{" "}
           {isDeal ? "deal" : "food"} is sold — other menus too. Only a branch can be different.
@@ -2889,7 +2854,7 @@ function ItemEditPanel({
             disabled={!canManage}
             excludeProductId={item.productId}
           />
-          <div className="mb-4 rounded-2xl border border-line p-3">
+          <div className="mb-1">
             <Switch label="Selling this deal" checked={shownSelling} disabled={!canManage} onChange={setDealSelling} />
             <p className="text-sm text-muted">
               {shownSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
@@ -2911,12 +2876,8 @@ function ItemEditPanel({
       {/* Sizes/variants + add-ons live HERE, in the owner's Edit panel —
           not behind a link in More options (owner report 2026-12-14:
           functionality was absent from his journey). */}
-      {isDeal ? (
-        <p className="mt-4 rounded-2xl border border-line p-3 text-base text-muted">
-          Deals cannot have sizes or add-ons.
-        </p>
-      ) : productDetail.data ? (
-        <div className="mt-4">
+      {isDeal ? null : productDetail.data ? (
+        <div className="mt-3">
           <VariantsEditor
             productId={item.productId}
             variants={productDetail.data.variants}
@@ -2967,21 +2928,23 @@ function ItemEditPanel({
       {moreOpen ? (
         <div className="mb-3">
           {item.description || placementDescription ? (
-            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Customers see this wording on this menu instead of the description. Keep it short — 100 characters at most. Clear it to use the description." error={fieldErrors.placementDescription}>
+            <Field label="Wording on this menu only" htmlFor={`placement-desc-${item.id}`} optional helper="Shown on this menu instead of the description." error={fieldErrors.placementDescription}>
               <Textarea maxLength={CATALOG_LIMITS.placementDescription} id={`placement-desc-${item.id}`} value={placementDescription ?? item.description ?? ""} onChange={(e) => setPlacementDescription(e.target.value)} />
             </Field>
           ) : null}
           {variantFrom != null ? (
             <p className="mb-3 text-sm text-muted">Sizes from {money(variantFrom, p?.currency)}. Customer pays the size price.</p>
           ) : null}
-          <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Only your staff see this." error={fieldErrors.kitchenNote}>
+          <Field label="Note for the kitchen" htmlFor={`note-${item.id}`} optional helper="Staff only." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id={`note-${item.id}`} value={kitchenNote ?? p?.prepNotes ?? ""} onChange={(e) => setKitchenNote(e.target.value)} />
           </Field>
-          <p className="mb-1 mt-3 font-medium">Customers can order this food:</p>
+          <p className="mb-1 mt-2 text-sm font-semibold">Customers can order this food:</p>
+          <div className="grid grid-cols-2 gap-x-3">
           <Switch checked={shownWays.dineIn} onChange={(v) => setWays({ ...shownWays, dineIn: v })} label="At a table (dine-in)" />
           <Switch checked={shownWays.takeaway} onChange={(v) => setWays({ ...shownWays, takeaway: v })} label="Takeaway" />
           <Switch checked={shownWays.delivery} onChange={(v) => setWays({ ...shownWays, delivery: v })} label="Home delivery" />
           <Switch checked={shownWays.whatsAppOrdering} onChange={(v) => setWays({ ...shownWays, whatsAppOrdering: v })} label="On WhatsApp" />
+          </div>
 
         </div>
       ) : null}
@@ -3069,7 +3032,7 @@ function ItemEditPanel({
         <ConfirmDialog
           open={removeConfirm}
           title={`Take ${item.productName} off this menu?`}
-          body="Customers will stop seeing it on this menu once the menu is live with this change — a live menu updates straight away. The food itself is kept, so you can put it back later."
+          body="Customers will stop seeing it on this menu. The food is kept."
           confirmLabel="Yes, take it off"
           destructive
           onClose={() => setRemoveConfirm(false)}
@@ -3169,7 +3132,7 @@ function BranchOverrides({
   const differentCount = (overrides.data ?? []).filter((o) => overrideDiffers(o)).length;
   return (
     <details className="mt-2 rounded-lg bg-brand-soft/50 p-3">
-      <summary className="flex min-h-touchlg cursor-pointer flex-wrap items-center gap-2 font-semibold">
+      <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-semibold">
         Different price at a branch
         {differentCount > 0 ? (
           <Badge tone="info">
@@ -3237,13 +3200,12 @@ function BranchOverrides({
                     label={draft.isAvailable ? `Sold at ${branch.name}` : `Not sold at ${branch.name}`}
                   />
                 </div>
-                <Button className="min-h-touchlg" disabled={!overridesReady} onClick={() => saveBranch(branch)}>
+                <Button disabled={!overridesReady} onClick={() => saveBranch(branch)}>
                   Save for {branch.name}
                 </Button>
                 {existing && overrideDiffers(existing) ? (
                   <Button
                     variant="ghost"
-                    className="min-h-touchlg"
                     disabled={!overridesReady}
                     aria-label={`Use the one price for ${item.productName} at ${branch.name}`}
                     onClick={() =>
@@ -3293,7 +3255,7 @@ function MenuTools({
   const [exportErr, setExportErr] = useState<string | null>(null);
   return (
     <details className="rounded-xl border border-line bg-surface p-4">
-      <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">More menu tools</summary>
+      <summary className="flex cursor-pointer items-center text-base font-semibold">More menu tools</summary>
       <div className="mt-3 space-y-5">
         <div>
           <p className="mb-2 font-medium">Menu name and description</p>
@@ -3623,8 +3585,8 @@ function BranchView({
         other branches keep the one price and keep selling.
       </p>
       {!canManage ? (
-        <p className="mb-4 rounded-xl border border-line bg-surface p-4 text-muted">
-          You can look at this branch's menu here. Changing prices or what is sold needs menu permission.
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+          You can look here. Changing needs menu permission.
         </p>
       ) : null}
       {loading ? <p className="mb-4 text-muted">Loading {branch.name} prices…</p> : null}

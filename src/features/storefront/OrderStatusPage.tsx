@@ -299,7 +299,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             </div>
           ) : null}
         </dl>
-        <Button variant="outline" className="mt-4 min-h-touchlg w-full rounded-full font-bold print:hidden" onClick={() => window.print()}>
+        <Button variant="outline" className="mt-4 min-h-touch sm:min-h-10 w-full rounded-full font-bold print:hidden" onClick={() => window.print()}>
           <Printer className="h-5 w-5" aria-hidden /> Print receipt
         </Button>
       </div>
@@ -520,7 +520,7 @@ export default function OrderStatusPage() {
           <div className="flex items-center justify-between gap-3">
             <Link
               to={`/s/${slug}`}
-              className="inline-flex min-h-touchlg items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
@@ -576,7 +576,7 @@ export default function OrderStatusPage() {
               <Field label="Your mobile number" htmlFor="os-phone" error={phoneError ?? undefined}>
                 <Input
                   id="os-phone"
-                  className="min-h-touchlg rounded-xl text-base"
+                  className="min-h-touch sm:min-h-10 rounded-xl text-base"
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
@@ -836,7 +836,7 @@ export default function OrderStatusPage() {
         <p className="pt-2 text-center">
           <Link
             to={`/s/${slug}`}
-            className="inline-flex min-h-touchlg items-center px-3 text-base font-bold text-brand-deep underline"
+            className="inline-flex min-h-touch sm:min-h-10 items-center px-3 text-base font-bold text-brand-deep underline"
           >
             Back to the menu
           </Link>

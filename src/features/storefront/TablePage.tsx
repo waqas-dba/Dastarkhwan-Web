@@ -634,7 +634,7 @@ export default function TablePage() {
             {slug ? (
               <Link
                 to={`/s/${slug}`}
-                className="-ml-3 inline-flex min-h-touchlg shrink-0 items-center rounded-full px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
+                className="-ml-3 inline-flex min-h-touch sm:min-h-10 shrink-0 items-center rounded-full px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
               >
                 See the shop page
               </Link>
@@ -900,7 +900,7 @@ export default function TablePage() {
             >
               <Input
                 id="table-notes"
-                className="min-h-touchlg rounded-xl text-base"
+                className="min-h-touch sm:min-h-10 rounded-xl text-base"
                 value={orderNotes}
                 maxLength={1000}
                 placeholder="For example: less spicy, extra plates"
@@ -963,7 +963,7 @@ export default function TablePage() {
           <Input
             id="guestName"
             data-dialog-initial={guestName.trim() ? undefined : ""}
-            className="min-h-touchlg rounded-xl text-base"
+            className="min-h-touch sm:min-h-10 rounded-xl text-base"
             autoComplete="name"
             enterKeyHint="next"
             maxLength={160}
@@ -976,7 +976,7 @@ export default function TablePage() {
           <Input
             id="guestPhone"
             data-dialog-initial={guestName.trim() ? "" : undefined}
-            className="min-h-touchlg rounded-xl text-base"
+            className="min-h-touch sm:min-h-10 rounded-xl text-base"
             type="tel"
             inputMode="tel"
             autoComplete="tel"

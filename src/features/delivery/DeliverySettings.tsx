@@ -261,7 +261,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
           aria-checked={areaType === "radius"}
           disabled={busy}
           onClick={() => setAreaType("radius")}
-          className={`min-h-touchlg rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "radius" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "radius" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <CircleDot className="h-5 w-5 text-brand" aria-hidden /> Deliver within a distance
@@ -276,7 +276,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
           aria-checked={areaType === "polygon"}
           disabled={busy}
           onClick={() => setAreaType("polygon")}
-          className={`min-h-touchlg rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
+          className={`min-h-touch sm:min-h-10 rounded-xl border-2 p-3 text-start disabled:opacity-60 ${areaType === "polygon" ? "border-brand bg-brand-soft/50" : "border-line bg-surface"}`}
         >
           <span className="flex items-center gap-2 font-semibold text-ink">
             <Shapes className="h-5 w-5 text-brand" aria-hidden /> Draw my delivery area

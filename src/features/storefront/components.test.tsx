@@ -104,7 +104,7 @@ describe("location sheet", () => {
     expect(screen.queryByText(/WhatsApp/i)).toBeNull();
   });
 
-  it("lists ALL branches dynamically, one method always selected, branch mandatory", () => {
+  it("searchable city + branch: city filters branches, branch mandatory, method switches", () => {
     const onConfirm = vi.fn();
     render(
       <LocationSheet
@@ -113,6 +113,7 @@ describe("location sheet", () => {
         branches={[
           { name: "Delivery Only", code: "d1", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: true } },
           { name: "Pickup Only", code: "p1", address: { city: "Mirpur", locality: "Sector F" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: false } },
+          { name: "Lahore Branch", code: "l1", address: { city: "Lahore", locality: "Gulberg" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } },
         ]}
         current={null}
         onConfirm={onConfirm}
@@ -120,18 +121,88 @@ describe("location sheet", () => {
         onClose={vi.fn()}
       />,
     );
-    // Both branches listed even though Delivery is the selected method.
-    expect(screen.getByRole("radio", { name: /Delivery Only/ })).toBeTruthy();
-    expect(screen.getByRole("radio", { name: /Pickup Only/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delivery" })).toHaveAttribute("aria-pressed", "true");
-    // Confirm stays disabled until a branch is chosen.
-    expect(screen.getByRole("button", { name: "Choose a branch" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Open Store" })).toBeTruthy();
+    // Branch disabled until a city is chosen; Open Store disabled too.
+    expect(screen.getByLabelText("Branch")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
+    // Search city while typing; no-match is short.
+    const city = screen.getByLabelText("City");
+    fireEvent.focus(city);
+    fireEvent.change(city, { target: { value: "zzz" } });
+    expect(screen.getByText("No city found.")).toBeTruthy();
+    fireEvent.change(city, { target: { value: "mir" } });
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    // Only Mirpur branches offered now.
+    const branch = screen.getByLabelText("Branch");
+    expect(branch).not.toBeDisabled();
+    fireEvent.focus(branch);
+    expect(screen.getByRole("option", { name: /Delivery Only/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Pickup Only/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Lahore Branch/ })).toBeNull();
     // Picking the pickup-only branch switches the one selected method.
-    fireEvent.click(screen.getByRole("radio", { name: /Pickup Only/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Pickup Only/ }));
     expect(screen.getByRole("button", { name: "Pickup" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Delivery" })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ method: "pickup", branchCode: "p1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "pickup", branchCode: "p1", city: "Mirpur" }),
+    );
+  });
+
+  it("legacy branch with no city stays reachable beside city branches", () => {
+    const onConfirm = vi.fn();
+    render(
+      <LocationSheet
+        open
+        shopName="Shop"
+        branches={[
+          { name: "Mirpur Main", code: "m1", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } },
+          { name: "Old Branch", code: "old", address: { city: null, locality: "Bhimber Road" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } },
+        ]}
+        current={null}
+        onConfirm={onConfirm}
+        onJustBrowse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const city = screen.getByLabelText("City");
+    fireEvent.focus(city);
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    const branch = screen.getByLabelText("Branch");
+    fireEvent.focus(branch);
+    // Not hidden by the city filter, and no city invented for it.
+    fireEvent.click(screen.getByRole("option", { name: /Old Branch/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ branchCode: "old", city: null }),
+    );
+  });
+
+  it("changing city clears the branch", () => {
+    render(
+      <LocationSheet
+        open
+        shopName="Shop"
+        branches={[
+          { name: "Mirpur Main", code: "m1", address: { city: "Mirpur", locality: "Cantt" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } },
+          { name: "Lahore Main", code: "l1", address: { city: "Lahore", locality: "Gulberg" }, channels: { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true } },
+        ]}
+        current={null}
+        onConfirm={vi.fn()}
+        onJustBrowse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const city = screen.getByLabelText("City");
+    fireEvent.focus(city);
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    const branch = screen.getByLabelText("Branch");
+    fireEvent.focus(branch);
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
+    expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
+    fireEvent.focus(city);
+    fireEvent.click(screen.getByRole("option", { name: /Lahore/ }));
+    expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Open Store" })).toBeDisabled();
   });
 });
 
@@ -269,8 +340,8 @@ describe("dialog initial focus (PS-08) + close target (PS-11)", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /Add ·/ }));
     const close = screen.getAllByRole("button", { name: "Close" })
       .find((b) => b.hasAttribute("data-dialog-close")) as HTMLElement;
-    expect(close.className).toContain("min-h-touchlg"); // 48px
-    expect(close.className).toContain("min-w-touchlg");
+    expect(close.className).toContain("min-h-touch"); // 44px phone
+    expect(close.className).toContain("min-w-touch");
   });
 
   it("cart drawer lands on its primary checkout action", () => {
@@ -339,10 +410,10 @@ describe("item sheet price truth (PS-10)", () => {
 });
 
 describe("touch targets (PS-11)", () => {
-  it("editor Switch row is a full 48px target", () => {
+  it("editor Switch row is a full 44px phone target", () => {
     render(<Switch checked={false} onChange={vi.fn()} label="Show opening hours" />);
     const row = screen.getByRole("switch", { name: "Show opening hours" });
-    expect(row.className).toContain("min-h-touchlg");
+    expect(row.className).toContain("min-h-touch");
     expect(row.className).toContain("w-full");
   });
 });

@@ -179,7 +179,7 @@ export function UserPicker({
           <li key={u.id}>
             <button
               type="button"
-              className="flex min-h-touchlg w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch sm:min-h-10 w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(u)}
             >
               <span className="min-w-0 text-sm">
@@ -273,7 +273,7 @@ export function TenantPicker({
           <li key={t.id}>
             <button
               type="button"
-              className="flex min-h-touchlg w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
+              className="flex min-h-touch sm:min-h-10 w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-start hover:bg-brand-soft/50"
               onClick={() => onChange(t)}
             >
               <span className="min-w-0 text-sm">

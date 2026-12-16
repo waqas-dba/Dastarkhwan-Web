@@ -307,13 +307,13 @@ function ContactSection({
         </p>
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
-        <CallLink phone={phone} className="min-h-touchlg px-5" />
+        <CallLink phone={phone} className="min-h-touch sm:min-h-10 px-5" />
         {wa ? (
           <a
             href={wa}
             target="_blank"
             rel="noreferrer"
-            className="flex min-h-touchlg items-center justify-center gap-2 rounded-full border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
+            className="flex min-h-touch sm:min-h-10 items-center justify-center gap-2 rounded-full border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
           >
             <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp us
           </a>

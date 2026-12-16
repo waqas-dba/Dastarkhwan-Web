@@ -19,6 +19,7 @@ import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/
 import { isClosedBranchStatus } from "@/lib/branch/branchState";
 import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
 import { Select } from "@/components/ui/input";
+import { useModalBehaviour } from "@/components/ui/dialog";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
 
 /** Skip link + focus-main on route change (G-15): keyboard/screen-reader
@@ -74,7 +75,7 @@ export function PublicShell() {
                 to={l.to}
                 className={({ isActive }) =>
                   cn(
-                    "flex min-h-touchlg items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
+                    "flex min-h-touch sm:min-h-10 items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
                     isActive && "bg-brand-soft font-bold text-brand-deep",
                   )
                 }
@@ -85,15 +86,15 @@ export function PublicShell() {
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
-            <Link to="/login" className="hidden min-h-touchlg items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
+            <Link to="/login" className="hidden min-h-touch sm:min-h-10 items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
               Sign in
             </Link>
-            <Link to="/register" className="inline-flex min-h-touchlg items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-[15px] font-semibold text-on-brand sm:px-4 sm:text-base">
+            <Link to="/register" className="inline-flex min-h-touch sm:min-h-10 items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-[15px] font-semibold text-on-brand sm:px-4 sm:text-base">
               Get started
             </Link>
             <button
               type="button"
-              className="flex min-h-touchlg min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
+              className="flex min-h-touch sm:min-h-10 min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -110,7 +111,7 @@ export function PublicShell() {
                 key={l.to}
                 to={l.to}
                 onClick={() => setMenuOpen(false)}
-                className="flex min-h-touchlg items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
+                className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
               >
                 {l.label}
               </Link>
@@ -118,13 +119,13 @@ export function PublicShell() {
             <Link
               to="/login"
               onClick={() => setMenuOpen(false)}
-              className="flex min-h-touchlg items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
+              className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
             >
               Sign in
             </Link>
             {/* Below sm the header has no room for the toggle beside the
                 brand, so it lives here with its plain Dark/Light label. */}
-            <div className="flex min-h-touchlg items-center px-0 py-1 sm:hidden">
+            <div className="flex min-h-touch sm:min-h-10 items-center px-0 py-1 sm:hidden">
               <ThemeToggle className="text-base" />
             </div>
           </nav>
@@ -161,7 +162,7 @@ export function AuthShell() {
     <div className="auth-shell flex min-h-screen items-center justify-center bg-warm px-4 py-6">
       <div className="w-full max-w-md">
         <div className="mb-2 flex items-center justify-between">
-          <Link to="/" className="flex min-h-touchlg items-center rounded-control px-2 font-semibold text-brand">
+          <Link to="/" className="flex min-h-touch sm:min-h-10 items-center rounded-control px-2 font-semibold text-brand">
             ← Back to home
           </Link>
           <ThemeToggle />
@@ -318,16 +319,10 @@ function TenantShellInner() {
     navigate("/app", { replace: true });
   };
   const [menuOpen, setMenuOpen] = useState(false);
+  const moreSheetRef = useRef<HTMLElement>(null);
   useEffect(() => setMenuOpen(false), [location.pathname]);
-  // Escape closes the "More" sheet (keyboard / external keyboard users).
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+  // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
+  useModalBehaviour(menuOpen, () => setMenuOpen(false), moreSheetRef);
   // Direct-URL guard: an unassigned screen shows a plain refusal, never a
   // broken screen or raw server error. Only enforced once /access/me has
   // answered — pre-setup owners (no tenant yet) are not locked out.
@@ -442,7 +437,7 @@ function TenantShellInner() {
                 end={item.to === "/app" || item.to === "/app/store"}
                 className={({ isActive }) =>
                   cn(
-                    "workspace-nav-link flex min-h-touchlg items-center gap-2.5 rounded-control px-3 text-base",
+                    "workspace-nav-link flex min-h-touch sm:min-h-10 items-center gap-2.5 rounded-control px-3 text-base",
                     isActive ? "is-active bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
                   )
                 }
@@ -461,7 +456,7 @@ function TenantShellInner() {
         <button
           type="button"
           onClick={() => void signOut()}
-          className="m-2 flex min-h-touchlg items-center gap-2.5 rounded-control px-3 text-start hover:bg-brand-soft/60"
+          className="m-2 flex min-h-touch sm:min-h-10 items-center gap-2.5 rounded-control px-3 text-start hover:bg-brand-soft/60"
         >
           <LogOut className="h-5 w-5" aria-hidden /> {"Sign out"}
         </button>
@@ -476,12 +471,12 @@ function TenantShellInner() {
             </div>
             <div className="flex items-center gap-2">
               {can(PERM.ordersCreate) ? (
-                <Link to="/app/orders/new" className="inline-flex min-h-touchlg items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
+                <Link to="/app/orders/new" className="inline-flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control bg-brand px-4 font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
                   <Plus className="h-4 w-4" aria-hidden /> New order
                 </Link>
               ) : null}
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative inline-flex min-h-touchlg items-center gap-2 rounded-control px-3 font-semibold text-ink hover:bg-brand-soft">
+                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control px-3 font-semibold text-ink hover:bg-brand-soft">
                   <Bell className="h-5 w-5" aria-hidden /> Alerts
                   {unreadCount > 0 ? <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
                 </Link>
@@ -498,7 +493,7 @@ function TenantShellInner() {
             <div className="flex shrink-0 items-center gap-1">
               <ThemeToggle />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" className="relative inline-flex min-h-touchlg items-center gap-1.5 rounded-control px-2 font-semibold">
+                <Link to="/app/notifications" className="relative inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-2 font-semibold">
                   <Bell className="h-6 w-6" aria-hidden /> Alerts
                   {unreadCount > 0 ? (
                     <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
@@ -573,8 +568,12 @@ function TenantShellInner() {
               className="flex-1 cursor-default bg-ink/40"
             />
             <nav
+              ref={moreSheetRef}
               id="tenant-mobile-nav"
+              role="dialog"
+              aria-modal="true"
               aria-label="More"
+              tabIndex={-1}
               className="max-h-[75vh] overflow-y-auto rounded-t-sheet border-t border-line bg-surface px-2 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-pop"
             >
               {isLoading ? (
@@ -592,7 +591,7 @@ function TenantShellInner() {
                         onClick={() => setMenuOpen(false)}
                         className={({ isActive }) =>
                           cn(
-                            "flex min-h-touchlg items-center gap-2.5 rounded-control px-3 text-base",
+                            "flex min-h-touch items-center gap-2.5 rounded-control px-3 text-[15px]",
                             isActive ? "bg-brand-soft font-semibold text-brand-deep" : "hover:bg-brand-soft/60",
                           )
                         }
@@ -608,7 +607,7 @@ function TenantShellInner() {
                   <button
                     type="button"
                     onClick={() => void signOut()}
-                    className="mt-2 flex min-h-touchlg w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-base hover:bg-brand-soft/60"
+                    className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-line px-3 text-start text-[15px] hover:bg-brand-soft/60"
                   >
                     <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
                   </button>

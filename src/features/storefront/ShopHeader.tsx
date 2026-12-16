@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCart, UtensilsCrossed, X } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -9,6 +9,7 @@ import { shopLookRootProps } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { useModalBehaviour } from "@/components/ui/dialog";
 
 export type InfoPageKey = "hours" | "contact" | "branches";
 
@@ -38,7 +39,7 @@ export function ShopInfoNav({
   if (layout === "menu") {
     return (
       <nav aria-label="Shop pages" className="flex flex-col gap-1 p-2">
-        {NAV.map(({ key, label, icon: Icon, path }) => {
+        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
@@ -151,6 +152,9 @@ export function ShopMobileMenu({
   profile?: StoreProfile | null;
 }) {
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
+  useModalBehaviour(open, () => setOpen(false), menuRef, true);
   return (
     <>
       <button
@@ -164,7 +168,7 @@ export function ShopMobileMenu({
       </button>
       {open
         ? createPortal(
-            <div className="sf-root fixed inset-0 z-[90] flex flex-col bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages" {...shopLookRootProps(profile)}>
+            <div ref={menuRef} tabIndex={-1} className="sf-root fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages" {...shopLookRootProps(profile)}>
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
               {logoUrl ? (
@@ -178,6 +182,7 @@ export function ShopMobileMenu({
             </span>
             <button
               type="button"
+              data-dialog-close
               onClick={() => setOpen(false)}
               aria-label="Close menu"
               className="flex min-h-touch min-w-touch shrink-0 items-center justify-center text-ink transition active:scale-95"
@@ -186,7 +191,7 @@ export function ShopMobileMenu({
             </button>
           </div>
           <nav aria-label="Shop pages" className="flex flex-1 flex-col px-6 pb-16 pt-4">
-            {NAV.map(({ key, label, icon: Icon, path }) => {
+            {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
               const isActive = active === key;
               return (
                 <Link
@@ -195,7 +200,7 @@ export function ShopMobileMenu({
                   onClick={() => setOpen(false)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-[60px] items-center gap-4 border-b border-line px-1 text-xl font-extrabold transition active:scale-[0.99]",
+                    "relative flex min-h-[52px] items-center gap-4 border-b border-line px-1 text-lg font-extrabold transition active:scale-[0.99]",
                     isActive
                       ? "text-brand-deep after:absolute after:inset-y-3 after:start-0 after:w-[4px] after:rounded-full after:bg-brand"
                       : "text-ink",

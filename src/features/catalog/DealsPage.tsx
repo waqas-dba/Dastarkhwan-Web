@@ -99,7 +99,7 @@ export default function DealsPage() {
     <div>
       <PageHeader
         title="Deals"
-        subtitle="Foods sold together for one price, like a burger, chips and a drink. Deals cannot have sizes or add-ons."
+        subtitle="Foods sold together for one price."
         action={
           canManage ? (
             <Link to="/app/menu/products/new?deal=1">
@@ -112,9 +112,8 @@ export default function DealsPage() {
       />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
-        <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
-          You can look at deals here. Changing them needs menu permission — ask the owner if something
-          needs changing.
+        <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+          You can look here. Changing needs menu permission.
         </p>
       ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -128,14 +127,14 @@ export default function DealsPage() {
             placeholder="Find a deal…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-h-touchlg ps-10 text-base"
+            className="ps-10"
           />
         </div>
         <Select
           aria-label="Sort deals"
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className="min-h-touchlg max-w-[200px] text-base"
+          className="max-w-[200px]"
         >
           <option value="name">Name A–Z</option>
           <option value="priceAsc">Price: low to high</option>
@@ -169,7 +168,7 @@ export default function DealsPage() {
         />
       ) : null}
       {deals.data && deals.data.length > 0 && visible.length === 0 ? (
-        <p className="text-base text-muted">No deal with that name.</p>
+        <p className="text-sm text-muted">No deal with that name.</p>
       ) : null}
 
       <ul className="space-y-3">
@@ -193,7 +192,7 @@ export default function DealsPage() {
                   </span>
                 )}
                 <span className="min-w-0 flex-1 basis-48">
-                  <span className="text-base font-bold">{deal.name}</span>{" "}
+                  <span className="text-[15px] font-bold">{deal.name}</span>{" "}
                   <DealBadge product={deal} /> <DiscountBadge product={deal} />{" "}
                   {deal.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="danger">Turned off</Badge>}
                   <DealComponentsLine product={deal} />
@@ -270,11 +269,6 @@ export default function DealsPage() {
           );
         })}
       </ul>
-
-      <p className="mt-4 text-sm text-muted">
-        Deals sit on your menu like foods — arrange them in{" "}
-        <Link to="/app/menu/builder" className="font-semibold text-brand underline">Menu builder</Link>.
-      </p>
 
       <DeleteProductDialog
         product={deleteTarget}

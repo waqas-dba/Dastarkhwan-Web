@@ -127,7 +127,7 @@ export default function BranchPricingPage() {
     <div>
       <PageHeader
         title="Branch prices"
-        subtitle="Every food has one price everywhere. Use this screen only where one branch is different — a different price there, or a food not sold there."
+        subtitle="Only where one branch is different."
       />
       <PlanMenuNote />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -158,9 +158,7 @@ export default function BranchPricingPage() {
       {branches.data && branches.data.length <= 1 ? (
         <EmptyState
           title={branches.data.length === 0 ? "No branches yet" : "You have one branch"}
-          body={branches.data.length === 0
-            ? "Add a branch first. With one branch there is nothing to set here — every food already has one price, and that is the price customers pay. Change prices in the Menu builder."
-            : "With one branch there is nothing to set here — every food already has one price, and that is the price customers pay. Change prices in the Menu builder. If you open another branch, different branch prices can be set here."}
+          body="With one branch, every food has one price. Change prices in Menu builder."
           action={
             <Link to="/app/menu/builder">
               <Button size="compact">Open Menu builder</Button>
@@ -172,9 +170,8 @@ export default function BranchPricingPage() {
       {branches.data && branches.data.length > 1 && branch ? (
         <>
           {!canManage && !planBlocked ? (
-            <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
-              You can look at branch prices here. Changing them needs menu permission — ask the owner
-              if something needs changing.
+            <p className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-muted">
+              You can look here. Changing needs menu permission.
             </p>
           ) : null}
           <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -187,7 +184,7 @@ export default function BranchPricingPage() {
                     type="button"
                     aria-pressed={branch.id === b.id}
                     onClick={() => setBranchId(b.id)}
-                    className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                    className={`min-h-touch rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
                       branch.id === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                     }`}
                   >
@@ -203,7 +200,7 @@ export default function BranchPricingPage() {
                   id="branchMenuPick"
                   value={menuId ?? ""}
                   onChange={(e) => setSelectedMenuId(e.target.value)}
-                  className="min-h-touchlg max-w-[240px] text-base"
+                  className="max-w-[240px]"
                 >
                   {(menus.data ?? [])
                     .filter((m) => !isArchivedMenu(m.status))
@@ -224,7 +221,7 @@ export default function BranchPricingPage() {
               placeholder="Find a food or choice…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="min-h-touchlg ps-10 text-base"
+              className="ps-10"
             />
           </div>
 
@@ -407,7 +404,7 @@ function BranchFoods({
         </div>
       ) : null}
       {needle && detail.items.every((i) => !i.productName.toLowerCase().includes(needle)) ? (
-        <p className="text-base text-muted">No food with that name on this menu.</p>
+        <p className="text-sm text-muted">No food with that name on this menu.</p>
       ) : null}
     </section>
   );
@@ -619,9 +616,9 @@ function BranchChoices({
           />
         </div>
       ) : null}
-      {groupsLoading ? <p className="text-base text-muted" role="status">Loading add-on groups…</p> : null}
+      {groupsLoading ? <p className="text-sm text-muted" role="status">Loading add-on groups…</p> : null}
       {groups.length === 0 && !groupsError && !groupsLoading ? (
-        <p className="text-base text-muted">
+        <p className="text-sm text-muted">
           No add-on groups yet. Make them on the{" "}
           <Link to="/app/menu/addons" className="font-semibold text-brand underline">Add-on groups</Link> screen.
         </p>
@@ -654,7 +651,7 @@ function BranchChoices({
         </div>
       ))}
       {needle && groups.length > 0 && shownGroups.length === 0 ? (
-        <p className="text-base text-muted">No add-on choice with that name.</p>
+        <p className="text-sm text-muted">No add-on choice with that name.</p>
       ) : null}
     </section>
   );

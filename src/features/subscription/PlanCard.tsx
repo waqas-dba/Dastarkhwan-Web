@@ -132,7 +132,7 @@ export function PlanCard({ plan, cycle, isCurrent, isPendingTarget, ctaLabel, bu
       )}
       {note ? <p className="mt-1 text-sm font-medium">{note}</p> : null}
       <details className="mt-2">
-        <summary className="flex min-h-touchlg cursor-pointer items-center text-sm font-semibold text-brand">
+        <summary className="flex min-h-touch sm:min-h-10 cursor-pointer items-center text-sm font-semibold text-brand">
           What&apos;s included
         </summary>
         <div className="pb-1">

@@ -5,14 +5,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Badge, Switch } from "@/components/ui/misc";
 import { problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
-import {
-  catalogApi,
-  publishAffectedMenus,
-  publishAffectedMenusForProduct,
-  publishOutcomeNote,
-  type ProductDto,
-  type PublishOutcome,
-} from "./api";
+import { catalogApi, type ProductDto, type PublishOutcome } from "./api";
 import {
   CATALOG_LIMITS,
   componentUnitPrice,
@@ -21,8 +14,6 @@ import {
   dealSavingsPreview,
   discountBadgeLabel,
   discountedPreview,
-  isProductHasOrdersError,
-  isProductInDealError,
   type DealComponentDraft,
   type DiscountDraft,
 } from "./menuLogic";
@@ -109,14 +100,11 @@ export function DealComponentsEditor({
   );
   const searchId = `${idPrefix}-deal-search`;
   const stepperBtn =
-    "flex min-h-touchlg min-w-touchlg items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
+    "flex min-h-touch min-w-touch items-center justify-center rounded-xl border border-line bg-surface text-lg font-extrabold text-ink transition active:scale-95 disabled:opacity-40 sm:min-h-10 sm:min-w-10";
   return (
-    <div className="mb-4 rounded-2xl border border-line p-3">
+    <div className="mb-3 rounded-2xl border border-line p-3">
       <p className="mb-1 text-[15px] font-semibold text-ink">Foods in this deal</p>
-      <p className="mb-3 text-sm text-muted">
-        Pick foods you already sell. Together they must be at least 2 items. Deals cannot have sizes
-        or add-ons.
-      </p>
+      <p className="mb-2 text-sm text-muted">Pick foods you already sell (at least 2 items).</p>
       {components.length > 0 ? (
         <ul className="mb-3 space-y-2">
           {components.map((c) => {
@@ -129,7 +117,7 @@ export function DealComponentsEditor({
                 className="flex flex-wrap items-center gap-2 rounded-xl border border-line px-3 py-2"
               >
                 <span className="min-w-0 flex-1 basis-32">
-                  <span className="block break-words text-base font-semibold text-ink">{name}</span>
+                  <span className="block break-words text-[15px] font-semibold text-ink">{name}</span>
                   <span className="block text-sm text-muted">
                     {unit != null ? `${money(unit, prod?.currency ?? currency)} each` : "Price not known"}
                     {prod && !prod.isActive ? " · not selling anywhere" : ""}
@@ -178,7 +166,7 @@ export function DealComponentsEditor({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="min-h-touchlg text-danger"
+                  className="text-danger"
                   disabled={disabled}
                   aria-label={`Remove ${name} from the deal`}
                   onClick={() => onChange(components.filter((x) => x.componentProductId !== c.componentProductId))}
@@ -190,7 +178,7 @@ export function DealComponentsEditor({
           })}
         </ul>
       ) : (
-        <p className="mb-3 text-base text-muted">No foods in the deal yet. Add foods below.</p>
+        <p className="mb-2 text-sm text-muted">No foods yet. Add foods below.</p>
       )}
       {error ? (
         <p id={`${searchId}-error`} role="alert" className="mb-3 text-sm font-medium text-danger">
@@ -206,7 +194,7 @@ export function DealComponentsEditor({
         disabled={disabled}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Find a food you already sell…"
-        className="min-h-touchlg max-w-[320px] text-base"
+        className="max-w-sm"
         aria-invalid={!!error || undefined}
         aria-describedby={error ? `${searchId}-error` : undefined}
       />
@@ -217,7 +205,7 @@ export function DealComponentsEditor({
             return (
               <li key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
                 <span className="min-w-0">
-                  <span className="break-words text-base font-semibold text-ink">{p.name}</span>{" "}
+                  <span className="break-words text-[15px] font-semibold text-ink">{p.name}</span>{" "}
                   <span className="text-sm text-muted">
                     {unit != null ? money(unit, p.currency) : "No price yet"}
                     {!p.isActive ? " · not selling anywhere" : ""}
@@ -226,7 +214,7 @@ export function DealComponentsEditor({
                 <Button
                   type="button"
                   size="sm"
-                  className="min-h-touchlg shrink-0"
+                  className="shrink-0"
                   disabled={disabled}
                   aria-label={`Add ${p.name} to the deal`}
                   onClick={() =>
@@ -242,13 +230,13 @@ export function DealComponentsEditor({
       ) : (
         <p className="mt-2 text-sm text-muted">
           {search.trim()
-            ? "No food with that name. Deals are made from foods you already sell — add the food first, then make the deal."
-            : "No more foods to add. Deals are made from foods you already sell — add the food first, then make the deal."}
+            ? "No food with that name."
+            : "No more foods to add."}
         </p>
       )}
       {components.length > 0 ? (
         preview ? (
-          <p className="mt-3 text-base" role="status">
+          <p className="mt-3" role="status">
             These foods alone cost {money(preview.componentsTotal, currency)}. Deal price{" "}
             {money(preview.dealPayable, currency)}
             {preview.savings > 0 ? (
@@ -292,8 +280,8 @@ export function DescriptionField({
   disabled?: boolean;
 }) {
   return (
-    <div className="mb-3">
-      <label htmlFor={id} className="mb-1 block text-[15px] font-semibold text-ink">
+    <div className="mb-2.5">
+      <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
         Description <span className="ms-1 font-normal text-muted">(optional)</span>
       </label>
       <Textarea
@@ -303,18 +291,14 @@ export function DescriptionField({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         placeholder="e.g. Crispy chicken, cheese and our special sauce"
-        className="text-base"
         aria-invalid={!!error || undefined}
-        aria-describedby={error ? `${id}-error` : `${id}-help`}
+        aria-describedby={error ? `${id}-error` : undefined}
       />
       <span className="mt-1 flex items-start justify-between gap-2">
         {error ? (
           <span id={`${id}-error`} role="alert" className="text-sm font-medium text-danger">{error}</span>
         ) : (
-          <span id={`${id}-help`} className="text-sm text-muted">
-            Short is best — customers see the first 2 lines on the card, and the full text when they
-            tap the food. Leave empty if you like.
-          </span>
+          <span />
         )}
         <span className="shrink-0 text-xs text-muted" aria-label={`${value.length} of ${CATALOG_LIMITS.description} characters used`}>
           {value.length} / {CATALOG_LIMITS.description}
@@ -345,11 +329,11 @@ export function DiscountFields({
   const preview = discountedPreview(usualPrice, draft);
   const valueId = `${idPrefix}-discount-value`;
   const chip = (active: boolean) =>
-    `min-h-touchlg flex-1 rounded-xl border px-4 text-base font-bold transition active:scale-95 disabled:opacity-50 ${
+    `min-h-touch flex-1 rounded-xl border px-4 text-[15px] font-bold transition active:scale-95 disabled:opacity-50 sm:min-h-10 ${
       active ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
     }`;
   return (
-    <div className="mb-4 rounded-2xl border border-line p-3">
+    <div className={draft.enabled ? "mb-3 rounded-2xl border border-line p-3" : "mb-1"}>
       <Switch
         label="Discount"
         checked={draft.enabled}
@@ -401,7 +385,7 @@ export function DiscountFields({
             value={draft.valueText}
             disabled={disabled}
             placeholder={draft.type === "FixedAmount" ? "e.g. 100" : "e.g. 20"}
-            className="min-h-touchlg max-w-[200px] text-base"
+            className="max-w-[200px]"
             aria-invalid={!!error || undefined}
             aria-describedby={error ? `${valueId}-error` : undefined}
             onChange={(e) => onChange({ ...draft, valueText: e.target.value })}
@@ -412,7 +396,7 @@ export function DiscountFields({
             </p>
           ) : null}
           {preview != null && usualPrice != null ? (
-            <p className="mt-2 text-base" role="status">
+            <p className="mt-2 text-[15px]" role="status">
               Price {money(usualPrice, currency)} → customers pay{" "}
               <span className="font-extrabold text-brand-deep">{money(preview, currency)}</span>
             </p>
@@ -430,18 +414,25 @@ export function DiscountFields({
 }
 
 export interface DeleteProductResult {
-  kind: "deleted" | "turnedOff";
+  kind: "deleted";
   message: string;
   isError: boolean;
   outcome: PublishOutcome;
 }
 
 /**
- * Delete one food, honestly: plain-words consequences up front; a food
- * that was ordered before (409 catalog.product_has_orders) cannot be
- * deleted, so the same dialog offers "Turn off product" instead.
- * Live menus that showed the food are republished so customers stop
- * seeing it; the caller refreshes its lists and shows the message.
+ * Delete one product permanently (owner ruling 2026-12-16): simple
+ * confirm, no history explanation. Ordered products delete too — the
+ * backend keeps old orders correct from their snapshots. The one
+ * refusal left is product_in_deal, shown as the server's plain message.
+ * Turn off stays its own availability action elsewhere; it is never
+ * offered here as a deletion fallback.
+ * No republish after deleting (review fix 2026-12-16): the backend
+ * live-check already removes the food from the public menu, staff
+ * menu and order validation immediately. Republishing would push any
+ * other unpublished draft changes live as a side effect, and a failed
+ * republish (e.g. last sellable food deleted) would falsely tell the
+ * owner customers still see the previous menu exactly as it was.
  * Render only for catalog.manage — callers gate the button.
  */
 export function DeleteProductDialog({
@@ -453,17 +444,13 @@ export function DeleteProductDialog({
   onClose: () => void;
   onDone: (result: DeleteProductResult) => void;
 }) {
-  const [busy, setBusy] = useState<"delete" | "turnOff" | null>(null);
+  const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [hasOrders, setHasOrders] = useState(false);
-  const [inDeal, setInDeal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setBusy(null);
+    setBusy(false);
     busyRef.current = false;
-    setHasOrders(false);
-    setInDeal(false);
     setError(null);
   }, [product?.id]);
 
@@ -472,129 +459,57 @@ export function DeleteProductDialog({
   const doDelete = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
-    setBusy("delete");
+    setBusy(true);
     setError(null);
     try {
-      // Capture the menus showing it BEFORE deleting: afterwards the
-      // placements are gone and those live menus would keep serving
-      // the old snapshot until someone republishes them.
-      let menuIds: string[] = [];
-      try {
-        menuIds = (await catalogApi.listMenusContainingProduct(product.id)).map((m) => m.id);
-      } catch {
-        menuIds = [];
-      }
       await catalogApi.deleteProduct(product.id);
-      const outcome = await publishAffectedMenus({ onlyMenuIds: menuIds });
-      const failed = outcome.failed.length > 0;
       onDone({
         kind: "deleted",
-        isError: failed,
-        outcome,
-        message: failed
-          ? `“${product.name}” deleted. ${publishOutcomeNote(outcome)}`
-          : `“${product.name}” deleted.${
-              outcome.published.length > 0 ? " Customers no longer see it on the live menu." : ""
-            }`,
+        isError: false,
+        outcome: { published: [], failed: [], notLive: [], warnings: [] },
+        message: `\u201c${product.name}\u201d deleted.`,
       });
       onClose();
     } catch (e) {
-      if (isProductHasOrdersError(e)) {
-        setHasOrders(true);
-      } else if (isProductInDealError(e)) {
-        setInDeal(true);
-      } else {
-        setError(problemMessage(e));
-      }
-    } finally {
-      busyRef.current = false;
-      setBusy(null);
-    }
-  };
-
-  const doTurnOff = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy("turnOff");
-    setError(null);
-    try {
-      await catalogApi.deactivateProduct(product.id);
-      const outcome = await publishAffectedMenusForProduct(product.id);
-      const failed = outcome.failed.length > 0;
-      onDone({
-        kind: "turnedOff",
-        isError: failed,
-        outcome,
-        message:
-          `“${product.name}” is turned off. ${publishOutcomeNote(outcome)}` +
-          (failed ? " Until putting it live succeeds, customers can still order it." : ""),
-      });
-      onClose();
-    } catch (e) {
+      // Short plain error; product_in_deal carries the server's own
+      // actionable wording naming the deal.
       setError(problemMessage(e));
     } finally {
       busyRef.current = false;
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
     <Dialog
       open
+      size="sm"
       onClose={busy ? () => undefined : onClose}
-      title={hasOrders || inDeal ? `“${product.name}” cannot be deleted` : `Delete “${product.name}”?`}
+      title={product.isDeal ? "Delete deal?" : "Delete product?"}
+      footer={
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            className="flex-1"
+            disabled={busy}
+            onClick={() => void doDelete()}
+          >
+            {busy ? "Deleting\u2026" : "Delete"}
+          </Button>
+        </div>
+      }
     >
-      {inDeal ? (
-        <p className="mb-4 text-base text-ink">
-          This food is part of a deal, so it cannot be deleted. Take it out of the deal first — open
-          the deal, remove this food, and save — then you can delete it.
-        </p>
-      ) : hasOrders ? (
-        <p className="mb-4 text-base text-ink">
-          This food was ordered before, so it cannot be deleted — your old orders must stay correct.
-          Turn it off instead: customers will stop seeing it and cannot order it. You can turn it back
-          on any time.
-        </p>
-      ) : product.isDeal ? (
-        <p className="mb-4 text-base text-ink">
-          The deal “{product.name}” will be removed from your menus. The foods inside it are kept and
-          keep selling on their own. This cannot be undone. If this deal was ordered before, it
-          cannot be deleted — turn it off instead.
-        </p>
-      ) : (
-        <p className="mb-4 text-base text-ink">
-          “{product.name}” will be removed from your menus, with its sizes and add-ons. This cannot be
-          undone. If this food was ordered before, it cannot be deleted — turn it off instead.
-        </p>
-      )}
+      <p className="text-[15px] leading-snug text-ink">
+        This product will be permanently removed from your menu.
+      </p>
       {error ? (
-        <p role="alert" className="mb-4 rounded-xl border border-danger/40 bg-danger/10 p-3 text-base text-ink">
+        <p role="alert" className="mt-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-ink">
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" className="min-h-touchlg flex-1" disabled={!!busy} onClick={onClose}>
-          Go back
-        </Button>
-        {inDeal ? null : hasOrders ? (
-          <Button className="min-h-touchlg flex-1" disabled={!!busy} onClick={() => void doTurnOff()}>
-            {busy === "turnOff"
-              ? "Turning off…"
-              : product.isActive === false
-                ? "Keep it turned off"
-                : "Turn off product"}
-          </Button>
-        ) : (
-          <Button
-            variant="destructive"
-            className="min-h-touchlg flex-1"
-            disabled={!!busy}
-            onClick={() => void doDelete()}
-          >
-            {busy === "delete" ? "Deleting…" : "Yes, delete it"}
-          </Button>
-        )}
-      </div>
     </Dialog>
   );
 }

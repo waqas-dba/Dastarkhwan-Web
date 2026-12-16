@@ -297,7 +297,7 @@ export function ShopContactPage() {
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h2>
                 <p className="mt-1 text-base text-muted">Call or message us — we are happy to help.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <CallLink phone={profile.phone} className="min-h-touchlg px-5">
+                  <CallLink phone={profile.phone} className="min-h-touch sm:min-h-10 px-5">
                     {profile.phone ? `Call ${profile.phone}` : "Call us"}
                   </CallLink>
                   <WhatsAppButton number={profile.whatsAppNumber} label="WhatsApp us" />
@@ -335,7 +335,7 @@ export function ShopContactPage() {
                       </div>
                       {address ? <p className="mt-2 text-base leading-relaxed text-ink">{address}</p> : null}
                       <div className="mt-4 flex flex-wrap gap-2">
-                        <CallLink phone={branch.phone} className="min-h-touchlg px-5">
+                        <CallLink phone={branch.phone} className="min-h-touch sm:min-h-10 px-5">
                           {branch.phone ? `Call ${branch.phone}` : "Call us"}
                         </CallLink>
                         <WhatsAppButton number={branch.whatsAppNumber} label="WhatsApp" />
@@ -537,7 +537,7 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search branch or area…"
-          className="min-h-touchlg w-full rounded-full border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30"
+          className="min-h-touch sm:min-h-10 w-full rounded-full border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30"
         />
         {query ? (
           <button

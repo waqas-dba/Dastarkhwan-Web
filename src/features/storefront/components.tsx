@@ -627,7 +627,7 @@ function CartLinesList({
                 type="button"
                 onClick={() => onRemove(line.key)}
                 aria-label={`Remove ${line.name}`}
-                className="flex min-h-touchlg min-w-touchlg items-center justify-center rounded-lg text-danger hover:bg-danger/10"
+                className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-lg text-danger hover:bg-danger/10"
               >
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
@@ -638,7 +638,7 @@ function CartLinesList({
                   type="button"
                   onClick={() => onEdit(line)}
                   aria-label={`Change ${line.name}`}
-                  className="min-h-touchlg px-2 text-sm font-bold text-brand-deep underline"
+                  className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-brand-deep underline"
                 >
                   Change
                 </button>
@@ -650,7 +650,7 @@ function CartLinesList({
                   type="button"
                   disabled
                   aria-label={`Change ${line.name} — ${unavailableReasons?.get(line.key) ?? "not available"}`}
-                  className="min-h-touchlg cursor-not-allowed px-2 text-sm font-bold text-muted underline opacity-60"
+                  className="min-h-touch sm:min-h-10 cursor-not-allowed px-2 text-sm font-bold text-muted underline opacity-60"
                 >
                   Change
                 </button>

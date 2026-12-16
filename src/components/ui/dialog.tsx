@@ -1,59 +1,84 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** Accessible modal dialog: focus moves in on open, Escape closes, Tab is
- *  trapped inside, focus returns to the opener on close. On mobile it
- *  presents as a bottom sheet.
+/** §16 global dialog standard (2026-12-16): ONE dialog for the whole app.
+ *  Compact header (title + close), scrolling content, optional sticky
+ *  footer actions. Size variants: `sm` confirmation, `md` form (default),
+ *  `lg` complex config. Viewport-capped with mobile margins, no horizontal
+ *  overflow, body scroll-lock with restore, focus trap, Escape, focus
+ *  restore, aria title. `compact` keeps the storefront add-to-cart square
+ *  popup look (owner ruling 2026-12-15); `rounded`/`wide` are legacy
+ *  aliases mapped onto the standard so old call sites keep working.
  *
  *  The focus effect runs ONLY when `open` flips. Callers pass inline
  *  `onClose={() => setOpen(false)}` arrows, which are new functions on
  *  every render — depending on `onClose` here re-ran the effect on every
  *  keystroke in a form field and stole focus to the close button
  *  (owner bug 2026-12-10). `onClose` is read through a ref instead. */
-export function Dialog({
-  open,
-  onClose,
-  title,
-  children,
-  wide,
-  initialFocusClose,
-  rounded,
-  compact,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  children: ReactNode;
-  wide?: boolean;
-  /** Floating card lightly rounded on all four sides, even on a phone
-   *  (owner ruling 2026-12-15 for the location popup) instead of the
-   *  flush bottom sheet. */
-  rounded?: boolean;
-  /** Compact popup: minimal corner roundness, tighter padding,
-   *  centered card at every size (owner ruling 2026-12-15). */
-  compact?: boolean;
-  /** Focus the close button on open instead of the first field/action —
-   *  for auto-opening sheets where focusing a choice invites an
-   *  accidental Enter (storefront order-type popup). */
-  initialFocusClose?: boolean;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
+
+/** Nested dialogs share one body scroll-lock; the last one out restores. */
+let lockCount = 0;
+let savedOverflow = "";
+let savedPaddingRight = "";
+function lockBodyScroll() {
+  if (lockCount === 0) {
+    savedOverflow = document.body.style.overflow;
+    savedPaddingRight = document.body.style.paddingRight;
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = "hidden";
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
+  }
+  lockCount += 1;
+}
+function unlockBodyScroll() {
+  lockCount = Math.max(0, lockCount - 1);
+  if (lockCount === 0) {
+    document.body.style.overflow = savedOverflow;
+    document.body.style.paddingRight = savedPaddingRight;
+  }
+}
+
+
+/** Shared modal behaviour for the two full-screen/sheet surfaces that
+ *  cannot use <Dialog> itself (tenant More sheet, shop mobile menu):
+ *  body scroll-lock + restore, focus in, Tab trap, Escape, focus back. */
+/* Modal stack (review fix 2026-12-16): with nested dialogs only the
+ * TOP one answers Escape/Tab — otherwise one Escape closed every
+ * open dialog at once and both traps fought over focus. */
+const modalStack: { token: object; node: HTMLElement | null; seq: number }[] = [];
+let modalSeq = 0;
+
+export function useModalBehaviour(
+  open: boolean,
+  onClose: () => void,
+  ref: RefObject<HTMLElement | null>,
+  initialFocusClose = false,
+) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    // Child effects run before parent effects, so push order alone
+    // would crown the OUTER dialog. The top modal is the one no
+    // other open modal sits inside; unrelated siblings resolve to
+    // the most recently opened.
+    const entry = { token, node: ref.current, seq: modalSeq++ };
+    modalStack.push(entry);
+    const isTop = () =>
+      !modalStack.some(
+        (other) =>
+          other !== entry &&
+          ((entry.node !== null &&
+            other.node !== null &&
+            entry.node.contains(other.node)) ||
+            (!(other.node?.contains(entry.node) ?? false) &&
+              other.seq > entry.seq)),
+      );
+    lockBodyScroll();
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const node = ref.current;
-    // Initial focus (PS-08): an explicit [data-dialog-initial] action
-    // wins over every field — the item sheet must land on Add, not on
-    // its notes textarea. Otherwise the first input/select wins
-    // (typing starts immediately); a textarea is never auto-focused.
-    // Fall back to the first button rather than the close icon, and
-    // to the dialog itself when there is nothing focusable. A marked
-    // action that is disabled (closed shop) lands on Close instead of
-    // a stray remove/stepper button.
     const marked = node?.querySelector<HTMLElement>("[data-dialog-initial]");
     const closeBtn = node?.querySelector<HTMLElement>("[data-dialog-close]");
     const initial = initialFocusClose
@@ -69,6 +94,7 @@ export function Dialog({
           node);
     initial?.focus();
     const onKey = (e: KeyboardEvent) => {
+      if (!isTop()) return;
       if (e.key === "Escape") {
         onCloseRef.current();
         return;
@@ -78,7 +104,7 @@ export function Dialog({
         node.querySelectorAll<HTMLElement>(
           "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
         ),
-      );
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;
@@ -93,44 +119,119 @@ export function Dialog({
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      const at = modalStack.indexOf(entry);
+      if (at >= 0) modalStack.splice(at, 1);
+      unlockBodyScroll();
       previouslyFocused?.focus?.();
     };
-  }, [open, initialFocusClose]);
+  }, [open, initialFocusClose, ref]);
+}
+
+export type DialogSize = "sm" | "md" | "lg";
+
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size,
+  wide,
+  initialFocusClose,
+  rounded,
+  compact,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  /** Sticky footer actions (stay visible while content scrolls). */
+  footer?: ReactNode;
+  size?: DialogSize;
+  /** Legacy alias for size="lg". */
+  wide?: boolean;
+  /** Legacy alias: centred card (now the standard for every dialog). */
+  rounded?: boolean;
+  /** Compact popup: square corners, tighter padding, serif title
+   *  (storefront add-to-cart, owner ruling 2026-12-15). */
+  compact?: boolean;
+  /** Focus the close button on open instead of the first field/action —
+   *  for auto-opening sheets where focusing a choice invites an
+   *  accidental Enter (storefront order-type popup). */
+  initialFocusClose?: boolean;
+}) {
+  void rounded;
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModalBehaviour(open, onClose, ref, initialFocusClose);
 
   if (!open) return null;
+  const effectiveSize: DialogSize = size ?? (wide ? "lg" : "md");
   return (
-    // z-[60]: above the phone bottom bar (z-50) — a bottom sheet whose
-    // footer buttons sit under that bar is untappable on mobile.
-    <div className={cn("fixed inset-0 z-[60] flex justify-center", rounded || compact ? "items-center p-3" : "items-end sm:items-center")} role="presentation">
+    // z-[60]: above the phone bottom bar (z-50) — a dialog whose footer
+    // buttons sit under that bar is untappable on mobile.
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4" role="presentation">
       <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
+        data-dialog-size={effectiveSize}
         tabIndex={-1}
         className={cn(
-          compact
-            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-none bg-surface p-3 shadow-pop sm:p-4"
-            : rounded
-            ? "relative max-h-[92dvh] w-full overflow-y-auto rounded-[24px] bg-surface p-4 shadow-pop sm:p-5"
-            : "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-sheet bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop sm:rounded-sheet sm:p-6",
-          wide ? "sm:max-w-2xl" : "sm:max-w-md",
+          "relative flex max-h-[92dvh] w-full min-w-0 flex-col overflow-hidden bg-surface shadow-pop",
+          compact ? "rounded-none" : "rounded-sheet",
+          effectiveSize === "sm" && "sm:max-w-sm",
+          effectiveSize === "md" && "sm:max-w-md",
+          effectiveSize === "lg" && "sm:max-w-2xl",
         )}
       >
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <h2 className={cn("font-extrabold tracking-tight text-ink", compact ? "break-words font-serif text-base sm:text-lg" : "text-xl")}>{title}</h2>
+        <div
+          className={cn(
+            "flex shrink-0 items-center justify-between gap-3",
+            compact ? "px-3 pt-3 sm:px-4" : "px-4 pt-3.5",
+          )}
+        >
+          <h2
+            id={titleId}
+            className={cn(
+              "min-w-0 break-words font-extrabold tracking-tight text-ink",
+              compact ? "font-serif text-base sm:text-lg" : "text-lg",
+            )}
+          >
+            {title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
             data-dialog-close
-            className="-me-2 flex min-h-touchlg min-w-touchlg shrink-0 items-center justify-center rounded-control hover:bg-brand-soft"
+            className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-10 sm:min-w-10"
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
-        {children}
+        <div
+          className={cn(
+            "min-h-0 min-w-0 overflow-y-auto overscroll-contain",
+            compact ? "px-3 pb-3 pt-1.5 sm:px-4 sm:pb-4" : "px-4 pb-4 pt-2",
+            footer && "pb-3",
+          )}
+        >
+          {children}
+        </div>
+        {footer ? (
+          <div
+            className={cn(
+              "shrink-0 border-t border-line bg-surface",
+              compact ? "px-3 py-2.5 sm:px-4" : "px-4 py-3",
+              "pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+            )}
+          >
+            {footer}
+          </div>
+        ) : null}
       </div>
     </div>
   );

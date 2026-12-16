@@ -92,7 +92,7 @@ function Steps({ steps }: { steps: GuideStep[] }) {
               {step.link ? (
                 <Link
                   to={step.link.to}
-                  className="inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand"
+                  className="inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand"
                 >
                   {step.link.label} <ArrowRight className="h-5 w-5" aria-hidden />
                 </Link>
@@ -165,7 +165,7 @@ function ChecklistRow({ item }: { item: ChecklistItem }) {
       {item.fixHref ? (
         <Link
           to={item.fixHref}
-          className="inline-flex min-h-touchlg shrink-0 items-center gap-1 font-semibold text-brand"
+          className="inline-flex min-h-touch sm:min-h-10 shrink-0 items-center gap-1 font-semibold text-brand"
         >
           {item.done ? "Open" : item.unknown ? "Check it there" : (item.fixLabel ?? "Fix it")}
           <ArrowRight className="h-5 w-5" aria-hidden />
@@ -394,7 +394,7 @@ export default function StoreGuidePage() {
           </p>
           <Link
             to="/app"
-            className="mt-2 inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand"
+            className="mt-2 inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand"
           >
             Back to Home <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>

@@ -36,8 +36,8 @@ export function Field({
       } as Record<string, unknown>)
     : children;
   return (
-    <div className="mb-3">
-      <label htmlFor={htmlFor} className="mb-1 block text-[15px] font-semibold text-ink">
+    <div className="mb-2.5">
+      <label htmlFor={htmlFor} className="mb-1 block text-sm font-semibold text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
@@ -124,9 +124,9 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div className="rounded-card border border-line bg-surface p-5 text-center shadow-card" role="alert">
+    <div className="rounded-card border border-line bg-surface p-4 text-center shadow-card" role="alert">
       <AlertTriangle className="mx-auto mb-2 h-8 w-8 text-warning" aria-hidden />
-      <p className="mb-3 text-base text-ink">{message}</p>
+      <p className="mb-3 text-[15px] text-ink">{message}</p>
       {onRetry ? (
         <Button variant="outline" onClick={onRetry}>
           Try again
@@ -147,9 +147,9 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-card border border-dashed border-strong/50 bg-surface p-6 text-center">
+    <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
       <Info className="mx-auto mb-2 h-8 w-8 text-muted" aria-hidden />
-      <p className="text-base font-semibold text-ink">{title}</p>
+      <p className="text-[15px] font-semibold text-ink">{title}</p>
       {body ? <p className="mt-1 text-sm text-muted">{body}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
@@ -194,11 +194,31 @@ export function ConfirmDialog({
   const [text, setText] = useState("");
   const ok = !typed || text.trim() === typed;
   return (
-    <Dialog open={open} onClose={onClose} title={title}>
-      <p className="mb-4 text-base text-ink">{body}</p>
+    <Dialog
+      open={open}
+      onClose={busy ? () => {} : onClose}
+      title={title}
+      size="sm"
+      footer={
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
+            Go back
+          </Button>
+          <Button
+            variant={destructive ? "destructive" : "primary"}
+            className="flex-1"
+            disabled={!ok || busy}
+            onClick={onConfirm}
+          >
+            {busy ? "Please wait…" : confirmLabel}
+          </Button>
+        </div>
+      }
+    >
+      <p className="text-[15px] leading-snug text-ink">{body}</p>
       {children}
       {typed ? (
-        <div className="mb-4">
+        <div className="mt-3">
           <label htmlFor="confirm-type" className="mb-1 block text-sm font-medium">
             Type <bdi className="font-bold">{typed}</bdi> to confirm
           </label>
@@ -206,24 +226,11 @@ export function ConfirmDialog({
             id="confirm-type"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-touchlg w-full rounded-control border border-strong px-3"
+            className="min-h-touch w-full rounded-control border border-strong px-3 text-base sm:min-h-10 sm:text-[15px]"
             autoComplete="off"
           />
         </div>
       ) : null}
-      <div className="flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onClose}>
-          Go back
-        </Button>
-        <Button
-          variant={destructive ? "destructive" : "primary"}
-          className="flex-1"
-          disabled={!ok || busy}
-          onClick={onConfirm}
-        >
-          {busy ? "Please wait…" : confirmLabel}
-        </Button>
-      </div>
     </Dialog>
   );
 }
@@ -238,9 +245,9 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h1 className="text-2xl font-semibold text-ink">{title}</h1>
+        <h1 className="text-xl font-semibold text-ink sm:text-2xl">{title}</h1>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action}
@@ -262,9 +269,9 @@ export function SectionCard({
   ariaLabel?: string;
 }) {
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-5 shadow-card" aria-label={ariaLabel ?? title}>
+    <section className="mb-4 rounded-card border border-line bg-surface p-4 shadow-card sm:p-5" aria-label={ariaLabel ?? title}>
       {title ? (
-        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-ink">
+        <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-ink sm:text-lg">
           {icon}
           {title}
         </h2>

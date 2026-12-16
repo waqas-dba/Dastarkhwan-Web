@@ -37,3 +37,76 @@ describe("Dialog focus", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Plan name"));
   });
 });
+
+describe("Dialog §16 standard", () => {
+  it("locks body scroll while open and restores it on close", () => {
+    const { rerender } = render(
+      <Dialog open onClose={() => {}} title="Confirm">
+        <p>Body</p>
+      </Dialog>,
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+    rerender(
+      <Dialog open={false} onClose={() => {}} title="Confirm">
+        <p>Body</p>
+      </Dialog>,
+    );
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("size variants + sticky footer + aria title", () => {
+    render(
+      <Dialog open onClose={() => {}} title="Delete product?" size="sm" footer={<button>Delete</button>}>
+        <p>This product will be permanently removed from your menu.</p>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Delete product?" });
+    expect(dialog.getAttribute("data-dialog-size")).toBe("sm");
+    expect(dialog.className).toContain("sm:max-w-sm");
+    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+  });
+
+  it("Escape closes and focus returns to the opener", () => {
+    function EscapeHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onClose={() => setOpen(false)} title="Hi">
+            <button>Inside</button>
+          </Dialog>
+        </>
+      );
+    }
+    render(<EscapeHarness />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+  it("nested dialogs: one Escape closes only the top dialog", () => {
+    function NestedHarness() {
+      const [outer, setOuter] = useState(true);
+      const [inner, setInner] = useState(true);
+      return (
+        <Dialog open={outer} onClose={() => setOuter(false)} title="Outer">
+          <Dialog open={inner} onClose={() => setInner(false)} title="Inner">
+            <button>Inner action</button>
+          </Dialog>
+        </Dialog>
+      );
+    }
+    render(<NestedHarness />);
+    expect(screen.getByRole("dialog", { name: "Inner" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Inner" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Outer" })).toBeTruthy();
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Outer" })).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+  });
+});

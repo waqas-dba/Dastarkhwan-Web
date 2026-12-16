@@ -17,15 +17,16 @@ const variants: Record<Variant, string> = {
   destructive: "bg-danger text-on-danger hover:brightness-110",
 };
 const sizes: Record<Size, string> = {
-  default: "min-h-touch gap-2 px-4 text-[15px]",
-  lg: "min-h-touchlg gap-2 px-6 text-base",
-  sm: "min-h-touch min-w-touch gap-2 px-3 text-sm",
-  icon: "min-h-touch min-w-touch gap-2 p-0",
-  // Phone-compact action (owner 2026-12-15: Menu Builder Add/Delete/
-  // group buttons too big on small screens): 40px tall, tight padding,
-  // 13px text so a row of actions fits 360px without wrapping; from sm
-  // up it is the normal large button again.
-  compact: "min-h-[40px] gap-1 px-2.5 text-[13px] sm:min-h-touchlg sm:gap-2 sm:px-5 sm:text-[15px]",
+  // §16/§17 density standard (2026-12-16): 44px touch target on phone,
+  // compact 40px on desktop. One size scale for the whole app.
+  default: "min-h-touch gap-2 px-4 text-[15px] sm:min-h-10 sm:px-3.5",
+  lg: "min-h-touch gap-2 px-6 text-base sm:min-h-touch sm:px-5 sm:text-[15px]",
+  sm: "min-h-touch min-w-touch gap-2 px-3 text-sm sm:min-h-9 sm:min-w-9",
+  icon: "min-h-touch min-w-touch gap-2 p-0 sm:min-h-10 sm:min-w-10",
+  // Compact action row (Menu Builder Add/Delete/group): tight padding and
+  // 13px text so a row fits 360px, still a 44px touch target on phone;
+  // 40px on desktop like the default size.
+  compact: "min-h-touch gap-1 px-2.5 text-[13px] sm:min-h-10 sm:gap-1.5 sm:px-3 sm:text-sm",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

@@ -66,7 +66,7 @@ export function CustomersPage() {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="min-h-touchlg ps-10"
+          className="min-h-touch sm:min-h-10 ps-10"
         />
       </div>
       {customers.isLoading ? <SkeletonPage /> : null}
@@ -95,13 +95,13 @@ export function CustomersPage() {
       </ul>
       {customers.data && customers.data.totalCount > 30 ? (
         <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touchlg" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
           <span className="text-base text-muted" role="status">
             Showing {(page - 1) * 30 + 1}–{(page - 1) * 30 + customers.data.items.length} of{" "}
             {customers.data.totalCount} customers · page {page} of{" "}
             {Math.ceil(customers.data.totalCount / 30)}
           </span>
-          <Button variant="outline" className="min-h-touchlg" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage((p) => p + 1)}>Next</Button>
         </div>
       ) : null}
     </div>
@@ -172,7 +172,7 @@ export function CustomerDetailPage() {
 
   return (
     <div>
-      <Link to="/app/customers" className="mb-2 inline-flex min-h-touchlg items-center gap-1 font-semibold text-brand">
+      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch sm:min-h-10 items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
       </Link>
       <PageHeader
@@ -191,7 +191,7 @@ export function CustomerDetailPage() {
             <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
           {canEdit ? (
-            <Button className="min-h-touchlg" onClick={() => void save()}>Save notes</Button>
+            <Button className="min-h-touch sm:min-h-10" onClick={() => void save()}>Save notes</Button>
           ) : (
             <p className="text-base text-muted" role="note">
               You can read these notes, but your job does not include changing them.

@@ -141,7 +141,7 @@ export default function OrdersPage() {
         subtitle="Tap an order to see it and take action."
         action={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="min-h-touchlg" onClick={() => void exportCsv()}>
+            <Button variant="outline" className="min-h-touch sm:min-h-10" onClick={() => void exportCsv()}>
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
             {can(PERM.ordersCreate) ? (
@@ -178,7 +178,7 @@ export default function OrdersPage() {
               aria-label={t.label}
               onClick={() => setParam("status", t.status)}
               className={cn(
-                "flex shrink-0 items-center whitespace-nowrap px-3 text-base font-semibold min-h-touchlg rounded-control",
+                "flex shrink-0 items-center whitespace-nowrap px-3 text-base font-semibold min-h-touch sm:min-h-10 rounded-control",
                 active
                   ? "border-2 border-brand bg-brand-soft text-brand-deep"
                   : "border border-line bg-surface text-ink",
@@ -198,7 +198,7 @@ export default function OrdersPage() {
             inputMode="search"
             autoComplete="off"
             value={search}
-            className="ps-10 min-h-touchlg"
+            className="ps-10 min-h-touch sm:min-h-10"
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") setParam("search", search);
@@ -208,7 +208,7 @@ export default function OrdersPage() {
         </div>
         <Button
           variant="outline"
-          className="min-h-touchlg"
+          className="min-h-touch sm:min-h-10"
           aria-expanded={filtersOpen}
           aria-controls="order-filters"
           onClick={() => setFiltersOpen((open) => !open)}
@@ -221,27 +221,27 @@ export default function OrdersPage() {
         <div id="order-filters" className="mb-4 border border-line bg-surface p-3 rounded-card">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
-              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touchlg">
+              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touch sm:min-h-10">
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
                 {branchOptions.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </Select>
             ) : null}
-            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full min-h-touchlg">
+            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full min-h-touch sm:min-h-10">
               <option value="">All ways in</option>
               <option value="0">Website</option>
               <option value="1">Counter / phone</option>
               <option value="2">WhatsApp</option>
             </Select>
-            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full min-h-touchlg">
+            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full min-h-touch sm:min-h-10">
               <option value="">All kinds</option>
               <option value="0">Takeaway</option>
               <option value="1">Walk-in</option>
               <option value="2">Delivery</option>
               <option value="3">Dine-in</option>
             </Select>
-            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full min-h-touchlg">
+            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full min-h-touch sm:min-h-10">
               <option value="">Any payment</option>
               <option value="0">Unpaid</option>
               <option value="1">Payment pending</option>
@@ -251,16 +251,16 @@ export default function OrdersPage() {
             </Select>
             <label className="flex items-center gap-2 text-base text-muted">
               From
-              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full min-h-touchlg" />
+              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full min-h-touch sm:min-h-10" />
             </label>
             <label className="flex items-center gap-2 text-base text-muted">
               To
-              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full min-h-touchlg" />
+              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full min-h-touch sm:min-h-10" />
             </label>
           </div>
           {hasAnyFilter ? (
             <div className="mt-3">
-              <Button variant="ghost" className="min-h-touchlg" onClick={clearFilters}>Clear filters</Button>
+              <Button variant="ghost" className="min-h-touch sm:min-h-10" onClick={clearFilters}>Clear filters</Button>
             </div>
           ) : null}
         </div>
@@ -313,13 +313,13 @@ export default function OrdersPage() {
       </ul>
       {orders.data && orders.data.totalCount > 0 ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" className="min-h-touchlg" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
           <span className="text-base text-muted" role="status">
             Showing {(filters.page! - 1) * 30 + 1}–
             {(filters.page! - 1) * 30 + orders.data.items.length} of {orders.data.totalCount}{" "}
             orders · page {filters.page} of {Math.ceil(orders.data.totalCount / 30)}
           </span>
-          <Button variant="outline" className="min-h-touchlg" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
+          <Button variant="outline" className="min-h-touch sm:min-h-10" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
         </div>
       ) : null}
       {can(PERM.ordersCreate) ? (

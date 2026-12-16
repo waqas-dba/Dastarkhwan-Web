@@ -327,7 +327,7 @@ export default function OrderDetailPage() {
                   total.{" "}
                   <button
                     type="button"
-                    className="min-h-touchlg font-semibold text-brand underline"
+                    className="min-h-touch sm:min-h-10 font-semibold text-brand underline"
                     onClick={() => void codQuery.refetch()}
                   >
                     Try again

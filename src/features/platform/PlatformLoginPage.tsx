@@ -369,7 +369,7 @@ export default function PlatformLoginPage() {
               <Button
                 type="button"
                 variant="outline"
-                className="mt-2 min-h-touchlg w-full"
+                className="mt-2 min-h-touch sm:min-h-10 w-full"
                 onClick={() => {
                   const secret = /[?&]secret=([^&]+)/.exec(enrollmentUri)?.[1] ?? enrollmentUri;
                   void navigator.clipboard?.writeText(secret).then(
@@ -406,7 +406,7 @@ export default function PlatformLoginPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="min-h-touchlg w-full"
+                  className="min-h-touch sm:min-h-10 w-full"
                   disabled={busy}
                   onClick={() => {
                     setMfaOptionalFromLogin(false);
@@ -418,7 +418,7 @@ export default function PlatformLoginPage() {
               </div>
             ) : null}
             {!mfaOptionalFromLogin ? (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touchlg w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("login")}>
                 Back to sign in
               </Button>
             ) : null}
@@ -489,7 +489,7 @@ export default function PlatformLoginPage() {
                 </p>
                 <Link
                   to="/login?mustChange=1"
-                  className="mb-3 inline-flex min-h-touchlg items-center rounded-control border border-line px-4 font-semibold text-brand"
+                  className="mb-3 inline-flex min-h-touch sm:min-h-10 items-center rounded-control border border-line px-4 font-semibold text-brand"
                 >
                   Change password first
                 </Link>
@@ -531,16 +531,16 @@ export default function PlatformLoginPage() {
                     admin must give you an enrollment token:
                   </p>
                   {getPlatformToken() ? (
-                    <Button type="button" variant="outline" className="min-h-touchlg w-full" onClick={() => setView("enroll")}>
+                    <Button type="button" variant="outline" className="min-h-touch sm:min-h-10 w-full" onClick={() => setView("enroll")}>
                       Set up my authenticator
                     </Button>
                   ) : null}
-                  <Button type="button" variant="outline" className="mt-2 min-h-touchlg w-full" onClick={() => setView("token")}>
+                  <Button type="button" variant="outline" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("token")}>
                     I have an enrollment token
                   </Button>
                   <Link
                     to="/login?mustChange=1"
-                    className="mt-2 inline-flex min-h-touchlg w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
+                    className="mt-2 inline-flex min-h-touch sm:min-h-10 w-full items-center justify-center rounded-control px-4 font-semibold text-brand underline-offset-4 hover:underline"
                   >
                     Given a one-time password? Change password first
                   </Link>
@@ -548,14 +548,14 @@ export default function PlatformLoginPage() {
                 <p className="mt-3 text-center text-sm">
                   <Link
                     to="/forgot-password?return=platform"
-                    className="inline-flex min-h-touchlg items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
+                    className="inline-flex min-h-touch sm:min-h-10 items-center px-1 font-semibold text-brand underline-offset-4 hover:underline"
                   >
                     Forgot your password?
                   </Link>
                 </p>
               </>
             ) : (
-              <Button type="button" variant="ghost" className="mt-2 min-h-touchlg w-full" onClick={() => setView("login")}>
+              <Button type="button" variant="ghost" className="mt-2 min-h-touch sm:min-h-10 w-full" onClick={() => setView("login")}>
                 Back to sign in
               </Button>
             )}

@@ -1,26 +1,25 @@
 import { expect, test } from "@playwright/test";
-import { mockApi, type MockState } from "./mockApi";
+import { mockApi, shopProfile, type MockState } from "./mockApi";
 
 /**
- * Location selection journeys (mock API — layout/flow only).
- * First visit popup, close-to-browse gating, confirm enables ordering,
- * remembered location, no horizontal overflow at phone widths, and
- * screenshots for the deliverable set.
+ * §18 location popup journeys (mock API — layout/flow only).
+ * Searchable city + branch, close-to-browse gating, confirm enables
+ * ordering, remembered location, no horizontal overflow.
  */
 
 function state(): MockState {
   return { permissions: [], placedOrders: [] };
 }
 
-const SHOTS = "../../goals/dastarkhwan-store-module-frontend-redesign/files/screenshots";
-
-test("first visit: location popup, close to browse, ordering gated", async ({ page }) => {
+test("first visit: Open Store popup, Cancel to browse, ordering gated", async ({ page }) => {
   await mockApi(page, state());
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/s/shop");
-  await expect(page.getByText("Choose delivery or pickup, then select your location.")).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/location-popup-360.png` });
-  await page.getByRole("button", { name: "Just see the menu" }).click();
+  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  // Single branch preselects its real city + branch.
+  await expect(page.getByRole("combobox", { name: "City" })).toHaveValue("Mirpur");
+  await expect(page.getByRole("combobox", { name: "Branch" })).toHaveValue("Main");
+  await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Choose delivery or pickup/ })).toBeVisible();
@@ -30,23 +29,68 @@ test("confirm delivery + branch enables ordering and is remembered", async ({ pa
   await mockApi(page, state());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/s/shop");
-  await expect(page.getByText("Choose delivery or pickup, then select your location.")).toBeVisible();
-  await page.getByRole("button", { name: "Confirm location" }).click();
+  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  await page.getByRole("button", { name: "Open Store" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Ordering: Delivery/ })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/storefront-confirmed-390.png` });
   await page.reload();
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("desktop storefront with confirmed location", async ({ page }) => {
+test("searchable city filters branches; changing city clears branch", async ({ page }) => {
   await mockApi(page, state());
-  await page.setViewportSize({ width: 1280, height: 800 });
+  const branch = (name: string, code: string, city: string, locality: string) => ({
+    ...shopProfile.branches[0],
+    name,
+    code,
+    isMain: code === "main",
+    address: { locality, city },
+  });
+  const branches = [
+    branch("Main", "main", "Mirpur", "Cantt"),
+    branch("Sector F", "sector-f", "Mirpur", "Sector F"),
+    branch("Gulberg", "gulberg", "Lahore", "Gulberg"),
+  ];
+  await page.route("**/s/shop", (route) =>
+    route.request().resourceType() === "document"
+      ? route.continue()
+      : route.fulfill({
+      status: 200,
+      contentType: "application/json",
+        body: JSON.stringify({ ...shopProfile, branches }),
+      }),
+  );
+  await page.route("**/s/shop/branches", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(branches) }),
+  );
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/s/shop");
-  await page.getByRole("button", { name: "Confirm location" }).click();
-  await expect(page.getByText("Zinger Burger").first()).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/storefront-desktop-1280.png` });
+  await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
+  // Branch disabled until city chosen; no arbitrary auto-select.
+  await expect(page.getByRole("combobox", { name: "Branch" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Open Store" })).toBeDisabled();
+  const city = page.getByRole("combobox", { name: "City" });
+  await city.click();
+  await city.fill("zzz");
+  await expect(page.getByText("No city found.")).toBeVisible();
+  await city.fill("mir");
+  await page.getByRole("option", { name: /Mirpur/ }).click();
+  const branchInput = page.getByRole("combobox", { name: "Branch" });
+  await branchInput.click();
+  await expect(page.getByRole("option", { name: /Sector F/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Gulberg/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Sector F/ }).click();
+  await expect(page.getByRole("button", { name: "Open Store" })).toBeEnabled();
+  // Changing city clears the branch.
+  await city.click();
+  await page.getByRole("option", { name: /Lahore/ }).click();
+  await expect(branchInput).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Open Store" })).toBeDisabled();
+  await branchInput.click();
+  await page.getByRole("option", { name: /Gulberg/ }).click();
+  await page.getByRole("button", { name: "Open Store" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("no horizontal overflow at 360/375/390/430/768/1280", async ({ page }) => {
@@ -54,7 +98,7 @@ test("no horizontal overflow at 360/375/390/430/768/1280", async ({ page }) => {
   for (const width of [360, 375, 390, 430, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/s/shop");
-    await expect(page.getByText("Choose delivery or pickup, then select your location.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Open Store" })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
