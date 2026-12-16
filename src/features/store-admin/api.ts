@@ -20,6 +20,9 @@ export interface StoreDto {
   businessType?: string | number | null;
   taxRatePercent: number;
   serviceChargeRatePercent: number;
+  /** Shop place on the map (PUT /store/location). Null until set. */
+  latitude?: number | null;
+  longitude?: number | null;
   discountApprovalThresholdPercent?: number | null;
 }
 
@@ -131,6 +134,12 @@ export const storeApi = {
     apiRequest<StoreDto>(`${base}/profile`, { method: "PUT", body }),
   updateBranding: (body: { logoUrl: string | null; coverUrl: string | null }) =>
     apiRequest<StoreDto>(`${base}/branding`, { method: "PUT", body }),
+  /** Shop place on the map: PUT /store/location { latitude, longitude }. */
+  updateStoreLocation: (latitude: number, longitude: number) =>
+    apiRequest<StoreDto>(`${base}/location`, {
+      method: "PUT",
+      body: { latitude, longitude },
+    }),
   changeSlug: (slug: string) => apiRequest<StoreDto>(`${base}/slug`, { method: "POST", body: { slug } }),
   setTax: (taxRatePercent: number) =>
     apiRequest<StoreDto>(`${base}/tax`, { method: "PUT", body: { taxRatePercent } }),

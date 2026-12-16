@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
+import { mapTileConfig } from "@/lib/mapConfig";
 import { ringFromLatLngs, type LatLngPair } from "./polygon";
 
 /**
@@ -106,10 +107,10 @@ export function MapPicker({
           ? [centerRef.current.latitude, centerRef.current.longitude]
           : [33.7294, 73.0931]; // Islamabad — a sensible Pakistan default view
       const map = L.map(containerRef.current).setView(start, hasPin || centerRef.current ? 14 : 6);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      }).addTo(map);
+      // Tiles come from the one configurable provider (mapConfig.ts) —
+      // same source as the shared MapEditorDialog.
+      const tiles = mapTileConfig();
+      L.tileLayer(tiles.url, { maxZoom: 19, attribution: tiles.attribution }).addTo(map);
 
       // Admin modes always show the branch pin; customer pinOnly shows a
       // marker only once the customer has actually placed one.

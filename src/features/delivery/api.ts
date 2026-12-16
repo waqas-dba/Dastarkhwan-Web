@@ -60,6 +60,10 @@ export interface DeliveryZones {
   zones: DeliveryZone[];
   allowance: DeliveryZoneAllowance;
   maxPolygonPoints: number;
+  /** Platform cap for a new/grown circle radius, in metres
+   *  (Delivery:MaxZoneRadiusMeters; backend default 100_000). A stored
+   *  over-cap radius is grandfathered: keep/shrink, never grow. */
+  maxZoneRadiusMeters: number;
 }
 
 export interface DeliveryZoneBody {

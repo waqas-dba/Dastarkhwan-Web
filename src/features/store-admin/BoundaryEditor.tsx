@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleDot, RotateCcw, Shapes, Trash2 } from "lucide-react";
+import { CircleDot, Map as MapIcon, RotateCcw, Shapes, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/misc";
@@ -9,8 +9,10 @@ import { isValidPolygon, polygonProblem, serializePolygon, type LatLngPair } fro
 import { qk } from "@/lib/api/queryKeys";
 import { storeApi } from "./api";
 
-const MapPicker = lazy(() =>
-  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
+    default: m.MapEditorDialog,
+  })),
 );
 
 /**
@@ -40,7 +42,7 @@ export function BoundaryEditor({
   });
   const [polygon, setPolygon] = useState<LatLngPair[] | null>(null);
   const [isActive, setIsActive] = useState(true);
-  const [mapKey, setMapKey] = useState(0);
+  const [mapOpen, setMapOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -73,6 +75,11 @@ export function BoundaryEditor({
     );
 
   const grandfathered = saved?.polygon?.length ?? 0;
+  // Corner cap: the boundary API does not return the platform cap
+  // (Delivery:MaxZonePolygonPoints, backend default 100), so the
+  // editor assumes the default 100. If the platform configures a
+  // different cap, the backend still enforces it and refuses in
+  // plain words; only the early client-side hint would be off.
   const save = async () => {
     if (shape === "polygon") {
       const problem = polygonProblem(polygon, 100, grandfathered);
@@ -95,7 +102,10 @@ export function BoundaryEditor({
         shapeType: shape,
         centerLatitude: shape === "circle" ? center.latitude : null,
         centerLongitude: shape === "circle" ? center.longitude : null,
-        radiusKm: shape === "circle" ? center.radiusKm : null,
+        radiusKm:
+          shape === "circle" && center.radiusKm != null
+            ? Math.floor(center.radiusKm * 100 + 1e-6) / 100
+            : null,
         polygon: shape === "polygon" ? serializePolygon(polygon) : null,
         isActive,
         expectedConcurrencyStamp: saved?.concurrencyStamp ?? null,
@@ -164,7 +174,7 @@ export function BoundaryEditor({
               inputMode="decimal"
               min={0.01}
               max={50}
-              step="0.1"
+              step="0.01"
               value={center.radiusKm == null ? "" : String(center.radiusKm)}
               onChange={(e) =>
                 setCenter((c) => ({ ...c, radiusKm: e.target.value === "" ? null : Number(e.target.value) }))
@@ -174,39 +184,120 @@ export function BoundaryEditor({
           </Field>
         </div>
       ) : null}
-      <Suspense fallback={<p className="text-muted">Loading map…</p>}>
-        <MapPicker
-          key={`${shape}-${mapKey}`}
-          value={center}
-          onChange={setCenter}
-          areaMode={shape === "polygon" ? "polygon" : "radius"}
-          polygon={polygon}
-          onPolygonChange={setPolygon}
-          readOnly={!canManage}
-          hint={
-            shape === "circle"
-              ? "Tap the map where your building is — that is the circle centre."
-              : "Draw around your building. The branch pin does not move here."
-          }
-        />
-      </Suspense>
+      <div className="rounded-card border border-line bg-surface p-3">
+        <p className="text-sm text-muted" role="status">
+          {shape === "polygon"
+            ? isValidPolygon(polygon, 100, grandfathered)
+              ? `Boundary has ${polygon?.length ?? 0} corners.`
+              : "No drawn boundary yet — open the map and draw around your building."
+            : center.latitude != null && center.radiusKm != null
+              ? `Circle of ${center.radiusKm} km around your building.`
+              : "Open the map, tap your building, and set how wide the circle is."}
+        </p>
+        <Button variant="outline" className="mt-2" disabled={busy} onClick={() => setMapOpen(true)}>
+          <MapIcon className="h-4 w-4" aria-hidden />
+          {!canManage
+            ? "View boundary on map"
+            : shape === "polygon"
+              ? polygon && polygon.length >= 3
+                ? "Edit boundary on map"
+                : "Draw boundary on map"
+              : "Select on map"}
+        </Button>
+      </div>
+      {mapOpen ? (
+        <Suspense fallback={null}>
+          <MapEditorDialog
+            open
+            mode={
+              !canManage
+                ? "view-only"
+                : shape === "polygon"
+                  ? saved?.shapeType === "polygon"
+                    ? "polygon-zone-edit"
+                    : "polygon-zone-create"
+                  : saved?.shapeType === "circle"
+                    ? "circle-zone-edit"
+                    : "circle-zone-create"
+            }
+            title={
+              shape === "polygon" ? "Draw around your building" : "Circle around your building"
+            }
+            saveLabel={shape === "circle" ? "Use this circle" : "Use this area"}
+            initial={{
+              polygon,
+              center:
+                center.latitude != null && center.longitude != null
+                  ? { lat: center.latitude, lng: center.longitude }
+                  : branchLatitude != null && branchLongitude != null
+                    ? { lat: branchLatitude, lng: branchLongitude }
+                    : null,
+              radiusMeters: center.radiusKm != null ? center.radiusKm * 1000 : null,
+            }}
+            defaultRadiusMeters={200}
+            maxRadiusMeters={50_000}
+            grandfatheredPoints={grandfathered}
+            referenceItems={[
+              ...(branchLatitude != null && branchLongitude != null
+                ? [
+                    {
+                      id: "branch",
+                      kind: "branch" as const,
+                      name: "Branch pin",
+                      point: { lat: branchLatitude, lng: branchLongitude },
+                    },
+                  ]
+                : []),
+              ...(!canManage
+                ? [
+                    {
+                      id: "boundary",
+                      kind: "zone" as const,
+                      name: "Shop boundary",
+                      detail: shape === "polygon" ? "Drawn shape" : `Circle · ${center.radiusKm ?? "—"} km`,
+                      polygon: shape === "polygon" ? polygon : null,
+                      center:
+                        shape === "circle" && center.latitude != null && center.longitude != null
+                          ? { lat: center.latitude, lng: center.longitude }
+                          : null,
+                      radiusMeters:
+                        shape === "circle" && center.radiusKm != null
+                          ? center.radiusKm * 1000
+                          : null,
+                      isActive,
+                    },
+                  ]
+                : []),
+            ]}
+            onClose={() => setMapOpen(false)}
+            onSave={(result) => {
+              // Geometry returns to this form; "Save shop boundary"
+              // below still does the existing API save.
+              if (result.kind === "polygon") setPolygon(result.polygon);
+              else if (result.kind === "circle")
+                setCenter({
+                  latitude: result.center.lat,
+                  longitude: result.center.lng,
+                  radiusKm: result.radiusKm,
+                });
+            }}
+          />
+        </Suspense>
+      ) : null}
       {shape === "polygon" && canManage ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             disabled={busy || !polygon || polygon.length === 0}
-            onClick={() => {
-              setPolygon(null);
-              setMapKey((k) => k + 1);
-            }}
+            onClick={() => setPolygon(null)}
           >
             <RotateCcw className="h-4 w-4" aria-hidden /> Clear and draw again
           </Button>
           <span className="text-sm text-muted">
             {isValidPolygon(polygon, 100, grandfathered)
-              ? `Boundary has ${polygon?.length ?? 0} corners. You can drag its corners to fix it.`
-              : "Tap the shape tool, tap points around your building, then tap the first point again to finish."}
+              ? `Boundary has ${polygon?.length ?? 0} corners.`
+              : "Open the map and tap points around your building."}
           </span>
         </div>
       ) : null}

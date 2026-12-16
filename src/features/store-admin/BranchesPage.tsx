@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Plus } from "lucide-react";
+import { Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -19,6 +19,12 @@ import { ScopeBanner } from "@/components/shared";
 import { branchCodeError, slugifyBranchCode } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
+
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
+    default: m.MapEditorDialog,
+  })),
+);
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -56,6 +62,8 @@ export default function BranchesPage() {
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
@@ -217,7 +225,35 @@ export default function BranchesPage() {
             least 3 letters or numbers.
           </p>
         ) : null}
-        <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address and map pin, then opening hours and ways to order.</p>
+        <div className="mb-3 rounded-card border border-line bg-surface p-3">
+          <p className="text-sm text-muted" role="status">
+            {pin
+              ? `Map pin set: ${pin.latitude.toFixed(5)}, ${pin.longitude.toFixed(5)}.`
+              : "You can put the branch pin on the map now, or do it in the next step."}
+          </p>
+          <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}>
+            <MapIcon className="h-4 w-4" aria-hidden /> Select on Map
+          </Button>
+        </div>
+        {mapOpen ? (
+          <Suspense fallback={null}>
+            <MapEditorDialog
+              open
+              mode="branch-location"
+              saveLabel="Use this place"
+              title={name.trim() ? `Where is ${name.trim()}?` : "Where is the new branch?"}
+              initial={{
+                point: pin ? { lat: pin.latitude, lng: pin.longitude } : null,
+              }}
+              onClose={() => setMapOpen(false)}
+              onSave={(result) => {
+                if (result.kind === "location")
+                  setPin({ latitude: result.latitude, longitude: result.longitude });
+              }}
+            />
+          </Suspense>
+        ) : null}
+        <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address{pin ? "" : " and map pin"}, then opening hours and ways to order.</p>
         <Button
           className="w-full"
           disabled={busy || !name.trim() || name.trim().length > 160 || !!codeProblem}
@@ -225,11 +261,12 @@ export default function BranchesPage() {
             void guard(async () => {
               setErr(null);
               try {
-                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: null, longitude: null, timezone: "Asia/Karachi" });
+                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null, timezone: "Asia/Karachi" });
                 setOpen(false);
                 setName("");
                 setCode("");
                 setCodeTouched(false);
+                setPin(null);
                 await queryClient.invalidateQueries({ queryKey: qk.branches });
                 navigate(`/app/store/branches/${created.id}/address`);
               } catch (e) {

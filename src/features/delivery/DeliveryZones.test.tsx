@@ -6,19 +6,72 @@ import type { DeliveryZoneAllowance } from "./api";
 
 const state = vi.hoisted(() => ({
   zones: [] as unknown[],
+  maxZoneRadiusMeters: 5000,
+  store: null as unknown,
   allowance: { configured: true, unlimited: false, limit: 2, used: 0, overLimit: false } as DeliveryZoneAllowance,
   calls: [] as { path: string; method?: string; body?: unknown }[],
 }));
 
-vi.mock("@/components/shared/MapPicker", () => ({
-  MapPicker: () => <div>Map</div>,
+vi.mock("@/components/shared/map-editor/MapEditorDialog", () => ({
+  MapEditorDialog: (props: {
+    mode: string;
+    maxRadiusMeters?: number;
+    grandfatheredRadiusMeters?: number;
+    saveLabel?: string;
+    referenceItems?: { id: string; kind: string; name: string }[];
+    onClose: () => void;
+    onSave?: (result: unknown) => void;
+  }) => (
+    <div>
+      <span>Map editor {props.mode}</span>
+      <span>maxRadiusMeters {String(props.maxRadiusMeters)}</span>
+      <span>grandfatheredRadiusMeters {String(props.grandfatheredRadiusMeters)}</span>
+      <span>saveLabel {String(props.saveLabel)}</span>
+      <span>
+        referenceItems {(props.referenceItems ?? []).map((i) => `${i.kind}:${i.name}`).join(",")}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          props.onSave?.(
+            props.mode.startsWith("polygon")
+              ? {
+                  kind: "polygon",
+                  polygon: [
+                    [31.5, 74.34],
+                    [31.5, 74.38],
+                    [31.54, 74.38],
+                    [31.54, 74.34],
+                  ],
+                }
+              : {
+                  kind: "circle",
+                  center: { lat: 31.52, lng: 74.36 },
+                  radiusMeters: 300,
+                  radiusKm: 0.3,
+                },
+          );
+          props.onClose();
+        }}
+      >
+        Fake save geometry
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: unknown }) => {
     state.calls.push({ path, method: options?.method, body: options?.body });
     if (path === "/delivery/branches/b1/zones" && !options?.method)
-      return { branchId: "b1", zones: state.zones, allowance: state.allowance, maxPolygonPoints: 100 };
+      return {
+        branchId: "b1",
+        zones: state.zones,
+        allowance: state.allowance,
+        maxPolygonPoints: 100,
+        maxZoneRadiusMeters: state.maxZoneRadiusMeters,
+      };
+    if (path === "/store" && !options?.method) return state.store;
     if (path === "/delivery/branches/b1/zones" && options?.method === "POST")
       return { id: "z-new", branchId: "b1", ...(options.body as object), isLegacyOrigin: false, concurrencyStamp: "s" };
     if (path.includes("/deactivate") || path.includes("/activate"))
@@ -51,6 +104,8 @@ function renderZones() {
 
 beforeEach(() => {
   state.zones = [zone()];
+  state.maxZoneRadiusMeters = 5000;
+  state.store = { id: "s1", name: "My Shop", latitude: 31.5, longitude: 74.3 };
   state.allowance = { configured: true, unlimited: false, limit: 2, used: 1, overLimit: false };
   state.calls = [];
 });
@@ -93,9 +148,26 @@ describe("DeliveryZones list", () => {
     renderZones();
     fireEvent.click(await screen.findByRole("button", { name: /Add delivery area/ }));
     fireEvent.change(screen.getByLabelText(/Area name/), { target: { value: "DHA" } });
-    // No shape drawn yet (map is mocked): saving explains plainly.
+    // No shape drawn yet: saving explains plainly.
     fireEvent.click(screen.getByRole("button", { name: /^Add area$/ }));
     expect(await screen.findByText(/Draw your delivery area/)).toBeTruthy();
+    // Draw in the shared map editor; geometry returns to this form and
+    // the zone is saved through the existing API unchanged.
+    fireEvent.click(screen.getByRole("button", { name: /Draw area on map/ }));
+    expect(await screen.findByText(/Map editor polygon-zone-create/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Fake save geometry/ }));
+    expect(await screen.findByText(/Your area has 4 corners/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Add area$/ }));
+    await waitFor(() =>
+      expect(
+        state.calls.some(
+          (c) =>
+            c.method === "POST" &&
+            (c.body as { shapeType?: string })?.shapeType === "polygon" &&
+            ((c.body as { polygon?: unknown[] })?.polygon?.length ?? 0) === 4,
+        ),
+      ).toBe(true),
+    );
   });
 
   it("deletes after confirmation", async () => {
@@ -106,5 +178,43 @@ describe("DeliveryZones list", () => {
     await waitFor(() =>
       expect(state.calls.some((c) => c.method === "DELETE" && c.path.endsWith("/zones/z1"))).toBe(true),
     );
+  });
+
+  it("threads maxZoneRadiusMeters to the map editor, grandfathered to the stored radius", async () => {
+    // Stored circle 12 km, platform cap 5 km: effective max is the
+    // stored 12000 m (keep/shrink, never grow past it).
+    state.zones = [
+      zone({ shapeType: "circle", polygon: null, radiusKm: 12, name: "Wide circle" }),
+    ];
+    renderZones();
+    await screen.findByText("Wide circle");
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit circle on map/ }));
+    expect(await screen.findByText(/Map editor circle-zone-edit/)).toBeTruthy();
+    expect(screen.getByText("maxRadiusMeters 12000")).toBeTruthy();
+    expect(screen.getByText("grandfatheredRadiusMeters 12000")).toBeTruthy();
+    expect(screen.getByText("saveLabel Use this circle")).toBeTruthy();
+  });
+
+  it("a new circle gets the plain platform cap", async () => {
+    state.zones = [];
+    state.allowance = { configured: true, unlimited: false, limit: 2, used: 0, overLimit: false };
+    renderZones();
+    fireEvent.click(await screen.findByRole("button", { name: /Add delivery area/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Distance from branch/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit circle on map/ }));
+    expect(await screen.findByText(/Map editor circle-zone-create/)).toBeTruthy();
+    expect(screen.getByText("maxRadiusMeters 5000")).toBeTruthy();
+    expect(screen.getByText("grandfatheredRadiusMeters undefined")).toBeTruthy();
+  });
+
+  it("overview map includes the shop pin beside branch and areas", async () => {
+    renderZones();
+    await screen.findByText("City centre");
+    fireEvent.click(screen.getByRole("button", { name: /View areas on map/ }));
+    expect(await screen.findByText(/Map editor view-only/)).toBeTruthy();
+    expect(
+      screen.getByText(/referenceItems store:My Shop,branch:This branch,zone:City centre/),
+    ).toBeTruthy();
   });
 });

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleDot, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react";
+import { CircleDot, Map as MapIcon, Pencil, Plus, RotateCcw, Shapes, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/misc";
 import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
 import { isValidPolygon, polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
 import { qk } from "@/lib/api/queryKeys";
+import { storeApi } from "@/features/store-admin/api";
 import {
   deliveryApi,
   type DeliveryZone,
@@ -15,8 +16,10 @@ import {
   type DeliveryZoneShape,
 } from "./api";
 
-const MapPicker = lazy(() =>
-  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
+    default: m.MapEditorDialog,
+  })),
 );
 
 /** Plain allowance words: "2 of 3 delivery areas used", unlimited, or
@@ -55,7 +58,16 @@ export function DeliveryZones({
     queryKey: qk.deliveryZones(branchId),
     queryFn: () => deliveryApi.listZones(branchId),
   });
+  // Shop pin for the combined overview: the store DTO is already
+  // cached app-wide under qk.store, so this is normally free. It is
+  // context only — a failure never blocks the areas list or map.
+  const storeQuery = useQuery({
+    queryKey: qk.store,
+    queryFn: storeApi.getStore,
+    retry: false,
+  });
   const [editing, setEditing] = useState<DeliveryZone | "new" | null>(null);
+  const [viewingMap, setViewingMap] = useState(false);
   const [deleting, setDeleting] = useState<DeliveryZone | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -74,7 +86,7 @@ export function DeliveryZones({
         onRetry={() => void zonesQuery.refetch()}
       />
     );
-  const { zones, allowance, maxPolygonPoints } = zonesQuery.data;
+  const { zones, allowance, maxPolygonPoints, maxZoneRadiusMeters } = zonesQuery.data;
   const addAllowed = canAddZone(allowance);
   const hasPin = branchLatitude != null && branchLongitude != null;
 
@@ -143,9 +155,74 @@ export function DeliveryZones({
           ))}
         </ul>
       )}
-      <Button disabled={busy || !addAllowed} onClick={() => setEditing("new")}>
-        <Plus className="h-4 w-4" aria-hidden /> Add delivery area
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy || !addAllowed} onClick={() => setEditing("new")}>
+          <Plus className="h-4 w-4" aria-hidden /> Add delivery area
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => setViewingMap(true)}>
+          <MapIcon className="h-4 w-4" aria-hidden /> View areas on map
+        </Button>
+      </div>
+      {viewingMap ? (
+        <Suspense fallback={null}>
+          <MapEditorDialog
+            open
+            mode="view-only"
+            title="Delivery areas on the map"
+            referenceItems={[
+              ...(storeQuery.data?.latitude != null && storeQuery.data?.longitude != null
+                ? [
+                    {
+                      id: "store",
+                      kind: "store" as const,
+                      name: storeQuery.data.name,
+                      detail: "Shop place",
+                      point: {
+                        lat: storeQuery.data.latitude,
+                        lng: storeQuery.data.longitude,
+                      },
+                    },
+                  ]
+                : []),
+              ...(hasPin
+                ? [
+                    {
+                      id: "branch",
+                      kind: "branch" as const,
+                      name: "This branch",
+                      point: {
+                        lat: branchLatitude as number,
+                        lng: branchLongitude as number,
+                      },
+                    },
+                  ]
+                : []),
+              ...zones.map((zone) => ({
+                id: zone.id,
+                kind: "zone" as const,
+                name: zone.name,
+                detail:
+                  zone.shapeType === "polygon"
+                    ? `Drawn area · ${zone.polygon?.length ?? 0} corners${zone.isActive ? " · On" : " · Off"}`
+                    : `Within ${zone.radiusKm} km of the branch${zone.isActive ? " · On" : " · Off"}`,
+                polygon: zone.polygon,
+                center: hasPin
+                  ? { lat: branchLatitude as number, lng: branchLongitude as number }
+                  : null,
+                radiusMeters: zone.radiusKm != null ? zone.radiusKm * 1000 : null,
+                isActive: zone.isActive,
+              })),
+            ]}
+            onClose={() => setViewingMap(false)}
+            onEditItem={(item) => {
+              const zone = zones.find((z) => z.id === item.id);
+              if (!zone) return;
+              setViewingMap(false);
+              setEditing(zone);
+            }}
+          />
+        </Suspense>
+      ) : null}
       {!addAllowed ? (
         <p className="mt-2 text-sm text-muted">
           {allowance.configured
@@ -159,6 +236,7 @@ export function DeliveryZones({
           branchId={branchId}
           zone={editing === "new" ? null : editing}
           maxPolygonPoints={maxPolygonPoints}
+          maxZoneRadiusMeters={maxZoneRadiusMeters}
           branchLatitude={branchLatitude}
           branchLongitude={branchLongitude}
           hasPin={hasPin}
@@ -208,6 +286,7 @@ function ZoneEditor({
   branchId,
   zone,
   maxPolygonPoints,
+  maxZoneRadiusMeters,
   branchLatitude,
   branchLongitude,
   hasPin,
@@ -218,6 +297,7 @@ function ZoneEditor({
   branchId: string;
   zone: DeliveryZone | null;
   maxPolygonPoints: number;
+  maxZoneRadiusMeters: number;
   branchLatitude: number | null;
   branchLongitude: number | null;
   hasPin: boolean;
@@ -230,10 +310,19 @@ function ZoneEditor({
   const [polygon, setPolygon] = useState<LatLngPair[] | null>(zone?.polygon ?? null);
   const [radiusKm, setRadiusKm] = useState<number | null>(zone?.radiusKm ?? null);
   const [isActive, setIsActive] = useState(zone?.isActive ?? true);
-  const [mapKey, setMapKey] = useState(0);
+  const [mapOpen, setMapOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const grandfathered = zone?.polygon?.length ?? 0;
+  // Circle cap: the platform cap from the zones API, grandfathered to
+  // the stored radius when editing an over-cap circle (keep/shrink
+  // allowed, grow past the stored size blocked). The 100 km fallback
+  // matches the backend default if an older backend omits the field.
+  const storedRadiusMeters = zone?.radiusKm != null ? zone.radiusKm * 1000 : null;
+  const effectiveMaxRadiusMeters = Math.max(
+    maxZoneRadiusMeters ?? 100_000,
+    storedRadiusMeters ?? 0,
+  );
 
   const save = async () => {
     if (!name.trim()) {
@@ -251,6 +340,14 @@ function ZoneEditor({
         setErr("Write how far you deliver, in kilometres — for example 5.");
         return;
       }
+      if (radiusKm * 1000 > effectiveMaxRadiusMeters) {
+        setErr(
+          storedRadiusMeters != null && storedRadiusMeters >= effectiveMaxRadiusMeters
+            ? `That circle cannot grow past the ${zone?.radiusKm} km you already saved. You can keep that size or make it smaller.`
+            : `That circle is too wide — at most ${effectiveMaxRadiusMeters / 1000} km.`,
+        );
+        return;
+      }
       if (!hasPin) {
         setErr("Put the pin on your branch on the map first — a circle area is measured from the branch place.");
         return;
@@ -263,7 +360,12 @@ function ZoneEditor({
         name: name.trim(),
         shapeType: shape,
         polygon: shape === "polygon" ? serializePolygon(polygon) : null,
-        radiusKm: shape === "circle" ? radiusKm : null,
+        // 2dp floor, matching the backend radiusKm precision: a typed
+        // 1.234 km saves as 1.23 km, never rounded up.
+        radiusKm:
+          shape === "circle" && radiusKm != null
+            ? Math.floor(radiusKm * 100 + 1e-6) / 100
+            : null,
         isActive,
         expectedConcurrencyStamp: zone?.concurrencyStamp ?? null,
       };
@@ -343,8 +445,8 @@ function ZoneEditor({
             id="zoneRadius"
             type="number"
             inputMode="decimal"
-            min={0.1}
-            step="0.5"
+            min={0.01}
+            step="0.01"
             value={radiusKm == null ? "" : String(radiusKm)}
             onChange={(e) => setRadiusKm(e.target.value === "" ? null : Number(e.target.value))}
             disabled={busy}
@@ -357,39 +459,120 @@ function ZoneEditor({
           back. The pin shows where your shop is; it is not part of the delivery area.
         </p>
       ) : null}
-      <Suspense fallback={<p className="text-muted">Loading map…</p>}>
-        <MapPicker
-          key={`${shape}-${mapKey}`}
-          value={{ latitude: branchLatitude, longitude: branchLongitude, radiusKm: shape === "circle" ? radiusKm : null }}
-          onChange={() => undefined}
-          areaMode={shape === "polygon" ? "polygon" : "radius"}
-          polygon={polygon}
-          onPolygonChange={setPolygon}
-          fixedPin
-          center={hasPin ? { latitude: branchLatitude as number, longitude: branchLongitude as number } : null}
-          overlayZones={otherZones
-            .filter((z) => z.isActive)
-            .map((z) => ({ polygon: z.polygon, radiusKm: z.radiusKm }))}
-          hint="The pin is your branch. It does not move here."
-        />
-      </Suspense>
+      <div className="rounded-card border border-line bg-surface p-3">
+        <p className="text-sm text-muted" role="status">
+          {shape === "polygon"
+            ? isValidPolygon(polygon, maxPolygonPoints, grandfathered)
+              ? `Your area has ${polygon?.length ?? 0} corners. Open the map to fix its shape.`
+              : "No drawn area yet — open the map and draw around where you deliver."
+            : radiusKm != null && radiusKm > 0
+              ? `Circle of ${radiusKm} km around your branch pin. Open the map to change its size.`
+              : "Open the map to set how far around your branch you deliver."}
+        </p>
+        <Button
+          variant="outline"
+          className="mt-2"
+          disabled={busy || (shape === "circle" && !hasPin)}
+          onClick={() => setMapOpen(true)}
+        >
+          <MapIcon className="h-4 w-4" aria-hidden />
+          {shape === "polygon"
+            ? polygon && polygon.length >= 3
+              ? "Edit drawn area on map"
+              : "Draw area on map"
+            : "Edit circle on map"}
+        </Button>
+      </div>
+      {mapOpen ? (
+        <Suspense fallback={null}>
+          <MapEditorDialog
+            open
+            mode={
+              shape === "polygon"
+                ? zone
+                  ? "polygon-zone-edit"
+                  : "polygon-zone-create"
+                : zone
+                  ? "circle-zone-edit"
+                  : "circle-zone-create"
+            }
+            title={
+              shape === "polygon"
+                ? zone
+                  ? "Edit the drawn delivery area"
+                  : "Draw the delivery area"
+                : "Delivery circle around your branch"
+            }
+            initial={{
+              polygon,
+              center: hasPin
+                ? { lat: branchLatitude as number, lng: branchLongitude as number }
+                : null,
+              radiusMeters: radiusKm != null ? radiusKm * 1000 : null,
+            }}
+            centerFixed={
+              shape === "circle" && hasPin
+                ? { lat: branchLatitude as number, lng: branchLongitude as number }
+                : null
+            }
+            saveLabel={shape === "circle" ? "Use this circle" : "Use this area"}
+            defaultRadiusMeters={3000}
+            maxRadiusMeters={effectiveMaxRadiusMeters}
+            grandfatheredRadiusMeters={storedRadiusMeters ?? undefined}
+            maxPolygonPoints={maxPolygonPoints}
+            grandfatheredPoints={grandfathered}
+            referenceItems={[
+              ...(hasPin
+                ? [
+                    {
+                      id: "branch",
+                      kind: "branch" as const,
+                      name: "This branch",
+                      point: {
+                        lat: branchLatitude as number,
+                        lng: branchLongitude as number,
+                      },
+                    },
+                  ]
+                : []),
+              ...otherZones
+                .filter((z) => z.isActive)
+                .map((z) => ({
+                  id: z.id,
+                  kind: "zone" as const,
+                  name: z.name,
+                  polygon: z.polygon,
+                  center: hasPin
+                    ? { lat: branchLatitude as number, lng: branchLongitude as number }
+                    : null,
+                  radiusMeters: z.radiusKm != null ? z.radiusKm * 1000 : null,
+                  isActive: z.isActive,
+                })),
+            ]}
+            onClose={() => setMapOpen(false)}
+            onSave={(result) => {
+              // Geometry returns to this form; the zone itself is
+              // still saved by the existing API call below.
+              if (result.kind === "polygon") setPolygon(result.polygon);
+              else if (result.kind === "circle") setRadiusKm(result.radiusKm);
+            }}
+          />
+        </Suspense>
+      ) : null}
       {shape === "polygon" ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             disabled={busy || !polygon || polygon.length === 0}
-            onClick={() => {
-              setPolygon(null);
-              setMapKey((k) => k + 1);
-            }}
+            onClick={() => setPolygon(null)}
           >
             <RotateCcw className="h-4 w-4" aria-hidden /> Clear and draw again
           </Button>
           <span className="text-sm text-muted">
             {isValidPolygon(polygon, maxPolygonPoints, grandfathered)
-              ? `Your area has ${polygon?.length ?? 0} corners. You can drag its corners to fix it.`
-              : "Tap the shape tool, tap points around your area, then tap the first point again to finish."}
+              ? ""
+              : "Open the map and tap points around your area."}
           </span>
         </div>
       ) : null}

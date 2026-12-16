@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, LocateFixed, QrCode } from "lucide-react";
+import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
@@ -38,7 +38,11 @@ import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
 
-const MapPicker = lazy(() => import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })));
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
+    default: m.MapEditorDialog,
+  })),
+);
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SECTIONS = [
@@ -415,6 +419,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
   });
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [confirmRemovePin, setConfirmRemovePin] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [locNote, setLocNote] = useState<string | null>(null);
   const [locDenied, setLocDenied] = useState(false);
   const [locBusy, setLocBusy] = useState(false);
@@ -514,7 +519,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
       </p>
       {pin.latitude == null ? (
         <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          No pin yet — tap the map where your branch is, then press “Save address and map place”.
+          No pin yet — press “Select on Map”, put the pin on your branch, then press “Save address and map place”.
         </p>
       ) : null}
       {canManage && !locDenied ? (
@@ -533,7 +538,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
                 if (result.status === "ok") {
                   setPin({ latitude: result.coords.lat, longitude: result.coords.lng, radiusKm: null });
                   setLocNote(
-                    "We found your place and put the pin there. Move the pin if it is not exact, then press “Save address and map place”. Nothing is saved yet.",
+                    "We found your place and put the pin there. Check it with “Select on Map” if it is not exact, then press “Save address and map place”. Nothing is saved yet.",
                   );
                 } else {
                   if (result.status === "denied") setLocDenied(true);
@@ -558,9 +563,54 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
           {locNote}
         </p>
       ) : null}
-      <Suspense fallback={<p className="text-muted">Loading map…</p>}>
-        <MapPicker value={pin} onChange={setPin} readOnly={!canManage} />
-      </Suspense>
+      <div className="rounded-card border border-line bg-surface p-3">
+        <p className="text-sm text-muted">
+          {canManage
+            ? "Open the map, search or tap where your branch is, then save the address and map place."
+            : "Open the map to see where this branch is."}
+        </p>
+        <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}>
+          <MapIcon className="h-4 w-4" aria-hidden />
+          {canManage ? "Select on Map" : "View on map"}
+        </Button>
+      </div>
+      {mapOpen ? (
+        <Suspense fallback={null}>
+          <MapEditorDialog
+            open
+            mode={canManage ? "branch-location" : "view-only"}
+            saveLabel="Use this place"
+            title={`Where is ${b.name}?`}
+            initial={{
+              point:
+                pin.latitude != null && pin.longitude != null
+                  ? { lat: pin.latitude, lng: pin.longitude }
+                  : null,
+            }}
+            referenceItems={
+              !canManage && pin.latitude != null && pin.longitude != null
+                ? [
+                    {
+                      id: "branch",
+                      kind: "branch" as const,
+                      name: b.name,
+                      point: { lat: pin.latitude, lng: pin.longitude },
+                    },
+                  ]
+                : []
+            }
+            onClose={() => setMapOpen(false)}
+            onSave={(result) => {
+              // Pin returns to this form; "Save address and map
+              // place" above still does the existing API save.
+              if (result.kind === "location") {
+                setPin({ latitude: result.latitude, longitude: result.longitude, radiusKm: null });
+                setLocNote("Pin set from the map. Press “Save address and map place” to keep it.");
+              }
+            }}
+          />
+        </Suspense>
+      ) : null}
       {pin.latitude != null && pin.longitude != null ? (
         <p className="mt-2 text-sm text-muted" role="status">
           Pin place: {pin.latitude.toFixed(5)}, {pin.longitude.toFixed(5)}

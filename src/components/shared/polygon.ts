@@ -54,16 +54,42 @@ export function serializePolygon(
  *  stay editable unchanged or shrunk, never grown. */
 export const MAX_POLYGON_POINTS = 100;
 
-function segmentsCross(a: LatLngPair, b: LatLngPair, c: LatLngPair, d: LatLngPair): boolean {
-  const orient = (p: LatLngPair, q: LatLngPair, r: LatLngPair) =>
-    Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
-  const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
-  return o1 !== 0 && o2 !== 0 && o3 !== 0 && o4 !== 0 && o1 !== o2 && o3 !== o4;
+/** Segment intersection with the SAME touching/collinear rules as the
+ *  backend GeoPolygon.Validate: a proper crossing counts, and so does
+ *  touching — a vertex lying on a non-neighbour edge, a repeated
+ *  non-neighbour vertex, or collinear overlapping edges. (The old
+ *  proper-crossing-only check let those rings through to a backend
+ *  refusal.) Coordinates are [lat, lng]; the axis order flips cross
+ *  signs but never changes zero/intersection verdicts. */
+function segmentsIntersect(a: LatLngPair, b: LatLngPair, c: LatLngPair, d: LatLngPair): boolean {
+  const cross = (o: LatLngPair, p: LatLngPair, q: LatLngPair) =>
+    (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+  const onSegment = (p: LatLngPair, u: LatLngPair, v: LatLngPair) =>
+    Math.min(u[0], v[0]) <= p[0] &&
+    p[0] <= Math.max(u[0], v[0]) &&
+    Math.min(u[1], v[1]) <= p[1] &&
+    p[1] <= Math.max(u[1], v[1]);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)))
+    return true;
+  return (
+    (d1 === 0 && onSegment(a, c, d)) ||
+    (d2 === 0 && onSegment(b, c, d)) ||
+    (d3 === 0 && onSegment(c, a, b)) ||
+    (d4 === 0 && onSegment(d, a, b))
+  );
 }
 
 /** Plain-words problem with a drawn delivery area, mirroring the backend
- *  polygon validator (D-05): 3–200 points, in-range coordinates, no
- *  repeated neighbouring points, real area, no crossing edges. */
+ *  polygon validator (GeoPolygon.Validate): at least 3 different corners,
+ *  distinct-corner cap (grandfathered for a stored ring) plus a total
+ *  point cap of distinctCap + 1 (the +1 is the optional closing
+ *  duplicate) under a hard 501 ceiling, in-range coordinates, no
+ *  repeated neighbouring points, real area, no crossing or touching
+ *  edges. */
 export function polygonProblem(
   ring: readonly (readonly number[])[] | null | undefined,
   maxPoints: number = MAX_POLYGON_POINTS,
@@ -71,11 +97,15 @@ export function polygonProblem(
 ): string | null {
   const points = serializePolygon(ring);
   if (!points) return "Draw your delivery area on the map first — tap points around your area, then tap the first point again to finish.";
+  const distinctCap = Math.max(maxPoints, grandfatheredPoints);
   const distinct = new Set(points.map(([lat, lng]) => `${lat},${lng}`)).size;
+  // Total-count cap on the RAW ring (before the closing duplicate is
+  // dropped): distinctCap + 1, hard ceiling 501 — backend parity, so a
+  // ring padded with repeated corners cannot slip past the distinct cap.
+  if ((ring?.length ?? 0) > 501 || (ring?.length ?? 0) > distinctCap + 1 || distinct > distinctCap)
+    return `That area has too many corners (over ${maxPoints}). Please draw it again with fewer corners.`;
   if (distinct < 3)
     return "That area needs at least 3 different corners. Please draw around your delivery area.";
-  if (distinct > Math.max(maxPoints, grandfatheredPoints))
-    return `That area has too many corners (over ${maxPoints}). Please draw it again with fewer corners.`;
   for (const [lat, lng] of points) {
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
       return "That area is not on the map properly. Please draw it again.";
@@ -96,7 +126,7 @@ export function polygonProblem(
   for (let i = 0; i < n; i++) {
     for (let j = i + 2; j < n; j++) {
       if (i === 0 && j === n - 1) continue;
-      if (segmentsCross(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!))
+      if (segmentsIntersect(points[i]!, points[(i + 1) % n]!, points[j]!, points[(j + 1) % n]!))
         return "That area crosses over itself. Please draw it again so the line does not cross.";
     }
   }

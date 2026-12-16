@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Store as StoreIcon } from "lucide-react";
+import { MapPin, Store as StoreIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -33,6 +33,12 @@ import {
   whatsAppError,
 } from "./validate";
 
+
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
+    default: m.MapEditorDialog,
+  })),
+);
 
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
@@ -69,6 +75,7 @@ export default function StorePage() {
   const [err, setErr] = useState<string | null>(null);
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({});
   const initializedFor = useRef<string | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   const profileSnapshot = (f: Form, pub: boolean, type: string) =>
     JSON.stringify({ name: f.name, descriptionShort: f.descriptionShort, descriptionFull: f.descriptionFull, phone: f.phone, whatsAppNumber: f.whatsAppNumber, email: f.email, websiteUrl: f.websiteUrl, pub, type });
@@ -291,6 +298,59 @@ export default function StorePage() {
           >
             {busy ? "Saving…" : "Save shop details"}
           </Button>
+        ) : null}
+      </SectionCard>
+
+      <SectionCard title="Shop place on the map" icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />}>
+        <p className="mb-3 text-sm text-muted" role="status">
+          {s.latitude != null && s.longitude != null
+            ? `Your shop pin is at ${s.latitude.toFixed(5)}, ${s.longitude.toFixed(5)}.`
+            : "No shop pin yet. Put your shop on the map so customers and riders can find it."}
+        </p>
+        <Button variant="outline" onClick={() => setMapOpen(true)}>
+          <MapPin className="h-4 w-4" aria-hidden />
+          {canManage ? "Select on Map" : "View on map"}
+        </Button>
+        {mapOpen ? (
+          <Suspense fallback={null}>
+            <MapEditorDialog
+              open
+              mode={canManage ? "store-location" : "view-only"}
+              saveLabel="Save Location"
+              title={`Where is ${s.name}?`}
+              initial={{
+                point:
+                  s.latitude != null && s.longitude != null
+                    ? { lat: s.latitude, lng: s.longitude }
+                    : null,
+              }}
+              referenceItems={
+                !canManage && s.latitude != null && s.longitude != null
+                  ? [
+                      {
+                        id: "store",
+                        kind: "store" as const,
+                        name: s.name,
+                        point: { lat: s.latitude, lng: s.longitude },
+                      },
+                    ]
+                  : []
+              }
+              onClose={() => setMapOpen(false)}
+              onSave={async (result) => {
+                if (result.kind !== "location") return;
+                try {
+                  await storeApi.updateStoreLocation(result.latitude, result.longitude);
+                } catch (e) {
+                  // Plain words inside the dialog; it stays open.
+                  throw new Error(problemMessage(e));
+                }
+                setErr(null);
+                setMsg("Shop place saved.");
+                await queryClient.invalidateQueries({ queryKey: qk.store });
+              }}
+            />
+          </Suspense>
         ) : null}
       </SectionCard>
 
