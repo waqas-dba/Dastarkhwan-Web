@@ -257,6 +257,9 @@ export interface PublishProblem {
   code?: string;
   message: string;
   productName?: string | null;
+  productId?: string | null;
+  menuItemId?: string | null;
+  groupId?: string | null;
 }
 
 function problemParts(err: unknown): { code: string; detail: string; problems: PublishProblem[] } {
@@ -266,12 +269,18 @@ function problemParts(err: unknown): { code: string; detail: string; problems: P
       ? e.problems.flatMap((entry): PublishProblem[] => {
           if (typeof entry === "string") return entry ? [{ message: entry }] : [];
           if (entry && typeof entry === "object") {
-            const p = entry as { code?: unknown; message?: unknown; productName?: unknown };
+            const p = entry as {
+              code?: unknown; message?: unknown; productName?: unknown;
+              productId?: unknown; menuItemId?: unknown; groupId?: unknown;
+            };
             if (typeof p.message === "string" && p.message) {
               return [{
                 message: p.message,
                 ...(typeof p.code === "string" ? { code: p.code } : {}),
                 ...(typeof p.productName === "string" ? { productName: p.productName } : {}),
+                ...(typeof p.productId === "string" ? { productId: p.productId } : {}),
+                ...(typeof p.menuItemId === "string" ? { menuItemId: p.menuItemId } : {}),
+                ...(typeof p.groupId === "string" ? { groupId: p.groupId } : {}),
               }];
             }
           }
@@ -540,15 +549,25 @@ export function dealComponentsSummary(
     .join(" · ");
 }
 
-/** The price one component food is known by: its usual price, else its
- *  cheapest size ("from" price). Null = honestly unknown. */
+/** The price one component food is known by: what a customer actually
+ *  pays buying it alone — its usual price (or cheapest size) with its
+ *  own discount taken off, so a deal's "Save Rs. X" never overstates.
+ *  Null = honestly unknown. */
 export function componentUnitPrice(p: {
   basePrice?: number | null;
   variantFromPrice?: number | null;
+  discountEnabled?: boolean;
+  discountType?: ProductDiscountType | null;
+  discountValue?: number | null;
 } | null | undefined): number | null {
-  if (p?.basePrice != null && Number.isFinite(p.basePrice)) return p.basePrice;
-  if (p?.variantFromPrice != null && Number.isFinite(p.variantFromPrice)) return p.variantFromPrice;
-  return null;
+  const leg =
+    p?.basePrice != null && Number.isFinite(p.basePrice)
+      ? p.basePrice
+      : p?.variantFromPrice != null && Number.isFinite(p.variantFromPrice)
+        ? p.variantFromPrice
+        : null;
+  if (leg == null) return null;
+  return discountedPreview(leg, discountDraftOf(p)) ?? leg;
 }
 
 export interface DealSavingsPreview {
@@ -856,6 +875,18 @@ export function modifierGroupProblem(group: {
   return null;
 }
 
+/** Soft warning (not a publish blocker): "most choices" above the number
+ *  of choices that are on can never be reached, so the rule misleads. */
+export function modifierGroupMaxWarning(group: {
+  name: string;
+  maxSelections: number;
+  modifiers: readonly { isActive: boolean }[];
+}): string | null {
+  const active = group.modifiers.filter((m) => m.isActive).length;
+  if (active === 0 || group.maxSelections <= active) return null;
+  return `“${group.name}” lets customers pick up to ${group.maxSelections}, but only ${active} choice${active === 1 ? " is" : "s are"} on — they can never pick more than ${active}.`;
+}
+
 /** An override row that actually changes something at that branch. */
 export function overrideDiffers(override: { price?: number | null; isAvailable: boolean } | undefined): boolean {
   return !!override && !isRedundantOverride({ price: override.price ?? null, isAvailable: override.isAvailable });
@@ -983,4 +1014,375 @@ export async function runBulkBatches<TBatch, TResult>(
 
 export function isBulkPartialError<TBatch>(err: unknown): err is BulkPartialError<TBatch> {
   return err instanceof BulkPartialError;
+}
+
+/* ---- Complete Menu Builder (2026-12-16): filters, drag, shared groups,
+ * preview price, publish-check summary. Pure logic, unit-tested. ---- */
+
+export type BuilderFilter = "all" | "selling" | "soldout" | "deals" | "discount" | "noprice";
+export type BuilderSort = "menu" | "name" | "priceAsc" | "priceDesc";
+
+export interface BuilderFilterItem {
+  productId: string;
+  productName: string;
+  productIsActive: boolean;
+  isAvailable: boolean;
+  price?: number | null;
+  resolvedPrice?: number | null;
+  displayPrice?: number | null;
+  hasVariants?: boolean;
+  variantFromPrice?: number | null;
+}
+export interface BuilderFilterProduct {
+  isDeal?: boolean;
+  discountEnabled?: boolean;
+  basePrice?: number | null;
+}
+
+/** Does one menu food pass the builder filter chip? Real data only:
+ *  a food with no known price (and no size price) is "No price". */
+export function builderItemMatches(
+  item: BuilderFilterItem,
+  product: BuilderFilterProduct | undefined,
+  filter: BuilderFilter,
+  variantFrom?: number | null,
+): boolean {
+  switch (filter) {
+    case "all":
+      return true;
+    case "selling":
+      return item.isAvailable && item.productIsActive;
+    case "soldout":
+      // "Sold out" is the not-selling bucket: a turned-off food
+      // (productIsActive false) is not selling either, so it must show
+      // here instead of vanishing from both Selling and Sold out.
+      return !item.isAvailable || !item.productIsActive;
+    case "deals":
+      return !!product?.isDeal;
+    case "discount":
+      return !!product?.discountEnabled;
+    case "noprice":
+      return builderDisplayPrice(item, product?.basePrice) == null && variantFrom == null;
+  }
+}
+
+/** Builder sort. "menu" keeps the owner's order; price sorts put foods
+ *  with no price last either way (never treat missing as free). */
+export function sortBuilderItems<T extends BuilderFilterItem & { displayOrder: number }>(
+  items: readonly T[],
+  sort: BuilderSort,
+  productById: ReadonlyMap<string, BuilderFilterProduct>,
+  variantFromByProduct?: ReadonlyMap<string, number>,
+): T[] {
+  if (sort === "menu") return sortByDisplayOrder(items);
+  const priceOf = (item: T) =>
+    builderDisplayPrice(item, productById.get(item.productId)?.basePrice) ??
+    variantFromByProduct?.get(item.productId) ??
+    null;
+  return [...items].sort((a, b) => {
+    if (sort === "name") return a.productName.localeCompare(b.productName);
+    const pa = priceOf(a);
+    const pb = priceOf(b);
+    if (pa == null && pb == null) return a.productName.localeCompare(b.productName);
+    if (pa == null) return 1;
+    if (pb == null) return -1;
+    return sort === "priceAsc" ? pa - pb : pb - pa;
+  });
+}
+
+function reorderBuckets(detail: ReorderDetail): {
+  sectionIds: string[];
+  itemsBySection: Map<string | null, string[]>;
+} {
+  const sections = sortByDisplayOrder(detail.sections);
+  const sectionIds = sections.map((sec) => sec.id);
+  const itemsBySection = new Map<string | null, string[]>();
+  for (const sec of sections) itemsBySection.set(sec.id, []);
+  itemsBySection.set(null, []);
+  const orderOf = new Map(detail.items.map((i, idx) => [i.id, { displayOrder: i.displayOrder, idx }]));
+  for (const item of detail.items) {
+    const key = item.sectionId ?? null;
+    const bucket = itemsBySection.get(key);
+    if (bucket) bucket.push(item.id);
+    else itemsBySection.set(key, [item.id]);
+  }
+  for (const bucket of itemsBySection.values()) {
+    bucket.sort((a, b) => {
+      const oa = orderOf.get(a) as { displayOrder: number; idx: number };
+      const ob = orderOf.get(b) as { displayOrder: number; idx: number };
+      return oa.displayOrder - ob.displayOrder || oa.idx - ob.idx;
+    });
+  }
+  return { sectionIds, itemsBySection };
+}
+
+function reorderPayloadFrom(
+  detail: ReorderDetail,
+  sectionIds: string[],
+  itemsBySection: Map<string | null, string[]>,
+): ReorderPayload {
+  const entries: ReorderPayload["itemsBySection"] = sectionIds.map((sectionId) => ({
+    sectionId,
+    itemIds: itemsBySection.get(sectionId) ?? [],
+  }));
+  for (const [sectionId, itemIds] of itemsBySection) {
+    if (sectionId !== null && !sectionIds.includes(sectionId)) entries.push({ sectionId, itemIds });
+  }
+  entries.push({ sectionId: null, itemIds: itemsBySection.get(null) ?? [] });
+  return { sectionIds, itemsBySection: entries, concurrencyStamp: detail.menu?.concurrencyStamp ?? null };
+}
+
+/**
+ * Drag one food to a place: before `beforeItemId` in `targetSectionId`,
+ * or at the end of that group when beforeItemId is null. Same full
+ * permutation contract as buildReorderPayload. Null = nothing moves.
+ */
+export function buildDragReorderPayload(
+  detail: ReorderDetail,
+  move: { itemId: string; targetSectionId: string | null; beforeItemId?: string | null },
+): ReorderPayload | null {
+  const item = detail.items.find((i) => i.id === move.itemId);
+  if (!item) return null;
+  if (move.beforeItemId === move.itemId) return null;
+  const { sectionIds, itemsBySection } = reorderBuckets(detail);
+  for (const bucket of itemsBySection.values()) {
+    const idx = bucket.indexOf(move.itemId);
+    if (idx >= 0) bucket.splice(idx, 1);
+  }
+  let target = itemsBySection.get(move.targetSectionId);
+  if (!target) {
+    target = [];
+    itemsBySection.set(move.targetSectionId, target);
+  }
+  const beforeIdx = move.beforeItemId ? target.indexOf(move.beforeItemId) : -1;
+  if (beforeIdx >= 0) target.splice(beforeIdx, 0, move.itemId);
+  else target.push(move.itemId);
+  return reorderPayloadFrom(detail, sectionIds, itemsBySection);
+}
+
+/** Drag one group heading before another group, or to the very end when
+ *  beforeSectionId is null (the drop zone after the last group).
+ *  Null = nothing moves. */
+export function buildSectionDragReorderPayload(
+  detail: ReorderDetail,
+  move: { sectionId: string; beforeSectionId: string | null },
+): ReorderPayload | null {
+  if (move.sectionId === move.beforeSectionId) return null;
+  const { sectionIds, itemsBySection } = reorderBuckets(detail);
+  const from = sectionIds.indexOf(move.sectionId);
+  if (from < 0) return null;
+  if (move.beforeSectionId !== null && !sectionIds.includes(move.beforeSectionId)) return null;
+  if (move.beforeSectionId === null && from === sectionIds.length - 1) return null;
+  sectionIds.splice(from, 1);
+  if (move.beforeSectionId === null) sectionIds.push(move.sectionId);
+  else sectionIds.splice(sectionIds.indexOf(move.beforeSectionId), 0, move.sectionId);
+  return reorderPayloadFrom(detail, sectionIds, itemsBySection);
+}
+
+/** Plain word for a branch status (Draft=0, Active=1, Suspended=2,
+ *  Closed=3; string names also arrive). Null when open/unknown, so
+ *  chips only add a word where the branch is not trading normally. */
+export function branchStatusWord(status: string | number | null | undefined): string | null {
+  const name =
+    typeof status === "number"
+      ? (["Draft", "Active", "Suspended", "Closed"][status] ?? "")
+      : (status ?? "");
+  switch (name) {
+    case "Draft":
+      return "not open yet";
+    case "Suspended":
+      return "paused";
+    case "Closed":
+      return "closed";
+    default:
+      return null;
+  }
+}
+
+/* ---- Reusable add-on groups ---- */
+
+export interface AssignedFood {
+  productId: string;
+  productName: string;
+}
+
+/** Names of the foods using a group, in the order the backend sent. */
+export function addonGroupUsedByNames(group: {
+  assignedProducts?: readonly AssignedFood[] | null;
+}): string[] {
+  return (group.assignedProducts ?? []).map((p) => p.productName).filter(Boolean);
+}
+
+/**
+ * Plain warning shown before changing a shared group: editing it changes
+ * every food that uses it. Null when no other food is affected.
+ * `excludeProductId` is the food the owner is looking at, if any.
+ */
+export function sharedGroupWarning(
+  group: { name: string; assignedProducts?: readonly AssignedFood[] | null },
+  excludeProductId?: string | null,
+): string | null {
+  const others = (group.assignedProducts ?? []).filter((p) => p.productId !== excludeProductId);
+  if (others.length === 0) return null;
+  const names = others.map((p) => p.productName).join(", ");
+  return excludeProductId
+    ? `“${group.name}” is also used by: ${names}. Changing it here changes it for those foods too.`
+    : `“${group.name}” is used by: ${names}. Changing it changes it for all of those foods.`;
+}
+
+export type AddonGroupFilter = "all" | "on" | "off" | "used" | "unused";
+
+/** Add-on groups list search + filter, from real group data only. */
+export function filterAddonGroups<
+  T extends {
+    name: string;
+    isActive: boolean;
+    assignedProducts?: readonly AssignedFood[] | null;
+    modifiers: readonly { name: string }[];
+  },
+>(groups: readonly T[], search: string, filter: AddonGroupFilter): T[] {
+  const needle = search.trim().toLowerCase();
+  return groups.filter((g) => {
+    if (filter === "on" && !g.isActive) return false;
+    if (filter === "off" && g.isActive) return false;
+    if (filter === "used" && (g.assignedProducts ?? []).length === 0) return false;
+    if (filter === "unused" && (g.assignedProducts ?? []).length > 0) return false;
+    if (!needle) return true;
+    return (
+      g.name.toLowerCase().includes(needle) ||
+      g.modifiers.some((m) => m.name.toLowerCase().includes(needle)) ||
+      addonGroupUsedByNames(g).some((n) => n.toLowerCase().includes(needle))
+    );
+  });
+}
+
+/** What a customer pays for one add-on choice at a branch: the branch
+ *  extra price when one is set, otherwise the usual extra price. */
+export function branchChoicePrice(
+  usualPriceDelta: number,
+  branchOverride: { priceDelta: number } | null | undefined,
+): number {
+  return branchOverride ? branchOverride.priceDelta : usualPriceDelta;
+}
+
+/* ---- Preview (draft menu as a customer sees it, no ordering) ---- */
+
+/**
+ * Preview total for one food: size price wins over the one price (a
+ * branch food price does not change size prices), discount comes off
+ * after size and before add-ons (same rule as discountedPreview), then
+ * the picked add-on choices are added. Null when no base price is known
+ * — never invent a total.
+ */
+export function previewFoodPrice(opts: {
+  /** One price, already branch-resolved by the caller. */
+  basePrice: number | null | undefined;
+  variantPrice?: number | null;
+  discount?: DiscountDraft | null;
+  choicePriceDeltas?: readonly number[];
+}): number | null {
+  const leg = opts.variantPrice ?? opts.basePrice ?? null;
+  if (leg == null || !Number.isFinite(leg)) return null;
+  const afterDiscount = opts.discount ? (discountedPreview(leg, opts.discount) ?? leg) : leg;
+  const extras = (opts.choicePriceDeltas ?? []).reduce((sum, d) => sum + d, 0);
+  return Math.max(0, Math.round((afterDiscount + extras) * 100) / 100);
+}
+
+/** Why a preview pick cannot be finished yet, in plain words, or null. */
+export function previewGroupProblem(
+  group: { name: string; isRequired: boolean; minSelections: number; maxSelections: number },
+  pickedCount: number,
+): string | null {
+  if (pickedCount > group.maxSelections)
+    return `Pick at most ${group.maxSelections} from “${group.name}”.`;
+  const fewest = Math.max(group.minSelections, group.isRequired ? 1 : 0);
+  if (pickedCount < fewest)
+    return fewest === 1
+      ? `Please pick one from “${group.name}”.`
+      : `Please pick at least ${fewest} from “${group.name}”.`;
+  return null;
+}
+
+export interface PreviewCardPrice {
+  /** What the card shows: discount on the leg only, then must-pick extras. */
+  total: number;
+  /** Undiscounted leg + included must-pick extras (struck through). */
+  original: number;
+  /** True when sizes or must-pick extras make this a minimum ("from"). */
+  isFrom: boolean;
+  /** At a branch the must-pick minimum cannot be derived from item data
+   *  (branch choice prices differ), so it is left out and the card must
+   *  say "+ must-pick extras" instead of showing a wrong total. */
+  mustPickExtraAtBranch: boolean;
+}
+
+/**
+ * Preview card price from the same legs as the popup (F-5): base =
+ * branch price ?? leg (or cheapest size), discount on that leg only,
+ * then the must-pick minimum (displayPrice - shared leg). At a branch
+ * the must-pick minimum is not branch-aware in item data, so it is
+ * excluded and flagged for a plain note. Null = no known price.
+ */
+export function previewCardPrice(opts: {
+  legPrice: number | null | undefined;
+  variantFromPrice?: number | null;
+  sized: boolean;
+  branchPrice?: number | null;
+  /** A branch is selected (choice prices there may differ). */
+  atBranch?: boolean;
+  displayPrice?: number | null;
+  discount?: DiscountDraft | null;
+}): PreviewCardPrice | null {
+  const sharedLeg = opts.sized ? (opts.variantFromPrice ?? null) : (opts.legPrice ?? null);
+  const baseLeg = opts.sized ? sharedLeg : (opts.branchPrice ?? opts.legPrice ?? null);
+  if (baseLeg == null || !Number.isFinite(baseLeg)) return null;
+  const mustPickMin =
+    opts.displayPrice != null && sharedLeg != null && Number.isFinite(opts.displayPrice)
+      ? Math.max(0, Math.round((opts.displayPrice - sharedLeg) * 100) / 100)
+      : 0;
+  const mustPickExtraAtBranch = !!opts.atBranch && mustPickMin > 0;
+  const includedMustPick = mustPickExtraAtBranch ? 0 : mustPickMin;
+  const total = previewFoodPrice({
+    basePrice: baseLeg,
+    discount: opts.discount ?? null,
+    choicePriceDeltas: includedMustPick > 0 ? [includedMustPick] : [],
+  });
+  if (total == null) return null;
+  return {
+    total,
+    original: Math.round((baseLeg + includedMustPick) * 100) / 100,
+    isFrom: opts.sized || mustPickMin > 0,
+    mustPickExtraAtBranch,
+  };
+}
+
+/* ---- Publish check ---- */
+
+export interface PublishCheckLike {
+  problems: readonly PublishProblem[];
+  warnings: readonly (string | PublishProblem)[];
+  sectionCount: number;
+  itemCount: number;
+  dealCount: number;
+  hasUnpublishedChanges: boolean;
+  isPublished: boolean;
+}
+
+/** Warnings may arrive as plain strings or problem objects. */
+export function publishWarningTexts(check: PublishCheckLike): string[] {
+  return check.warnings
+    .map((w) => (typeof w === "string" ? w : w.message))
+    .filter(Boolean);
+}
+
+/** One plain summary line for the publish confirmation. itemCount
+ *  already includes deals, so deals are named as part of that count —
+ *  never added again as if they were extra foods. */
+export function publishCheckSummary(check: PublishCheckLike): string {
+  const foods = `${check.itemCount} food${check.itemCount === 1 ? "" : "s"} on the menu`;
+  const withDeals =
+    check.dealCount > 0
+      ? `${foods} (including ${check.dealCount} deal${check.dealCount === 1 ? "" : "s"})`
+      : foods;
+  return `${withDeals} · ${check.sectionCount} group${check.sectionCount === 1 ? "" : "s"}`;
 }

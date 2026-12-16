@@ -7,7 +7,8 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
-import { catalogApi, type ImportSessionDetail } from "./api";
+import { catalogApi, type ImportConfirmResult, type ImportSessionDetail } from "./api";
+import { ExportMenuButton } from "./catalogUi";
 import { isArchivedMenu, normalizeResolution } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
@@ -44,6 +45,7 @@ const FIELDS: { key: ImportFieldKey; label: string }[] = [
 ];
 
 const SESSION_KEY = "catalog-import-session";
+const RESULT_KEY = "catalog-import-result";
 const REVIEW_PAGE_SIZE = 100;
 const MAX_IMPORT_SHEETS = 10;
 const MAX_IMPORT_COLUMNS = 100;
@@ -62,7 +64,7 @@ function downloadImportTemplate() {
   a.href = url;
   a.download = "menu-import-template.csv";
   a.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function dedupeHeaders(raw: string[]): string[] {
@@ -102,6 +104,33 @@ export default function ImportPage() {
   const [rowBusy, setRowBusy] = useState<Record<string, boolean>>({});
   const busyRef = useRef(false);
   const [imported, setImported] = useState(false);
+  // Import outcome stays on the page (not a passing note) until the
+  // owner hides it or starts another import. It is kept in
+  // sessionStorage like the staged list, so navigating away or
+  // refreshing does not lose it.
+  const [importResult, setImportResultState] = useState<{
+    result: ImportConfirmResult;
+    publicationNote: string;
+  } | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(RESULT_KEY);
+      return saved ? (JSON.parse(saved) as { result: ImportConfirmResult; publicationNote: string }) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setImportResult = (value: { result: ImportConfirmResult; publicationNote: string } | null) => {
+    setImportResultState(value);
+    try {
+      if (value) sessionStorage.setItem(RESULT_KEY, JSON.stringify(value));
+      else sessionStorage.removeItem(RESULT_KEY);
+    } catch { /* storage is a convenience; the card still shows */ }
+  };
+  const clearImportOutcome = () => {
+    setImportResult(null);
+    setImported(false);
+  };
+  const [exportMenuId, setExportMenuId] = useState<string>("");
   const [rowDrafts, setRowDrafts] = useState<Record<string, { productName?: string; price?: string; sectionName?: string; description?: string }>>({});
   const [bulkResolution, setBulkResolution] = useState("1");
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -154,6 +183,7 @@ export default function ImportPage() {
   const onFile = async (file: File) => {
     if (planBlocked) return;
     setErr(null);
+    clearImportOutcome();
     rememberSession(null);
     setFileName(file.name);
     if (file.size > MAX_IMPORT_FILE_BYTES) {
@@ -260,6 +290,7 @@ export default function ImportPage() {
 
   const sendCsvToServer = async (file: File) => {
     if (busyRef.current || planBlocked) return;
+    clearImportOutcome();
     if (file.size > SERVER_CSV_MAX_BYTES) {
       setErr("That CSV is too big to send (over 1 MB). Use “Choose your Excel or CSV file” above instead — it is read on your device.");
       return;
@@ -472,8 +503,8 @@ export default function ImportPage() {
   return (
     <div>
       <PageHeader
-        title="Bring in your menu list"
-        subtitle="Have your menu in Excel or a CSV file? Read it here, check it, and add it to your menu. The file stays on your phone/computer — only the list is sent."
+        title="Import / Export your menu"
+        subtitle="Have your menu in Excel or a CSV file? Read it here, check it, and add it to your menu. The file stays on your phone/computer — only the list is sent. You can also save a copy of your menu here."
       />
       <PlanMenuNote />
       {msg ? (
@@ -490,6 +521,83 @@ export default function ImportPage() {
         </div>
       ) : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+
+      {importResult ? (
+        <section aria-label="Import result" className="mb-6 rounded-xl border border-success/50 bg-surface p-5">
+          <h2 className="mb-2 text-lg font-semibold">Import finished</h2>
+          <p className="mb-2 text-base">
+            <span className="font-bold">{importResult.result.applied ?? 0} items added</span>
+            {importResult.result.skipped ? <>, {importResult.result.skipped} skipped</> : null}.
+          </p>
+          {(importResult.result.details ?? []).filter(Boolean).length > 0 ? (
+            <ul className="mb-2 list-disc ps-5 text-base text-muted">
+              {(importResult.result.details ?? []).filter(Boolean).map((detail, index) => (
+                <li key={index}>{detail}</li>
+              ))}
+            </ul>
+          ) : null}
+          {(importResult.result.warnings ?? []).map((warning, index) => (
+            <p key={index} className="mb-1 text-base font-medium text-warning" role="status">
+              Please check: {warning}
+            </p>
+          ))}
+          <p className="mb-3 text-base text-muted">{importResult.publicationNote}</p>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/app/menu/builder">
+              <Button size="compact">Open your menu</Button>
+            </Link>
+            <Link to="/app/menu/products">
+              <Button size="compact" variant="outline">See all foods</Button>
+            </Link>
+            <Button size="compact" variant="ghost" onClick={() => setImportResult(null)}>
+              Hide this result
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <section aria-label="Save a copy of your menu" className="mb-6 rounded-xl border border-line bg-surface p-5">
+        <h2 className="mb-1 text-lg font-semibold">Save a copy of your menu</h2>
+        <p className="mb-3 text-sm text-muted">
+          Download your menu as a file you can keep or open in Excel. It carries groups, foods,
+          prices, sizes and extras. It is not a full backup — photos, branch prices and which foods
+          are on or off do not come back when the file is brought in again.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Which menu?" htmlFor="exportMenuPick">
+            <Select
+              id="exportMenuPick"
+              value={exportMenuId}
+              disabled={menus.isLoading || menus.isError}
+              onChange={(e) => setExportMenuId(e.target.value)}
+              className="min-h-touchlg max-w-[260px] text-base"
+            >
+              <option value="">Main menu</option>
+              {(menus.data ?? [])
+                .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
+                .map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+            </Select>
+          </Field>
+          <ExportMenuButton
+            menuId={exportMenuId || null}
+            disabled={menus.isLoading || menus.isError}
+            onDone={(message) => { setMsg(message); setErr(null); }}
+            onError={(message) => setErr(message)}
+          />
+        </div>
+        {menus.isLoading ? (
+          <p className="mt-2 text-sm text-muted" role="status">Loading your menus…</p>
+        ) : menus.isError ? (
+          <p className="mt-2 text-sm font-medium text-warning" role="alert">
+            Your menus could not be loaded, so a copy cannot be saved yet.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void menus.refetch()}>
+              Try again
+            </button>
+          </p>
+        ) : null}
+      </section>
 
       {!session ? (
         <>
@@ -907,12 +1015,12 @@ export default function ImportPage() {
               const result = await catalogApi.confirmImport(session.session.id, targetMenuId || null);
               rememberSession(null);
               setImported(true);
-              const details = (result.details ?? []).filter(Boolean);
-              let note = `Done. ${result.applied ?? 0} items added${result.skipped ? `, ${result.skipped} skipped` : ""}.`;
-              if (details.length > 0) note += ` ${details.join("; ")}.`;
-              for (const warning of result.warnings ?? []) note += ` Please check: ${warning}`;
-              note += ` ${publicationNote}`;
-              setMsg(note);
+              setImportResult({ result, publicationNote });
+              // Counts + publication note only here: details and
+              // warnings live once, in the result card above.
+              setMsg(
+                `Done. ${result.applied ?? 0} items added${result.skipped ? `, ${result.skipped} skipped` : ""}. ${publicationNote}`,
+              );
               await queryClient.invalidateQueries({ queryKey: ["catalog"] });
               await queryClient.invalidateQueries({ queryKey: ["public", "menu"] });
             } catch (e) {

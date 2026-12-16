@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useBlocker } from "react-router-dom";
+import { Link, useBlocker } from "react-router-dom";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { Eye } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/shared";
+import { ConfirmDialog, problemMessage } from "@/components/shared";
 import { storeApi } from "@/features/store-admin/api";
+import { catalogApi } from "./api";
 
 /**
  * Busy / duplicate-submit guard (FE-02). `guard(fn)` runs fn only when no
@@ -235,4 +236,89 @@ export async function invalidateCatalogAndStorefront(queryClient: QueryClient): 
     queryClient.invalidateQueries({ queryKey: ["public", "menu"] }),
     queryClient.invalidateQueries({ queryKey: ["public", "profile"] }),
   ]);
+}
+
+/**
+ * Plain links to the other menu screens, shared by the builder and the
+ * menu tools so every screen is findable from the owner's main journey
+ * at phone width (not only from the side nav / More sheet).
+ */
+export function MenuScreenLinks({
+  menuId,
+  label = "Other menu screens",
+}: {
+  menuId?: string | null;
+  /** Distinct aria-label when the links appear twice on one page. */
+  label?: string;
+}) {
+  const links = [
+    { to: menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview", label: "Preview" },
+    { to: "/app/menu/addons", label: "Add-on groups" },
+    { to: "/app/menu/deals", label: "Deals" },
+    { to: "/app/menu/branch-prices", label: "Branch prices" },
+    { to: "/app/menu/import", label: "Import / Export" },
+  ];
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-1.5 sm:gap-2">
+      {links.map((link) => (
+        <Link key={link.to} to={link.to}>
+          <Button size="compact" variant="outline" className="whitespace-nowrap">
+            {link.label}
+          </Button>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Save a copy of a menu (CSV) — one download path for builder/import. */
+export function ExportMenuButton({
+  menuId,
+  label = "Save a copy of this menu",
+  disabled = false,
+  onDone,
+  onError,
+}: {
+  menuId?: string | null;
+  label?: string;
+  disabled?: boolean;
+  onDone?: (message: string) => void;
+  onError?: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  return (
+    <Button
+      size="compact"
+      variant="outline"
+      className="whitespace-nowrap"
+      disabled={busy || disabled}
+      onClick={() => {
+        if (busyRef.current || disabled) return;
+        busyRef.current = true;
+        setBusy(true);
+        void (async () => {
+          try {
+            const blob = await catalogApi.exportCsv(menuId || null);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "menu.csv";
+            a.click();
+            // Defer revoke: revoking in the same tick can cancel the
+            // download in some browsers.
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            onDone?.("Menu copy saved.");
+          } catch (e) {
+            onError?.(`Could not download the file. ${problemMessage(e)}`);
+          } finally {
+            busyRef.current = false;
+            setBusy(false);
+          }
+        })();
+      }}
+    >
+      <Download className="h-4 w-4 shrink-0" aria-hidden /> {busy ? "Saving copy…" : label}
+    </Button>
+  );
 }

@@ -1,17 +1,29 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Switch } from "@/components/ui/misc";
 import { ConfirmDialog, ErrorState, problemMessage } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
-import { catalogApi, type ModifierDto, type ModifierGroupDto, type VariantDto } from "./api";
+import {
+  catalogApi,
+  publishAffectedMenusForProducts,
+  publishOutcomeNote,
+  type ModifierDto,
+  type ModifierGroupDto,
+  type VariantDto,
+} from "./api";
 import {
   CATALOG_LIMITS,
+  addonGroupUsedByNames,
+  filterAddonGroups,
   modifierGroupProblem,
   nextDisplayOrder,
   parseMoney,
   planMove,
+  sharedGroupWarning,
   sortByDisplayOrder,
 } from "./menuLogic";
 import { useZeroPriceConfirm } from "./catalogUi";
@@ -230,18 +242,46 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   const [groupDraft, setGroupDraft] = useState({ name: "", required: false, min: "0", max: "1" });
   const [editingModId, setEditingModId] = useState<string | null>(null);
   const [modDraft, setModDraft] = useState({ name: "", price: "" });
-  const sortedGroups = sortByDisplayOrder(groups);
+  // Assignment order is this food's customer order. The DTO
+  // displayOrder is each group's GLOBAL order — resorting by it would
+  // destroy the per-food order on move/picker-add, so groups stay in
+  // the order the backend sent them.
+  const orderedGroups = groups;
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
 
-  const act = async (fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
+  // sharedGroupId: set only when the change alters that shared group
+  // itself (rules, choice add/change/toggle/delete/order, group
+  // on/off). Per-food-only actions (move group, remove from this food,
+  // picker add, make new group) pass nothing, so other foods' live
+  // menus are never republished for a change that did not touch them.
+  const act = async (
+    fn: () => Promise<unknown>,
+    ok: string,
+    sharedGroupId?: string | null,
+  ): Promise<boolean> => {
     if (busyRef.current) return false;
     busyRef.current = true;
     setBusy(true);
     setErr(null);
     try {
       await fn();
+      const sharedGroup = sharedGroupId ? groups.find((g) => g.id === sharedGroupId) : undefined;
+      const otherFoodIds = sharedGroup
+        ? [
+            ...new Set(
+              (sharedGroup.assignedProducts ?? [])
+                .map((p) => p.productId)
+                .filter((id) => id !== productId),
+            ),
+          ]
+        : [];
+      if (otherFoodIds.length > 0) {
+        const outcome = await publishAffectedMenusForProducts(otherFoodIds);
+        if (outcome.failed.length > 0)
+          setErr(`${ok} ${publishOutcomeNote(outcome)}`);
+      }
       await onChanged(ok);
       return true;
     } catch (e) {
@@ -262,23 +302,14 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   };
 
   const moveGroup = (group: ModifierGroupDto, dir: -1 | 1) => {
-    const plan = planMove(sortedGroups, group.id, dir);
+    // Order is per food (assignment order): moving a shared group here
+    // must not reorder it on every other food that uses it.
+    const plan = planMove(orderedGroups, group.id, dir);
     if (!plan) return;
-    const byId = new Map(sortedGroups.map((g) => [g.id, g]));
-    void act(async () => {
-      for (const u of plan.updates) {
-        const target = byId.get(u.id);
-        if (target)
-          await catalogApi.updateModifierGroup(productId, u.id, {
-            name: target.name,
-            isRequired: target.isRequired,
-            minSelections: target.minSelections,
-            maxSelections: target.maxSelections,
-            displayOrder: u.displayOrder,
-            concurrencyStamp: target.concurrencyStamp ?? null,
-          });
-      }
-    }, "Group order changed.");
+    void act(
+      () => catalogApi.setProductModifierGroups(productId, plan.orderedIds),
+      "Group order changed for this food.",
+    );
   };
 
   const moveModifier = (group: ModifierGroupDto, modifier: ModifierDto, dir: -1 | 1) => {
@@ -297,15 +328,15 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             concurrencyStamp: target.concurrencyStamp ?? null,
           });
       }
-    }, "Choice order changed.");
+    }, "Choice order changed.", group.id);
   };
 
   return (
     <section id="add-ons" className="mb-6 scroll-mt-24 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <h2 className="mb-1 text-lg font-bold">Add-ons (extras)</h2>
-      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. Each group belongs to this food only — it is not shared with other foods, so add it again on another food if you need it there. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
+      <p className="mb-4 text-sm text-muted">For example: “Extra cheese +Rs 50”, or a choice of drink. Extras add their price on top. A group can be used by many foods: use a group you already made below, or make a new one here and reuse it on other foods later. Changing a shared group changes it for every food that uses it — each group below says which foods those are. If this food is on a live menu, changes go live straight away. A food only on a draft menu stays not live until that menu is put live.</p>
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-      {sortedGroups.map((g) => {
+      {orderedGroups.map((g) => {
         const problem = modifierGroupProblem(g);
         return (
           <div key={g.id} className="mb-4 rounded-lg border border-line p-3">
@@ -337,11 +368,11 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   >
                     Change rules
                   </Button>
-                  <Button className="min-h-touchlg" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`)}>
+                  <Button className="min-h-touchlg" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
                     {g.isActive ? "Turn off" : "Turn on"}
                   </Button>
-                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Delete group ${g.name}`} onClick={() => setDeleteGroupId(g.id)}>
-                    <Trash2 className="h-4 w-4" aria-hidden /> Delete group
+                  <Button className="min-h-touchlg" variant="ghost" aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
+                    <Trash2 className="h-4 w-4" aria-hidden /> Remove from this food
                   </Button>
                 </span>
               ) : null}
@@ -349,6 +380,16 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
             {problem ? (
               <p className="mb-2" role="alert">
                 <Badge tone="danger">Needs fixing</Badge> <span className="text-sm font-medium text-danger">{problem}</span>
+              </p>
+            ) : null}
+            {addonGroupUsedByNames(g).length > 0 ? (
+              <p className="mb-2 text-sm font-medium text-brand-deep">
+                Used by: {addonGroupUsedByNames(g).join(", ")}
+              </p>
+            ) : null}
+            {sharedGroupWarning(g, productId) ? (
+              <p className="mb-2 rounded-lg border border-warning/50 bg-warning/10 p-2 text-sm font-medium" role="status">
+                {sharedGroupWarning(g, productId)}
               </p>
             ) : null}
             {editingGroupId === g.id && canManage ? (
@@ -391,6 +432,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                           concurrencyStamp: g.concurrencyStamp ?? null,
                         }),
                       `Group “${groupDraft.name.trim()}” saved.`,
+                      g.id,
                     ).then((ok) => {
                       if (ok) setEditingGroupId(null);
                     });
@@ -434,6 +476,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                                     concurrencyStamp: m.concurrencyStamp ?? null,
                                   }),
                                 `Choice “${modDraft.name.trim()}” saved.`,
+                                g.id,
                               ).then((ok) => {
                                 if (ok) setEditingModId(null);
                               });
@@ -469,7 +512,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                         >
                           Change
                         </Button>
-                        <Button className="min-h-touchlg" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`)}>
+                        <Button className="min-h-touchlg" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
                           {m.isActive ? "Turn off" : "Turn on"}
                         </Button>
                         <Button className="min-h-touchlg" variant="ghost" aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>
@@ -525,6 +568,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                             displayOrder: nextDisplayOrder(g.modifiers),
                           }),
                         `Choice “${choiceName}” added.`,
+                        g.id,
                       ).then((ok) => {
                         if (ok) setModInputs((s) => ({ ...s, [g.id]: { name: "", price: "" } }));
                       });
@@ -544,8 +588,17 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
         );
       })}
       {canManage ? (
+        <ExistingGroupPicker
+          productId={productId}
+          currentGroupIds={orderedGroups.map((g) => g.id)}
+          busy={busy}
+          act={act}
+        />
+      ) : null}
+      {canManage ? (
         <div className="rounded-lg bg-brand-soft/60 p-3">
-          <p className="mb-2 font-semibold">Add a new group of choices</p>
+          <p className="mb-2 font-semibold">Make a new group of choices</p>
+          <p className="mb-2 text-sm text-muted">The new group starts on this food. Afterwards you can use it on other foods too — from those foods, or from the Add-on groups screen.</p>
           <div className="flex flex-wrap items-end gap-2">
             <Input aria-label="Group name" maxLength={CATALOG_LIMITS.groupName} placeholder="e.g. Drink choice" value={gName} onChange={(e) => setGName(e.target.value)} className="min-h-touchlg max-w-[240px] text-base" />
             <label className="block">
@@ -591,7 +644,10 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                       isRequired: gRequired,
                       minSelections: min,
                       maxSelections: max,
-                      displayOrder: nextDisplayOrder(groups),
+                      // Global group order starts at 0 for a new
+                      // group; assignment order is what customers see
+                      // on this food, and it is appended there.
+                      displayOrder: 0,
                     }),
                   `Group “${gName.trim()}” added. Now add its choices — until it has a choice customers can pick, this food's menu cannot go live.`,
                 ).then((ok) => {
@@ -613,15 +669,15 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
       ) : null}
       <ConfirmDialog
         open={deleteGroupId !== null}
-        title="Delete this add-on group?"
-        body="The group and all its choices will be removed. Customers will no longer see them once the menu updates. Old orders stay correct."
-        confirmLabel="Yes, delete group"
+        title="Remove this group from this food?"
+        body="Only this food loses the group. The group and its choices stay for every other food that uses them, and you can add it back here any time. To delete the group for every food, use the Add-on groups screen. Old orders stay correct."
+        confirmLabel="Yes, remove from this food"
         destructive
         onClose={() => setDeleteGroupId(null)}
         onConfirm={() => {
           const target = groups.find((x) => x.id === deleteGroupId);
           setDeleteGroupId(null);
-          if (target) void act(() => catalogApi.deleteModifierGroup(productId, target.id), `Group “${target.name}” deleted.`);
+          if (target) void act(() => catalogApi.deleteModifierGroup(productId, target.id), `Group “${target.name}” removed from this food.`);
         }}
       />
       <ConfirmDialog
@@ -634,7 +690,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
         onConfirm={() => {
           const target = deleteMod;
           setDeleteMod(null);
-          if (target) void act(() => catalogApi.deleteModifier(productId, target.groupId, target.modId), `Choice “${target.name}” deleted.`);
+          if (target) void act(() => catalogApi.deleteModifier(productId, target.groupId, target.modId), `Choice “${target.name}” deleted.`, target.groupId);
         }}
       />
       {zeroDialog}
@@ -642,3 +698,125 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
   );
 }
 
+
+/**
+ * Use a group you already made on this food (food → groups entry point).
+ * Collapsed until opened, so the editor stays short on a phone and the
+ * group list is only loaded when the owner asks for it.
+ */
+function ExistingGroupPicker({
+  productId,
+  currentGroupIds,
+  busy,
+  act,
+}: {
+  productId: string;
+  currentGroupIds: string[];
+  busy: boolean;
+  act: (fn: () => Promise<unknown>, ok: string) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const allGroups = useQuery({
+    queryKey: ["catalog", "modifier-groups"],
+    queryFn: catalogApi.listModifierGroups,
+    enabled: open,
+  });
+  const available = filterAddonGroups(
+    sortByDisplayOrder(allGroups.data ?? []).filter((g) => !currentGroupIds.includes(g.id)),
+    search,
+    "all",
+  );
+  return (
+    <div className="mb-4 rounded-lg border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 basis-48 font-semibold">Use a group you already made</p>
+        <Button
+          size="compact"
+          variant="outline"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Hide groups" : "Pick a group"}
+        </Button>
+        <Link to="/app/menu/addons" className="text-sm font-semibold text-brand underline">
+          All add-on groups
+        </Link>
+      </div>
+      {open ? (
+        <div className="mt-3">
+          <div className="relative mb-2">
+            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+            <Input
+              aria-label="Find an add-on group"
+              placeholder="Find a group, choice or food…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-h-touchlg max-w-[360px] ps-10 text-base"
+            />
+          </div>
+          {allGroups.isLoading ? <p className="text-sm text-muted">Loading your groups…</p> : null}
+          {allGroups.isError ? (
+            <ErrorState message="Your add-on groups could not be loaded." onRetry={() => void allGroups.refetch()} />
+          ) : null}
+          {allGroups.data && available.length === 0 ? (
+            <p className="text-sm text-muted">
+              {search.trim()
+                ? "No group with that name that is not already on this food."
+                : "Every group you have made is already on this food. Make a new group below."}
+            </p>
+          ) : null}
+          <ul className="max-h-64 space-y-1 overflow-auto">
+            {available.map((g) => (
+              <li key={g.id}>
+                <label className="flex min-h-touch items-center gap-2 rounded-lg px-2 text-base">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0"
+                    checked={selected.includes(g.id)}
+                    onChange={(e) =>
+                      setSelected((s) => (e.target.checked ? [...s, g.id] : s.filter((x) => x !== g.id)))
+                    }
+                  />
+                  <span className="min-w-0 break-words">
+                    <span className="font-semibold">{g.name}</span>
+                    {!g.isActive ? <span className="text-sm text-muted"> (off)</span> : null}
+                    <span className="block text-sm text-muted">
+                      {sortByDisplayOrder(g.modifiers)
+                        .map((m) => `${m.name}${m.priceDelta > 0 ? ` +${money(m.priceDelta)}` : " free"}`)
+                        .join(" · ") || "No choices yet"}
+                      {addonGroupUsedByNames(g).length > 0
+                        ? ` · used by ${addonGroupUsedByNames(g).join(", ")}`
+                        : " · not used yet"}
+                    </span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <Button
+            size="compact"
+            className="mt-2"
+            disabled={busy || selected.length === 0}
+            onClick={() =>
+              void act(
+                () => catalogApi.setProductModifierGroups(productId, [...currentGroupIds, ...selected]),
+                selected.length === 1
+                  ? "Group added to this food."
+                  : `${selected.length} groups added to this food.`,
+              ).then((ok) => {
+                if (ok) {
+                  setSelected([]);
+                  setOpen(false);
+                }
+              })
+            }
+          >
+            Add ticked group{selected.length === 1 ? "" : "s"} to this food
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

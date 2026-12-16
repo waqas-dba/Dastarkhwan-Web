@@ -1,0 +1,290 @@
+import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Pencil, Plus, Search } from "lucide-react";
+import { PERM } from "@/lib/permissions";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { money } from "@/lib/format";
+import { usePermissions } from "@/lib/auth/useSession";
+import {
+  catalogApi,
+  publishAffectedMenusForProduct,
+  publishOutcomeNote,
+  type ProductDto,
+} from "./api";
+import { componentUnitPrice, dealSavingsPreview, discountDraftOf } from "./menuLogic";
+import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { invalidateCatalogAndStorefront } from "./catalogUi";
+import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
+
+/**
+ * Deals (2026-12-16): every deal in one findable list. A deal is foods
+ * sold together for one price; "Save Rs. X" is shown only when the real
+ * component prices make it true.
+ */
+export default function DealsPage() {
+  const queryClient = useQueryClient();
+  const { canTenant } = usePermissions();
+  const planBlocked = useMenuPlanBlocked();
+  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  const deals = useQuery({
+    queryKey: ["catalog", "products", "deals"],
+    queryFn: () => catalogApi.listAllProducts("", { isDeal: true }),
+  });
+  // Component prices for the honest savings line.
+  const allProducts = useQuery({
+    queryKey: ["catalog", "products", "all"],
+    queryFn: () => catalogApi.listAllProducts(),
+  });
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("name");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProductDto | null>(null);
+
+  const productById = useMemo(() => {
+    const map = new Map<string, ProductDto>();
+    for (const p of allProducts.data ?? []) map.set(p.id, p);
+    return map;
+  }, [allProducts.data]);
+
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    const list = (deals.data ?? []).filter((d) => !needle || d.name.toLowerCase().includes(needle));
+    return [...list].sort((a, b) => {
+      if (sort === "priceAsc" || sort === "priceDesc") {
+        const pa = a.basePrice ?? null;
+        const pb = b.basePrice ?? null;
+        if (pa == null && pb == null) return a.name.localeCompare(b.name);
+        if (pa == null) return 1;
+        if (pb == null) return -1;
+        return sort === "priceAsc" ? pa - pb : pb - pa;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [deals.data, search, sort]);
+
+  const act = async (fn: () => Promise<unknown>, ok: string, productId?: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      await fn();
+      if (productId) {
+        const outcome = await publishAffectedMenusForProduct(productId);
+        const note = `${ok} ${publishOutcomeNote(outcome)}`;
+        if (outcome.failed.length > 0) setErr(note);
+        else setMsg(note);
+      } else {
+        setMsg(ok);
+      }
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setErr(problemMessage(e));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Deals"
+        subtitle="Foods sold together for one price, like a burger, chips and a drink. Deals cannot have sizes or add-ons."
+        action={
+          canManage ? (
+            <Link to="/app/menu/products/new?deal=1">
+              <Button size="compact">
+                <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
+              </Button>
+            </Link>
+          ) : undefined
+        }
+      />
+      <PlanMenuNote />
+      {!canManage && !planBlocked ? (
+        <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
+          You can look at deals here. Changing them needs menu permission — ask the owner if something
+          needs changing.
+        </p>
+      ) : null}
+      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1 basis-56">
+          <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+          <Input
+            aria-label="Find a deal"
+            placeholder="Find a deal…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="min-h-touchlg ps-10 text-base"
+          />
+        </div>
+        <Select
+          aria-label="Sort deals"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className="min-h-touchlg max-w-[200px] text-base"
+        >
+          <option value="name">Name A–Z</option>
+          <option value="priceAsc">Price: low to high</option>
+          <option value="priceDesc">Price: high to low</option>
+        </Select>
+      </div>
+
+      {allProducts.isError ? (
+        <div className="mb-4">
+          <ErrorState
+            message="Your foods list could not be loaded, so deal savings cannot be worked out yet."
+            onRetry={() => void allProducts.refetch()}
+          />
+        </div>
+      ) : null}
+      {deals.isLoading ? <SkeletonPage /> : null}
+      {deals.isError ? <ErrorState message={problemMessage(deals.error)} onRetry={() => void deals.refetch()} /> : null}
+      {deals.data && deals.data.length === 0 ? (
+        <EmptyState
+          title="No deals yet"
+          body="Make your first deal from foods you already sell — pick the foods, then write one price for all of them together."
+          action={
+            canManage ? (
+              <Link to="/app/menu/products/new?deal=1">
+                <Button size="compact">
+                  <Plus className="h-4 w-4" aria-hidden /> Add deal
+                </Button>
+              </Link>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {deals.data && deals.data.length > 0 && visible.length === 0 ? (
+        <p className="text-base text-muted">No deal with that name.</p>
+      ) : null}
+
+      <ul className="space-y-3">
+        {visible.map((deal) => {
+          const preview = dealSavingsPreview(
+            (deal.dealComponents ?? []).map((c) => ({
+              quantity: c.quantity,
+              unitPrice: componentUnitPrice(productById.get(c.componentProductId)),
+            })),
+            deal.basePrice,
+            discountDraftOf(deal),
+          );
+          return (
+            <li key={deal.id} className={`rounded-2xl border border-line bg-surface p-3 sm:p-4 ${deal.isActive ? "" : "opacity-75"}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                {deal.imageUrl ? (
+                  <img src={resolveMediaUrl(deal.imageUrl) ?? undefined} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" loading="lazy" decoding="async" width={56} height={56} referrerPolicy="no-referrer" />
+                ) : (
+                  <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-xl font-bold text-brand-deep">
+                    {deal.name.trim().charAt(0).toUpperCase() || "?"}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 basis-48">
+                  <span className="text-base font-bold">{deal.name}</span>{" "}
+                  <DealBadge product={deal} /> <DiscountBadge product={deal} />{" "}
+                  {deal.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="danger">Turned off</Badge>}
+                  <DealComponentsLine product={deal} />
+                  {deal.description ? (
+                    <span className="line-clamp-2 break-words text-sm text-muted">{deal.description}</span>
+                  ) : null}
+                  {preview && preview.savings > 0 ? (
+                    <span className="block text-sm">
+                      Foods alone {money(preview.componentsTotal, deal.currency)} — customers{" "}
+                      <span className="font-extrabold text-brand-deep">Save {money(preview.savings, deal.currency)}</span>
+                    </span>
+                  ) : preview ? (
+                    <span className="block text-sm text-muted">
+                      Customers do not save money on this deal yet. Lower the deal price if you want them to save.
+                    </span>
+                  ) : (
+                    <span className="block text-sm text-muted">
+                      Savings cannot be worked out yet — a food in this deal has no known price.
+                    </span>
+                  )}
+                </span>
+                <span className="text-base font-bold text-brand-deep">
+                  {deal.basePrice != null ? money(deal.basePrice, deal.currency) : "No price yet"}
+                </span>
+              </div>
+              {canManage ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <Link to={`/app/menu/products/${deal.id}`}>
+                    <Button size="compact" variant="outline" className="whitespace-nowrap">
+                      <Pencil className="h-4 w-4 shrink-0" aria-hidden /> Change
+                    </Button>
+                  </Link>
+                  <Button
+                    size="compact" variant="ghost" className="whitespace-nowrap" disabled={busy}
+                    aria-label={`Copy deal ${deal.name}`}
+                    onClick={() =>
+                      void act(
+                        async () => {
+                          const copy = await catalogApi.copyProduct(deal.id);
+                          // A copy of a turned-off deal stays turned
+                          // off — copying must not start it selling.
+                          if (deal.isActive) await catalogApi.activateProduct(copy.product.id);
+                        },
+                        deal.isActive
+                          ? `Copy of ${deal.name} made. Tap Change on the copy to change its name and price, and put it on your menu.`
+                          : `Copy of ${deal.name} made, turned off like the original. Tap Change on the copy to change its name and price, then turn it on and put it on your menu when you are ready.`,
+                      )
+                    }
+                  >
+                    <Copy className="h-4 w-4 shrink-0" aria-hidden /> Copy
+                  </Button>
+                  <Button
+                    size="compact" variant="ghost" className="whitespace-nowrap" disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => (deal.isActive ? catalogApi.deactivateProduct(deal.id) : catalogApi.activateProduct(deal.id)),
+                        deal.isActive ? `${deal.name} turned off.` : `${deal.name} turned on again.`,
+                        deal.id,
+                      )
+                    }
+                  >
+                    {deal.isActive ? "Turn off" : "Turn on"}
+                  </Button>
+                  <Button
+                    size="compact" variant="ghost" className="whitespace-nowrap text-danger" disabled={busy}
+                    aria-label={`Delete deal ${deal.name}`}
+                    onClick={() => setDeleteTarget(deal)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="mt-4 text-sm text-muted">
+        Deals sit on your menu like foods — arrange them in{" "}
+        <Link to="/app/menu/builder" className="font-semibold text-brand underline">Menu builder</Link>.
+      </p>
+
+      <DeleteProductDialog
+        product={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onDone={(result) => {
+          if (result.isError) { setErr(result.message); setMsg(null); }
+          else { setMsg(result.message); setErr(null); }
+          void invalidateCatalogAndStorefront(queryClient);
+        }}
+      />
+    </div>
+  );
+}

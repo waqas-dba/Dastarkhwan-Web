@@ -1,0 +1,348 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import BranchPricingPage from "./BranchPricingPage";
+import DealsPage from "./DealsPage";
+import PreviewPage from "./PreviewPage";
+import { ModifierGroupsEditor } from "./VariantsExtrasEditor";
+import type { ModifierGroupDto } from "./api";
+
+const state = vi.hoisted(() => ({
+  listAllMenus: vi.fn(),
+  getDefaultMenu: vi.fn(),
+  getMenu: vi.fn(),
+  listAllProducts: vi.fn(),
+  listModifierGroups: vi.fn(),
+  listMenuBranchOverrides: vi.fn(),
+  listBranchModifierOverrides: vi.fn(),
+  listBranchSummaries: vi.fn(),
+  setBranchOverride: vi.fn(),
+  setBranchModifierPrice: vi.fn(),
+  setProductModifierGroups: vi.fn(),
+  getProductDetail: vi.fn(),
+  copyProduct: vi.fn(),
+  activateProduct: vi.fn(),
+  publishAffectedMenus: vi.fn(),
+  publishAffectedMenusForProducts: vi.fn(),
+  publishAffectedMenusForProduct: vi.fn(),
+}));
+
+vi.mock("./api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api")>();
+  return {
+    ...actual,
+    catalogApi: {
+      ...actual.catalogApi,
+      listAllMenus: state.listAllMenus,
+      getDefaultMenu: state.getDefaultMenu,
+      getMenu: state.getMenu,
+      listAllProducts: state.listAllProducts,
+      listModifierGroups: state.listModifierGroups,
+      listMenuBranchOverrides: state.listMenuBranchOverrides,
+      listBranchModifierOverrides: state.listBranchModifierOverrides,
+      setBranchOverride: state.setBranchOverride,
+      setBranchModifierPrice: state.setBranchModifierPrice,
+      setProductModifierGroups: state.setProductModifierGroups,
+      getProductDetail: state.getProductDetail,
+      copyProduct: state.copyProduct,
+      activateProduct: state.activateProduct,
+    },
+    publishAffectedMenus: state.publishAffectedMenus,
+    publishAffectedMenusForProducts: state.publishAffectedMenusForProducts,
+    publishAffectedMenusForProduct: state.publishAffectedMenusForProduct,
+  };
+});
+vi.mock("./PlanMenuNote", () => ({
+  PlanMenuNote: () => null,
+  useMenuPlanBlocked: () => false,
+}));
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({
+    can: () => true,
+    canTenant: () => true,
+    canInBranch: () => true,
+    canAny: () => true,
+    canAll: () => true,
+    isLoading: false,
+  }),
+}));
+vi.mock("@/features/store-admin/api", () => ({
+  storeApi: { listBranchSummaries: state.listBranchSummaries },
+}));
+
+const menu = {
+  id: "menu1",
+  name: "Main menu",
+  displayOrder: 0,
+  isDefault: true,
+  status: 1,
+  isPublished: true,
+  publishedVersion: 1,
+  hasUnpublishedChanges: false,
+  concurrencyStamp: "stamp",
+};
+const burgerItem = {
+  id: "i1",
+  menuId: "menu1",
+  sectionId: "s1",
+  productId: "p1",
+  productName: "Burger",
+  productIsActive: true,
+  displayOrder: 0,
+  price: null,
+  resolvedPrice: 450,
+  displayPrice: 500,
+  hasVariants: false,
+  variantFromPrice: null,
+  currency: "PKR",
+  isAvailable: true,
+  dineIn: true,
+  takeaway: true,
+  whatsAppOrdering: true,
+  delivery: true,
+  concurrencyStamp: "s1",
+};
+const burger = {
+  id: "p1",
+  name: "Burger",
+  basePrice: 450,
+  discountEnabled: true,
+  discountType: "Percentage",
+  discountValue: 10,
+  currency: "PKR",
+  isActive: true,
+  concurrencyStamp: "x",
+};
+const outcome = { published: ["Main menu"], failed: [], notLive: [], warnings: [] };
+
+function renderPage(ui: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.listAllMenus.mockResolvedValue([menu]);
+  state.getDefaultMenu.mockResolvedValue(menu);
+  state.getMenu.mockResolvedValue({
+    menu,
+    sections: [{ id: "s1", menuId: "menu1", name: "Burgers", displayOrder: 0, isActive: true }],
+    branchIds: [],
+    items: [burgerItem],
+  });
+  state.listAllProducts.mockResolvedValue([burger]);
+  state.listModifierGroups.mockResolvedValue([]);
+  state.listMenuBranchOverrides.mockResolvedValue([]);
+  state.listBranchModifierOverrides.mockResolvedValue([]);
+  state.listBranchSummaries.mockResolvedValue([
+    { id: "b1", name: "Main", code: "main", isMain: true, status: "Active" },
+    { id: "b2", name: "Second", code: "second", isMain: false, status: "Active" },
+  ]);
+  state.setBranchOverride.mockResolvedValue({});
+  state.setBranchModifierPrice.mockResolvedValue({});
+  state.setProductModifierGroups.mockResolvedValue({});
+  state.copyProduct.mockResolvedValue({ product: { id: "d2" } });
+  state.activateProduct.mockResolvedValue({});
+  state.publishAffectedMenus.mockResolvedValue(outcome);
+  state.publishAffectedMenusForProducts.mockResolvedValue(outcome);
+  state.publishAffectedMenusForProduct.mockResolvedValue(outcome);
+});
+
+describe("Branch prices publish scope (F-3)", () => {
+  it("a branch-food price republishes only the selected menu, never other menus", async () => {
+    renderPage(<BranchPricingPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Set a different price for Burger at Main" }),
+    );
+    fireEvent.change(screen.getByLabelText("Different price for Burger at Main, in rupees"), {
+      target: { value: "500" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
+    await waitFor(() =>
+      expect(state.publishAffectedMenus).toHaveBeenCalledWith({ onlyMenuIds: ["menu1"] }),
+    );
+    expect(state.publishAffectedMenusForProducts).not.toHaveBeenCalled();
+  });
+
+  it("a branch choice price republishes the menus of foods using the group", async () => {
+    state.listModifierGroups.mockResolvedValue([
+      {
+        id: "g1",
+        productId: null,
+        name: "Extras",
+        isRequired: false,
+        minSelections: 0,
+        maxSelections: 2,
+        displayOrder: 0,
+        isActive: true,
+        concurrencyStamp: "g",
+        modifiers: [
+          { id: "m1", groupId: "g1", name: "Cheese", priceDelta: 50, displayOrder: 0, isActive: true },
+        ],
+        assignedProducts: [{ productId: "p1", productName: "Burger" }],
+      },
+    ]);
+    renderPage(<BranchPricingPage />);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Set a different extra price for Cheese at Main",
+      }),
+    );
+    fireEvent.change(
+      screen.getByLabelText("Different extra price for Cheese at Main, in rupees"),
+      { target: { value: "80" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save price here" }));
+    await waitFor(() =>
+      expect(state.publishAffectedMenusForProducts).toHaveBeenCalledWith(["p1"]),
+    );
+    expect(state.publishAffectedMenus).not.toHaveBeenCalled();
+  });
+});
+
+const group = (patch: Partial<ModifierGroupDto>): ModifierGroupDto => ({
+  id: "g1",
+  productId: null,
+  name: "Group",
+  isRequired: false,
+  minSelections: 0,
+  maxSelections: 2,
+  displayOrder: 0,
+  isActive: true,
+  concurrencyStamp: "g",
+  modifiers: [],
+  assignedProducts: [{ productId: "p1", productName: "Burger" }],
+  ...patch,
+});
+
+describe("existing-group picker order (F-4)", () => {
+  // Assignment order is Bravo then Alpha, while global displayOrder
+  // would sort Alpha (0) before Bravo (5).
+  const current = [
+    group({ id: "gB", name: "Bravo group", displayOrder: 5 }),
+    group({ id: "gA", name: "Alpha group", displayOrder: 0 }),
+  ];
+
+  it("shows groups in assignment order and picker-add preserves it", async () => {
+    state.listModifierGroups.mockResolvedValue([
+      ...current,
+      group({ id: "gC", name: "Charlie group", displayOrder: 9, assignedProducts: [] }),
+    ]);
+    const { container } = renderPage(
+      <ModifierGroupsEditor
+        productId="p1"
+        groups={current}
+        currency="PKR"
+        canManage
+        onChanged={async () => undefined}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(text.indexOf("Bravo group")).toBeLessThan(text.indexOf("Alpha group"));
+    fireEvent.click(screen.getByRole("button", { name: "Pick a group" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Charlie group/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add ticked group to this food" }));
+    await waitFor(() =>
+      expect(state.setProductModifierGroups).toHaveBeenCalledWith("p1", ["gB", "gA", "gC"]),
+    );
+    // Per-food-only change: no other food's menus republish.
+    expect(state.publishAffectedMenusForProducts).not.toHaveBeenCalled();
+  });
+
+  it("moving a group sends the assignment order, not the global order", async () => {
+    renderPage(
+      <ModifierGroupsEditor
+        productId="p1"
+        groups={current}
+        currency="PKR"
+        canManage
+        onChanged={async () => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Move group Bravo group down" }));
+    await waitFor(() =>
+      expect(state.setProductModifierGroups).toHaveBeenCalledWith("p1", ["gA", "gB"]),
+    );
+    expect(state.publishAffectedMenusForProducts).not.toHaveBeenCalled();
+  });
+});
+
+describe("Deals screen smoke (F-6)", () => {
+  const deal = {
+    id: "d1",
+    name: "Meal Deal",
+    basePrice: 400,
+    currency: "PKR",
+    isActive: false,
+    isDeal: true,
+    dealComponents: [
+      { componentProductId: "p1", componentName: "Burger", quantity: 1 },
+      { componentProductId: "p2", componentName: "Chips", quantity: 1 },
+    ],
+    concurrencyStamp: "x",
+  };
+  const chips = {
+    id: "p2",
+    name: "Chips",
+    basePrice: 100,
+    currency: "PKR",
+    isActive: true,
+    concurrencyStamp: "x",
+  };
+
+  it("savings use discounted component prices; copy of a turned-off deal stays off", async () => {
+    state.listAllProducts.mockImplementation(async (_search?: string, opts?: { isDeal?: boolean }) =>
+      opts?.isDeal ? [deal] : [burger, chips, deal],
+    );
+    renderPage(<DealsPage />);
+    // Burger alone is Rs 405 after its 10% discount, Chips Rs 100:
+    // foods alone Rs 505, deal Rs 400, genuine saving Rs 105.
+    expect(await screen.findByText(/Foods alone Rs 505/)).toBeInTheDocument();
+    expect(screen.getByText(/Save Rs 105/)).toBeInTheDocument();
+    expect(screen.getByText("Turned off")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy deal Meal Deal" }));
+    await waitFor(() => expect(state.copyProduct).toHaveBeenCalledWith("d1"));
+    expect(state.activateProduct).not.toHaveBeenCalled();
+    expect(await screen.findByText(/turned off like the original/)).toBeInTheDocument();
+  });
+});
+
+describe("Preview screen smoke (F-5/F-16)", () => {
+  it("card price matches popup legs; popup keeps group order and enforces max", async () => {
+    state.getProductDetail.mockResolvedValue({
+      product: burger,
+      variants: [],
+      modifierGroups: [
+        group({
+          id: "gZ",
+          name: "Zebra extras",
+          displayOrder: 9,
+          maxSelections: 2,
+          modifiers: [
+            { id: "m1", groupId: "gZ", name: "Cheese", priceDelta: 50, displayOrder: 0, isActive: true },
+            { id: "m2", groupId: "gZ", name: "Egg", priceDelta: 30, displayOrder: 1, isActive: true },
+            { id: "m3", groupId: "gZ", name: "Sauce", priceDelta: 20, displayOrder: 2, isActive: true },
+          ],
+        }),
+        group({ id: "gA", name: "Alpha drink", displayOrder: 0, maxSelections: 1 }),
+      ],
+    });
+    renderPage(<PreviewPage />);
+    // Leg Rs 450, must-pick minimum Rs 50 (display 500), 10% discount on
+    // the leg only: from Rs 455, struck-through Rs 500.
+    expect(await screen.findByText(/from Rs 455/)).toBeInTheDocument();
+    expect(screen.getByText("Rs 500")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See Burger as a customer" }));
+    expect(await screen.findByText(/Zebra extras/)).toBeInTheDocument();
+    const text = document.body.textContent ?? "";
+    expect(text.indexOf("Zebra extras")).toBeLessThan(text.indexOf("Alpha drink"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Cheese/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Egg/ }));
+    expect(screen.getByRole("checkbox", { name: /Sauce/ })).toBeDisabled();
+  });
+});

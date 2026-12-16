@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   clearBranchOverride: vi.fn(),
   setBranchOverride: vi.fn(),
   bulkAvailability: vi.fn(),
+  publishCheck: vi.fn(),
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -37,6 +38,7 @@ vi.mock("./api", async (importOriginal) => {
       clearBranchOverride: state.clearBranchOverride,
       setBranchOverride: state.setBranchOverride,
       bulkAvailability: state.bulkAvailability,
+      publishCheck: state.publishCheck,
     },
   };
 });
@@ -124,6 +126,15 @@ beforeEach(() => {
   state.clearBranchOverride.mockResolvedValue({});
   state.setBranchOverride.mockResolvedValue({});
   state.bulkAvailability.mockResolvedValue({ changed: 2 });
+  state.publishCheck.mockResolvedValue({
+    problems: [],
+    warnings: [],
+    sectionCount: 1,
+    itemCount: 1,
+    dealCount: 0,
+    hasUnpublishedChanges: true,
+    isPublished: true,
+  });
 });
 
 describe("publishBarState (contract truth)", () => {
@@ -180,6 +191,10 @@ describe("sold-out switch + publish bar", () => {
     const bar = await screen.findByRole("region", { name: "Publish your menu" });
     expect(bar).toHaveTextContent("Changes not live yet");
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    // Check first, then confirm in the dialog.
+    expect(await screen.findByText(/No problems found/)).toBeInTheDocument();
+    expect(state.publishCheck).toHaveBeenCalledWith("m1");
+    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1", "stamp"));
   });
 
@@ -370,5 +385,55 @@ describe("compact phone actions (owner 2026-12-15)", () => {
     expect(rename.className).toContain("min-h-[40px]");
     const edit = screen.getByRole("button", { name: /Edit/ });
     expect(edit.className).toContain("min-h-[40px]");
+  });
+});
+
+describe("publish check dialog (2026-12-16)", () => {
+  it("problems are listed with a link to fix the food, and Put live is blocked", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.publishCheck.mockResolvedValue({
+      problems: [
+        { code: "catalog.publish_validation", message: "has no price", productName: "Burger", productId: "p1", menuItemId: "i1" },
+      ],
+      warnings: ["Chips is priced at 0"],
+      sectionCount: 1,
+      itemCount: 1,
+      dealCount: 0,
+      hasUnpublishedChanges: true,
+      isPublished: false,
+    });
+    renderPage(<MenuBuilderPage />);
+    await screen.findByRole("switch", { name: /Burger: available/ });
+    fireEvent.click(screen.getAllByRole("button", { name: "Put live now" })[0] as HTMLElement);
+    expect(await screen.findByText(/Burger: has no price/)).toBeInTheDocument();
+    expect(screen.getByText(/Please check:/)).toBeInTheDocument();
+    expect(screen.getByText(/Chips is priced at 0/)).toBeInTheDocument();
+    const fix = screen.getByRole("link", { name: "Fix this food" });
+    expect(fix).toHaveAttribute("href", "/app/menu/products/p1");
+    const putLive = screen.getAllByRole("button", { name: "Put live now" }).at(-1) as HTMLElement;
+    expect(putLive).toBeDisabled();
+    expect(state.publishMenu).not.toHaveBeenCalled();
+  });
+
+  it("group copy/delete and menu-screen links are reachable in the builder", async () => {
+    state.listAllMenus.mockResolvedValue([menu(true)]);
+    state.getDefaultMenu.mockResolvedValue(menu(true));
+    state.getMenu.mockResolvedValue(detail(true));
+    renderPage(<MenuBuilderPage />);
+    await screen.findByRole("switch", { name: /Burger: available/ });
+    expect(screen.getByRole("button", { name: "Copy group Burgers" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete group Burgers" })).toBeInTheDocument();
+    for (const label of ["Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export"]) {
+      // Header links and the same links inside menu tools both render.
+      expect(screen.getAllByRole("button", { name: label }).length).toBeGreaterThanOrEqual(1);
+    }
+    expect(screen.getByRole("navigation", { name: "Other menu screens" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Other menu screens (in menu tools)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sold out" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Sort foods")).toBeInTheDocument();
   });
 });

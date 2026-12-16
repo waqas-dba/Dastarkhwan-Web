@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, Pencil, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
 import { ErrorState, Field, PageHeader, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Dialog } from "@/components/ui/dialog";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
@@ -22,10 +23,20 @@ import {
   type MenuItemDto,
   type MenuSectionDto,
   type ProductDto,
+  type PublishCheckResult,
 } from "./api";
 import {
+  buildDragReorderPayload,
   buildOverridePayload,
   buildReorderPayload,
+  buildSectionDragReorderPayload,
+  branchStatusWord,
+  builderItemMatches,
+  publishCheckSummary,
+  publishWarningTexts,
+  sortBuilderItems,
+  type BuilderFilter,
+  type BuilderSort,
   builderDisplayPrice,
   builderHasVariants,
   builderPriceLeg,
@@ -61,7 +72,7 @@ import {
   type BulkPriceBatch,
 } from "./menuLogic";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { AvailabilitySwitch, invalidateCatalogAndStorefront, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
 import { DealBadge, DealComponentsEditor, DealComponentsLine, DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
 
@@ -100,6 +111,44 @@ export default function MenuBuilderPage() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [publishRetry, setPublishRetry] = useState(false);
+  // Publish flow: check first (problems linked to the food/group),
+  // then a confirmation summary, then Put live. A failure keeps the
+  // previous live menu and says so in the dialog.
+  const [publishCheck, setPublishCheck] = useState<PublishCheckResult | null>(null);
+  const [publishCheckOpen, setPublishCheckOpen] = useState(false);
+  const [publishCheckLoading, setPublishCheckLoading] = useState(false);
+  const [publishCheckError, setPublishCheckError] = useState<string | null>(null);
+  const [publishFailed, setPublishFailed] = useState(false);
+  const loadPublishCheck = () => {
+    if (!menuId) return;
+    setPublishCheckLoading(true);
+    setPublishCheckError(null);
+    void catalogApi
+      .publishCheck(menuId)
+      .then((result) => setPublishCheck(result))
+      .catch((e) => setPublishCheckError(problemMessage(e)))
+      .finally(() => setPublishCheckLoading(false));
+  };
+  const openPublishCheck = () => {
+    if (!menuId) return;
+    setPublishCheckOpen(true);
+    setPublishFailed(false);
+    setPublishCheck(null);
+    loadPublishCheck();
+  };
+  const confirmPublish = () => {
+    void run(async () => undefined, "Your menu is live.", { explicitPublish: true }).then((r) => {
+      if (r.published) {
+        setPublishCheckOpen(false);
+        setPublishCheck(null);
+      } else {
+        // Not live: customers still see the previous menu. Re-run the
+        // check so the dialog shows current problems, not stale ones.
+        setPublishFailed(true);
+        loadPublishCheck();
+      }
+    });
+  };
   const [showReload, setShowReload] = useState(false);
   const [builderDirty, setBuilderDirty] = useState(false);
   // Unpublished edits made in this session, for the publish bar count.
@@ -273,7 +322,7 @@ export default function MenuBuilderPage() {
                   {detail.data.menu.isPublished ? "Changes not live yet" : "Not live yet"}
                 </Badge>
                 {canManage && menuId ? (
-                  <Button size="sm" disabled={busy} onClick={() => void run(async () => undefined, "Your menu is live.", { explicitPublish: true })}>
+                  <Button size="sm" disabled={busy} onClick={openPublishCheck}>
                     Put live now
                   </Button>
                 ) : null}
@@ -283,7 +332,13 @@ export default function MenuBuilderPage() {
         }
       />
       <PlanMenuNote />
-      <div className="mb-4"><SeeAsCustomerLink /></div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SeeAsCustomerLink />
+        {/* Links show for whole-business catalog.manage even when the
+            plan pauses writes: Preview is read-only and has no nav
+            entry, so hiding these would make it unreachable. */}
+        {canTenant(PERM.catalogManage) ? <MenuScreenLinks menuId={menuId} /> : null}
+      </div>
       {menuList.length > 1 ? (
         <div className="mb-4 max-w-xs">
           <label htmlFor="menuPick" className="mb-1 block text-sm font-medium">
@@ -317,11 +372,7 @@ export default function MenuBuilderPage() {
           <ErrorState message={err} />
           <div className="mt-2 flex flex-wrap gap-2">
             {publishRetry && canManage && menuId ? (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => void run(async () => undefined, "Your menu is live.", { explicitPublish: true })}
-              >
+              <Button size="sm" disabled={busy} onClick={openPublishCheck}>
                 Put live now
               </Button>
             ) : null}
@@ -377,13 +428,134 @@ export default function MenuBuilderPage() {
                 actionLabel={bar.actionLabel}
                 busy={busy}
                 canManage={canManage && !archived}
-                onPublish={() =>
-                  void run(async () => undefined, "Your menu is live.", { explicitPublish: true })
-                }
+                onPublish={openPublishCheck}
               />
             ) : null;
           })()
         : null}
+      <Dialog
+        open={publishCheckOpen}
+        onClose={() => setPublishCheckOpen(false)}
+        title="Put this menu live?"
+        wide
+      >
+        {builderDirty ? (
+          <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
+            You have unsaved changes in an open panel — they are not included in this check, the
+            preview, or what goes live. Save or close that panel first if they should go live too.
+          </p>
+        ) : null}
+        {publishCheckLoading ? (
+          <p className="text-base text-muted" role="status">Checking your menu before it goes live…</p>
+        ) : publishCheckError ? (
+          <div>
+            <ErrorState message={`The check could not be done. ${publishCheckError}`} />
+            {publishFailed ? (
+              <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
+                It could not go live. Customers still see the previous menu exactly as it was —
+                nothing was half-published. Fix the problem shown on the page, then try again.
+              </p>
+            ) : null}
+            <p className="mt-2 text-sm text-muted">
+              Nothing has changed for customers. You can try the check again, or put the menu live
+              without it — if something is wrong, putting it live will say what to fix and customers
+              will keep seeing the previous menu.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button size="compact" variant="outline" onClick={openPublishCheck}>Check again</Button>
+              <Button size="compact" disabled={busy} onClick={confirmPublish}>
+                {busy ? "Putting live…" : "Put live now"}
+              </Button>
+              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>Go back</Button>
+            </div>
+          </div>
+        ) : publishCheck ? (
+          <div>
+            <p className="mb-3 text-base">
+              <span className="font-bold">{publishCheckSummary(publishCheck)}</span>
+              <span className="block text-sm text-muted">
+                {publishCheck.isPublished
+                  ? publishCheck.hasUnpublishedChanges
+                    ? "Customers still see the previous menu. Putting this live replaces it with what you see here."
+                    : "This menu is already live with no unpublished changes."
+                  : "Customers cannot see this menu yet. Putting it live makes it the menu they order from."}
+              </span>
+            </p>
+            {publishFailed ? (
+              <p className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3 text-base" role="alert">
+                It could not go live.{" "}
+                {publishCheck.isPublished
+                  ? "Customers still see the previous menu exactly as it was — nothing was half-published."
+                  : "Customers do not see this menu yet."}{" "}
+                Fix the problem shown on the page, then tap “Put live now” again.
+              </p>
+            ) : null}
+            {publishCheck.problems.length > 0 ? (
+              <div className="mb-3">
+                <p className="mb-2 font-semibold text-danger">
+                  Fix {publishCheck.problems.length === 1 ? "this" : "these"} first — the menu cannot go live yet:
+                </p>
+                <ul className="space-y-2">
+                  {publishCheck.problems.map((problem, index) => (
+                    <li key={index} className="rounded-xl border border-danger/40 p-3 text-base">
+                      <span>
+                        {problem.productName && !problem.message.includes(problem.productName)
+                          ? `${problem.productName}: ${problem.message}`
+                          : problem.message}
+                      </span>
+                      {problem.productId ? (
+                        <Link
+                          to={`/app/menu/products/${problem.productId}`}
+                          className="ms-2 font-semibold text-brand underline"
+                        >
+                          Fix this food
+                        </Link>
+                      ) : null}
+                      {problem.groupId ? (
+                        <Link
+                          to="/app/menu/addons"
+                          className="ms-2 font-semibold text-brand underline"
+                        >
+                          Go to add-on groups
+                        </Link>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="mb-3 rounded-xl bg-success/10 p-3 text-base font-medium text-success" role="status">
+                No problems found. This menu is ready to go live.
+              </p>
+            )}
+            {publishWarningTexts(publishCheck).length > 0 ? (
+              <div className="mb-3">
+                <p className="mb-1 font-semibold">Please check:</p>
+                <ul className="list-disc ps-5 text-base text-muted">
+                  {publishWarningTexts(publishCheck).map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                disabled={busy || publishCheck.problems.length > 0}
+                onClick={confirmPublish}
+              >
+                {busy ? "Putting live…" : "Put live now"}
+              </Button>
+              <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"}>
+                <Button size="compact" variant="outline">Preview first</Button>
+              </Link>
+              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>
+                Not yet
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
       {unsavedDialog}
       <ConfirmDialog
         open={pendingMenuId !== null}
@@ -526,6 +698,14 @@ function Builder({
   const [branchEditOpen, setBranchEditOpen] = useState(false);
   const [branchViewId, setBranchViewId] = useState<string | null>(null); // null = shared menu
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<BuilderFilter>("all");
+  const [sort, setSort] = useState<BuilderSort>("menu");
+  // Desktop drag reorder (up/down buttons stay for touch). Dragging is
+  // only offered in menu order with no search/filter, so what the owner
+  // sees is exactly what moves.
+  const [dragging, setDragging] = useState<
+    { kind: "item"; itemId: string } | { kind: "section"; sectionId: string } | null
+  >(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const toggleCollapsed = (key: string) => setCollapsed((c) => ({ ...c, [key]: !c[key] }));
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -598,9 +778,30 @@ function Builder({
   const itemsOf = (sectionId: string | null) =>
     sortByDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
   const searching = search.trim() !== "";
+  const filtering = searching || filter !== "all";
+  const dragEnabled = canManage && sort === "menu" && !filtering;
   const visibleItemsOf = (sectionId: string | null) =>
-    itemsOf(sectionId).filter((i) => !searching || i.productName.toLowerCase().includes(search.trim().toLowerCase()));
+    sortBuilderItems(
+      itemsOf(sectionId).filter(
+        (i) =>
+          (!searching || i.productName.toLowerCase().includes(search.trim().toLowerCase())) &&
+          builderItemMatches(i, productById.get(i.productId), filter, variantFromByProduct.get(i.productId)),
+      ),
+      sort,
+      productById,
+      variantFromByProduct,
+    );
   const isEmptyMenu = detail.sections.length === 0 && detail.items.length === 0;
+  // Ticked foods hidden by search/filter: bulk actions would still
+  // change them, so the bulk panel names that instead of hiding it.
+  const visibleItemIds =
+    selectedItems.length === 0
+      ? new Set<string>()
+      : new Set([
+          ...sectionsSorted.flatMap((s) => visibleItemsOf(s.id).map((i) => i.id)),
+          ...visibleItemsOf(null).map((i) => i.id),
+        ]);
+  const hiddenTickedCount = selectedItems.filter((id) => !visibleItemIds.has(id)).length;
   const branchLabel = menuBranchLabel(detail.branchIds, branches);
 
   /** Patch the cached menu so a change is visible instantly, before saving. */
@@ -617,6 +818,60 @@ function Builder({
     const payload = buildReorderPayload(detail, { kind: "item", itemId: item.id, dir });
     if (!payload) return;
     void run(() => catalogApi.reorderMenu(menuId, payload), "Order changed.");
+  };
+
+  const dropOnItem = (target: MenuItemDto) => {
+    if (!dragging || dragging.kind !== "item") return;
+    const payload = buildDragReorderPayload(detail, {
+      itemId: dragging.itemId,
+      targetSectionId: target.sectionId ?? null,
+      beforeItemId: target.id,
+    });
+    setDragging(null);
+    if (payload) void run(() => catalogApi.reorderMenu(menuId, payload), "Order changed.");
+  };
+  const dropOnSection = (sectionId: string | null) => {
+    if (!dragging) return;
+    if (dragging.kind === "section") {
+      if (sectionId === null) { setDragging(null); return; }
+      const payload = buildSectionDragReorderPayload(detail, {
+        sectionId: dragging.sectionId,
+        beforeSectionId: sectionId,
+      });
+      setDragging(null);
+      if (payload) void run(() => catalogApi.reorderMenu(menuId, payload), "Group order changed.");
+      return;
+    }
+    const payload = buildDragReorderPayload(detail, {
+      itemId: dragging.itemId,
+      targetSectionId: sectionId,
+      beforeItemId: null,
+    });
+    setDragging(null);
+    if (payload) void run(() => catalogApi.reorderMenu(menuId, payload), "Order changed.");
+  };
+  /** Drop zone after the last group: a group dragged here goes last. */
+  const dropOnEnd = () => {
+    if (!dragging || dragging.kind !== "section") return;
+    const payload = buildSectionDragReorderPayload(detail, {
+      sectionId: dragging.sectionId,
+      beforeSectionId: null,
+    });
+    setDragging(null);
+    if (payload) void run(() => catalogApi.reorderMenu(menuId, payload), "Group order changed.");
+  };
+  const jumpToGroup = (key: string) => {
+    // A group hidden by search/filter cannot be jumped to: clear the
+    // looking-only view first so the jump always lands somewhere real.
+    if (filtering) {
+      setSearch("");
+      setFilter("all");
+    }
+    setCollapsed((c) => ({ ...c, [key]: false }));
+    window.setTimeout(
+      () => document.getElementById(`builder-group-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      filtering ? 60 : 0,
+    );
   };
 
   const toggleSelling = (item: MenuItemDto) => {
@@ -805,7 +1060,7 @@ function Builder({
                   onClick={() => setBranchViewId(b.id)}
                   className={`min-h-touch rounded-full border px-4 py-2 font-medium ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
                 >
-                  {b.name} only
+                  {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
                 </button>
               ))}
           </div>
@@ -904,16 +1159,86 @@ function Builder({
       ) : null}
 
       {branchViewId === null && detail.items.length > 0 ? (
-        <div className="relative mb-4">
-          <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-          <Input
-            aria-label="Find a food"
-            placeholder="Find a food…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="min-h-touchlg ps-10 text-base"
-          />
+        <div className="mb-4">
+          <div className="relative mb-2">
+            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+            <Input
+              aria-label="Find a food"
+              placeholder="Find a food…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-h-touchlg ps-10 text-base"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show foods">
+              {(
+                [
+                  { value: "all", label: "All" },
+                  { value: "selling", label: "Selling" },
+                  { value: "soldout", label: "Sold out" },
+                  { value: "deals", label: "Deals" },
+                  { value: "discount", label: "Discount" },
+                  { value: "noprice", label: "No price" },
+                ] as { value: BuilderFilter; label: string }[]
+              ).map((chip) => (
+                <button
+                  key={chip.value}
+                  type="button"
+                  aria-pressed={filter === chip.value}
+                  onClick={() => setFilter(chip.value)}
+                  className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                    filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            <Select
+              aria-label="Sort foods"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as BuilderSort)}
+              className="min-h-[40px] max-w-[190px] text-sm sm:min-h-touch sm:text-base"
+            >
+              <option value="menu">Menu order</option>
+              <option value="name">Name A–Z</option>
+              <option value="priceAsc">Price: low to high</option>
+              <option value="priceDesc">Price: high to low</option>
+            </Select>
+          </div>
+          {sort !== "menu" || filtering ? (
+            <p className="mt-2 text-sm text-muted" role="status">
+              {sort !== "menu"
+                ? "Sorted for looking only — your menu order for customers does not change. Pick “Menu order” to move foods."
+                : "Showing only some foods. Pick “All” and clear the search to move foods."}
+            </p>
+          ) : null}
         </div>
+      ) : null}
+
+      {branchViewId === null && sectionsSorted.length > 1 ? (
+        <nav aria-label="Jump to a group" className="mb-4 flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+          {sectionsSorted.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              onClick={() => jumpToGroup(section.id)}
+              className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+            >
+              {section.name} ({itemsOf(section.id).length})
+            </button>
+          ))}
+          {itemsOf(null).length > 0 ? (
+            <button
+              type="button"
+              onClick={() => jumpToGroup("__other")}
+              className="min-h-[40px] shrink-0 rounded-full border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+            >
+              Other foods ({itemsOf(null).length})
+            </button>
+          ) : null}
+        </nav>
       ) : null}
 
       {branchViewId === null && isEmptyMenu && canManage ? (
@@ -939,13 +1264,52 @@ function Builder({
         </div>
       ) : null}
 
-      {branchViewId === null ? sectionsSorted.map((section) => {
+      {branchViewId === null ? (
+      <div className="lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-5">
+        {sectionsSorted.length > 1 ? (
+          <aside className="sticky top-4 mb-4 hidden rounded-2xl border border-line bg-surface p-3 lg:block" aria-label="Groups">
+            <p className="mb-2 text-sm font-bold text-muted">Groups</p>
+            <ul className="space-y-1">
+              {sectionsSorted.map((section) => (
+                <li key={section.id}>
+                  <button
+                    type="button"
+                    onClick={() => jumpToGroup(section.id)}
+                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-lg px-2 text-start text-base font-medium hover:bg-brand-soft"
+                  >
+                    <span className="min-w-0 truncate">{section.name}</span>
+                    <span className="text-sm text-muted">{itemsOf(section.id).length}</span>
+                  </button>
+                </li>
+              ))}
+              {itemsOf(null).length > 0 ? (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => jumpToGroup("__other")}
+                    className="flex min-h-touch w-full items-center justify-between gap-2 rounded-lg px-2 text-start text-base font-medium hover:bg-brand-soft"
+                  >
+                    <span>Other foods</span>
+                    <span className="text-sm text-muted">{itemsOf(null).length}</span>
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          </aside>
+        ) : <span className="hidden lg:block" />}
+        <div className="min-w-0">
+      {sectionsSorted.map((section) => {
         const items = visibleItemsOf(section.id);
-        if (searching && items.length === 0) return null;
-        const isCollapsed = !searching && !!collapsed[section.id];
+        if (filtering && items.length === 0) return null;
+        const isCollapsed = !filtering && !!collapsed[section.id];
         const soldOutCount = itemsOf(section.id).filter((i) => !i.isAvailable).length;
         return (
-          <section key={section.id} className="mb-4 rounded-2xl border border-line bg-surface p-3 sm:p-4" aria-label={section.name}>
+          <section
+            key={section.id}
+            id={`builder-group-${section.id}`}
+            className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3 sm:p-4"
+            aria-label={section.name}
+          >
             <GroupHeader
               section={section}
               detail={detail}
@@ -957,9 +1321,20 @@ function Builder({
               foodCount={itemsOf(section.id).length}
               soldOutCount={soldOutCount}
               onAddFood={() => openAdd(section.id, false)}
+              dragEnabled={dragEnabled}
+              moveEnabled={dragEnabled}
+              onDragStart={(e) => {
+                e.dataTransfer.setData("text/plain", section.id);
+                e.dataTransfer.effectAllowed = "move";
+                setDragging({ kind: "section", sectionId: section.id });
+              }}
+              onDragEnd={() => setDragging(null)}
             />
             {isCollapsed ? null : (
-            <>
+            <div
+              onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
+              onDrop={dragEnabled ? (e) => { e.preventDefault(); dropOnSection(section.id); } : undefined}
+            >
             <ul className="space-y-2">
               {items.map((item) => (
                 <ItemRow
@@ -976,6 +1351,15 @@ function Builder({
                     setSelectedItems((s) => (checked ? [...s, item.id] : s.filter((x) => x !== item.id)))
                   }
                   onMove={(dir) => moveItem(item, dir)}
+                  moveEnabled={dragEnabled}
+                  dragEnabled={dragEnabled}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", item.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    setDragging({ kind: "item", itemId: item.id });
+                  }}
+                  onDragEnd={() => setDragging(null)}
+                  onDropOn={() => dropOnItem(item)}
                   onToggleSelling={() => toggleSelling(item)}
                   editing={editingItemId === item.id}
                   onEditToggle={() => setEditingItemId(editingItemId === item.id ? null : item.id)}
@@ -1018,21 +1402,37 @@ function Builder({
                 ) : null}
               </p>
             ) : null}
-            </>
+            </div>
             )}
           </section>
         );
-      }) : null}
+      })}
+      {dragEnabled && dragging?.kind === "section" ? (
+        <div
+          aria-hidden
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); dropOnEnd(); }}
+          className="mb-4 rounded-2xl border-2 border-dashed border-brand/50 p-4 text-center text-sm font-semibold text-brand-deep"
+        >
+          Drop here to move the group to the end
+        </div>
+      ) : null}
 
       {branchViewId === null && visibleItemsOf(null).length > 0 ? (
-        <section className="mb-4 rounded-2xl border border-line bg-surface p-3 sm:p-4" aria-label="Other foods">
+        <section
+          id="builder-group-__other"
+          className="mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface p-3 sm:p-4"
+          aria-label="Other foods"
+          onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
+          onDrop={dragEnabled ? (e) => { e.preventDefault(); dropOnSection(null); } : undefined}
+        >
           <button
             type="button"
-            aria-expanded={searching || !collapsed["__other"]}
+            aria-expanded={filtering || !collapsed["__other"]}
             onClick={() => toggleCollapsed("__other")}
             className="mb-2 flex min-h-touchlg w-full items-center gap-2 text-start"
           >
-            {searching || !collapsed["__other"] ? (
+            {filtering || !collapsed["__other"] ? (
               <ChevronDown className="h-5 w-5 shrink-0" aria-hidden />
             ) : (
               <ChevronRight className="h-5 w-5 shrink-0" aria-hidden />
@@ -1042,7 +1442,7 @@ function Builder({
               {visibleItemsOf(null).length} food{visibleItemsOf(null).length === 1 ? "" : "s"}
             </span>
           </button>
-          {searching || !collapsed["__other"] ? (
+          {filtering || !collapsed["__other"] ? (
           <ul className="space-y-2">
             {visibleItemsOf(null).map((item) => (
               <ItemRow
@@ -1059,6 +1459,15 @@ function Builder({
                   setSelectedItems((s) => (checked ? [...s, item.id] : s.filter((x) => x !== item.id)))
                 }
                 onMove={(dir) => moveItem(item, dir)}
+                moveEnabled={dragEnabled}
+                dragEnabled={dragEnabled}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/plain", item.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragging({ kind: "item", itemId: item.id });
+                }}
+                onDragEnd={() => setDragging(null)}
+                onDropOn={() => dropOnItem(item)}
                 onToggleSelling={() => toggleSelling(item)}
                 editing={editingItemId === item.id}
                 onEditToggle={() => setEditingItemId(editingItemId === item.id ? null : item.id)}
@@ -1072,6 +1481,7 @@ function Builder({
                       branches={branches}
                       run={run}
                       canManage={canManage}
+                      onDirtyChange={reportDirty(`edit-${item.id}`)}
                       onDone={() => setEditingItemId(null)}
                       onProductMessage={onProductMessage}
                     />
@@ -1086,8 +1496,17 @@ function Builder({
           ) : null}
         </section>
       ) : null}
-      {branchViewId === null && searching && detail.items.every((i) => !i.productName.toLowerCase().includes(search.trim().toLowerCase())) ? (
-        <p className="mb-6 text-muted">No food with that name.</p>
+      {branchViewId === null && filtering && detail.items.every((i) => visibleItemsOf(i.sectionId ?? null).every((v) => v.id !== i.id)) ? (
+        <p className="mb-6 text-muted">
+          No food matches.{" "}
+          <button
+            type="button"
+            className="font-semibold text-brand underline"
+            onClick={() => { setSearch(""); setFilter("all"); }}
+          >
+            Show all foods
+          </button>
+        </p>
       ) : null}
 
       {branchViewId === null && canManage ? (
@@ -1098,6 +1517,19 @@ function Builder({
           <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">Change many foods at once</summary>
           <p className="mb-3 mt-2 text-sm text-muted">
             Tick foods above, then choose. Ticked: {selectedItems.length}
+            {hiddenTickedCount > 0 ? (
+              <span className="block font-medium text-warning" role="status">
+                {hiddenTickedCount} ticked food{hiddenTickedCount === 1 ? " is" : "s are"} hidden
+                by the search/filter above and will change too.{" "}
+                <button
+                  type="button"
+                  className="font-semibold underline"
+                  onClick={() => setSelectedItems((s) => s.filter((id) => visibleItemIds.has(id)))}
+                >
+                  Untick the hidden ones
+                </button>
+              </span>
+            ) : null}
           </p>
           {bulkError ? (
             <div className="mb-3">
@@ -1217,6 +1649,9 @@ function Builder({
           onArchiveMenu={onArchiveMenu}
         />
       ) : null}
+        </div>
+      </div>
+      ) : null}
     </div>
   );
 }
@@ -1232,6 +1667,10 @@ function GroupHeader({
   foodCount = 0,
   soldOutCount = 0,
   onAddFood,
+  dragEnabled = false,
+  moveEnabled = true,
+  onDragStart,
+  onDragEnd,
 }: {
   section: MenuSectionDto;
   detail: MenuDetail;
@@ -1243,6 +1682,11 @@ function GroupHeader({
   foodCount?: number;
   soldOutCount?: number;
   onAddFood?: () => void;
+  dragEnabled?: boolean;
+  /** Up/down only in menu order with no filter (same rule as drag). */
+  moveEnabled?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
 }) {
   const moveGroup = (dir: -1 | 1) => {
     const payload = buildReorderPayload(detail, { kind: "section", sectionId: section.id, dir });
@@ -1250,6 +1694,7 @@ function GroupHeader({
     void run(() => catalogApi.reorderMenu(menuId, payload), "Group order changed.");
   };
   const [renaming, setRenaming] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [name, setName] = useState(section.name);
   if (renaming) {
     return (
@@ -1283,6 +1728,18 @@ function GroupHeader({
   return (
     <div className="mb-2">
       <div className="flex items-center gap-1">
+        {dragEnabled ? (
+          <span
+            draggable
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            title="Drag to move this group — drop it on another group to put it before that group, or in the dashed box after the last group to put it last"
+            aria-hidden
+            className="hidden min-h-touchlg cursor-grab items-center px-1 text-muted lg:flex"
+          >
+            <GripVertical className="h-5 w-5" aria-hidden />
+          </span>
+        ) : null}
         <button
           type="button"
           aria-expanded={!collapsed}
@@ -1312,7 +1769,7 @@ function GroupHeader({
         ) : null}
       </div>
       {canManage ? (
-        <div className="mt-1 flex flex-nowrap gap-1">
+        <div className="mt-1 flex flex-wrap gap-1">
           <Button size="compact" variant="ghost" className="whitespace-nowrap" aria-label={`Rename group ${section.name}`} onClick={() => { setName(section.name); setRenaming(true); }}>
             <Pencil className="h-4 w-4" aria-hidden /> Rename
           </Button>
@@ -1329,14 +1786,58 @@ function GroupHeader({
           >
             {section.isActive ? "Hide group" : "Show group"}
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} up`} onClick={() => moveGroup(-1)}>
+          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(-1)}>
             <ArrowUp className="h-5 w-5" aria-hidden />
           </Button>
-          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} down`} onClick={() => moveGroup(1)}>
+          <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move group ${section.name} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move groups"} onClick={() => moveGroup(1)}>
             <ArrowDown className="h-5 w-5" aria-hidden />
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
+            className="whitespace-nowrap"
+            aria-label={`Copy group ${section.name}`}
+            onClick={() =>
+              void run(
+                () => catalogApi.copySection(menuId, section.id),
+                `Copy of group “${section.name}” made with its foods. Rename it or change its foods as you like.`,
+              )
+            }
+          >
+            <Copy className="h-4 w-4" aria-hidden /> Copy group
+          </Button>
+          <Button
+            size="compact"
+            variant="ghost"
+            className="whitespace-nowrap text-danger"
+            aria-label={`Delete group ${section.name}`}
+            onClick={() => setDeleteConfirm(true)}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden /> Delete group
           </Button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={deleteConfirm}
+        title={`Delete the group “${section.name}”?`}
+        body={
+          foodCount > 0
+            ? `Only the heading goes. Its ${foodCount} food${foodCount === 1 ? "" : "s"} are kept and will sit under “Other foods” until you put them in a group. Nothing is deleted from your foods.`
+            : "Only the heading goes. No foods are in this group, and nothing else changes."
+        }
+        confirmLabel="Yes, delete group"
+        destructive
+        onClose={() => setDeleteConfirm(false)}
+        onConfirm={() => {
+          setDeleteConfirm(false);
+          void run(
+            () => catalogApi.deleteSection(menuId, section.id),
+            foodCount > 0
+              ? `Group “${section.name}” deleted. Its foods are under “Other foods”.`
+              : `Group “${section.name}” deleted.`,
+          );
+        }}
+      />
     </div>
   );
 }
@@ -1359,6 +1860,11 @@ function ItemRow({
   run,
   menuId,
   patchItemOptimistic,
+  dragEnabled = false,
+  moveEnabled = true,
+  onDragStart,
+  onDragEnd,
+  onDropOn,
 }: {
   item: MenuItemDto;
   product?: ProductDto;
@@ -1377,6 +1883,12 @@ function ItemRow({
   run: RunFn;
   menuId: string;
   patchItemOptimistic: (itemId: string, patch: Partial<MenuItemDto>) => void;
+  dragEnabled?: boolean;
+  /** Up/down only in menu order with no filter (same rule as drag). */
+  moveEnabled?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
+  onDropOn?: () => void;
 }) {
   const [priceEditing, setPriceEditing] = useState(false);
   const [priceText, setPriceText] = useState("");
@@ -1454,8 +1966,24 @@ function ItemRow({
     });
   };
   return (
-    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${finished ? "opacity-75" : ""}`}>
+    <li
+      className={`rounded-2xl border border-line bg-surface px-3 py-3 ${finished ? "opacity-75" : ""}`}
+      onDragOver={dragEnabled ? (e) => e.preventDefault() : undefined}
+      onDrop={dragEnabled ? (e) => { e.preventDefault(); e.stopPropagation(); onDropOn?.(); } : undefined}
+    >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {dragEnabled ? (
+          <span
+            draggable
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
+            title="Drag to move this food — drop it on a food to put it before that food, or on a group's list to put it at the end of that group"
+            aria-hidden
+            className="hidden min-h-touchlg cursor-grab items-center px-1 text-muted lg:flex"
+          >
+            <GripVertical className="h-5 w-5" aria-hidden />
+          </span>
+        ) : null}
         {bulkOpen && canManage ? (
           <label className="flex min-h-touchlg min-w-touchlg cursor-pointer items-center justify-center">
             <input
@@ -1563,10 +2091,10 @@ function ItemRow({
               onToggle={onToggleSelling}
             />
             <span className="flex-1 sm:hidden" />
-            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} up`} onClick={() => onMove(-1)}>
+            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} up`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(-1)}>
               <ArrowUp className="h-5 w-5" aria-hidden />
             </Button>
-            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} down`} onClick={() => onMove(1)}>
+            <Button size="compact" variant="ghost" className="min-w-[40px] px-1 sm:min-w-touchlg" aria-label={`Move ${item.productName} down`} disabled={!moveEnabled} title={moveEnabled ? undefined : "Pick “Menu order” and clear the filter to move foods"} onClick={() => onMove(1)}>
               <ArrowDown className="h-5 w-5" aria-hidden />
             </Button>
             <Button size="compact" variant="outline" className="whitespace-nowrap" aria-expanded={editing} onClick={onEditToggle}>
@@ -1694,7 +2222,7 @@ function AddFoodPanel({
   const nextOrderFor = (sectionId: string | null) =>
     nextDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
 
-  const save = async () => {
+  const save = async (addAnother = false) => {
     const validated = validateProductFields({
       name,
       description,
@@ -1741,13 +2269,13 @@ function AddFoodPanel({
     }
     const priceValue = validated.priceValue;
     if (priceValue === 0) {
-      confirmZero(`${name.trim()} will be free for customers. Is that right?`, () => void doSave(priceValue, validated.discountValue));
+      confirmZero(`${name.trim()} will be free for customers. Is that right?`, () => void doSave(priceValue, validated.discountValue, addAnother));
       return;
     }
-    await doSave(priceValue, validated.discountValue);
+    await doSave(priceValue, validated.discountValue, addAnother);
   };
 
-  const doSave = async (priceValue: number | null, discountValue: number | null) => {
+  const doSave = async (priceValue: number | null, discountValue: number | null, addAnother = false) => {
     setError(null);
     setBusy(true);
     const result = await run(async () => {
@@ -1815,7 +2343,27 @@ function AddFoodPanel({
       : `${name.trim()} added to your menu.`);
     setBusy(false);
     // Keep the panel (and everything typed) open when the save failed.
-    if (result.ok) onClose();
+    if (result.ok && addAnother) {
+      // Save-and-add-another: keep the group (and deal/food choice),
+      // clear the rest so the next food can be typed straight away.
+      createdProductId.current = null;
+      if (newGroup !== null) {
+        setGroupId(createdSectionId.current);
+        setNewGroup(null);
+        createdSectionId.current = null;
+      }
+      setPhoto(null);
+      setName("");
+      setPrice("");
+      setDescription("");
+      setKitchenNote("");
+      setDiscount({ ...NO_DISCOUNT });
+      setDealComponents([]);
+      setDealSelling(true);
+      setFieldErrors({});
+      setError(null);
+      requestAnimationFrame(() => document.getElementById("addFoodName")?.focus());
+    } else if (result.ok) onClose();
     else setError(`That did not save fully. Your words are still here — fix the problem above and tap ${isDealMode ? "Save deal" : "Save food"} again; nothing will be duplicated.`);
   };
 
@@ -1957,6 +2505,9 @@ function AddFoodPanel({
       <div className="flex flex-wrap gap-2">
         <Button size="compact" disabled={busy || photoUploading} onClick={() => void save()}>
           {busy ? "Saving…" : photoUploading ? "Photo sending…" : isDealMode ? "Save deal" : "Save food"}
+        </Button>
+        <Button size="compact" variant="outline" disabled={busy || photoUploading} onClick={() => void save(true)}>
+          {isDealMode ? "Save & add another deal" : "Save & add another"}
         </Button>
         {photoUploading ? <span className="text-sm text-muted">Wait for the photo to finish sending, then save.</span> : null}
         {zeroDialog}
@@ -2713,6 +3264,8 @@ function MenuTools({
   const [menuName, setMenuName] = useState<string | null>(null);
   const [menuDescription, setMenuDescription] = useState<string | null>(null);
   const [newMenuName, setNewMenuName] = useState("");
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [exportErr, setExportErr] = useState<string | null>(null);
   return (
     <details className="rounded-xl border border-line bg-surface p-4">
       <summary className="flex min-h-touchlg cursor-pointer items-center text-base font-semibold">More menu tools</summary>
@@ -2812,9 +3365,15 @@ function MenuTools({
           <Link to={detail.menu.isDefault ? "/app/menu/import" : `/app/menu/import?menuId=${menuId}`}>
             <Button size="compact" variant="outline">Bring in a list from a file</Button>
           </Link>
+          <ExportMenuButton
+            menuId={menuId}
+            onDone={(message) => { setExportMsg(message); setExportErr(null); }}
+            onError={(message) => { setExportErr(message); setExportMsg(null); }}
+          />
           <Link to="/app/menu/products">
             <Button size="compact" variant="outline">All foods</Button>
           </Link>
+          <MenuScreenLinks menuId={menuId} label="Other menu screens (in menu tools)" />
           {detail.menu.isDefault ? (
             <p className="text-sm text-muted">Your main menu cannot be closed.</p>
           ) : (
@@ -2823,6 +3382,8 @@ function MenuTools({
             </Button>
           )}
         </div>
+        {exportMsg ? <SuccessNote>{exportMsg}</SuccessNote> : null}
+        {exportErr ? <ErrorState message={exportErr} /> : null}
       </div>
     </details>
   );
@@ -2873,20 +3434,17 @@ function BranchView({
   canManage: boolean;
   run: RunFn;
 }) {
-  const overrideQueries = useQueries({
-    queries: detail.items.map((item) => ({
-      queryKey: ["catalog", "branch-overrides", menuId, item.id],
-      queryFn: () => catalogApi.listBranchOverrides(menuId, item.id),
-    })),
+  // One menu-wide call for every branch difference (was one call per food).
+  const overridesQuery = useQuery({
+    queryKey: ["catalog", "menu-branch-overrides", menuId],
+    queryFn: () => catalogApi.listMenuBranchOverrides(menuId),
   });
-  const loading = overrideQueries.some((q) => q.isLoading);
-  const overridesError = overrideQueries.some((q) => q.isError);
+  const loading = overridesQuery.isLoading;
+  const overridesError = overridesQuery.isError;
   const overridesReady = !loading && !overridesError;
   const [groupRemaining, setGroupRemaining] = useState<{ section: MenuSectionDto; sold: boolean; batches: string[][] } | null>(null);
-  const overrideOf = (itemId: string) => {
-    const idx = detail.items.findIndex((i) => i.id === itemId);
-    return (overrideQueries[idx]?.data ?? []).find((o) => o.branchId === branch.id);
-  };
+  const overrideOf = (itemId: string) =>
+    (overridesQuery.data ?? []).find((o) => o.menuItemId === itemId && o.branchId === branch.id);
   const itemsOf = (sectionId: string | null) =>
     sortByDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
 
@@ -3049,7 +3607,7 @@ function BranchView({
         <div className="mb-4">
           <ErrorState
             message={`${branch.name} prices could not be loaded. Nothing can be changed until they load.`}
-            onRetry={() => void overrideQueries.forEach((q) => q.isError && void q.refetch())}
+            onRetry={() => void overridesQuery.refetch()}
           />
         </div>
       ) : null}

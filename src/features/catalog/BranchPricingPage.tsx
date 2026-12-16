@@ -1,0 +1,778 @@
+import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search } from "lucide-react";
+import { PERM } from "@/lib/permissions";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { Badge, SkeletonPage } from "@/components/ui/misc";
+import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { money } from "@/lib/format";
+import { usePermissions } from "@/lib/auth/useSession";
+import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
+import {
+  catalogApi,
+  publishAffectedMenus,
+  publishAffectedMenusForProducts,
+  publishOutcomeNote,
+  type BranchModifierOverrideDto,
+  type MenuDetail,
+  type MenuItemDto,
+  type ModifierDto,
+  type ModifierGroupDto,
+  type ProductDto,
+} from "./api";
+import {
+  branchChoicePrice,
+  branchStatusWord,
+  builderHasVariants,
+  builderPriceLeg,
+  discountDraftOf,
+  discountedPreview,
+  isArchivedMenu,
+  overrideDiffers,
+  parseMoney,
+  sortByDisplayOrder,
+} from "./menuLogic";
+import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { AvailabilitySwitch, invalidateCatalogAndStorefront, useZeroPriceConfirm } from "./catalogUi";
+import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
+
+/**
+ * Branch prices (2026-12-16): one branch at a time, plain words. Every
+ * food normally has one price everywhere; here the owner changes only
+ * where this branch is different — a different price, not sold here, or
+ * a different extra price for an add-on choice. "Use one price" puts a
+ * food or choice back to normal.
+ */
+export default function BranchPricingPage() {
+  const queryClient = useQueryClient();
+  const { canTenant } = usePermissions();
+  const planBlocked = useMenuPlanBlocked();
+  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  const branches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
+  const menus = useQuery({ queryKey: ["catalog", "menus", "all"], queryFn: catalogApi.listAllMenus });
+  const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
+  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null);
+  const menuId = selectedMenuId ?? defaultMenu.data?.id ?? null;
+  const detail = useQuery({
+    queryKey: ["catalog", "menu", menuId],
+    queryFn: () => catalogApi.getMenu(menuId as string),
+    enabled: !!menuId,
+  });
+  const overrides = useQuery({
+    queryKey: ["catalog", "menu-branch-overrides", menuId],
+    queryFn: () => catalogApi.listMenuBranchOverrides(menuId as string),
+    enabled: !!menuId,
+  });
+  const products = useQuery({ queryKey: ["catalog", "products", "all"], queryFn: () => catalogApi.listAllProducts() });
+  const groups = useQuery({ queryKey: ["catalog", "modifier-groups"], queryFn: catalogApi.listModifierGroups });
+  const [branchId, setBranchId] = useState<string | null>(null);
+  const branch: BranchSummaryDto | undefined =
+    (branches.data ?? []).find((b) => b.id === branchId) ?? (branches.data ?? [])[0];
+  const choiceOverrides = useQuery({
+    queryKey: ["catalog", "branch-modifier-overrides", branch?.id],
+    queryFn: () => catalogApi.listBranchModifierOverrides(branch?.id as string),
+    enabled: !!branch?.id && (branches.data ?? []).length > 1,
+  });
+  const [search, setSearch] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+
+  const productById = useMemo(() => {
+    const map = new Map<string, ProductDto>();
+    for (const p of products.data ?? []) map.set(p.id, p);
+    return map;
+  }, [products.data]);
+
+  const act = async (fn: () => Promise<unknown>, ok: string, scope: PublishScope) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      await fn();
+      // Explicit-publish scope (F-3): a branch-food edit bumps only the
+      // selected menu, so only that menu may republish — never another
+      // live menu's staged edits. A branch choice price bumps every
+      // menu placing foods that use the group, so those republish.
+      if (scope.kind === "none") {
+        setMsg(`${ok} ${scope.note}`);
+      } else {
+        const outcome =
+          scope.kind === "menu"
+            ? await publishAffectedMenus({ onlyMenuIds: [scope.menuId] })
+            : await publishAffectedMenusForProducts(scope.productIds);
+        const note = `${ok} ${publishOutcomeNote(outcome)}`;
+        if (outcome.failed.length > 0) setErr(note);
+        else setMsg(note);
+      }
+      await invalidateCatalogAndStorefront(queryClient);
+    } catch (e) {
+      setErr(problemMessage(e));
+      await invalidateCatalogAndStorefront(queryClient);
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  if (branches.isLoading || menus.isLoading || defaultMenu.isLoading) return <SkeletonPage />;
+
+  return (
+    <div>
+      <PageHeader
+        title="Branch prices"
+        subtitle="Every food has one price everywhere. Use this screen only where one branch is different — a different price there, or a food not sold there."
+      />
+      <PlanMenuNote />
+      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {branches.isError ? (
+        <ErrorState
+          message={`Your branches could not be loaded. ${problemMessage(branches.error)}`}
+          onRetry={() => void branches.refetch()}
+        />
+      ) : null}
+      {menus.isError || defaultMenu.isError ? (
+        <div className="mb-4">
+          <ErrorState
+            message={`Your menus could not be loaded, so branch food prices cannot be shown. ${problemMessage(menus.error ?? defaultMenu.error)}`}
+            onRetry={() => { void menus.refetch(); void defaultMenu.refetch(); }}
+          />
+        </div>
+      ) : null}
+      {products.isError ? (
+        <div className="mb-4">
+          <ErrorState
+            message="Your foods list could not be loaded, so some prices may be missing below."
+            onRetry={() => void products.refetch()}
+          />
+        </div>
+      ) : null}
+
+      {branches.data && branches.data.length <= 1 ? (
+        <EmptyState
+          title={branches.data.length === 0 ? "No branches yet" : "You have one branch"}
+          body={branches.data.length === 0
+            ? "Add a branch first. With one branch there is nothing to set here — every food already has one price, and that is the price customers pay. Change prices in the Menu builder."
+            : "With one branch there is nothing to set here — every food already has one price, and that is the price customers pay. Change prices in the Menu builder. If you open another branch, different branch prices can be set here."}
+          action={
+            <Link to="/app/menu/builder">
+              <Button size="compact">Open Menu builder</Button>
+            </Link>
+          }
+        />
+      ) : null}
+
+      {branches.data && branches.data.length > 1 && branch ? (
+        <>
+          {!canManage && !planBlocked ? (
+            <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-base text-muted">
+              You can look at branch prices here. Changing them needs menu permission — ask the owner
+              if something needs changing.
+            </p>
+          ) : null}
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <div>
+              <p className="mb-1 text-sm font-medium" id="branchPickLabel">Which branch?</p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="branchPickLabel">
+                {branches.data.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-pressed={branch.id === b.id}
+                    onClick={() => setBranchId(b.id)}
+                    className={`min-h-[40px] rounded-full border px-3 text-sm font-bold transition active:scale-95 sm:min-h-touch sm:px-4 sm:text-base ${
+                      branch.id === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
+                    }`}
+                  >
+                    {b.name}{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(menus.data ?? []).filter((m) => !isArchivedMenu(m.status)).length > 1 ? (
+              <div>
+                <label htmlFor="branchMenuPick" className="mb-1 block text-sm font-medium">Which menu?</label>
+                <Select
+                  id="branchMenuPick"
+                  value={menuId ?? ""}
+                  onChange={(e) => setSelectedMenuId(e.target.value)}
+                  className="min-h-touchlg max-w-[240px] text-base"
+                >
+                  {(menus.data ?? [])
+                    .filter((m) => !isArchivedMenu(m.status))
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}{m.isDefault ? " (main menu)" : ""}
+                      </option>
+                    ))}
+                </Select>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="relative mb-4">
+            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+            <Input
+              aria-label="Find a food or choice"
+              placeholder="Find a food or choice…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-h-touchlg ps-10 text-base"
+            />
+          </div>
+
+          {detail.isLoading || overrides.isLoading ? <SkeletonPage /> : null}
+          {detail.isError ? (
+            <ErrorState message={problemMessage(detail.error)} onRetry={() => void detail.refetch()} />
+          ) : null}
+          {overrides.isError ? (
+            <div className="mb-4">
+              <ErrorState
+                message={`${branch.name} prices could not be loaded. Nothing can be changed until they load.`}
+                onRetry={() => void overrides.refetch()}
+              />
+            </div>
+          ) : null}
+
+          {detail.data && menuId ? (
+            <BranchFoods
+              menuId={menuId}
+              branch={branch}
+              detail={detail.data}
+              overrides={overrides.data ?? []}
+              overridesReady={!overrides.isLoading && !overrides.isError}
+              productById={productById}
+              search={search}
+              canManage={canManage}
+              busy={busy}
+              act={act}
+            />
+          ) : null}
+
+          <BranchChoices
+            branch={branch}
+            groups={groups.data ?? []}
+            groupsLoading={groups.isLoading}
+            groupsError={groups.isError}
+            onRetryGroups={() => void groups.refetch()}
+            choiceOverrides={choiceOverrides.data ?? []}
+            overridesReady={!choiceOverrides.isLoading && !choiceOverrides.isError}
+            overridesError={choiceOverrides.isError}
+            onRetryOverrides={() => void choiceOverrides.refetch()}
+            search={search}
+            canManage={canManage}
+            busy={busy}
+            act={act}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** What may republish after an edit (explicit-publish, F-3). */
+type PublishScope =
+  | { kind: "menu"; menuId: string }
+  | { kind: "products"; productIds: readonly string[] }
+  | { kind: "none"; note: string };
+
+type ActFn = (fn: () => Promise<unknown>, ok: string, scope: PublishScope) => Promise<void>;
+
+function BranchFoods({
+  menuId,
+  branch,
+  detail,
+  overrides,
+  overridesReady,
+  productById,
+  search,
+  canManage,
+  busy,
+  act,
+}: {
+  menuId: string;
+  branch: BranchSummaryDto;
+  detail: MenuDetail;
+  overrides: { id: string; menuItemId: string; branchId: string; price?: number | null; isAvailable: boolean; concurrencyStamp?: string | null }[];
+  overridesReady: boolean;
+  productById: Map<string, ProductDto>;
+  search: string;
+  canManage: boolean;
+  busy: boolean;
+  act: ActFn;
+}) {
+  const needle = search.trim().toLowerCase();
+  const overrideOf = (itemId: string) =>
+    overrides.find((o) => o.menuItemId === itemId && o.branchId === branch.id);
+  const itemsOf = (sectionId: string | null) =>
+    sortByDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId)).filter(
+      (i) => !needle || i.productName.toLowerCase().includes(needle),
+    );
+  const menuShowsHere = detail.branchIds.length === 0 || detail.branchIds.includes(branch.id);
+
+  const setOverride = (item: MenuItemDto, price: number | null, isAvailable: boolean, ok: string) => {
+    const existing = overrideOf(item.id);
+    void act(
+      async () => {
+        if (price == null && isAvailable) {
+          if (existing) await catalogApi.clearBranchOverride(menuId, item.id, branch.id, existing.concurrencyStamp);
+        } else {
+          await catalogApi.setBranchOverride(menuId, item.id, branch.id, {
+            price,
+            isAvailable,
+            ...(existing?.concurrencyStamp ? { concurrencyStamp: existing.concurrencyStamp } : {}),
+          });
+        }
+      },
+      ok,
+      { kind: "menu", menuId },
+    );
+  };
+
+  const renderRow = (item: MenuItemDto, sectionActive = true) => {
+    const override = overrideOf(item.id);
+    const soldHere = override?.isAvailable ?? true;
+    const sharedOff = !item.productIsActive
+      ? "Not selling anywhere"
+      : !sectionActive
+        ? "Group hidden from customers"
+        : !item.isAvailable
+          ? "Not selling at any branch"
+          : null;
+    return (
+      <BranchFoodRow
+        key={item.id}
+        item={item}
+        product={productById.get(item.productId)}
+        branch={branch}
+        soldHere={soldHere}
+        sharedOff={sharedOff}
+        branchPrice={override?.price ?? null}
+        different={overrideDiffers(override)}
+        ready={overridesReady && !busy}
+        canManage={canManage}
+        onToggleSold={() =>
+          setOverride(
+            item,
+            override?.price ?? null,
+            !soldHere,
+            !soldHere
+              ? `${item.productName} is sold at ${branch.name} again.`
+              : `${item.productName} is not sold at ${branch.name}. Other branches still sell it.`,
+          )
+        }
+        onSavePrice={(value) =>
+          setOverride(item, value, soldHere, `${item.productName} at ${branch.name} is now ${money(value, item.currency)}.`)
+        }
+        onReset={() =>
+          setOverride(item, null, soldHere, `${item.productName} at ${branch.name} is back to the one price.`)
+        }
+      />
+    );
+  };
+
+  return (
+    <section aria-label={`Foods at ${branch.name}`} className="mb-8">
+      <h2 className="mb-1 text-lg font-bold">Foods at {branch.name}</h2>
+      <p className="mb-3 text-sm text-muted">
+        Tap a price to make it different at {branch.name} only. “Use one price” puts it back to the
+        price everywhere else.
+        {!menuShowsHere ? ` This menu is not shown at ${branch.name}, so changes here will not show to its customers.` : ""}
+      </p>
+      {sortByDisplayOrder(detail.sections).map((section) => {
+        const items = itemsOf(section.id);
+        if (needle && items.length === 0) return null;
+        return (
+          <div key={section.id} className="mb-5">
+            <h3 className="mb-2 text-base font-bold">
+              {section.name}
+              {!section.isActive ? <span className="ms-2 text-sm font-normal text-muted">(hidden group)</span> : null}
+            </h3>
+            <ul className="space-y-2">{items.map((item) => renderRow(item, section.isActive))}</ul>
+            {items.length === 0 ? <p className="text-sm text-muted">Nothing in this group yet.</p> : null}
+          </div>
+        );
+      })}
+      {itemsOf(null).length > 0 ? (
+        <div className="mb-5">
+          <h3 className="mb-2 text-base font-bold">Other foods</h3>
+          <ul className="space-y-2">{itemsOf(null).map((item) => renderRow(item))}</ul>
+        </div>
+      ) : null}
+      {needle && detail.items.every((i) => !i.productName.toLowerCase().includes(needle)) ? (
+        <p className="text-base text-muted">No food with that name on this menu.</p>
+      ) : null}
+    </section>
+  );
+}
+
+function BranchFoodRow({
+  item,
+  product,
+  branch,
+  soldHere,
+  sharedOff,
+  branchPrice,
+  different,
+  ready,
+  canManage,
+  onToggleSold,
+  onSavePrice,
+  onReset,
+}: {
+  item: MenuItemDto;
+  product?: ProductDto;
+  branch: BranchSummaryDto;
+  soldHere: boolean;
+  sharedOff: string | null;
+  branchPrice: number | null;
+  different: boolean;
+  ready: boolean;
+  canManage: boolean;
+  onToggleSold: () => void;
+  onSavePrice: (value: number) => void;
+  onReset: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [priceText, setPriceText] = useState("");
+  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
+  const legPrice = builderPriceLeg(item, product?.basePrice);
+  const effectivePrice = branchPrice ?? legPrice;
+  const sized = builderHasVariants(item, item.variantFromPrice);
+  // What the customer actually pays here after the food's discount.
+  const paysHere = !sized && effectivePrice != null
+    ? discountedPreview(effectivePrice, discountDraftOf(product))
+    : null;
+  return (
+    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${soldHere && !sharedOff ? "" : "opacity-75"}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        {product?.imageUrl ? (
+          <img src={resolveMediaUrl(product.imageUrl) ?? undefined} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" loading="lazy" decoding="async" width={48} height={48} referrerPolicy="no-referrer" />
+        ) : (
+          <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg font-bold text-brand-deep">
+            {item.productName.trim().charAt(0).toUpperCase() || "?"}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 basis-40 break-words">
+          <span className="font-semibold">{item.productName}</span> <DealBadge product={product} /> <DiscountBadge product={product} />{" "}
+          {different ? <Badge tone="info">Different at this branch</Badge> : null}
+          <DealComponentsLine product={product} />
+          <span className="block text-sm text-muted">
+            {sized
+              ? `Sizes${item.variantFromPrice != null ? ` from ${money(item.variantFromPrice, item.currency)}` : ""} — customer pays the size price, the same at every branch`
+              : branchPrice != null
+                ? `One price: ${legPrice != null ? money(legPrice, item.currency) : "no price"} · at ${branch.name}: ${money(branchPrice, item.currency)}`
+                : `One price everywhere: ${legPrice != null ? money(legPrice, item.currency) : "no price yet"}`}
+            {paysHere != null ? (
+              <span className="block">With the discount, customers pay {money(paysHere, item.currency)} here.</span>
+            ) : null}
+            {sharedOff ? <span className="block font-medium text-warning">{sharedOff} — change that on the shared menu.</span> : null}
+          </span>
+        </span>
+        {sized ? (
+          branchPrice != null && canManage ? (
+            <span className="flex flex-wrap items-center gap-1 text-sm text-muted">
+              A branch price ({money(branchPrice, item.currency)}) is saved but does not change size prices.
+              <Button size="compact" variant="ghost" disabled={!ready} onClick={onReset}>Remove it</Button>
+            </span>
+          ) : null
+        ) : editing && canManage ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <Input
+              aria-label={`Different price for ${item.productName} at ${branch.name}, in rupees`}
+              type="number" inputMode="decimal" min={0} step="0.01"
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+              className="max-w-[110px]"
+              autoFocus
+            />
+            <Button
+              size="compact"
+              disabled={!ready || priceText.trim() === "" || "error" in parseMoney(priceText, { label: "branch price" })}
+              onClick={() => {
+                const parsed = parseMoney(priceText, { label: "branch price" });
+                if ("error" in parsed || parsed.value == null) return;
+                if (parsed.value === 0) {
+                  confirmZero(`${item.productName} will be free at ${branch.name}. Is that right?`, () => {
+                    setEditing(false);
+                    onSavePrice(0);
+                  });
+                  return;
+                }
+                setEditing(false);
+                onSavePrice(parsed.value);
+              }}
+            >
+              Save price here
+            </Button>
+            <Button size="compact" variant="ghost" onClick={() => setEditing(false)}>Go back</Button>
+          </span>
+        ) : canManage ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              disabled={!ready}
+              aria-label={`Set a different price for ${item.productName} at ${branch.name}`}
+              title="Tap to set a different price at this branch"
+              className="min-h-touch rounded-lg px-2 font-bold text-brand-deep underline decoration-dotted"
+              onClick={() => {
+                setPriceText(effectivePrice == null ? "" : String(effectivePrice));
+                setEditing(true);
+              }}
+            >
+              {effectivePrice != null ? money(effectivePrice, item.currency) : "Add price"}
+            </button>
+            {branchPrice != null ? (
+              <Button size="compact" variant="ghost" disabled={!ready} onClick={onReset}>
+                Use one price
+              </Button>
+            ) : null}
+          </span>
+        ) : (
+          <span className="font-semibold">{effectivePrice != null ? money(effectivePrice, item.currency) : "No price"}</span>
+        )}
+        {canManage ? (
+          <AvailabilitySwitch
+            checked={soldHere && !sharedOff}
+            subject={`${item.productName} at ${branch.name}`}
+            onLabel="Sold here"
+            offLabel={sharedOff ?? "Not sold here"}
+            disabled={sharedOff !== null || !ready}
+            onToggle={onToggleSold}
+          />
+        ) : (
+          <Badge tone={soldHere && !sharedOff ? "success" : "warning"}>
+            {sharedOff ?? (soldHere ? "Sold here" : "Not sold here")}
+          </Badge>
+        )}
+      </div>
+      {zeroDialog}
+    </li>
+  );
+}
+
+function BranchChoices({
+  branch,
+  groups,
+  groupsLoading,
+  groupsError,
+  onRetryGroups,
+  choiceOverrides,
+  overridesReady,
+  overridesError,
+  onRetryOverrides,
+  search,
+  canManage,
+  busy,
+  act,
+}: {
+  branch: BranchSummaryDto;
+  groups: ModifierGroupDto[];
+  groupsLoading: boolean;
+  groupsError: boolean;
+  onRetryGroups: () => void;
+  choiceOverrides: BranchModifierOverrideDto[];
+  overridesReady: boolean;
+  overridesError: boolean;
+  onRetryOverrides: () => void;
+  search: string;
+  canManage: boolean;
+  busy: boolean;
+  act: ActFn;
+}) {
+  const needle = search.trim().toLowerCase();
+  const overrideOf = (modifierId: string) =>
+    choiceOverrides.find((o) => o.modifierId === modifierId && o.branchId === branch.id);
+  const shownGroups = sortByDisplayOrder(groups)
+    .map((g) => ({
+      group: g,
+      choices: sortByDisplayOrder(g.modifiers).filter(
+        (c) => !needle || c.name.toLowerCase().includes(needle) || g.name.toLowerCase().includes(needle),
+      ),
+    }))
+    .filter(({ choices }) => choices.length > 0);
+
+  return (
+    <section aria-label={`Add-on choices at ${branch.name}`}>
+      <h2 className="mb-1 text-lg font-bold">Add-on choices at {branch.name}</h2>
+      <p className="mb-3 text-sm text-muted">
+        An add-on choice normally adds the same extra price everywhere. Tap an extra price to make it
+        different at {branch.name} only. “Use one price” puts it back.
+      </p>
+      {groupsError ? (
+        <div className="mb-4">
+          <ErrorState message="Add-on groups could not be loaded." onRetry={onRetryGroups} />
+        </div>
+      ) : null}
+      {overridesError ? (
+        <div className="mb-4">
+          <ErrorState
+            message={`${branch.name} add-on prices could not be loaded. Nothing can be changed until they load.`}
+            onRetry={onRetryOverrides}
+          />
+        </div>
+      ) : null}
+      {groupsLoading ? <p className="text-base text-muted" role="status">Loading add-on groups…</p> : null}
+      {groups.length === 0 && !groupsError && !groupsLoading ? (
+        <p className="text-base text-muted">
+          No add-on groups yet. Make them on the{" "}
+          <Link to="/app/menu/addons" className="font-semibold text-brand underline">Add-on groups</Link> screen.
+        </p>
+      ) : null}
+      {shownGroups.map(({ group, choices }) => (
+        <div key={group.id} className="mb-5">
+          <h3 className="mb-2 text-base font-bold">
+            {group.name}
+            {!group.isActive ? <span className="ms-2 text-sm font-normal text-muted">(group off)</span> : null}
+            {(group.assignedProducts ?? []).length > 0 ? (
+              <span className="block text-sm font-normal text-muted">
+                Used by: {(group.assignedProducts ?? []).map((p) => p.productName).join(", ")}
+              </span>
+            ) : null}
+          </h3>
+          <ul className="space-y-2">
+            {choices.map((choice) => (
+              <BranchChoiceRow
+                key={choice.id}
+                group={group}
+                choice={choice}
+                branch={branch}
+                override={overrideOf(choice.id)}
+                ready={overridesReady && !busy}
+                canManage={canManage}
+                act={act}
+              />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {needle && groups.length > 0 && shownGroups.length === 0 ? (
+        <p className="text-base text-muted">No add-on choice with that name.</p>
+      ) : null}
+    </section>
+  );
+}
+
+function BranchChoiceRow({
+  group,
+  choice,
+  branch,
+  override,
+  ready,
+  canManage,
+  act,
+}: {
+  group: ModifierGroupDto;
+  choice: ModifierDto;
+  branch: BranchSummaryDto;
+  override?: BranchModifierOverrideDto;
+  ready: boolean;
+  canManage: boolean;
+  act: ActFn;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [priceText, setPriceText] = useState("");
+  const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
+  const effective = branchChoicePrice(choice.priceDelta, override);
+  const affected = (group.assignedProducts ?? []).map((p) => p.productId);
+  // A group no food uses changes nothing customer-visible: say so
+  // plainly instead of the misleading "not on a live menu yet".
+  const scope: PublishScope =
+    affected.length > 0
+      ? { kind: "products", productIds: affected }
+      : { kind: "none", note: "No food uses this group yet, so customers do not see a change." };
+  const label = (value: number) => (value > 0 ? `+${money(value)}` : "free");
+  return (
+    <li className={`rounded-2xl border border-line bg-surface px-3 py-3 ${choice.isActive ? "" : "opacity-75"}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 basis-40 break-words">
+          <span className="font-semibold">{choice.name}</span>{" "}
+          {override ? <Badge tone="info">Different at this branch</Badge> : null}
+          {!choice.isActive ? <Badge tone="neutral">Off</Badge> : null}
+          <span className="block text-sm text-muted">
+            {override
+              ? `Extra everywhere: ${label(choice.priceDelta)} · at ${branch.name}: ${label(effective)}`
+              : `Extra everywhere: ${label(choice.priceDelta)}`}
+          </span>
+        </span>
+        {editing && canManage ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <Input
+              aria-label={`Different extra price for ${choice.name} at ${branch.name}, in rupees`}
+              type="number" inputMode="decimal" min={0} step="0.01"
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+              className="max-w-[110px]"
+              autoFocus
+            />
+            <Button
+              size="compact"
+              disabled={!ready || priceText.trim() === "" || "error" in parseMoney(priceText, { label: "branch extra price" })}
+              onClick={() => {
+                const parsed = parseMoney(priceText, { label: "branch extra price" });
+                if ("error" in parsed || parsed.value == null) return;
+                const value = parsed.value;
+                const save = () => {
+                  setEditing(false);
+                  void act(
+                    () => catalogApi.setBranchModifierPrice(branch.id, choice.id, value),
+                    `${choice.name} at ${branch.name} now adds ${label(value)}.`,
+                    scope,
+                  );
+                };
+                if (value === 0) {
+                  confirmZero(`${choice.name} will be free at ${branch.name}. Is that right?`, save);
+                  return;
+                }
+                save();
+              }}
+            >
+              Save price here
+            </Button>
+            <Button size="compact" variant="ghost" onClick={() => setEditing(false)}>Go back</Button>
+          </span>
+        ) : canManage ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              disabled={!ready}
+              aria-label={`Set a different extra price for ${choice.name} at ${branch.name}`}
+              title="Tap to set a different extra price at this branch"
+              className="min-h-touch rounded-lg px-2 font-bold text-brand-deep underline decoration-dotted"
+              onClick={() => {
+                setPriceText(String(effective));
+                setEditing(true);
+              }}
+            >
+              {label(effective)}
+            </button>
+            {override ? (
+              <Button
+                size="compact" variant="ghost" disabled={!ready}
+                onClick={() =>
+                  void act(
+                    () => catalogApi.clearBranchModifierPrice(branch.id, choice.id),
+                    `${choice.name} at ${branch.name} is back to the one extra price.`,
+                    scope,
+                  )
+                }
+              >
+                Use one price
+              </Button>
+            ) : null}
+          </span>
+        ) : (
+          <span className="font-semibold">{label(effective)}</span>
+        )}
+      </div>
+      {zeroDialog}
+    </li>
+  );
+}

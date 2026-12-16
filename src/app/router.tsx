@@ -58,6 +58,10 @@ const ProductsPage = lazy(() => import("@/features/catalog/ProductsPage"));
 const ProductEditorPage = lazy(() => import("@/features/catalog/ProductEditorPage"));
 const MenuBuilderPage = lazy(() => import("@/features/catalog/MenuBuilderPage"));
 const ImportPage = lazy(() => import("@/features/catalog/ImportPage"));
+const AddonGroupsPage = lazy(() => import("@/features/catalog/AddonGroupsPage"));
+const DealsPage = lazy(() => import("@/features/catalog/DealsPage"));
+const BranchPricingPage = lazy(() => import("@/features/catalog/BranchPricingPage"));
+const PreviewPage = lazy(() => import("@/features/catalog/PreviewPage"));
 const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
 const CustomerDetailPage = lazyDefault(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
@@ -181,6 +185,10 @@ export const router = createBrowserRouter([
       { path: "menu/products/new", element: wrap(<ProductEditorPage />) },
       { path: "menu/products/:id", element: wrap(<ProductEditorPage />) },
       { path: "menu/builder", element: wrap(<MenuBuilderPage />) },
+      { path: "menu/addons", element: wrap(<AddonGroupsPage />) },
+      { path: "menu/deals", element: wrap(<DealsPage />) },
+      { path: "menu/branch-prices", element: wrap(<BranchPricingPage />) },
+      { path: "menu/preview", element: wrap(<PreviewPage />) },
       { path: "menu/import", element: wrap(<ImportPage />) },
       { path: "customers", element: wrap(<CustomersPage />) },
       { path: "customers/:id", element: wrap(<CustomerDetailPage />) },

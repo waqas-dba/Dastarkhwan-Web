@@ -4,7 +4,9 @@ import {
   BookOpen,
   ChefHat,
   Globe,
+  Layers,
   MapPin,
+  Percent,
   UtensilsCrossed,
   ClipboardList,
   CreditCard,
@@ -170,8 +172,35 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] },
   },
   {
+    to: "/app/menu/addons",
+    label: "Add-on groups",
+    icon: Layers,
+    group: "Menu",
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+  },
+  {
+    to: "/app/menu/deals",
+    label: "Deals",
+    icon: Percent,
+    group: "Menu",
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+  },
+  {
+    to: "/app/menu/branch-prices",
+    label: "Branch prices",
+    icon: MapPin,
+    group: "Menu",
+    // Deliberate narrowing (owner decision, recorded 2026-12-16 review
+    // F-14a): the backend would let a branch-scoped manager with branch
+    // catalog.manage set that branch's prices, but this screen stays
+    // whole-business catalog.manage like the rest of menu building, so
+    // branch prices are set by the owner / store manager only. Widening
+    // needs an owner decision, not a silent nav change.
+    requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
+  },
+  {
     to: "/app/menu/import",
-    label: "Import menu",
+    label: "Import / Export",
     icon: Upload,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
@@ -312,10 +341,16 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/kitchen", requirement: { allOf: [PERM.kitchenView] } },
   { prefix: "/app/delivery", requirement: { anyOf: [PERM.ordersView, PERM.storeManage] } },
   { prefix: "/app/tables", requirement: { allOf: [PERM.tablesView, PERM.ordersView] } },
-  // Menu: foods list is viewable with catalog.view; building/importing and
-  // the food editor are whole-business catalog.manage.
+  // Menu: foods list is viewable with catalog.view; building/importing
+  // are whole-business catalog.manage. The food editor route also opens
+  // with catalog.view (read-only there — the page gates every write on
+  // whole-business catalog.manage); creating a food stays manage-only.
   { prefix: "/app/menu/products/new", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/builder", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/addons", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/deals", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/branch-prices", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
+  { prefix: "/app/menu/preview", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/import", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },
   { prefix: "/app/menu/products", requirement: { anyOf: [PERM.catalogView, PERM.catalogManage] } },
   { prefix: "/app/menu", requirement: { anyOf: [PERM.catalogManage], tenantOnly: true } },

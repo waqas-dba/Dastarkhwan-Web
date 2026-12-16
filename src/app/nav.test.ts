@@ -29,12 +29,12 @@ const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label
 
 describe("permission-true nav", () => {
   it("owner sees everything", () => {
-    expect(visibleNav(() => true)).toHaveLength(24);
+    expect(visibleNav(() => true)).toHaveLength(28);
   });
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "Menu builder", "All foods", "Import menu",
+      "Home", "Orders", "New order", "Delivery", "Tables", "Alerts", "Menu builder", "All foods", "Add-on groups", "Deals", "Branch prices", "Import / Export",
       "Branches", "Tables & QR", "Manage employees", "Customers", "Reports", "Settings", "Guide",
     ]);
   });
@@ -71,7 +71,7 @@ describe("route guards", () => {
   it("waiter direct URLs to unassigned screens are refused", () => {
     const can = canFor(WAITER);
     for (const path of [
-      "/app/reports", "/app/customers", "/app/menu/builder",
+      "/app/reports", "/app/customers", "/app/menu/builder", "/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview", "/app/menu/import",
       "/app/store", "/app/store/domains",
       "/app/team", "/app/subscription", "/app/kitchen",
     ]) {
@@ -115,6 +115,8 @@ describe("route guards", () => {
     const can = canFor(MANAGER);
     expect(meetsRequirement(can, routeRequirement("/app/team") ?? undefined)).toBe(true);
     expect(meetsRequirement(can, routeRequirement("/app/menu/import") ?? undefined)).toBe(true);
+    for (const path of ["/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview"])
+      expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
     expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(false);
     expect(meetsRequirement(can, routeRequirement("/app/subscription") ?? undefined)).toBe(false);
   });
@@ -197,6 +199,10 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).not.toContain("Overview");
     expect(labels).not.toContain("Shop details");
     expect(labels).not.toContain("Menu builder");
+    expect(labels).not.toContain("Add-on groups");
+    expect(labels).not.toContain("Deals");
+    expect(labels).not.toContain("Branch prices");
+    expect(labels).not.toContain("Import / Export");
     expect(labels).not.toContain("Plan & bills");
     expect(labels).not.toContain("Online shop");
     expect(labels).not.toContain("Shop look & colours");
@@ -213,6 +219,8 @@ describe("branch-only access (2026-12-12)", () => {
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/store/details"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/subscription"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/menu/builder"))).toBe(false);
+    for (const path of ["/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview", "/app/menu/import"])
+      expect(requirementMet(branchEffective, noTenant, routeRequirement(path)), path).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers/abc"))).toBe(false);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/reports"))).toBe(true);

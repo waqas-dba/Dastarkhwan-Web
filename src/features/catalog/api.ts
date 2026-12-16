@@ -54,9 +54,16 @@ export interface ModifierDto {
   isActive: boolean;
   concurrencyStamp?: string | null;
 }
+export interface AssignedProductDto {
+  productId: string;
+  productName: string;
+}
 export interface ModifierGroupDto {
   id: string;
-  productId: string;
+  /** Origin food for a group first made on one food; null for a group
+   *  made on the Add-on groups screen. Reusable groups are shared through
+   *  assignments, so this is never "the only food that uses it". */
+  productId: string | null;
   name: string;
   isRequired: boolean;
   minSelections: number;
@@ -65,6 +72,33 @@ export interface ModifierGroupDto {
   isActive: boolean;
   concurrencyStamp?: string | null;
   modifiers: ModifierDto[];
+  /** Every food using this group. Absent/empty on older payloads. */
+  assignedProducts?: AssignedProductDto[];
+}
+/** A different extra price for one add-on choice at one branch. */
+export interface BranchModifierOverrideDto {
+  id?: string;
+  modifierId: string;
+  branchId: string;
+  priceDelta: number;
+  concurrencyStamp?: string | null;
+}
+export interface PublishCheckProblem {
+  code?: string;
+  message: string;
+  productName?: string | null;
+  productId?: string | null;
+  menuItemId?: string | null;
+  groupId?: string | null;
+}
+export interface PublishCheckResult {
+  problems: PublishCheckProblem[];
+  warnings: (string | PublishCheckProblem)[];
+  sectionCount: number;
+  itemCount: number;
+  dealCount: number;
+  hasUnpublishedChanges: boolean;
+  isPublished: boolean;
 }
 export interface ProductDetail {
   product: ProductDto;
@@ -322,6 +356,10 @@ export function productWriteBody(
 }
 export interface VariantWrite { name: string; price: number; displayOrder: number; concurrencyStamp?: string | null }
 export interface ModifierGroupWrite { name: string; isRequired: boolean; minSelections: number; maxSelections: number; displayOrder: number; concurrencyStamp?: string | null }
+/** Store-level group create may carry its first choices in one call. */
+export interface ModifierGroupCreateWrite extends ModifierGroupWrite {
+  choices?: { name: string; priceDelta: number; displayOrder: number }[];
+}
 export interface ModifierWrite { name: string; priceDelta: number; displayOrder: number; concurrencyStamp?: string | null }
 export interface MenuWrite { name: string; description: string | null; displayOrder: number; concurrencyStamp?: string | null }
 export interface SectionWrite { name: string; displayOrder: number; concurrencyStamp?: string | null }
@@ -376,10 +414,11 @@ export const catalogApi = {
   listProducts: (
     search: string,
     page: number,
-    opts?: { isActive?: boolean | null; sort?: string },
+    opts?: { isActive?: boolean | null; sort?: string; isDeal?: boolean | null },
   ): Promise<Page<ProductDto>> => {
     const qs = new URLSearchParams({ page: String(page), pageSize: "50", search });
     if (opts?.isActive != null) qs.set("isActive", String(opts.isActive));
+    if (opts?.isDeal != null) qs.set("isDeal", String(opts.isDeal));
     if (opts?.sort) qs.set("sort", opts.sort);
     return apiRequest(`${base}/products?${qs.toString()}`).then(toPage<ProductDto>);
   },
@@ -417,6 +456,44 @@ export const catalogApi = {
   toggleModifier: (productId: string, groupId: string, modifierId: string, active: boolean) =>
     apiRequest(`${base}/products/${productId}/modifier-groups/${groupId}/modifiers/${modifierId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
 
+  /* Reusable add-on groups (2026-12-16 contract). A group belongs to the
+   * shop and can be used by many foods. Removing a group from ONE food
+   * (per-product DELETE above) only unassigns it there; the store-level
+   * DELETE below deletes the group for every food. */
+  listModifierGroups: () => apiRequest<ModifierGroupDto[]>(`${base}/modifier-groups`),
+  createModifierGroupStore: (body: ModifierGroupCreateWrite) =>
+    apiRequest<ModifierGroupDto>(`${base}/modifier-groups`, { method: "POST", body }),
+  updateModifierGroupStore: (groupId: string, body: ModifierGroupWrite) =>
+    apiRequest<ModifierGroupDto>(`${base}/modifier-groups/${groupId}`, { method: "PUT", body }),
+  toggleModifierGroupStore: (groupId: string, active: boolean) =>
+    apiRequest(`${base}/modifier-groups/${groupId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
+  deleteModifierGroupStore: (groupId: string) =>
+    apiRequest(`${base}/modifier-groups/${groupId}`, { method: "DELETE" }),
+  copyModifierGroup: (groupId: string) =>
+    apiRequest<ModifierGroupDto>(`${base}/modifier-groups/${groupId}/copy`, { method: "POST", body: {} }),
+  createModifierStore: (groupId: string, body: ModifierWrite) =>
+    apiRequest<ModifierDto>(`${base}/modifier-groups/${groupId}/modifiers`, { method: "POST", body }),
+  updateModifierStore: (groupId: string, modifierId: string, body: ModifierWrite) =>
+    apiRequest<ModifierDto>(`${base}/modifier-groups/${groupId}/modifiers/${modifierId}`, { method: "PUT", body }),
+  deleteModifierStore: (groupId: string, modifierId: string) =>
+    apiRequest(`${base}/modifier-groups/${groupId}/modifiers/${modifierId}`, { method: "DELETE" }),
+  toggleModifierStore: (groupId: string, modifierId: string, active: boolean) =>
+    apiRequest(`${base}/modifier-groups/${groupId}/modifiers/${modifierId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
+  /** Set exactly which foods use a group (group → foods entry point). */
+  setModifierGroupProducts: (groupId: string, productIds: string[]) =>
+    apiRequest(`${base}/modifier-groups/${groupId}/products`, { method: "PUT", body: { productIds } }),
+  /** Set exactly which groups a food uses, in this order (food → groups). */
+  setProductModifierGroups: (productId: string, groupIds: string[]) =>
+    apiRequest(`${base}/products/${productId}/modifier-groups`, { method: "PUT", body: { groupIds } }),
+
+  /* Different extra price for an add-on choice at one branch. */
+  listBranchModifierOverrides: (branchId: string) =>
+    apiRequest<BranchModifierOverrideDto[]>(`${base}/branches/${branchId}/modifier-overrides`),
+  setBranchModifierPrice: (branchId: string, modifierId: string, priceDelta: number) =>
+    apiRequest(`${base}/branches/${branchId}/modifiers/${modifierId}/price`, { method: "PUT", body: { priceDelta } }),
+  clearBranchModifierPrice: (branchId: string, modifierId: string) =>
+    apiRequest(`${base}/branches/${branchId}/modifiers/${modifierId}/price`, { method: "DELETE" }),
+
   getDefaultMenu: () => apiRequest<MenuDto>(`${base}/menus/default`),
   listMenus: (page = 1): Promise<Page<MenuDto>> =>
     apiRequest(`${base}/menus?page=${page}&pageSize=50`).then(toPage<MenuDto>),
@@ -431,10 +508,10 @@ export const catalogApi = {
     return all;
   },
   /** Every product, following pages — photos/choices past 50 must not vanish. */
-  listAllProducts: async (search = ""): Promise<ProductDto[]> => {
+  listAllProducts: async (search = "", opts?: { isDeal?: boolean | null }): Promise<ProductDto[]> => {
     const all: ProductDto[] = [];
     for (let page = 1; page <= 200; page += 1) {
-      const result = await catalogApi.listProducts(search, page);
+      const result = await catalogApi.listProducts(search, page, opts);
       all.push(...result.items);
       if (all.length >= result.totalCount || result.items.length === 0) break;
     }
@@ -481,6 +558,17 @@ export const catalogApi = {
     apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections/${sectionId}`, { method: "PUT", body }),
   toggleSection: (menuId: string, sectionId: string, active: boolean) =>
     apiRequest(`${base}/menus/${menuId}/sections/${sectionId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
+  /** Delete a group heading only: its foods are kept, with no group. */
+  deleteSection: (menuId: string, sectionId: string) =>
+    apiRequest(`${base}/menus/${menuId}/sections/${sectionId}`, { method: "DELETE" }),
+  copySection: (menuId: string, sectionId: string) =>
+    apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections/${sectionId}/copy`, { method: "POST", body: {} }),
+  /** Check before putting live: problems/warnings + summary. No change. */
+  publishCheck: (menuId: string) =>
+    apiRequest<PublishCheckResult>(`${base}/menus/${menuId}/publish-check`),
+  /** Every branch difference on one menu in one call (no per-food calls). */
+  listMenuBranchOverrides: (menuId: string) =>
+    apiRequest<BranchOverrideDto[]>(`${base}/menus/${menuId}/branch-overrides`),
   addItem: (menuId: string, body: MenuItemWrite & { productId: string }) =>
     apiRequest<MenuItemDto>(`${base}/menus/${menuId}/items`, { method: "POST", body }),
   updateItem: (menuId: string, itemId: string, body: MenuItemWrite) =>
@@ -586,6 +674,13 @@ export async function publishAffectedMenus(opts?: {
     } catch (error) {
       outcome.failed.push({ name: menu.name, error, wasPublished: menu.isPublished });
     }
+  }
+  // Scoped menus that are live with nothing unpublished are already
+  // serving the change (the edit did not bump them, or it is already
+  // live) — say customers see it instead of "not on a live menu".
+  if (opts?.onlyMenuIds && outcome.published.length === 0 && outcome.failed.length === 0) {
+    const live = menus.filter((m) => m.isPublished && !isArchivedMenu(m.status));
+    if (live.length > 0) outcome.published = live.map((m) => m.name);
   }
   return outcome;
 }
