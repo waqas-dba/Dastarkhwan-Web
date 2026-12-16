@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import SubscriptionPage from "./SubscriptionPage";
@@ -46,13 +46,13 @@ const state = vi.hoisted(() => ({
   instructionsError: null as Error | null,
   alerts: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
   history: { items: [] as unknown[], totalCount: 0, page: 1, pageSize: 20 },
-  calls: [] as { path: string; method: string }[],
+  calls: [] as { path: string; method: string; body?: unknown }[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiRequest: vi.fn(async (path: string, opts?: { method?: string }) => {
+  apiRequest: vi.fn(async (path: string, opts?: { method?: string; body?: unknown }) => {
     const method = opts?.method ?? "GET";
-    state.calls.push({ path, method });
+    state.calls.push({ path, method, body: opts?.body });
     if (path === "/tenants/me") return [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }];
     if (path === "/access/me")
       return { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"] };
@@ -336,5 +336,171 @@ describe("billing messages read-all", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Mark all as read" })).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe("pending change target matched by ID, not name", () => {
+  const growthTwin = (id: string, versionId: string, price: number) => ({
+    id, code: id.toUpperCase(), name: "Growth", description: "For busy shops",
+    monthlyPrice: price, annualPrice: price * 10, currency: "PKR", trialDays: 14,
+    recommended: false, publishedVersionId: versionId, entitlements: [],
+  });
+
+  it("two plans with the same name: only the pending ID loses its CTA", async () => {
+    state.plans = [PLANS[0], growthTwin("plan-growth-a", "ver-growth-a", 2999), growthTwin("plan-growth-b", "ver-growth-b", 3499)];
+    state.current = activeSub({
+      planId: "plan-starter", planVersionId: "ver-starter", planName: "Starter", agreedPrice: 1500,
+      pendingPlanChangeStatus: "Pending", pendingPlanId: "plan-growth-b",
+      pendingPlanVersionId: "ver-growth-b", pendingPlanName: "Growth",
+      pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
+    });
+    renderPage();
+    expect(await screen.findByText("Changing to this plan")).toBeInTheDocument();
+    expect(screen.getAllByText("Changing to this plan")).toHaveLength(1);
+    const cards = screen.getAllByLabelText("Growth plan");
+    expect(cards).toHaveLength(2);
+    const [firstGrowth, secondGrowth] = cards as [HTMLElement, HTMLElement];
+    // First Growth (not the target) can still be chosen; second cannot.
+    expect(within(firstGrowth).getByRole("button", { name: "Change to Growth" })).toBeInTheDocument();
+    expect(within(secondGrowth).queryByRole("button", { name: "Change to Growth" })).not.toBeInTheDocument();
+    expect(within(secondGrowth).getByText("Changing to this plan")).toBeInTheDocument();
+  });
+
+  it("older payload without pendingPlanId falls back to the version ID", async () => {
+    state.current = activeSub({
+      pendingPlanChangeStatus: "Pending", pendingPlanVersionId: "ver-starter",
+      pendingPlanName: "Growth", pendingBillingCycle: 0, pendingChangeAtUtc: iso(10),
+    });
+    renderPage();
+    // Name says Growth (current plan) but the version ID is Starter's:
+    // Starter is the pending target and loses its CTA.
+    expect(await screen.findByText("Changing to this plan")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change to Starter" })).not.toBeInTheDocument();
+    const starter = screen.getByLabelText("Starter plan");
+    expect(within(starter).getByText("Changing to this plan")).toBeInTheDocument();
+  });
+
+  it("cycle-only pending change marks the current plan and blocks re-asking", async () => {
+    state.current = activeSub({
+      pendingPlanChangeStatus: "Pending", pendingPlanId: "plan-growth",
+      pendingPlanVersionId: "ver-growth", pendingPlanName: "Growth",
+      pendingBillingCycle: 1, pendingChangeAtUtc: iso(10),
+    });
+    renderPage();
+    const growth = await screen.findByLabelText("Growth plan");
+    expect(within(growth).getByText("Your plan now")).toBeInTheDocument();
+    expect(within(growth).getByText("Changing to this plan")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pay yearly" }));
+    expect(screen.queryByRole("button", { name: "Change to yearly" })).not.toBeInTheDocument();
+    // Other plans can still be chosen instead.
+    expect(screen.getByRole("button", { name: "Change to Starter" })).toBeInTheDocument();
+  });
+});
+
+describe("optional reason on cancel / plan change", () => {
+  it("cancel sends the trimmed reason; the field resets on reopen", async () => {
+    state.current = activeSub();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel my plan" }));
+    const field = await screen.findByLabelText(/Why are you cancelling\?/);
+    expect(screen.getByText(/This helps us improve\. You can leave it empty\./)).toBeInTheDocument();
+    expect(field).toHaveAttribute("maxlength", "500");
+    fireEvent.change(field, { target: { value: "  Too costly now  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, cancel my plan" }));
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/subscription/cancellation" && c.method === "POST")).toBe(true),
+    );
+    const call = state.calls.find((c) => c.path === "/subscription/cancellation");
+    expect(call?.body).toEqual({ atPeriodEnd: true, reason: "Too costly now" });
+    // Dialog closed after success; reopening starts with an empty field.
+    expect(await screen.findByText(/Cancellation saved/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel my plan" }));
+    expect(await screen.findByLabelText(/Why are you cancelling\?/)).toHaveValue("");
+  });
+
+  it("cancel with no reason sends null; Go back also resets the field", async () => {
+    state.current = activeSub();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel my plan" }));
+    fireEvent.change(await screen.findByLabelText(/Why are you cancelling\?/), {
+      target: { value: "Changed my mind about telling" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel my plan" }));
+    expect(await screen.findByLabelText(/Why are you cancelling\?/)).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Yes, cancel my plan" }));
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/subscription/cancellation" && c.method === "POST")).toBe(true),
+    );
+    expect(state.calls.find((c) => c.path === "/subscription/cancellation")?.body).toEqual({
+      atPeriodEnd: true, reason: null,
+    });
+  });
+
+  it("plan change sends the trimmed reason", async () => {
+    state.current = activeSub();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Change to Starter" }));
+    const field = await screen.findByLabelText(/Why are you changing\?/);
+    expect(field).toHaveAttribute("maxlength", "500");
+    fireEvent.change(field, { target: { value: "  Smaller shop now " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save plan change" }));
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/subscription/plan-change" && c.method === "POST")).toBe(true),
+    );
+    expect(state.calls.find((c) => c.path === "/subscription/plan-change")?.body).toEqual({
+      planVersionId: "ver-starter", billingCycle: 0, atNextRenewal: true, reason: "Smaller shop now",
+    });
+  });
+
+  it("saved cancellation reason is shown back while cancellation stands", async () => {
+    state.current = activeSub({ cancelAtUtc: iso(10), cancellationReason: "Shop is closing for winter" });
+    renderPage();
+    expect(await screen.findByText("Reason you gave")).toBeInTheDocument();
+    expect(screen.getByText("Shop is closing for winter")).toBeInTheDocument();
+  });
+
+  it("reason is not shown when no cancellation stands", async () => {
+    state.current = activeSub({ cancellationReason: "Old reason" });
+    renderPage();
+    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(screen.queryByText("Reason you gave")).not.toBeInTheDocument();
+    expect(screen.queryByText("Old reason")).not.toBeInTheDocument();
+  });
+});
+
+describe("current plan load failure keeps the rest of the page (Scenario L)", () => {
+  it("bills/payments stay visible, no choose-plan, Try again recovers", async () => {
+    state.currentError = new ApiProblem(500, "server.error", "Boom");
+    state.invoices = page([
+      {
+        id: "inv9", number: "DK-9", issuedAtUtc: iso(-2), dueAtUtc: iso(12),
+        periodStartUtc: iso(-2), periodEndUtc: iso(28), currency: "PKR",
+        subtotal: 2999, total: 2999, paid: 0, outstanding: 2999, status: "Issued", lines: [],
+      },
+    ]);
+    state.payments = page([
+      { id: "p9", invoiceId: "inv9", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF9", paidAtUtc: iso(-1), status: "Confirmed", submittedAtUtc: iso(-1) },
+    ]);
+    renderPage();
+    expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
+    // Sections that do not depend on the current plan still render.
+    expect(await screen.findByText("DK-9")).toBeInTheDocument();
+    expect(screen.getByText(/REF9/)).toBeInTheDocument();
+    expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Bills" })).toBeInTheDocument();
+    // Nothing implies there is no plan.
+    expect(screen.queryByText("Your shop has no plan yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose Growth" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Choose a plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "My plan" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your plan:/)).not.toBeInTheDocument();
+    // Retry recovers the full page.
+    state.currentError = null;
+    state.current = activeSub();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "My plan" })).toBeInTheDocument();
+    expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
   });
 });

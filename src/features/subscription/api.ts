@@ -46,9 +46,15 @@ export interface CurrentSubscription {
   cancelAtUtc?: string | null;
   entitlements?: Entitlement[];
   tenantName?: string | null;
-  /** Pending plan change (D-146C): status is "Pending" when recorded. */
+  /** Pending plan change (D-146C): status is "Pending" when recorded.
+   *  Match the pending target by pendingPlanId (plan names are not
+   *  unique); pendingPlanVersionId is the fallback for older payloads. */
+  pendingPlanId?: string | null;
   pendingPlanVersionId?: string | null;
   pendingPlanName?: string | null;
+  /** Reason the tenant gave when cancelling (optional, max 500 chars),
+   *  shown back to them while the cancellation stands. */
+  cancellationReason?: string | null;
   pendingBillingCycle?: string | number | null;
   pendingChangeAtUtc?: string | null;
   pendingChangeRequestedAtUtc?: string | null;

@@ -109,6 +109,8 @@ export function problemMessage(err: unknown): string {
       return "This email and mobile do not belong to the same account. Please check both and try again.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
+    if (err.code === "concurrency_failure" || err.code.endsWith(".concurrency_failure"))
+      return "That was already done. Please check the page again.";
     return err.detail || "Something went wrong. Please try again.";
   }
   return "Something went wrong. Please try again.";
@@ -164,7 +166,8 @@ export function SuccessNote({ children }: { children: ReactNode }) {
 }
 
 /** Confirmation for consequential actions, in simple language. `typed` requires
- *  typing the given word (erasure-class actions). */
+ *  typing the given word (erasure-class actions). `children` renders extra
+ *  content (e.g. an optional reason field) between the body and the buttons. */
 export function ConfirmDialog({
   open,
   title,
@@ -175,6 +178,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   busy,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -185,12 +189,14 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
   busy?: boolean;
+  children?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const ok = !typed || text.trim() === typed;
   return (
     <Dialog open={open} onClose={onClose} title={title}>
       <p className="mb-4 text-base text-ink">{body}</p>
+      {children}
       {typed ? (
         <div className="mb-4">
           <label htmlFor="confirm-type" className="mb-1 block text-sm font-medium">

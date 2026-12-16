@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { formatDate } from "@/lib/format";
@@ -214,6 +214,18 @@ export default function SubscriptionPage() {
    *  action runs, so a double-tap can never send twice. */
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
+  /** Optional plain-words reason for cancel / plan change (backend keeps
+   *  max 500 chars). Reset every time a confirm dialog opens or closes,
+   *  so a reason typed once is never sent with a later action. */
+  const [reason, setReason] = useState("");
+  const openConfirm = (next: NonNullable<ConfirmState>) => {
+    setReason("");
+    setConfirm(next);
+  };
+  const closeConfirm = () => {
+    setReason("");
+    setConfirm(null);
+  };
   const [payForm, setPayForm] = useState({
     invoiceId: "",
     method: "BankTransfer",
@@ -264,18 +276,13 @@ export default function SubscriptionPage() {
         ? `mailto:${SUPPORT_CONTACT.email}`
         : null;
 
-  if (current.isError && !noSubscription) {
-    const panel = deriveStatusPanel({
-      sub: null, loadError: true, canView, canManage, canSubmitPayment: canSubmit, supportAvailable,
-    });
-    return (
-      <div>
-        <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
-        <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={() => void current.refetch()} />
-        <ErrorState message={problemMessage(current.error)} onRetry={() => void current.refetch()} />
-      </div>
-    );
-  }
+  // Scenario L: the current plan failed to load (not a 404 "no plan").
+  // The page still renders — honest load-error panel with Try again,
+  // plus every section that does not depend on the current plan
+  // (messages, how to pay, bills, payments, history), each with its own
+  // error/retry. Choose-plan / your-plan / change-plan stay hidden:
+  // showing them would falsely imply there is no plan.
+  const currentLoadError = current.isError && !noSubscription;
 
   const invoiceItems = invoices.data ?? [];
   const alertItems = alerts.data ?? [];
@@ -308,6 +315,7 @@ export default function SubscriptionPage() {
 
   const panel = deriveStatusPanel({
     sub,
+    loadError: currentLoadError,
     payments: paymentItems,
     hasPayableBill: unpaidInvoices.length > 0,
     payableAmount: unpaidInvoices[0]
@@ -369,8 +377,16 @@ export default function SubscriptionPage() {
         {allPlans.map((plan) => {
           const isCurrent = mode === "change" && !!sub && plan.id === sub.planId;
           const sameCycle = isCurrent && cycle === Number(sub?.billingCycle ?? 0);
+          // Match the pending target by ID, never by name — two plans
+          // can share a name. Version ID is only the fallback for older
+          // backend payloads without pendingPlanId. A cycle-only change
+          // (pendingPlanId === current plan) marks the current card.
           const isPendingTarget =
-            mode === "change" && !!sub?.pendingPlanChangeStatus && plan.name === sub.pendingPlanName;
+            mode === "change" &&
+            !!sub?.pendingPlanChangeStatus &&
+            (sub.pendingPlanId
+              ? plan.id === sub.pendingPlanId
+              : !!sub.pendingPlanVersionId && plan.publishedVersionId === sub.pendingPlanVersionId);
           const note =
             mode === "choose"
               ? plan.trialDays
@@ -403,7 +419,7 @@ export default function SubscriptionPage() {
                         : "Change to monthly"
                       : `Change to ${plan.name}`
               }
-              onChoose={(p) => setConfirm(mode === "choose" ? { kind: "choose", plan: p } : { kind: "change", plan: p })}
+              onChoose={(p) => openConfirm(mode === "choose" ? { kind: "choose", plan: p } : { kind: "change", plan: p })}
             />
           );
         })}
@@ -609,6 +625,12 @@ export default function SubscriptionPage() {
           </>
         )}
         {sub.cancelAtUtc ? <div className="flex flex-wrap justify-between gap-x-3"><dt>Cancels on</dt><dd>{formatDate(sub.cancelAtUtc)}</dd></div> : null}
+        {sub.cancelAtUtc && sub.cancellationReason ? (
+          <div>
+            <dt>Reason you gave</dt>
+            <dd className="break-words text-muted">{sub.cancellationReason}</dd>
+          </div>
+        ) : null}
         {status === "Pending" && sub.trialAlreadyUsed ? (
           <p className="pt-1 text-sm text-warning">
             Your shop already had its free trial, so this plan has no trial — it starts when we
@@ -649,7 +671,7 @@ export default function SubscriptionPage() {
               variant="outline"
               className="mt-2"
               disabled={busy !== null}
-              onClick={() => setConfirm({ kind: "withdraw" })}
+              onClick={() => openConfirm({ kind: "withdraw" })}
             >
               Keep my current plan
             </Button>
@@ -669,7 +691,7 @@ export default function SubscriptionPage() {
               variant="outline"
               className="mt-2"
               disabled={busy !== null}
-              onClick={() => setConfirm({ kind: "undo-cancel" })}
+              onClick={() => openConfirm({ kind: "undo-cancel" })}
             >
               Keep my plan
             </Button>
@@ -693,7 +715,7 @@ export default function SubscriptionPage() {
                 {busy === "renew" ? "Please wait…" : "Get my renewal bill"}
               </Button>
             ) : null}
-            <Button variant="ghost" disabled={busy !== null} onClick={() => setConfirm({ kind: "cancel" })}>
+            <Button variant="ghost" disabled={busy !== null} onClick={() => openConfirm({ kind: "cancel" })}>
               Cancel my plan
             </Button>
           </div>
@@ -904,6 +926,7 @@ export default function SubscriptionPage() {
                 ? `You chose not to start with the free trial. We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`
                 : `We will make a bill for ${money(price, plan.currency)} every ${cycleWord}. Pay the bill and tell us — ${plan.name} starts when we confirm your payment. Nothing is charged online.`,
         confirmLabel: "Start this plan",
+        reasonLabel: null as string | null,
         destructive: false,
         action: "choose",
         run: async (): Promise<string> => {
@@ -933,10 +956,11 @@ export default function SubscriptionPage() {
             ? `Your plan changes to ${plan.name} from ${from ? formatDate(from) : "your next renewal"}. ${plan.name} does not cost anything, and there is no charge today — ${sub?.planName ?? "your current plan"} stays your plan until then.`
             : `Your plan changes to ${plan.name} (${money(price, plan.currency)} every ${cycleWord}) from ${from ? formatDate(from) : "your next renewal"}. No charge today — ${sub?.planName ?? "your current plan"} stays your plan until then, and the new price starts at renewal.`,
         confirmLabel: "Save plan change",
+        reasonLabel: "Why are you changing?" as string | null,
         destructive: false,
         action: "change",
         run: async (): Promise<string> => {
-          await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, null);
+          await subscriptionApi.planChange(String(plan.publishedVersionId), cycle, reason.trim() || null);
           return `Plan change saved. ${plan.name} will start ${from ? `on ${formatDate(from)}` : "at your next renewal"} — no charge today.`;
         },
       };
@@ -946,6 +970,7 @@ export default function SubscriptionPage() {
         title: "Keep your current plan?",
         body: `The change to ${sub?.pendingPlanName ?? "the other plan"} will be withdrawn. ${sub?.planName ?? "Your current plan"} stays your plan, just as it is now.`,
         confirmLabel: "Yes, keep my current plan",
+        reasonLabel: null as string | null,
         destructive: false,
         action: "withdraw",
         run: async (): Promise<string> => {
@@ -960,6 +985,7 @@ export default function SubscriptionPage() {
         title: "Withdraw this payment?",
         body: `The payment of ${confirm.amount} you told us about will be withdrawn, so we will not check it. The bill stays unpaid — you can tell us about a payment again whenever you are ready.`,
         confirmLabel: "Yes, withdraw it",
+        reasonLabel: null as string | null,
         destructive: false,
         action: "withdraw-payment",
         run: async (): Promise<string> => {
@@ -973,6 +999,7 @@ export default function SubscriptionPage() {
         title: "Keep your plan?",
         body: `Your plan will no longer cancel${sub?.cancelAtUtc ? ` on ${formatDate(sub.cancelAtUtc)}` : ""}. ${sub?.planName ?? "Your plan"} stays on as normal.`,
         confirmLabel: "Yes, keep my plan",
+        reasonLabel: null as string | null,
         destructive: false,
         action: "undo-cancel",
         run: async (): Promise<string> => {
@@ -994,10 +1021,11 @@ export default function SubscriptionPage() {
                 ? `Your plan is paused. Cancelling sets it to end on ${formatDate(sub?.currentPeriodEndsAtUtc)} instead of restarting.`
                 : `Your plan will end when your current paid time ends${sub?.currentPeriodEndsAtUtc ? ` on ${formatDate(sub.currentPeriodEndsAtUtc)}` : ""}. Your shop will stop taking orders after that.`,
       confirmLabel: "Yes, cancel my plan",
+      reasonLabel: "Why are you cancelling?" as string | null,
       destructive: true,
       action: "cancel",
       run: async (): Promise<string> => {
-        await subscriptionApi.cancel(null);
+        await subscriptionApi.cancel(reason.trim() || null);
         return status === "Pending"
           ? "Cancelled. The plan and its bill are closed — nothing is due."
           : "Cancellation saved — the end date is shown on your plan above.";
@@ -1010,7 +1038,13 @@ export default function SubscriptionPage() {
       <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
       <nav aria-label="Plan and bills sections" className="mb-4 flex flex-wrap gap-2">
         {[
-          ...(sub ? [["#your-plan", "My plan"]] : [["#choose-plan", "Choose a plan"]]),
+          // Anchors match rendered sections only: while the current plan
+          // failed to load, neither My plan nor Choose a plan is shown.
+          ...(sub
+            ? [["#your-plan", "My plan"]]
+            : currentLoadError
+              ? []
+              : [["#choose-plan", "Choose a plan"]]),
           ["#how-to-pay", "Pay a bill"],
           ["#bills", "Bills"],
           ["#payments", "Payments"],
@@ -1033,7 +1067,12 @@ export default function SubscriptionPage() {
       )}
       {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
 
-      {sub ? (
+      {currentLoadError ? (
+        /* Plan unknown, not absent: how-to-pay works from bills +
+           instructions alone; plan sections return when Try again
+           succeeds. */
+        <div>{howToPaySection}</div>
+      ) : sub ? (
         <>
           <div className="grid gap-4 lg:grid-cols-2">
             {planSection}
@@ -1135,7 +1174,7 @@ export default function SubscriptionPage() {
                         variant="outline"
                         disabled={busy !== null}
                         onClick={() =>
-                          setConfirm({
+                          openConfirm({
                             kind: "withdraw-payment",
                             paymentId: p.id,
                             amount: money(p.amount, p.currency),
@@ -1271,15 +1310,33 @@ export default function SubscriptionPage() {
           destructive={confirmConfig.destructive}
           busy={busy === confirmConfig.action}
           onClose={() => {
-            if (!busy) setConfirm(null);
+            if (!busy) closeConfirm();
           }}
           onConfirm={() => {
             void (async () => {
               const ok = await run(confirmConfig.action, confirmConfig.run);
-              if (ok) setConfirm(null);
+              if (ok) closeConfirm();
             })();
           }}
-        />
+        >
+          {confirmConfig.reasonLabel ? (
+            <Field
+              label={confirmConfig.reasonLabel}
+              htmlFor="confirm-reason"
+              optional
+              helper="This helps us improve. You can leave it empty."
+            >
+              <Textarea
+                id="confirm-reason"
+                rows={3}
+                maxLength={500}
+                disabled={busy !== null}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </Field>
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </div>
   );
