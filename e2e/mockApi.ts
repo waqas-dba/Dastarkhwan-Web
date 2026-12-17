@@ -54,6 +54,9 @@ export interface MockState {
   /** Platform permissions for /platform/access/me (default none, the
    *  historical mock); density/ARIA spec grants the audit trio. */
   platformPermissions?: string[];
+  /** B11 (UX-035) opt-in stateful tenant world; absent = historical
+   *  mock behaviour, so older specs are unaffected. */
+  b11?: B11World;
   codCollected?: boolean;
   delivered?: boolean;
   codCalls?: string[];
@@ -355,6 +358,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     ) {
       return json({ items: [], totalCount: 0 });
     }
+    if (state.b11 && b11Handle(state.b11, path, req.method(), requestBody, json, problem)) return;
     if (path === "/tenants/me") {
       return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true }]);
     }
@@ -468,4 +472,525 @@ export async function signIn(page: Page): Promise<void> {
   await page.getByLabel(/Email or mobile number/).fill("owner@example.com");
   await page.getByLabel(/^Password/).fill("correct-horse-10");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+/**
+ * B11 (UX-035) stateful tenant world for the revenue/RBAC journeys:
+ * staff new order, kitchen, menu import confirm, plan choose + payment
+ * submit, employee create, and the full 9-step onboarding.
+ *
+ * MOCK-API LIMITS (read before trusting a green run): this is an
+ * in-memory fake shaped from the FE DTOs/component-test fixtures. It
+ * proves browser wiring — screens, labels, confirm gates, request
+ * bodies, navigation — and nothing about the real backend: no
+ * authorization, entitlement, validation, pricing, idempotency or
+ * persistence truth. Those stay with the backend suites. Money totals
+ * here are echoed, never computed like the server.
+ */
+type Dict = Record<string, unknown>;
+
+export interface B11World {
+  calls: { method: string; path: string; body: Dict }[];
+  businessName: string | null;
+  store: Dict | null;
+  branches: Dict[];
+  hoursWeekly: Dict[];
+  delivery: Dict;
+  subscription: Dict | null;
+  invoices: Dict[];
+  payments: Dict[];
+  menu: { isPublished: boolean; sections: Dict[]; items: Dict[] } | null;
+  products: Dict[];
+  kitchenOrders: Dict[];
+  staffOrder: Dict | null;
+  importSession: { session: Dict; rows: Dict[] } | null;
+  employees: Dict[];
+}
+
+const B11_ENTITLEMENTS = [
+  { featureKey: "store.max_branches", numericValue: 3 },
+  { featureKey: "store.max_employees_per_branch", numericValue: 5 },
+  { featureKey: "store.digital_menu", booleanValue: true },
+  { featureKey: "ordering.takeaway", booleanValue: true },
+  { featureKey: "ordering.delivery", booleanValue: true },
+  { featureKey: "ordering.dine_in", booleanValue: true },
+  { featureKey: "ordering.whatsapp", booleanValue: true },
+];
+
+const b11Branch = (over: Dict = {}): Dict => ({
+  id: "b1", name: "Main Branch", code: "main", isMain: true,
+  phone: "0300 1234567", whatsAppNumber: "0300 1234567", email: null,
+  address: {
+    country: "PK", province: "Punjab", district: "Lahore", city: "Lahore",
+    locality: null, street: "Main Road", building: null, landmark: null, postalCode: null,
+  },
+  latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
+  dineInEnabled: true, takeawayEnabled: true, whatsAppOrderingEnabled: true,
+  cashAtCounterEnabled: true, cashOnDeliveryEnabled: true,
+  status: 1, ...over,
+});
+
+const b11Store = (over: Dict = {}): Dict => ({
+  id: "s1", name: "Shop", slug: "shop", descriptionShort: null, descriptionFull: null,
+  phone: "0300 1234567", whatsAppNumber: "0300 1234567", email: null, websiteUrl: null,
+  isPublic: true, status: 1, defaultCurrency: "PKR", defaultLocale: "en-PK",
+  businessType: null, ...over,
+});
+
+const b11Subscription = (over: Dict = {}): Dict => ({
+  id: "sub1", planId: "plan1", planVersionId: "ver1", planName: "Starter",
+  planVersion: 1, status: 2, billingCycle: 0, agreedPrice: 1500, currency: "PKR",
+  startsAtUtc: new Date(Date.now() - 86400000).toISOString(),
+  currentPeriodEndsAtUtc: new Date(Date.now() + 29 * 86400000).toISOString(),
+  graceExtensionDays: 0, entitlements: B11_ENTITLEMENTS, ...over,
+});
+
+/** Entitled, open shop with a published menu — the staff journeys. */
+export function b11World(over: Partial<B11World> = {}): B11World {
+  return {
+    calls: [],
+    businessName: "Khan Foods",
+    store: b11Store(),
+    branches: [b11Branch()],
+    hoursWeekly: [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+    })),
+    delivery: {
+      branchId: "b1", enabled: false, deliveryFeeAmount: 0, deliveryRadiusKm: null,
+      deliveryAreaType: "radius", deliveryPolygon: null,
+      branchLatitude: 31.5, branchLongitude: 74.3,
+    },
+    subscription: b11Subscription(),
+    invoices: [{
+      id: "inv1", number: "INV-1", subscriptionId: "sub1",
+      issuedAtUtc: new Date().toISOString(), dueAtUtc: new Date(Date.now() + 14 * 86400000).toISOString(),
+      periodStartUtc: new Date().toISOString(), periodEndUtc: new Date(Date.now() + 30 * 86400000).toISOString(),
+      currency: "PKR", subtotal: 1500, total: 1500, paid: 0, outstanding: 1500,
+      status: 1, lines: [{ description: "Starter monthly", quantity: 1, unitPrice: 1500, amount: 1500 }],
+    }],
+    payments: [],
+    menu: {
+      isPublished: true,
+      sections: [{ id: "sec1", menuId: "menu1", name: "Burgers", displayOrder: 0, isActive: true }],
+      items: [{
+        id: "item1", menuId: "menu1", sectionId: "sec1", productId: "p1",
+        productName: "Zinger Burger", productIsActive: true, displayOrder: 0,
+        price: 450, resolvedPrice: 450, displayPrice: 450, currency: "PKR",
+        isAvailable: true, dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true,
+      }],
+    },
+    products: [{ id: "p1", name: "Zinger Burger", basePrice: 450, isActive: true, currency: "PKR" }],
+    kitchenOrders: [
+      {
+        id: "ko1", orderNumber: "DK-main-101", orderType: 0, status: 1,
+        customerName: "Guest One", notes: null, createdAtUtc: new Date().toISOString(),
+        items: [{ id: "ki1", menuItemId: "item1", productName: "Zinger Burger", quantity: 2, unitPrice: 450, lineTotal: 900, modifiers: [] }],
+      },
+      {
+        id: "ko2", orderNumber: "DK-main-102", orderType: 0, status: 2,
+        customerName: "Guest Two", notes: "Less spicy", createdAtUtc: new Date().toISOString(),
+        items: [{ id: "ki2", menuItemId: "item1", productName: "Zinger Burger", quantity: 1, unitPrice: 450, lineTotal: 450, modifiers: [] }],
+      },
+    ],
+    staffOrder: null,
+    importSession: null,
+    employees: [{
+      userId: "u1", displayName: "Owner", email: "owner@example.com", mobile: "03001234567",
+      status: "active", isOwner: true,
+      branches: [{ branchId: "b1", branchName: "Main Branch", roles: [{ id: "r-owner", name: "Owner" }] }],
+    }],
+    ...over,
+  };
+}
+
+/** Brand-new owner: nothing exists yet — the 9-step onboarding journey. */
+export function b11OnboardingWorld(): B11World {
+  return b11World({
+    businessName: null,
+    store: null,
+    branches: [],
+    hoursWeekly: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] })),
+    subscription: null,
+    invoices: [],
+    menu: { isPublished: false, sections: [], items: [] },
+    products: [],
+    kitchenOrders: [],
+    employees: [],
+  });
+}
+
+const B11_PLANS = [{
+  id: "plan1", code: "STARTER", name: "Starter", description: "For small shops",
+  monthlyPrice: 1500, annualPrice: 15000, currency: "PKR", trialDays: 14,
+  recommended: true, publishedVersionId: "ver1", entitlements: B11_ENTITLEMENTS,
+}];
+
+const B11_ROLES = [
+  { id: "r-cashier", name: "Cashier", permissions: ["orders.view", "orders.create"], memberCount: 0, concurrencyStamp: "s1" },
+  { id: "r-waiter", name: "Waiter", permissions: ["orders.view"], memberCount: 0, concurrencyStamp: "s1" },
+  { id: "r-kitchen", name: "Kitchen", permissions: ["kitchen.view", "kitchen.update"], memberCount: 0, concurrencyStamp: "s1" },
+];
+
+/** Returns true when the B11 world owns the path. Anything else falls
+ *  through to the historical mock handlers untouched. */
+function b11Handle(
+  w: B11World,
+  path: string,
+  method: string,
+  requestBody: () => Dict,
+  json: (body: unknown, status?: number) => Promise<void>,
+  problem: (status: number, code: string, detail: string) => Promise<void>,
+): boolean {
+  const body = method === "GET" ? {} : requestBody();
+  const done = (value: unknown, status = 200) => { void json(value, status); return true; };
+  const fail = (status: number, code: string, detail: string) => { void problem(status, code, detail); return true; };
+  const pageOf = (items: unknown[]) => ({ items, totalCount: items.length, page: 1, pageSize: 50 });
+  const record = () => w.calls.push({ method, path, body });
+
+  // --- onboarding ---------------------------------------------------
+  if (path === "/onboarding/status") {
+    return done({
+      stage: w.businessName ? "setup" : "create_business",
+      emailConfirmed: true,
+      preferredTenantId: w.businessName ? "t1" : null,
+      tenants: w.businessName
+        ? [{ id: "t1", name: w.businessName, status: "Active", isOwner: true }]
+        : [],
+    });
+  }
+  if (path === "/onboarding/business" && method === "POST") {
+    record();
+    w.businessName = String(body.name ?? "");
+    return done({
+      tenantId: "t1", name: w.businessName, subscriptionStarted: false,
+      accessToken: scopedToken, accessTokenExpiresAt: accessTokenExpiresAt(),
+    });
+  }
+
+  // --- store / branches ---------------------------------------------
+  if (path === "/store" && method === "GET") {
+    return w.store ? done(w.store) : fail(404, "store.not_found", "This tenant has no store yet.");
+  }
+  if (path === "/store" && method === "POST") {
+    record();
+    w.store = b11Store({
+      name: String(body.name ?? "Shop"), slug: String(body.slug ?? "shop"),
+      phone: null, whatsAppNumber: null, status: 0,
+    });
+    return done(w.store);
+  }
+  if (path === "/store/profile" && method === "PUT") {
+    record();
+    if (w.store) w.store = { ...w.store, ...body };
+    return done(w.store ?? {});
+  }
+  if (path === "/store/slug" && method === "POST") {
+    record();
+    if (w.store) w.store = { ...w.store, slug: body.slug };
+    return done(w.store ?? {});
+  }
+  if (path === "/store/activate" && method === "POST") {
+    record();
+    if (w.store) w.store = { ...w.store, status: 1 };
+    return done(w.store ?? {});
+  }
+  if (path === "/store/branches" && method === "GET") return done(pageOf(w.branches));
+  if (path === "/store/branches" && method === "POST") {
+    record();
+    const branch = b11Branch({
+      name: String(body.name ?? "Main Branch"),
+      phone: (body.phone as string | null) ?? null,
+      whatsAppNumber: (body.whatsAppNumber as string | null) ?? null,
+      address: (body.address as Dict) ?? b11Branch().address,
+      latitude: (body.latitude as number | null) ?? null,
+      longitude: (body.longitude as number | null) ?? null,
+      dineInEnabled: false, takeawayEnabled: false, whatsAppOrderingEnabled: false,
+      status: 0,
+    });
+    w.branches = [branch];
+    return done(branch);
+  }
+  const branchMatch = /^\/store\/branches\/([^/]+)(\/.*)?$/.exec(path);
+  if (branchMatch) {
+    const branch = w.branches.find((b) => b.id === branchMatch[1]) ?? w.branches[0];
+    const rest = branchMatch[2] ?? "";
+    if (rest === "/hours" && method === "GET")
+      return done({ timezone: "Asia/Karachi", weekly: w.hoursWeekly, specialDates: [] });
+    if (rest === "/hours" && method === "PUT") {
+      record();
+      w.hoursWeekly = (body.days as Dict[]) ?? w.hoursWeekly;
+      return done({});
+    }
+    if (method !== "GET") {
+      record();
+      if (branch) {
+        if (rest === "/address") branch.address = (body.address as Dict) ?? branch.address;
+        else if (rest === "/location") { branch.latitude = body.latitude; branch.longitude = body.longitude; }
+        else if (rest === "/channels") Object.assign(branch, body);
+        else if (rest === "/activate") branch.status = 1;
+        else if (rest === "") Object.assign(branch, body);
+      }
+      return done(branch ?? {});
+    }
+    return done(branch ?? {});
+  }
+  if (/^\/delivery\/branches\/[^/]+\/settings$/.test(path)) {
+    if (method === "PUT") { record(); w.delivery = { ...w.delivery, ...body }; }
+    return done(w.delivery);
+  }
+
+  // --- subscription / plan & bills ----------------------------------
+  if (path === "/subscription/current") {
+    return w.subscription
+      ? done(w.subscription)
+      : fail(404, "subscription.not_found", "No current subscription was found.");
+  }
+  if (path.startsWith("/subscription/plans") && method === "GET") return done(pageOf(B11_PLANS));
+  if (path === "/subscription/plans" && method === "POST") {
+    record();
+    // Trial plan starts Trialing at once, like the real choose flow.
+    w.subscription = b11Subscription({
+      status: 1,
+      trialEndsAtUtc: new Date(Date.now() + 14 * 86400000).toISOString(),
+    });
+    return done(w.subscription);
+  }
+  if (path.startsWith("/subscription/invoices")) return done(pageOf(w.invoices));
+  if (path.startsWith("/subscription/payments") && method === "GET") return done(pageOf(w.payments));
+  if (path === "/subscription/payments" && method === "POST") {
+    record();
+    const payment = {
+      id: `pay${w.payments.length + 1}`, invoiceId: body.invoiceId,
+      amount: body.amount, currency: "PKR", method: body.method,
+      reference: body.reference, status: 0,
+      paidAtUtc: body.paidAtUtc, submittedAtUtc: new Date().toISOString(),
+      remarks: body.remarks ?? null,
+    };
+    w.payments = [...w.payments, payment];
+    return done(payment);
+  }
+  if (path === "/subscription/payment-instructions") {
+    return done([{
+      id: "ins1", method: "BankTransfer", accountTitle: "Dastarkhwan",
+      accountNumber: "PK00TEST123", instructions: "Use your bill number", active: true,
+    }]);
+  }
+  if (path.startsWith("/subscription/alerts")) return done(pageOf([]));
+  if (path.startsWith("/subscription/history")) return done(pageOf(w.subscription ? [w.subscription] : []));
+  if (path.startsWith("/subscription/audit")) return done(pageOf([]));
+
+  // --- catalog / menu / import --------------------------------------
+  if (path === "/catalog/published-menu") {
+    if (!w.menu?.isPublished)
+      return fail(404, "catalog.menu_not_published", "The menu is not published yet.");
+    return done({
+      menuId: "menu1", publishedVersion: 1, branchId: "b1",
+      sections: w.menu.sections.map((sec) => ({
+        name: sec.name,
+        items: w.menu!.items
+          .filter((i) => i.sectionId === sec.id)
+          .map((i) => ({
+            menuItemId: i.id, productId: i.productId, name: i.productName,
+            description: null, imageUrl: null,
+            price: i.price, displayPrice: i.displayPrice, currency: "PKR",
+            isAvailable: i.isAvailable, dineIn: i.dineIn, takeaway: i.takeaway,
+            whatsAppOrdering: i.whatsAppOrdering, delivery: i.delivery,
+            variants: [], modifierGroups: [],
+          })),
+      })),
+    });
+  }
+  if (path === "/catalog/menus/default") {
+    if (!w.menu) return fail(404, "catalog.not_found", "No menu yet.");
+    return done({
+      id: "menu1", name: "Main", description: null, displayOrder: 0, isDefault: true,
+      status: 1, isPublished: w.menu.isPublished, publishedVersion: 1, hasUnpublishedChanges: false,
+    });
+  }
+  if (path.startsWith("/catalog/menus") && method === "GET" && !path.includes("/menus/")) {
+    return done(pageOf([{
+      id: "menu1", name: "Main", description: null, displayOrder: 0, isDefault: true,
+      status: 1, isPublished: w.menu?.isPublished ?? false, publishedVersion: 1,
+      hasUnpublishedChanges: false,
+    }]));
+  }
+  if (path === "/catalog/menus/menu1" && method === "GET") {
+    return done({
+      menu: {
+        id: "menu1", name: "Main", displayOrder: 0, isDefault: true, status: 1,
+        isPublished: w.menu?.isPublished ?? false, publishedVersion: 1, hasUnpublishedChanges: false,
+      },
+      sections: w.menu?.sections ?? [], items: w.menu?.items ?? [], branchIds: ["b1"],
+    });
+  }
+  if (path === "/catalog/menus/menu1/sections" && method === "POST") {
+    record();
+    const section = {
+      id: `sec${(w.menu?.sections.length ?? 0) + 1}`, menuId: "menu1",
+      name: body.name, displayOrder: body.displayOrder ?? 0, isActive: true,
+    };
+    w.menu?.sections.push(section);
+    return done(section);
+  }
+  if (/^\/catalog\/menus\/menu1\/sections\/[^/]+\/activate$/.test(path)) {
+    record();
+    const id = path.split("/")[5];
+    const section = w.menu?.sections.find((s) => s.id === id);
+    if (section) section.isActive = true;
+    return done(section ?? {});
+  }
+  if (path === "/catalog/menus/menu1/items" && method === "POST") {
+    record();
+    if (body.sectionId == null)
+      return fail(400, "catalog.validation", "Pick a group for this food, or make a new group.");
+    const product = w.products.find((p) => p.id === body.productId);
+    const item = {
+      id: `item${(w.menu?.items.length ?? 0) + 1}`, menuId: "menu1",
+      productName: product?.name ?? "Food", productIsActive: true, displayOrder: 0,
+      price: product?.basePrice ?? null, resolvedPrice: product?.basePrice ?? null,
+      displayPrice: product?.basePrice ?? null, currency: "PKR", isAvailable: true,
+      ...body,
+    };
+    w.menu?.items.push(item);
+    return done(item);
+  }
+  if (/^\/catalog\/menus\/menu1\/items\/[^/]+$/.test(path) && method === "PUT") {
+    record();
+    const id = path.split("/")[5];
+    const item = w.menu?.items.find((i) => i.id === id);
+    if (item) Object.assign(item, body);
+    return done(item ?? {});
+  }
+  if (path === "/catalog/menus/menu1/publish") {
+    record();
+    if (w.menu) w.menu.isPublished = true;
+    return done({ id: "menu1", name: "Main", isPublished: true, status: 1 });
+  }
+  if (path.startsWith("/catalog/products") && method === "POST") {
+    record();
+    const product = { id: `p${w.products.length + 1}`, ...body, isActive: true, currency: "PKR" };
+    w.products.push(product);
+    return done(product);
+  }
+  if (/^\/catalog\/products\/[^/]+$/.test(path) && method === "PUT") {
+    record();
+    const id = path.split("/")[3];
+    const product = w.products.find((p) => p.id === id);
+    if (product) Object.assign(product, body);
+    return done(product ?? { id, ...body });
+  }
+  if (path.startsWith("/catalog/products")) return done(pageOf(w.products));
+  if (path === "/catalog/import/rows" && method === "POST") {
+    record();
+    const rows = ((body.rows as Dict[]) ?? []).map((r, i) => ({
+      id: `row${i + 1}`, sheetName: r.sheetName ?? "Sheet1", rowNumber: i + 2,
+      sectionName: r.sectionName ?? null, productName: r.productName ?? "",
+      description: r.description ?? null, price: r.price ?? null,
+      priceIsFormula: false, variantCandidates: r.variantCandidates ?? [],
+      resolution: 1, matchedProductId: null, acceptVariants: false,
+      error: r.productName ? null : "Food name is missing",
+      imageUrl: r.imageUrl ?? null, modifierGroups: r.modifierGroups ?? null,
+      prepNotes: r.prepNotes ?? null, warnings: [],
+    }));
+    w.importSession = {
+      session: { id: "imp1", fileName: String(body.sourceLabel ?? "import"), status: 0, rowCount: rows.length, appliedCount: 0 },
+      rows,
+    };
+    return done(w.importSession);
+  }
+  if (/^\/catalog\/import\/[^/]+\/confirm$/.test(path)) {
+    record();
+    const rows = w.importSession?.rows ?? [];
+    const applied = rows.filter((r) => !r.error).length;
+    w.importSession = null;
+    return done({ applied, skipped: rows.length - applied, details: [], warnings: [] });
+  }
+  if (/^\/catalog\/import\/[^/]+$/.test(path) && method === "DELETE") {
+    record();
+    w.importSession = null;
+    return done({});
+  }
+  if (/^\/catalog\/import\/[^/]+$/.test(path)) {
+    return w.importSession ? done(w.importSession) : fail(404, "catalog.not_found", "No import session.");
+  }
+
+  // --- orders: staff create + kitchen --------------------------------
+  if (path === "/orders" && method === "POST") {
+    record();
+    const lines = (body.lines as Dict[]) ?? [];
+    const total = lines.reduce((sum, l) => sum + 450 * Number(l.quantity ?? 1), 0);
+    w.staffOrder = {
+      id: "o-staff", orderNumber: "DK-main-201", branchId: body.branchId,
+      tenantId: "t1", storeId: "s1", channel: body.channel, orderType: body.orderType,
+      status: 1, paymentStatus: 0, fulfillmentStatus: 0,
+      customerName: body.customerName, customerPhone: body.customerPhone,
+      deliveryAddress: body.deliveryAddress ?? null, notes: body.notes ?? null,
+      subtotal: total, deliveryCharge: 0, discountType: 0, discountValue: 0,
+      discountAmount: 0, taxRatePercent: 0, taxAmount: 0,
+      serviceChargeRatePercent: 0, serviceChargeAmount: 0,
+      total, amountPaid: 0, amountRefunded: 0, currency: "PKR",
+      concurrencyStamp: "stamp1", createdAtUtc: new Date().toISOString(),
+      items: lines.map((l, i) => ({
+        id: `oi${i + 1}`, menuItemId: l.menuItemId, productName: "Zinger Burger",
+        quantity: l.quantity, unitPrice: 450, lineTotal: 450 * Number(l.quantity ?? 1),
+        notes: l.notes ?? null, modifiers: [],
+      })),
+      history: [], payments: [],
+    };
+    return done(w.staffOrder);
+  }
+  if (path === "/orders/kitchen/queue") {
+    return done({
+      orders: w.kitchenOrders, totalCount: w.kitchenOrders.length,
+      hasMore: false, cap: 100,
+    });
+  }
+  const kitchenMatch = /^\/orders\/kitchen\/([^/]+)\/transition$/.exec(path);
+  if (kitchenMatch) {
+    record();
+    const order = w.kitchenOrders.find((o) => o.id === kitchenMatch[1]);
+    if (order) order.status = body.targetStatus;
+    // Ready orders leave the kitchen queue, like the real board.
+    if (body.targetStatus === 3)
+      w.kitchenOrders = w.kitchenOrders.filter((o) => o.id !== kitchenMatch[1]);
+    return done(order ?? {});
+  }
+  if (/^\/orders\/[^/]+$/.test(path) && method === "GET") {
+    return w.staffOrder && path === `/orders/${w.staffOrder.id}`
+      ? done(w.staffOrder)
+      : fail(404, "orders.not_found", "Order not found.");
+  }
+
+  // --- team / employees ----------------------------------------------
+  if (/^\/tenants\/[^/]+\/employees$/.test(path) && method === "GET") return done(w.employees);
+  if (/^\/tenants\/[^/]+\/employees$/.test(path) && method === "POST") {
+    record();
+    const employee = {
+      userId: `u${w.employees.length + 1}`, displayName: body.displayName,
+      email: body.email, mobile: body.mobile, status: "invited", isOwner: false,
+      branches: [{
+        branchId: body.branchId, branchName: "Main Branch",
+        roles: [{ id: body.roleId, name: B11_ROLES.find((r) => r.id === body.roleId)?.name ?? "Cashier" }],
+      }],
+    };
+    w.employees = [...w.employees, employee];
+    return done({
+      employee, reusedExistingAccount: false,
+      activationToken: "activate-test-token",
+      activationExpiresAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    });
+  }
+  if (/^\/access\/branches\/[^/]+\/employee-usage$/.test(path)) {
+    return done({
+      branchId: "b1", used: w.employees.length, limit: 5, isUnlimited: false,
+      isConfigured: true, remaining: Math.max(0, 5 - w.employees.length), isOverLimit: false,
+    });
+  }
+  if (/^\/access\/branches\/[^/]+\/roles$/.test(path)) return done(B11_ROLES);
+  if (path === "/access/roles") return done(B11_ROLES);
+  if (path === "/access/permissions") return done([]);
+  if (/^\/access\/branches\/[^/]+\/staff$/.test(path)) return done([]);
+  if (/^\/access\/branches\/[^/]+\/assignable-members$/.test(path)) return done([]);
+
+  return false;
 }

@@ -1,0 +1,541 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import DomainsPage from "./DomainsPage";
+import DuesPage from "./DuesPage";
+import ErasurePage from "./ErasurePage";
+import InstructionsPage from "./InstructionsPage";
+import OperationsPage from "./OperationsPage";
+import PaymentsPage from "./PaymentsPage";
+import SubscriptionsPage from "./SubscriptionsPage";
+import UsersPage from "./UsersPage";
+
+/**
+ * B11 (UX-016): direct component tests for the eight platform routes that
+ * had none after B4/B9 — domains, subscriptions, payments, dues,
+ * instructions, users, operations, erasure. (Overview/tenants/audit are
+ * in b9Platform.test.tsx; tenant detail, features, members, plans wizard
+ * and platform login already had direct tests.)
+ *
+ * Mock-API component tests: the ./api module is stubbed, so these prove
+ * FE wiring — money/lifecycle actions call the right endpoint function
+ * with the right arguments, confirm gates hold, and permission gates
+ * hide what a narrow role must not use. Backend contract/authorization
+ * truth stays with the backend suites; nothing here proves the server
+ * accepts these calls.
+ */
+const api = vi.hoisted(() => ({
+  listAllPlatformDomains: vi.fn(),
+  listDues: vi.fn(),
+  listTenantSubscriptions: vi.fn(),
+  getOperationsHealth: vi.fn(),
+  listPendingPayments: vi.fn(),
+  verifyPayment: vi.fn(),
+  rejectPayment: vi.fn(),
+  getPaymentInstructions: vi.fn(),
+  savePaymentInstructions: vi.fn(),
+  deletePaymentInstruction: vi.fn(),
+  listUsers: vi.fn(),
+  getUser: vi.fn(),
+  createUser: vi.fn(),
+  updateUser: vi.fn(),
+  deleteUser: vi.fn(),
+  listDeletionRequests: vi.fn(),
+  executeDeletion: vi.fn(),
+  resetUserMfa: vi.fn(),
+  userMfaEnrollmentToken: vi.fn(),
+  listTenants: vi.fn(),
+  getTenant: vi.fn(),
+  eraseTenantOrders: vi.fn(),
+}));
+vi.mock("./api", () => api);
+
+let granted = new Set<string>();
+vi.mock("./platformAccess", () => ({
+  P: {
+    tenantsPlatform: "tenants.platform",
+    supportRead: "platform.support.read",
+    usersCreate: "identity.users.create",
+    usersUpdate: "identity.users.update",
+    usersDelete: "identity.users.delete",
+  },
+  isGuid: (v: string) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim()) &&
+    !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(v.trim()),
+  usePlatformAccess: () => ({ can: (p: string) => granted.has(p) }),
+}));
+
+const ADMIN = [
+  "tenants.platform", "platform.support.read",
+  "identity.users.create", "identity.users.update", "identity.users.delete",
+];
+const page = <T,>(items: T[], totalCount = items.length) =>
+  ({ items, totalCount, page: 1, pageSize: 50 });
+
+function wrap(ui: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/platform"]}>{ui}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const TENANT_ID = "11111111-2222-3333-4444-555555555555";
+const tenant = {
+  id: TENANT_ID, name: "Green Grocers", status: "Active",
+  createdAt: "2026-11-01T00:00:00Z",
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  granted = new Set(ADMIN);
+  api.listAllPlatformDomains.mockResolvedValue(page([]));
+  api.listDues.mockResolvedValue(page([]));
+  api.listTenantSubscriptions.mockResolvedValue(page([]));
+  api.getOperationsHealth.mockResolvedValue({
+    outboxes: [], subscriptionLifecycle: { lastSweepSucceeded: true },
+  });
+  api.listPendingPayments.mockResolvedValue(page([]));
+  api.verifyPayment.mockResolvedValue({});
+  api.rejectPayment.mockResolvedValue({});
+  api.getPaymentInstructions.mockResolvedValue([]);
+  api.savePaymentInstructions.mockResolvedValue(undefined);
+  api.deletePaymentInstruction.mockResolvedValue({});
+  api.listUsers.mockResolvedValue(page([]));
+  api.listDeletionRequests.mockResolvedValue([]);
+  api.createUser.mockResolvedValue({});
+  api.updateUser.mockResolvedValue({});
+  api.deleteUser.mockResolvedValue({});
+  api.executeDeletion.mockResolvedValue({});
+  api.resetUserMfa.mockResolvedValue({});
+  api.userMfaEnrollmentToken.mockResolvedValue("tok-123");
+  api.listTenants.mockResolvedValue(page([tenant]));
+  api.getTenant.mockResolvedValue({ tenant, subscription: null, store: null });
+  api.eraseTenantOrders.mockResolvedValue({
+    tenantId: TENANT_ID, ordersAnonymised: 3, tableSessionsAnonymised: 1,
+    erasedAtUtc: "2026-12-17T10:00:00Z",
+  });
+});
+
+describe("platform domains (read-only oversight)", () => {
+  it("maps numeric status honestly (verified is not live), marks main, links tenant, searches", async () => {
+    api.listAllPlatformDomains.mockResolvedValue(page([
+      { id: "d1", tenantId: TENANT_ID, storeId: "s1", storeSlug: "green", host: "shop.green.example", status: 1, isPrimary: false, createdAtUtc: "2026-12-01T00:00:00Z", verifiedAtUtc: "2026-12-02T00:00:00Z" },
+      { id: "d2", tenantId: TENANT_ID, storeId: "s1", storeSlug: "green", host: "green.example", status: 2, isPrimary: true, createdAtUtc: "2026-12-01T00:00:00Z" },
+      { id: "d3", tenantId: TENANT_ID, storeId: "s2", storeSlug: "blue", host: "blue.example", status: 0, isPrimary: false, createdAtUtc: "2026-12-03T00:00:00Z" },
+    ]));
+    wrap(<DomainsPage />);
+    expect(await screen.findByText("shop.green.example")).toBeTruthy();
+    expect(screen.getByText("Verified — not main yet")).toBeTruthy();
+    expect(screen.getByText("Main address (active)")).toBeTruthy();
+    expect(screen.getByText("Waiting for DNS proof")).toBeTruthy();
+    expect(screen.getByText("Main")).toBeTruthy();
+    expect(screen.getAllByRole("link")[0]!.getAttribute("href")).toBe(`/platform/tenants/${TENANT_ID}`);
+    fireEvent.change(screen.getByLabelText("Search domains"), { target: { value: "blue" } });
+    expect(screen.getByText("blue.example")).toBeTruthy();
+    expect(screen.queryByText("green.example")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search domains"), { target: { value: "zzz" } });
+    expect(screen.getByText("No domains match your search.")).toBeTruthy();
+  });
+
+  it("empty and error states are honest, never a blank table", async () => {
+    wrap(<DomainsPage />);
+    expect(await screen.findByText("No custom domains yet.")).toBeTruthy();
+  });
+
+  it("load failure shows could-not-load with retry", async () => {
+    api.listAllPlatformDomains.mockRejectedValue(new Error("boom"));
+    wrap(<DomainsPage />);
+    expect(await screen.findByText(/Could not load domains/)).toBeTruthy();
+  });
+});
+
+describe("platform subscriptions (money list)", () => {
+  const sub = (over: Record<string, unknown>) => ({
+    id: "s1", tenantId: TENANT_ID, planId: "p1", planVersionId: "v1",
+    planName: "Starter", planVersion: 2, status: 2, billingCycle: 0,
+    agreedPrice: 1500, currency: "PKR", startsAtUtc: "2026-12-01",
+    currentPeriodEndsAtUtc: "2026-12-31T00:00:00Z", graceExtensionDays: 0,
+    entitlements: [], tenantName: "Green Grocers", ...over,
+  });
+
+  it("shows plan, plain status, price per period and pending change; filter works", async () => {
+    api.listTenantSubscriptions.mockResolvedValue(page([
+      sub({ pendingPlanName: "Growth" }),
+      sub({ id: "s2", status: 1, billingCycle: 1, agreedPrice: 15000, tenantName: "Blue Bakery", trialEndsAtUtc: "2026-12-25T00:00:00Z" }),
+    ]));
+    wrap(<SubscriptionsPage />);
+    expect(await screen.findByText("Green Grocers")).toBeTruthy();
+    expect(screen.getAllByText("Active").length).toBeGreaterThan(1); // filter option + status badge
+    expect(screen.getByText(/1,500/)).toBeTruthy();
+    expect(screen.getByText("per month (30 days)")).toBeTruthy();
+    expect(screen.getByText("Changing to Growth at renewal")).toBeTruthy();
+    expect(screen.getAllByText("Trialing").length).toBeGreaterThan(1);
+    expect(screen.getByText(/Trial ends/)).toBeTruthy();
+    expect(screen.getByText("per year (365 days)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Trialing" } });
+    expect(screen.queryByText("Green Grocers")).toBeNull();
+    expect(screen.getByText("Blue Bakery")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Suspended" } });
+    expect(screen.getByText("No subscriptions with this status")).toBeTruthy();
+  });
+
+  it("without support-read the tenant name is plain text, not a link", async () => {
+    granted = new Set([]);
+    api.listTenantSubscriptions.mockResolvedValue(page([sub({})]));
+    wrap(<SubscriptionsPage />);
+    expect(await screen.findByText("Green Grocers")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Green Grocers" })).toBeNull();
+  });
+});
+
+describe("platform dues (money to chase)", () => {
+  it("totals per currency, overdue badge, partial payment, WhatsApp reminder opens owner link", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    api.listDues.mockResolvedValue(page([
+      { tenantId: TENANT_ID, tenantName: "Green Grocers", invoiceId: "i1", invoiceNumber: "INV-1", purpose: "Renewal", issuedAtUtc: "2026-12-01", dueAtUtc: "2026-12-15", currency: "PKR", total: 2000, paid: 500, amountDue: 1500, isOverdue: true, daysOverdue: 2, ownerWhatsAppUrl: "https://wa.me/923001234567?text=due" },
+      { tenantId: TENANT_ID, tenantName: "Blue Bakery", invoiceId: "i2", invoiceNumber: "INV-2", purpose: "Initial", issuedAtUtc: "2026-12-10", dueAtUtc: "2026-12-24", currency: "PKR", total: 1000, paid: 0, amountDue: 1000, isOverdue: false, daysOverdue: 0 },
+    ]));
+    wrap(<DuesPage />);
+    expect(await screen.findByText(/2 open due\(s\)/)).toBeTruthy();
+    expect(screen.getByText(/2,500/)).toBeTruthy(); // 1500 + 1000 outstanding
+    expect(screen.getByText(/Renewal bill/)).toBeTruthy();
+    expect(screen.getByText(/First bill/)).toBeTruthy();
+    expect(screen.getByText("2 days")).toBeTruthy();
+    expect(screen.getByText("Not yet")).toBeTruthy();
+    expect(screen.getByText(/500.*paid/)).toBeTruthy();
+    // Only the row with an owner link gets a reminder button.
+    const buttons = screen.getAllByRole("button", { name: /Send reminder on WhatsApp/ });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(open).toHaveBeenCalledWith("https://wa.me/923001234567?text=due", "_blank", "noopener,noreferrer");
+    open.mockRestore();
+  });
+
+  it("empty state says every tenant is paid up", async () => {
+    wrap(<DuesPage />);
+    expect(await screen.findByText("No dues")).toBeTruthy();
+  });
+});
+
+describe("platform payments review (verify / reject money)", () => {
+  const payment = {
+    id: "pay1", invoiceId: "i1", amount: 1500, currency: "PKR",
+    method: "BankTransfer", reference: "REF-9", paidAtUtc: "2026-12-16",
+    status: 0, submittedAtUtc: "2026-12-16T10:00:00Z", remarks: "sent",
+    tenantId: TENANT_ID, tenantName: "Green Grocers",
+    invoiceNumber: "INV-1", planName: "Starter", proofUrl: null,
+  };
+
+  it("verify confirm names amount + tenant and calls verifyPayment with trimmed note", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    wrap(<PaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Verify/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/1,500/)).toBeTruthy();
+    expect(within(dialog).getByText(/Green Grocers/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Note/), { target: { value: "  seen in bank  " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
+    await waitFor(() => expect(api.verifyPayment).toHaveBeenCalledWith("pay1", "seen in bank"));
+    expect(await screen.findByText(/Payment verified/)).toBeTruthy();
+    expect(api.rejectPayment).not.toHaveBeenCalled();
+  });
+
+  it("reject is blocked until a reason is written, then calls rejectPayment", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    wrap(<PaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Reject/ }));
+    const dialog = await screen.findByRole("dialog");
+    const submit = within(dialog).getByRole("button", { name: "Reject payment" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/Reason for rejecting/), {
+      target: { value: "Money did not arrive" },
+    });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.rejectPayment).toHaveBeenCalledWith("pay1", "Money did not arrive"));
+    expect(await screen.findByText("Payment rejected.")).toBeTruthy();
+  });
+
+  it("a refused verify surfaces the error and keeps the queue", async () => {
+    api.listPendingPayments.mockResolvedValue(page([payment]));
+    api.verifyPayment.mockRejectedValue(new Error("already decided"));
+    wrap(<PaymentsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Verify/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Green Grocers")).toBeTruthy();
+  });
+
+  it("empty queue is honest", async () => {
+    wrap(<PaymentsPage />);
+    expect(await screen.findByText("Nothing waiting")).toBeTruthy();
+  });
+});
+
+describe("platform payment instructions (where tenants send money)", () => {
+  const row = {
+    id: "ins1", method: "BankTransfer", accountTitle: "Dastarkhwan",
+    accountNumber: "PK00TEST123", instructions: "Use your invoice number", active: true,
+  };
+
+  it("existing row: method locked, save sends the edited rows", async () => {
+    api.getPaymentInstructions.mockResolvedValue([row]);
+    wrap(<InstructionsPage />);
+    const method = await screen.findByLabelText("Method");
+    expect((method as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Account number"), { target: { value: "PK00NEW456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+    await waitFor(() => expect(api.savePaymentInstructions).toHaveBeenCalledTimes(1));
+    expect(api.savePaymentInstructions.mock.calls[0]![0]).toEqual([
+      expect.objectContaining({ id: "ins1", method: "BankTransfer", accountNumber: "PK00NEW456" }),
+    ]);
+    expect(await screen.findByText("Payment instructions saved.")).toBeTruthy();
+  });
+
+  it("blank title/number blocks save; hiding flips active=false", async () => {
+    api.getPaymentInstructions.mockResolvedValue([row]);
+    wrap(<InstructionsPage />);
+    await screen.findByLabelText("Method");
+    fireEvent.click(screen.getByRole("button", { name: /Hide from tenants/ }));
+    expect(screen.getByText("Hidden from tenants")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Account title"), { target: { value: "  " } });
+    expect((screen.getByRole("button", { name: "Save instructions" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(api.savePaymentInstructions).not.toHaveBeenCalled();
+  });
+
+  it("delete needs the confirm and calls deletePaymentInstruction", async () => {
+    api.getPaymentInstructions.mockResolvedValue([row]);
+    wrap(<InstructionsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Delete/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete instruction" }));
+    await waitFor(() => expect(api.deletePaymentInstruction).toHaveBeenCalledWith("ins1"));
+    expect(await screen.findByText("Payment instruction deleted.")).toBeTruthy();
+  });
+
+  it("add account offers only unused methods (one per method)", async () => {
+    api.getPaymentInstructions.mockResolvedValue([row]);
+    wrap(<InstructionsPage />);
+    await screen.findByLabelText("Method");
+    fireEvent.click(screen.getByRole("button", { name: /Add account/ }));
+    const selects = screen.getAllByLabelText("Method") as HTMLSelectElement[];
+    expect(selects).toHaveLength(2);
+    expect(selects[1]!.disabled).toBe(false);
+    const bankOption = within(selects[1]!).getByRole("option", { name: /Bank/ }) as HTMLOptionElement;
+    expect(bankOption.disabled).toBe(true);
+  });
+});
+
+describe("platform operations health", () => {
+  it("failed outbox + failed sweep reads Needs attention with counts, never Healthy", async () => {
+    api.getOperationsHealth.mockResolvedValue({
+      outboxes: [
+        { module: "Orders", pendingCount: 4, failedCount: 2 },
+        { module: "Subscription", pendingCount: 0, failedCount: 0 },
+      ],
+      subscriptionLifecycle: {
+        lastSweepAtUtc: "2026-12-17T09:00:00Z", lastProcessedCount: 12,
+        lastSweepSucceeded: false, lastFailureKind: "timeout",
+      },
+    });
+    wrap(<OperationsPage />);
+    expect(await screen.findByText("Needs attention")).toBeTruthy();
+    expect(screen.getByText(/4 message\(s\) waiting/)).toBeTruthy();
+    expect(screen.getByText(/2 failed/)).toBeTruthy();
+    expect(screen.getByText("Orders")).toBeTruthy();
+    expect(screen.getByText(/Failed \(timeout\)/)).toBeTruthy();
+    expect(screen.queryByText("Healthy")).toBeNull();
+  });
+
+  it("no sweep yet is a warning, and refresh refetches", async () => {
+    api.getOperationsHealth.mockResolvedValue({
+      outboxes: [], subscriptionLifecycle: {},
+    });
+    wrap(<OperationsPage />);
+    expect(await screen.findByText("No sweep yet in this process")).toBeTruthy();
+    expect(screen.getByText("None yet in this process")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(api.getOperationsHealth).toHaveBeenCalledTimes(2));
+  });
+
+  it("load failure is could-not-load, never zero/healthy", async () => {
+    api.getOperationsHealth.mockRejectedValue(new Error("down"));
+    wrap(<OperationsPage />);
+    expect(await screen.findByText(/Health could not be loaded/)).toBeTruthy();
+    expect(screen.queryByText("Healthy")).toBeNull();
+  });
+});
+
+describe("platform users (lifecycle + MFA + permission gates)", () => {
+  const user = {
+    id: "u9", email: "staff@example.com", mobile: "03001234567",
+    displayName: "Staff One", isActive: true, emailConfirmed: true,
+    mfaEnrolled: true, isPlatformMember: true, createdAt: "2026-11-01T00:00:00Z",
+  };
+
+  it("read-only role: no create/edit/MFA/deactivate/delete controls", async () => {
+    granted = new Set([]);
+    api.listUsers.mockResolvedValue(page([user]));
+    wrap(<UsersPage />);
+    expect(await screen.findByText("Staff One")).toBeTruthy();
+    expect(screen.getByText("Read only")).toBeTruthy();
+    for (const name of [/New user/, /Edit/, /Enrollment token/, /Reset authenticator/, /Deactivate/, /Delete/])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("search + status filter go to the server query", async () => {
+    api.listUsers.mockResolvedValue(page([user]));
+    wrap(<UsersPage />);
+    await screen.findByText("Staff One");
+    fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "staff@" } });
+    await waitFor(() =>
+      expect(api.listUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "staff@", page: 1, pageSize: 50 })));
+    fireEvent.change(screen.getByLabelText("Filter by account status"), { target: { value: "deactivated" } });
+    await waitFor(() =>
+      expect(api.listUsers).toHaveBeenCalledWith(
+        expect.objectContaining({ isActive: false })));
+  });
+
+  it("deactivate needs confirm naming the email, then updateUser isActive=false", async () => {
+    api.listUsers.mockResolvedValue(page([user]));
+    wrap(<UsersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/staff@example\.com/)).toBeTruthy();
+    expect(api.updateUser).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
+    await waitFor(() => expect(api.updateUser).toHaveBeenCalledWith("u9", { isActive: false }));
+  });
+
+  it("MFA reset confirm + enrollment token shown for platform member only", async () => {
+    api.listUsers.mockResolvedValue(page([
+      user,
+      { ...user, id: "u10", email: "owner@example.com", displayName: "Owner", isPlatformMember: false, mfaEnrolled: false },
+    ]));
+    wrap(<UsersPage />);
+    await screen.findByText("Staff One");
+    // Non-member row gets no MFA controls: exactly one of each.
+    expect(screen.getAllByRole("button", { name: /Reset authenticator/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Enrollment token/ }));
+    expect(await screen.findByText("tok-123")).toBeTruthy();
+    expect(api.userMfaEnrollmentToken).toHaveBeenCalledWith("u9");
+    fireEvent.click(screen.getByRole("button", { name: /Reset authenticator/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset authenticator" }));
+    await waitFor(() => expect(api.resetUserMfa).toHaveBeenCalledWith("u9"));
+  });
+
+  it("create user validates mobile + password before calling createUser", async () => {
+    wrap(<UsersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "New user" }));
+    const dialog = await screen.findByRole("dialog");
+    const submit = within(dialog).getByRole("button", { name: "Create user" });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Email/), { target: { value: "new@example.com" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Mobile/), { target: { value: "0300 1234567" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Password/), { target: { value: "short" } });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/^Password/), { target: { value: "long-enough-10" } });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.createUser).toHaveBeenCalledWith({
+        email: "new@example.com", password: "long-enough-10",
+        mobile: "0300 1234567", displayName: undefined,
+      }));
+  });
+
+  it("deletion request names the person; execute needs confirm + delete permission", async () => {
+    api.listDeletionRequests.mockResolvedValue([
+      { id: "dr1", userId: "u9", status: 0, requestedAtUtc: "2026-12-16T00:00:00Z" },
+    ]);
+    api.getUser.mockResolvedValue(user);
+    wrap(<UsersPage />);
+    expect(await screen.findByText(/Staff One/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Carry out deletion" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Staff One \(staff@example\.com\)/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete account" }));
+    await waitFor(() => expect(api.executeDeletion).toHaveBeenCalledWith("u9"));
+  });
+
+  it("without users.delete a deletion request only waits", async () => {
+    granted = new Set(["identity.users.update"]);
+    api.listDeletionRequests.mockResolvedValue([
+      { id: "dr1", userId: "u9", status: 0, requestedAtUtc: "2026-12-16T00:00:00Z" },
+    ]);
+    api.getUser.mockResolvedValue(user);
+    wrap(<UsersPage />);
+    expect(await screen.findByText("Waiting")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Carry out deletion" })).toBeNull();
+  });
+});
+
+describe("platform erasure (danger zone identity gates)", () => {
+  it("search-pick path: continue blocked until picked; typed ERASE confirm names the business", async () => {
+    wrap(<ErasurePage />);
+    const cont = screen.getByRole("button", { name: "Continue to confirmation" });
+    expect((cont as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Business whose customer details/), {
+      target: { value: "Green" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Green Grocers/ }));
+    expect((cont as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Customer request" } });
+    fireEvent.click(cont);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Remove customer details for "Green Grocers"/)).toBeTruthy();
+    expect(within(dialog).getByText(/Reason recorded: "Customer request"/)).toBeTruthy();
+    const confirm = within(dialog).getByRole("button", { name: "Remove customer details" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/Type/), { target: { value: "ERASE" } });
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(api.eraseTenantOrders).toHaveBeenCalledWith({
+        tenantId: TENANT_ID, reason: "Customer request",
+      }));
+    expect(await screen.findByText(/removed from 3 order\(s\) and 1 table session\(s\)/)).toBeTruthy();
+    expect(screen.getByText(/Order totals and payment records were kept/)).toBeTruthy();
+  });
+
+  it("support-read fallback: pasted id must resolve to a named business before continuing", async () => {
+    granted = new Set(["platform.support.read"]);
+    wrap(<ErasurePage />);
+    const cont = screen.getByRole("button", { name: "Continue to confirmation" });
+    fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: "not-an-id" } });
+    expect(screen.getByText("That is not a tenant id.")).toBeTruthy();
+    expect((cont as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: TENANT_ID } });
+    expect(await screen.findByText("Green Grocers")).toBeTruthy();
+    await waitFor(() => expect((cont as HTMLButtonElement).disabled).toBe(false));
+    expect(api.getTenant).toHaveBeenCalledWith(TENANT_ID);
+  });
+
+  it("support-read fallback: unknown id keeps erasure blocked", async () => {
+    granted = new Set(["platform.support.read"]);
+    api.getTenant.mockRejectedValue(new Error("404"));
+    wrap(<ErasurePage />);
+    fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: TENANT_ID } });
+    expect(await screen.findByText(/Erasure stays blocked/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Continue to confirmation" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("neither search nor support-read: identity-not-checked warning is explicit", async () => {
+    granted = new Set([]);
+    wrap(<ErasurePage />);
+    expect(screen.getByText(/identity cannot be checked on this screen/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: TENANT_ID } });
+    const cont = screen.getByRole("button", { name: "Continue to confirmation" });
+    expect((cont as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(cont);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/identity NOT checked on this screen/)).toBeTruthy();
+    expect(api.eraseTenantOrders).not.toHaveBeenCalled();
+  });
+});
