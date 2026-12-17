@@ -343,6 +343,22 @@ describe("WhatsApp handoff states", () => {
     expect(fx.attempts[0]!.idempotencyKey).toBeTruthy();
     expect(fx.attempts[1]!.idempotencyKey).not.toBe(fx.attempts[0]!.idempotencyKey);
   });
+
+  it("too_many_orders (S-02): plain slow-down guidance, retry reuses the same key", async () => {
+    fx.orderErrors = ["orders.too_many_orders"];
+    renderCheckout();
+    await fillContact();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Too many orders were sent in a short time/i);
+    expect(screen.getByText(/wait a few minutes, then press Place order again/i)).toBeTruthy();
+    expect(fx.placed).toHaveLength(0);
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    expect(fx.placed).toHaveLength(1);
+    // Same attempt after the wait: the key is kept, not reminted.
+    expect(fx.attempts).toHaveLength(2);
+    expect(fx.attempts[1]!.idempotencyKey).toBe(fx.attempts[0]!.idempotencyKey);
+  });
 });
 
 describe("WhatsApp gating: branch → store (PS-06, server rule)", () => {

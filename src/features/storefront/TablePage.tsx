@@ -489,6 +489,13 @@ export default function TablePage() {
               ? "Your phone's location is not exact enough yet, so the order was not sent. Please move near a window, wait a moment, and send again — or ask our staff for help. Your food list is saved."
               : "This restaurant needs your location to accept a table order from your phone, and it was not shared, so the order was not sent. Please send again and allow location — or ask our staff for help. Your food list is saved.",
         );
+      } else if (err instanceof ApiProblem && err.code === "orders.too_many_orders") {
+        // S-02 anti-spam refusal: plain slow-down guidance, never a
+        // silent failure. The idempotency key is KEPT — retrying the
+        // same order after the wait is the same attempt server-side.
+        setSendError(
+          "Too many orders were sent in a short time, so this order was not sent. Please wait a few minutes, then press Send again. If you need your food now, please ask our staff. Your food list is saved.",
+        );
       } else if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
         idem.current = null;
         setSendError("This order was already sent once with different details. Please press Send once more.");

@@ -519,6 +519,14 @@ function CheckoutForm({
               "The shop cannot take this kind of order right now. Please pick another way, or call the shop.",
             );
             return;
+          case "orders.too_many_orders":
+            // S-02 anti-spam refusal: plain slow-down guidance, never a
+            // silent failure. The idempotency key is KEPT — retrying the
+            // same order after the wait is the same attempt server-side.
+            setServerError(
+              "Too many orders were sent in a short time, so this order was not placed. Please wait a few minutes, then press Place order again. If you need your food now, please call the shop.",
+            );
+            return;
           default:
             break;
         }
