@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Download, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -157,21 +157,9 @@ export default function OrdersPage() {
             <Button variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => void exportCsv()}>
               <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
             </Button>
-            {can(PERM.ordersCreate) ? (
-              <span className="hidden sm:inline-flex">
-                {planBlocked ? (
-                  <Button size="lg" className="min-h-touchxl" disabled aria-describedby="new-order-plan-note">
-                    <Plus className="h-5 w-5" aria-hidden /> New order
-                  </Button>
-                ) : (
-                  <Link to="/app/orders/new">
-                    <Button size="lg" className="min-h-touchxl">
-                      <Plus className="h-5 w-5" aria-hidden /> New order
-                    </Button>
-                  </Link>
-                )}
-              </span>
-            ) : null}
+            {/* No page-level New order button (owner, 2026-12-17): the
+                shell owns the one persistent action — header on desktop,
+                centre of the phone bottom bar. */}
           </div>
         }
       />
@@ -391,21 +379,6 @@ export default function OrdersPage() {
           </>
         }
       />
-      {can(PERM.ordersCreate) ? (
-        <div className="sticky bottom-20 z-10 mt-4 sm:hidden">
-          {planBlocked ? (
-            <Button size="lg" className="w-full text-base shadow-pop min-h-touchxl" disabled aria-describedby="new-order-plan-note">
-              <Plus className="h-6 w-6" aria-hidden /> New order
-            </Button>
-          ) : (
-            <Link to="/app/orders/new" className="block">
-              <Button size="lg" className="w-full text-base shadow-pop min-h-touchxl">
-                <Plus className="h-6 w-6" aria-hidden /> New order
-              </Button>
-            </Link>
-          )}
-        </div>
-      ) : null}
     </div>
   );
 }

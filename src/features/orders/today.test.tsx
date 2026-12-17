@@ -162,7 +162,11 @@ describe("Today home", () => {
     expect(
       await screen.findByText((_, el) => el?.tagName === "BDI" && el.textContent === "A-101"),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/Ali Raza · Delivery · 3 items/)).toBeInTheDocument();
+    // Customer · type · item count (type is its own bold span since the
+    // dine-in table label landed, so match the parts, not one string).
+    expect(await screen.findByText(/Ali Raza/)).toBeInTheDocument();
+    expect(screen.getByText("Delivery")).toBeInTheDocument();
+    expect(await screen.findByText(/3 items/)).toBeInTheDocument();
     expect(screen.getByText(/1,450/)).toBeInTheDocument();
     expect(screen.getByText("Main Branch")).toBeInTheDocument();
     expect(screen.getByText("Open")).toBeInTheDocument();
@@ -269,6 +273,13 @@ describe("Today home", () => {
     // Give queries a chance to fire; the store read must stay gated.
     await new Promise((r) => setTimeout(r, 50));
     expect(state.storeCalls).toBe(0);
+  });
+
+  it("has no page-level New order button — the shell owns the one action (owner 2026-12-17)", async () => {
+    renderToday();
+    await screen.findByText("A-101");
+    expect(screen.queryByRole("link", { name: /New order/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New order/ })).not.toBeInTheDocument();
   });
 
   it("hides Accept/Refuse without orders.update", async () => {

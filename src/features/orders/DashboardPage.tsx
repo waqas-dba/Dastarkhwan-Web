@@ -287,13 +287,10 @@ export default function DashboardPage() {
             <p className="mt-1 text-base text-muted">{store.data.name}</p>
           ) : null}
         </div>
-        {can(PERM.ordersCreate) ? (
-          <Link to="/app/orders/new">
-            <Button size="lg" className="min-h-touchxl rounded-control">
-              <Plus className="h-6 w-6" aria-hidden /> New order
-            </Button>
-          </Link>
-        ) : null}
+        {/* No page-level New order button here (owner, 2026-12-17): the
+            shell owns the one persistent action — header on desktop,
+            centre of the phone bottom bar — visible on every screen.
+            A second identical button on Today only repeats it. */}
       </header>
 
       {onboardingIncomplete || menuNotLive ? (
