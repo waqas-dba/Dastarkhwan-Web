@@ -271,7 +271,7 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-ink text-title">Today</h1>
           {selectedBranch ? (
@@ -296,7 +296,7 @@ export default function DashboardPage() {
       {onboardingIncomplete || menuNotLive ? (
         <section
           aria-label="Finish setting up"
-          className="mb-4 border border-warning/50 bg-warning/10 p-4 rounded-card"
+          className="mb-3 border border-warning/50 bg-warning/10 px-4 py-3 rounded-card"
         >
           <h2 className="mb-2 text-base font-bold">Finish setting up your restaurant</h2>
           <ul className="mb-3 space-y-1 text-base">
@@ -323,17 +323,17 @@ export default function DashboardPage() {
       ) : null}
 
       {msg ? (
-        <div className="mb-4" aria-live="polite">
+        <div className="mb-3" aria-live="polite">
           <SuccessNote>{msg}</SuccessNote>
         </div>
       ) : null}
       {err ? (
-        <div className="mb-4">
+        <div className="mb-3">
           <ErrorState message={err} />
         </div>
       ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_336px] lg:gap-4">
         <div className="min-w-0">
           {can(PERM.ordersView) ? (
             <section aria-label="Needs you now">
@@ -348,7 +348,7 @@ export default function DashboardPage() {
                   <Skeleton className="h-36 w-full" />
                 </div>
               ) : newCount === 0 ? (
-                <div className="flex items-center gap-3 border border-line bg-surface p-4 rounded-card">
+                <div className="flex items-center gap-3 border border-line bg-surface px-4 py-3 rounded-card">
                   <CheckCircle2 className="h-9 w-9 shrink-0 text-success" aria-hidden />
                   <div>
                     <p className="text-base font-bold">No new orders right now</p>
@@ -365,7 +365,7 @@ export default function DashboardPage() {
                       refusing them.
                     </p>
                   ) : null}
-                  <ul className="space-y-3">
+                  <ul className="space-y-2.5">
                     {answerable.map((o, i) => {
                       const detail = answerableDetails[i];
                       const itemCount = detail?.data
@@ -377,7 +377,7 @@ export default function DashboardPage() {
                       return (
                         <li
                           key={o.id}
-                          className="border-2 border-warning/60 bg-surface p-4 rounded-card"
+                          className="border-2 border-warning/60 bg-surface px-4 py-3 rounded-card"
                         >
                           <Link
                             to={`/app/orders/${o.id}`}
@@ -392,7 +392,7 @@ export default function DashboardPage() {
                                 {pkr(o.total)}
                               </span>
                             </span>
-                            <span className="mt-1 block text-base text-muted">
+                            <span className="mt-1 block break-words text-base text-muted">
                               {o.customerName} ·{" "}
                               <span className="font-bold text-ink">
                                 {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
@@ -413,7 +413,7 @@ export default function DashboardPage() {
                           </Link>
                           {canAnswer ? (
                             <>
-                              <div className="mt-3 flex gap-2">
+                              <div className="mt-2.5 flex gap-2">
                                 <Button
                                   size="lg"
                                   className="flex-1 text-base min-h-touchxl"
@@ -470,7 +470,7 @@ export default function DashboardPage() {
                   </ul>
                   <Link
                     to={`/app/orders?status=0${branchParam}`}
-                    className="mt-3 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-[38px] rounded-control"
+                    className="mt-2.5 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-[38px] rounded-control"
                   >
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
@@ -483,11 +483,11 @@ export default function DashboardPage() {
           ) : null}
         </div>
 
-        <div className="min-w-0 space-y-4">
+        <div className="min-w-0 space-y-3">
           {can(PERM.ordersView) ? (
             <section aria-label="Working orders">
               <h2 className="mb-2 text-section">Working orders</h2>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 divide-x divide-line overflow-hidden border border-line bg-surface rounded-card">
                 {(
                   [
                     { label: "Accepted", icon: ClipboardCheck, value: counts.data?.confirmed, to: `/app/orders?status=1${branchParam}` },
@@ -500,14 +500,14 @@ export default function DashboardPage() {
                     <Link
                       key={tile.label}
                       to={tile.to}
-                      className="flex min-h-[88px] flex-col items-center justify-center border border-line bg-surface px-2 py-3 text-center hover:border-brand rounded-card"
+                      className="flex min-h-[84px] min-w-0 flex-col items-center justify-center px-2 py-3 text-center hover:bg-brand-soft"
                       aria-label={`${tile.label}: ${shownCount(c.loading, c.failed, c.value)} orders`}
                     >
                       <span className="text-[28px] font-extrabold leading-none">
                         {shownCount(c.loading, c.failed, c.value)}
                       </span>
-                      <span className="mt-1 flex items-center gap-1 text-base font-medium text-muted">
-                        <tile.icon className="h-5 w-5" aria-hidden /> {tile.label}
+                      <span className="mt-1.5 flex items-center gap-0.5 whitespace-nowrap sm:gap-1 text-[13px] font-semibold text-muted sm:text-sm">
+                        <tile.icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden /> {tile.label}
                       </span>
                     </Link>
                   );
@@ -531,9 +531,9 @@ export default function DashboardPage() {
           {soldOutTo ? (
             <Link
               to={soldOutTo}
-              className="flex min-h-[72px] items-center gap-3 border border-line bg-surface p-4 hover:border-brand rounded-card"
+              className="flex min-h-[64px] items-center gap-3 border border-line bg-surface px-4 py-3 hover:border-brand rounded-card"
             >
-              <UtensilsCrossed className="h-8 w-8 shrink-0 text-brand" aria-hidden />
+              <UtensilsCrossed className="h-7 w-7 shrink-0 text-brand" aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block text-base font-bold">Something sold out?</span>
                 <span className="block text-base text-muted">
@@ -551,7 +551,7 @@ export default function DashboardPage() {
           {canSeeSales ? (
             <section
               aria-label="Today's money"
-              className="border border-line bg-surface p-4 rounded-card"
+              className="border border-line bg-surface px-4 py-3 rounded-card"
             >
               {summary.isError ? (
                 <p className="text-base" role="alert">
@@ -591,7 +591,7 @@ export default function DashboardPage() {
           {canSeeShopCard ? (
             <section
               aria-label="Your shop"
-              className="border border-line bg-surface p-4 rounded-card"
+              className="border border-line bg-surface px-4 py-3 rounded-card"
             >
               {storeNotSetUp ? (
                 <>

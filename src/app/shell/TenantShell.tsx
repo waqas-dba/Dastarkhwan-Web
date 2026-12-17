@@ -709,7 +709,7 @@ function TenantShellInner() {
                   className={cn(
                     "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
                     item.prominent
-                      ? "font-bold text-white"
+                      ? "font-extrabold text-white"
                       : isActive
                         ? "font-semibold text-brand-deep"
                         : "text-muted",
@@ -719,7 +719,7 @@ function TenantShellInner() {
                     className={cn(
                       "relative flex items-center justify-center",
                       item.prominent
-                        ? "-mt-6 h-14 w-14 rounded-full border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar"
+                        ? "-mt-6 h-14 w-14 rounded-full border-4 border-brand-fixed bg-accent text-accent-foreground shadow-bar ring-2 ring-white/50"
                         : "h-7 w-12 rounded-control",
                       item.prominent && isActive && "ring-4 ring-white/80",
                       !item.prominent && isActive && "bg-brand-soft",
