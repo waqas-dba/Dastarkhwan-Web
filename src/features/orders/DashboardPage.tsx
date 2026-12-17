@@ -32,6 +32,16 @@ import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
+import { usePlanGate } from "@/features/subscription/gate";
+import { deliveryApi } from "@/features/delivery/api";
+import { qk } from "@/lib/api/queryKeys";
+import { getSessionTenantId } from "@/lib/auth/session";
+import {
+  ONBOARDING_STEP_NAMES,
+  deriveResumeStep,
+  firstIncompleteBranchStep,
+  mainBranch,
+} from "@/features/onboarding/resume";
 import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
 import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
@@ -118,6 +128,46 @@ export default function DashboardPage() {
     queryKey: ["catalog", "menus", "default"],
     queryFn: catalogApi.getDefaultMenu,
     enabled: canSeeShopCard && can(PERM.catalogView),
+  });
+  // Continue-setup derivation facts (UX-003): the same resume
+  // derivation the wizard uses, so stopping at any step 1-9 shows the
+  // correct next step here instead of the card vanishing after step 2.
+  // Each read fires only when every earlier leg already passes, and a
+  // failed read is "unknown" (no card), never a false nag.
+  const contactsOk =
+    !!store.data && (!!store.data.phone?.trim() || !!store.data.whatsAppNumber?.trim());
+  const setupGate = usePlanGate(canSeeShopCard && contactsOk);
+  const setupMainBranch = mainBranch(branches.data?.items);
+  const setupBranchReads = canSeeShopCard && contactsOk && setupGate.entitled && !!setupMainBranch;
+  const setupHours = useQuery({
+    queryKey: ["store", "branches", setupMainBranch?.id, "hours"],
+    queryFn: () => storeApi.getHours(setupMainBranch!.id),
+    enabled: setupBranchReads,
+    retry: false,
+  });
+  const setupDelivery = useQuery({
+    queryKey: qk.deliverySettings(setupMainBranch?.id ?? ""),
+    queryFn: () => deliveryApi.getSettings(setupMainBranch!.id),
+    enabled: setupBranchReads,
+    retry: false,
+  });
+  const setupBranchStep =
+    setupMainBranch &&
+    setupHours.isFetched &&
+    !setupHours.isError &&
+    setupDelivery.isFetched &&
+    !setupDelivery.isError
+      ? firstIncompleteBranchStep(
+          setupMainBranch,
+          setupHours.data?.weekly ?? [],
+          setupDelivery.data ?? null,
+        )
+      : undefined;
+  const setupMenuDetail = useQuery({
+    queryKey: ["catalog", "menus", "detail", menu.data?.id],
+    queryFn: () => catalogApi.getMenu(menu.data!.id),
+    enabled: setupBranchReads && setupBranchStep === null && !!menu.data && can(PERM.catalogView),
+    retry: false,
   });
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
@@ -239,14 +289,53 @@ export default function DashboardPage() {
     (store.isError &&
       store.error instanceof ApiProblem &&
       (store.error.code === "access.scope_required" || store.error.code === "store.not_found"));
-  // Setup checklist shows ONLY while setup is genuinely incomplete for
-  // someone who can act on it (no business yet, or no shop / no shop
-  // address yet). A finished shop never sees it; staff without store.view
-  // are not nagged about setup that is not their job.
-  const onboardingIncomplete =
-    noTenantYet ||
-    (can(PERM.storeView) && (storeNotSetUp || (!!store.data && !store.data.slug)));
-  const menuNotLive = canSeeShopCard && !!menu.data && !menu.data.isPublished;
+  // Continue setup (UX-003): driven by the wizard's own resume
+  // derivation, for the owner of this business (or a brand-new user
+  // with no business yet) — staff are never sent into owner setup, and
+  // a ready shop never sees the card. Unknown reads hide it rather
+  // than guessing a step.
+  const scopedTenantId = getSessionTenantId();
+  const ownerSetup =
+    myTenants.isSuccess &&
+    (myTenants.data.length === 0 ||
+      myTenants.data.some((t) => t.isOwner && (!scopedTenantId || t.tenantId === scopedTenantId)));
+  const setupResult =
+    ownerSetup && (noTenantYet || canSeeShopCard)
+      ? deriveResumeStep({
+          hasBusiness: myTenants.data.some((t) => t.isOwner),
+          store:
+            store.data ??
+            (store.isError &&
+            store.error instanceof ApiProblem &&
+            store.error.code === "store.not_found"
+              ? null
+              : undefined),
+          entitled: setupGate.state === "loading" ? null : setupGate.entitled,
+          branches: branches.data?.items ?? null,
+          // A failed read is unknown, never known-missing: isFetched
+          // is also true after an error, and []/null here nagged a
+          // ready shop with a false Continue-setup card (MF1).
+          weekly:
+            setupHours.isFetched && !setupHours.isError
+              ? (setupHours.data?.weekly ?? [])
+              : undefined,
+          delivery:
+            setupDelivery.isFetched && !setupDelivery.isError
+              ? (setupDelivery.data ?? null)
+              : undefined,
+          menu:
+            menu.data && setupMenuDetail.data
+              ? {
+                  itemCount: setupMenuDetail.data.items.length,
+                  isPublished: setupMenuDetail.data.menu.isPublished,
+                }
+              : undefined,
+        })
+      : ({ kind: "unknown" } as const);
+  const setupStep = setupResult.kind === "step" ? setupResult.step : null;
+  const onboardingIncomplete = setupStep !== null;
+  const menuNotLive =
+    canSeeShopCard && !!menu.data && !menu.data.isPublished && setupStep === null;
 
   if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
 
@@ -300,8 +389,11 @@ export default function DashboardPage() {
         >
           <h2 className="mb-2 text-base font-bold">Finish setting up your restaurant</h2>
           <ul className="mb-3 space-y-1 text-base">
-            {onboardingIncomplete ? (
-              <li>A few steps are left before customers can order.</li>
+            {onboardingIncomplete && setupStep !== null ? (
+              <li>
+                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]} is next. A few
+                steps are left before customers can order.
+              </li>
             ) : null}
             {menuNotLive ? <li>Your menu is not live yet — customers cannot see it.</li> : null}
           </ul>

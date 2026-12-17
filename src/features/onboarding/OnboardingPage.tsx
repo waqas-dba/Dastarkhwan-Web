@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, PartyPopper } from "lucide-react";
+import { CheckCircle2, CircleX, PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -12,15 +12,22 @@ import { sendVerification, switchTenant } from "@/features/auth/api";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi } from "@/features/store-admin/api";
-import { catalogApi } from "@/features/catalog/api";
+import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
-import { money, planPriceForCycle } from "@/features/subscription/model";
+import { isPendingReview, money, planPriceForCycle } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
 import { deliveryApi } from "@/features/delivery/api";
 import { qk } from "@/lib/api/queryKeys";
-import { firstIncompleteBranchStep } from "./resume";
+import {
+  ONBOARDING_STEP_NAMES,
+  deriveResumeStep,
+  finishLegs,
+  lifecycleState,
+  mainBranch,
+  type ResumeFacts,
+} from "./resume";
 import { useHasTenantScope, useTenantSession } from "@/lib/auth/useSession";
 import {
   firstItemPriceError,
@@ -39,17 +46,7 @@ const MapPicker = lazy(() =>
 const TOTAL_STEPS = 9;
 /** Plain step names shown with the progress bar, so the person always
  *  knows where they are and what is left. */
-const STEP_NAMES = [
-  "Your business",
-  "Your restaurant",
-  "Contact numbers",
-  "Choose your plan",
-  "Your main branch",
-  "Opening hours",
-  "Ways to order",
-  "Your first food",
-  "Open your shop",
-];
+const STEP_NAMES = ONBOARDING_STEP_NAMES;
 const BUSINESS_LABELS: Record<string, string> = {
   Restaurant: "Restaurant",
   Cafe: "Café",
@@ -98,14 +95,16 @@ export default function OnboardingPage() {
     queryFn: storeApi.listBranches,
     enabled: hasScope,
   });
-  // Saved opening hours for the first branch: resume decides step 6 from
-  // this answer, and the prefill below shows the saved times. A query
-  // (not a fire-and-forget fetch) so resume can wait for it to settle.
-  const firstBranchId = branches.data?.items[0]?.id;
+  // Saved opening hours for the MAIN branch (never blindly branches[0]):
+  // resume decides step 6 from this answer, and the prefill below shows
+  // the saved times. A query (not a fire-and-forget fetch) so resume can
+  // wait for it to settle.
+  const firstBranchId = mainBranch(branches.data?.items)?.id;
   const hours = useQuery({
     queryKey: ["store", "branches", firstBranchId, "hours"],
     queryFn: () => storeApi.getHours(firstBranchId!),
     enabled: !!firstBranchId,
+    retry: false,
   });
   // Delivery on/off + distance live in the Delivery module now; resume
   // and the step-7 prefill read them from there.
@@ -124,6 +123,20 @@ export default function OnboardingPage() {
     queryKey: ["catalog", "menus", "detail", defaultMenu.data?.id],
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
     enabled: !!defaultMenu.data?.id,
+  });
+  // Foods in the library that are not on the menu yet: a Step 8 attempt
+  // that created the food but failed before placing it (or a reload)
+  // must be found and reused, never duplicated (UX-001). Only read
+  // while the menu is still empty — that is the only state Step 8
+  // resume can land in.
+  const unplacedProducts = useQuery({
+    queryKey: ["catalog", "products", "onboarding-unplaced"],
+    queryFn: () => catalogApi.listProducts("", 1, { isActive: true }),
+    enabled:
+      !!store.data &&
+      !!menuDetail.data &&
+      menuDetail.data.items.length === 0,
+    retry: false,
   });
   // D-146F: setup cannot complete without a chosen, entitled plan. The
   // plan step (4) sits after store/contacts and before branch creation,
@@ -173,6 +186,21 @@ export default function OnboardingPage() {
   const [deliveryFee, setDeliveryFee] = useState("");
   const [itemName, setItemName] = useState("");
   const [itemPrice, setItemPrice] = useState("");
+  // Step 8 group (UX-001): every food needs a group on the menu — the
+  // backend refuses a placement without one. Prefilled with a plain
+  // default the owner can change; an existing group name replaces it
+  // on prefill below.
+  const [itemGroup, setItemGroup] = useState("Menu");
+  // A food created by an earlier Step 8 attempt but never placed on the
+  // menu (reload/retry): found on resume so retrying reuses it instead
+  // of creating a duplicate.
+  const [foundItem, setFoundItem] = useState(false);
+  // The adopted/created product as last read, so saving name+price
+  // preserves its description, picture, notes and discount instead
+  // of wiping them with nulls (MF3).
+  const [adoptedProduct, setAdoptedProduct] = useState<ProductDto | null>(null);
+  // Fields the owner has typed in: adoption never overwrites typing.
+  const itemTouched = useRef({ name: false, price: false, group: false });
   // The product created by step 7 in this session: if a later call in the
   // step fails and the user retries, reuse it instead of adding a duplicate.
   const [createdItemId, setCreatedItemId] = useState<string | null>(null);
@@ -192,7 +220,7 @@ export default function OnboardingPage() {
   const ownedTenants = tenants.filter((t) => t.isOwner);
   const existingBusiness =
     ownedTenants.find((t) => t.id === status.data?.preferredTenantId) ?? ownedTenants[0];
-  const branch = branches.data?.items[0];
+  const branch = mainBranch(branches.data?.items);
 
   // Prefill each step's fields from the saved records, once, so going Back
   // (or returning later) shows what is already saved instead of blank boxes
@@ -296,6 +324,37 @@ export default function OnboardingPage() {
     }
   }, [hours.data]);
 
+  // Step 8 prefill, once: an existing group name replaces the plain
+  // default, and a created-but-unplaced food is adopted (name/price
+  // shown for checking, id reused on save) so a reload-retry can never
+  // create a second copy of the first food.
+  const prefilledItem = useRef(false);
+  useEffect(() => {
+    if (prefilledItem.current || !menuDetail.data) return;
+    if (menuDetail.data.items.length > 0) {
+      prefilledItem.current = true;
+      return;
+    }
+    if (!unplacedProducts.isFetched && !unplacedProducts.isError) return;
+    prefilledItem.current = true;
+    const firstSection = menuDetail.data.sections.find((sec) => sec.isActive);
+    if (firstSection && !itemTouched.current.group) setItemGroup(firstSection.name);
+    const placedIds = new Set(menuDetail.data.items.map((i) => i.productId));
+    const unplaced = (unplacedProducts.data?.items ?? []).find(
+      (prod) => !placedIds.has(prod.id) && !prod.isDeal,
+    );
+    // Adopt only into untouched fields (MF3): if the owner already
+    // typed a name or price while this read was loading, their words
+    // win and the found food is left alone in the library.
+    if (unplaced && !itemTouched.current.name && !itemTouched.current.price) {
+      setCreatedItemId(unplaced.id);
+      setAdoptedProduct(unplaced);
+      setItemName(unplaced.name);
+      if (unplaced.basePrice != null) setItemPrice(String(unplaced.basePrice));
+      setFoundItem(true);
+    }
+  }, [menuDetail.data, unplacedProducts.isFetched, unplacedProducts.isError, unplacedProducts.data]);
+
   // Tenant bootstrap, same as TenantShell: sign-in/refresh issue UNSCOPED
   // tokens, so a returning owner landing directly on /onboarding would
   // otherwise read every store call as "no store yet" and be sent to
@@ -319,6 +378,49 @@ export default function OnboardingPage() {
       });
   }, [needsBootstrap, existingBusiness, accessToken, sessionUser?.id, queryClient]);
 
+  // The saved-record facts resume is derived from (resume.ts). Errors
+  // map to the state that re-asks at its own step, never to "done":
+  // only a real store 404 means "no store yet" (a scope/permission/
+  // network error shows the error screen below, never step 2); an
+  // hours error lands on step 6, a delivery error on step 7, and an
+  // unreadable menu on step 8 — exactly where Save re-asks.
+  const resumeFacts = (entitledOverride?: boolean): ResumeFacts => ({
+    hasBusiness: !!existingBusiness,
+    store:
+      store.data ??
+      (store.isError && store.error instanceof ApiProblem && store.error.isNotFound
+        ? null
+        : undefined),
+    entitled: entitledOverride ?? (gate.state === "loading" ? null : gate.entitled),
+    branches: branches.data?.items ?? null,
+    weekly: !branch
+      ? []
+      : hours.isError
+        ? []
+        : hours.isFetched
+          ? (hours.data?.weekly ?? [])
+          : undefined,
+    delivery: !branch
+      ? null
+      : deliverySettings.isError
+        ? null
+        : deliverySettings.isFetched
+          ? (deliverySettings.data ?? null)
+          : undefined,
+    menu: defaultMenu.isError
+      ? null
+      : !defaultMenu.isFetched
+        ? undefined
+        : menuDetail.isError
+          ? { itemCount: 0, isPublished: false }
+          : menuDetail.isFetched && menuDetail.data
+            ? {
+                itemCount: menuDetail.data.items.length,
+                isPublished: menuDetail.data.menu.isPublished,
+              }
+            : undefined,
+  });
+
   useEffect(() => {
     if (step !== null) return;
     if (status.isLoading || status.isError || !status.data) return;
@@ -326,52 +428,15 @@ export default function OnboardingPage() {
     if (tenants.length > 0 && ownedTenants.length === 0) return; // staff screen below
     if (needsBootstrap) return; // wait for the scoped token before reading store state
     if (store.isLoading) return;
-    const hasBusiness = !!existingBusiness;
-    if (!hasBusiness) setStep(1);
-    // Only a real 404 means "no store yet". A scope/permission/network
-    // error is shown as an error with retry below — never as step 2.
-    else if (store.isError) {
-      if (store.error instanceof ApiProblem && store.error.isNotFound) setStep(2);
-    } else if (!store.data) return;
-    else if (gate.state === "loading") return; // wait for the plan answer
-    // No entitled plan (never chosen, unpaid, ended): the plan step is
-    // required before branch/menu/open can proceed — the backend refuses
-    // those operations without one (D-146F).
-    else if (!gate.entitled) setStep(4);
-    else if (!branches.data) return; // wait for the branch list before deciding
-    else if (branches.data.items.length === 0) setStep(5);
-    // A branch row existing is NOT branch setup being done: leaving at
-    // step 7 with channels never saved (or hours never saved, or the
-    // pin/address unfinished) must resume at that step — jumping to the
-    // first-item step stranded the finish step on store.incomplete.
-    // Wait for the hours answer to settle before judging step 6; an
-    // hours error is treated as "unknown", not "complete", and lands on
-    // step 6 where Save re-asks (never silently past it).
-    else if (!hours.isFetched && !hours.isError) return;
-    else if (!deliverySettings.isFetched && !deliverySettings.isError) return;
-    else if (
-      firstIncompleteBranchStep(
-        branches.data.items[0]!,
-        hours.isError ? [] : (hours.data?.weekly ?? null),
-        deliverySettings.data ?? null,
-      ) !== null
-    )
-      setStep(
-        firstIncompleteBranchStep(
-          branches.data.items[0]!,
-          hours.isError ? [] : (hours.data?.weekly ?? null),
-          deliverySettings.data ?? null,
-        )!,
-      );
-    // Wait until the menu queries have SETTLED (fetched or errored) before
-    // deciding between steps 8 and 9: a disabled/not-yet-started query
-    // reports isLoading=false with no data, and reading it early would
-    // strand a finished user back on step 8 after every refresh.
-    else if (!defaultMenu.isFetched && !defaultMenu.isError) return;
-    else if (defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError) return;
-    else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
-    else setStep(8);
-  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data, deliverySettings.isFetched, deliverySettings.isError, deliverySettings.data]);
+    // One derivation for wizard resume, the dashboard Continue-setup
+    // card and PlanStep Continue (UX-003): contacts before plan, main
+    // branch legs, menu live, truthful ready. "unknown" waits for the
+    // read that has not settled yet; ready lands on the finish step.
+    const result = deriveResumeStep(resumeFacts());
+    if (result.kind === "step") setStep(result.step);
+    else if (result.kind === "ready") setStep(9);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, status.isLoading, status.isError, status.data, tenants.length, ownedTenants.length, needsBootstrap, existingBusiness, store.isLoading, store.data, store.isError, store.error, gate.state, gate.entitled, branches.data, branch, defaultMenu.isFetched, defaultMenu.isError, defaultMenu.data, menuDetail.isFetched, menuDetail.isError, menuDetail.data, hours.isFetched, hours.isError, hours.data, deliverySettings.isFetched, deliverySettings.isError, deliverySettings.data]);
 
   const fail = (e: unknown, prefix?: string) => {
     setErr(prefix ? `${prefix} ${problemMessage(e)}` : problemMessage(e));
@@ -837,18 +902,12 @@ export default function OnboardingPage() {
         <PlanStep
           onBack={() => setStep(3)}
           onDone={() => {
-            // Continue at the first unfinished step (re-enterable wizard),
-            // hours/channels included — never past an unfinished branch.
-            if (!branch) setStep(5);
-            else if (
-              firstIncompleteBranchStep(branch, hours.isError ? [] : (hours.data?.weekly ?? null)) !==
-              null
-            )
-              setStep(
-                firstIncompleteBranchStep(branch, hours.isError ? [] : (hours.data?.weekly ?? null))!,
-              );
-            else if ((menuDetail.data?.items?.length ?? 0) > 0) setStep(9);
-            else setStep(8);
+            // Continue at the first unfinished step, from the same
+            // derivation as resume — delivery settings included, so an
+            // entitled owner re-entering here is never looped back to
+            // step 7 when everything is already complete (UX-038).
+            const result = deriveResumeStep(resumeFacts(true));
+            setStep(result.kind === "step" ? result.step : 9);
           }}
         />
       ) : null}
@@ -1002,6 +1061,16 @@ export default function OnboardingPage() {
         <section>
           <h1 className="mb-2 text-xl font-semibold">Opening hours</h1>
           <p className="mb-4 text-muted">When are you open? We will set the same hours for every day — you can change single days later in branch settings.</p>
+          {branch && hours.isError ? (
+            <div className="mb-4">
+              <ErrorState
+                message="Your saved opening hours could not be loaded, so this step cannot be saved yet — saving now could replace your real hours. Please try again."
+                onRetry={() => void hours.refetch()}
+              />
+            </div>
+          ) : branch && !hours.isFetched ? (
+            <p className="mb-4 text-muted" role="status">Loading your saved opening hours…</p>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="You open at" htmlFor="obOpen" error={errors.obOpen}><Input id="obOpen" type="time" value={openTime} onChange={(e) => { setOpenTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
             <Field label="You close at" htmlFor="obClose" error={errors.obClose}><Input id="obClose" type="time" value={closeTime} onChange={(e) => { setCloseTime(e.target.value); clearError("obOpen"); clearError("obClose"); }} /></Field>
@@ -1011,7 +1080,7 @@ export default function OnboardingPage() {
             <Button
               size="lg"
               className="flex-1"
-              disabled={busy || !branch}
+              disabled={busy || !branch || hours.isError || !hours.isFetched}
               onClick={() => {
                 // Validate first, then advance.
                 const errs: Record<string, string> = {};
@@ -1189,23 +1258,52 @@ export default function OnboardingPage() {
           busy={busy}
           itemName={itemName}
           itemPrice={itemPrice}
+          itemGroup={itemGroup}
+          foundItem={foundItem}
+          adoptionState={
+            menuDetail.isError || unplacedProducts.isError
+              ? "error"
+              : !menuDetail.data
+                ? "checking"
+                : menuDetail.data.items.length > 0 || unplacedProducts.isFetched
+                  ? "ready"
+                  : "checking"
+          }
+          onRetryAdoption={() => {
+            void menuDetail.refetch();
+            void unplacedProducts.refetch();
+          }}
           errors={errors}
           onItemName={(v) => {
+            itemTouched.current.name = true;
             setItemName(v);
             clearError("obItem");
           }}
           onItemPrice={(v) => {
+            itemTouched.current.price = true;
             setItemPrice(v);
             clearError("obPrice");
           }}
+          onItemGroup={(v) => {
+            itemTouched.current.group = true;
+            setItemGroup(v);
+            clearError("obGroup");
+          }}
           onBack={() => setStep(7)}
           onDone={(skip) => {
-            // Validate first, then advance.
+            // Validate first, then advance. The group is required at
+            // this step: the backend refuses a food with no group
+            // (owner rule 2026-12-16), so it is asked here, prefilled,
+            // never discovered as a server refusal (UX-001).
             if (!skip) {
               const errs: Record<string, string> = {};
               if (!itemName.trim()) errs.obItem = "Please write the item's name.";
               else if (itemName.trim().length > 160)
                 errs.obItem = "The item's name can be at most 160 characters.";
+              if (!itemGroup.trim())
+                errs.obGroup = "Please write a group for this food, like Burgers or Drinks.";
+              else if (itemGroup.trim().length > 120)
+                errs.obGroup = "The group name can be at most 120 characters.";
               // Price is required: an unpriced item can never publish, so
               // empty used to dead-end this step with only Skip as escape.
               const priceError = firstItemPriceError(itemPrice);
@@ -1213,61 +1311,183 @@ export default function OnboardingPage() {
               setErrors((p) => ({ ...p, ...errs }));
               if (Object.keys(errs).length > 0) return;
             }
-            void next(async () => {
-              if (!skip && itemName.trim()) {
-                // Reuse the product if a previous attempt in this session
-                // already created it (a later call failed) — never add the
-                // same first item twice.
+            // Channel flags come from fresh branch + delivery reads
+            // at save time, never wizard state (MF2): arriving here
+            // before Step 7 was ever saved must not publish a food
+            // orderable on no channel. No way on = plain direction
+            // back to Step 7, nothing created.
+            void (async () => {
+              let flags = {
+                dineIn: false,
+                takeaway: false,
+                whatsAppOrdering: false,
+                delivery: false,
+              };
+              if (!skip) {
+                setErr(null);
+                setBusy(true);
+                try {
+                  const freshBranches = await storeApi.listBranches();
+                  const main = mainBranch(freshBranches.items);
+                  if (!main) {
+                    setBusy(false);
+                    setErr(
+                      "Add your main branch first, then add your food. Go back to Your main branch (step 5).",
+                    );
+                    return;
+                  }
+                  const freshDelivery = await deliveryApi.getSettings(main.id);
+                  flags = {
+                    dineIn: main.dineInEnabled,
+                    takeaway: main.takeawayEnabled,
+                    whatsAppOrdering: main.whatsAppOrderingEnabled,
+                    delivery: freshDelivery.enabled,
+                  };
+                  if (!Object.values(flags).some(Boolean)) {
+                    setBusy(false);
+                    setErr(
+                      "Turn on at least one way for customers to order first — go back to Ways to order (step 7), save, then add your food. A food with no way to order cannot be ordered.",
+                    );
+                    return;
+                  }
+                } catch (e) {
+                  setBusy(false);
+                  setErr(
+                    `We could not check your ways to order just now, so nothing was added. Please try again: ${problemMessage(e)}`,
+                  );
+                  return;
+                }
+                setBusy(false);
+              }
+            // Partial-save truth: each stage that already saved is named
+            // if a later call fails, and pressing Add again is safe —
+            // the food, group and placement are all reused, not remade.
+            let stage: "none" | "food" | "placed" = "none";
+            void next(
+              async () => {
+                if (skip || !itemName.trim()) return;
+                // Reuse the product if a previous attempt already
+                // created it — in this session, or found unplaced on
+                // resume after a reload. Never add it twice.
                 let productId = createdItemId;
-                const productBody = {
+                // Preserve the adopted food's existing fields (MF3):
+                // only name and price are this step's to change.
+                const productFields = {
                   name: itemName.trim(),
-                  description: null,
-                  imageUrl: null,
+                  description: adoptedProduct?.description ?? null,
+                  imageUrl: adoptedProduct?.imageUrl ?? null,
                   basePrice: Number(itemPrice),
-                  currency: store.data?.defaultCurrency ?? "PKR",
-                  prepNotes: null,
-                  discountEnabled: false,
-                  discountType: null,
-                  discountValue: null,
+                  prepNotes: adoptedProduct?.prepNotes ?? null,
+                  discountEnabled: adoptedProduct?.discountEnabled ?? false,
+                  discountType: adoptedProduct?.discountType ?? null,
+                  discountValue: adoptedProduct?.discountValue ?? null,
                   isDeal: false,
-                  dealComponents: [],
+                  dealComponents: [] as { componentProductId: string; quantity: number }[],
                 };
                 if (!productId) {
-                  const product = await catalogApi.createProduct(productBody);
+                  const product = await catalogApi.createProduct({
+                    ...productFields,
+                    currency: store.data?.defaultCurrency ?? "PKR",
+                  });
                   productId = product.id;
                   setCreatedItemId(product.id);
+                  setAdoptedProduct(product);
                 } else {
-                  // Retry after a later call failed: push the current name
-                  // and price onto the already-created product, otherwise
-                  // fixing the price here changes nothing and publish
-                  // fails forever.
-                  await catalogApi.updateProduct(productId, productBody);
+                  // Retry: push the current name and price onto the
+                  // already-created product, otherwise fixing the price
+                  // here changes nothing and publish fails forever.
+                  const updated = await catalogApi.updateProduct(
+                    productId,
+                    productWriteBody(adoptedProduct, productFields),
+                  );
+                  setAdoptedProduct(updated);
                 }
+                stage = "food";
                 const menu = await catalogApi.getDefaultMenu();
-                const detail = await catalogApi.getMenu(menu.id);
-                if (!detail.items.some((i) => i.productId === productId)) {
-                  // Append after the foods already on the menu. A hard-coded
-                  // 0 for every item is what broke up/down reordering.
-                  const ungrouped = detail.items.filter((i) => (i.sectionId ?? null) === null);
+                let detail = await catalogApi.getMenu(menu.id);
+                // Create-or-reuse the group by name (the backend treats
+                // group names case-insensitively and refuses a second
+                // group with the same name).
+                const groupName = itemGroup.trim();
+                let section = detail.sections.find(
+                  (sec) => sec.name.trim().toLowerCase() === groupName.toLowerCase(),
+                );
+                if (!section) {
+                  try {
+                    section = await catalogApi.createSection(menu.id, {
+                      name: groupName,
+                      displayOrder:
+                        detail.sections.length === 0
+                          ? 0
+                          : Math.max(...detail.sections.map((sec) => sec.displayOrder)) + 1,
+                    });
+                  } catch (e) {
+                    // A group with this name appeared since the read:
+                    // reuse it instead of failing the step.
+                    if (!(e instanceof ApiProblem && e.code === "catalog.section_name_taken"))
+                      throw e;
+                    detail = await catalogApi.getMenu(menu.id);
+                    section = detail.sections.find(
+                      (sec) => sec.name.trim().toLowerCase() === groupName.toLowerCase(),
+                    );
+                    if (!section) throw e;
+                  }
+                }
+                if (!section.isActive) {
+                  section = await catalogApi.toggleSection(menu.id, section.id, true);
+                }
+                // Channel flags are the fresh Step 7 facts read above.
+                const placed = detail.items.find((i) => i.productId === productId);
+                if (!placed) {
+                  // Append after the foods already in this group. A
+                  // hard-coded 0 for every item is what broke
+                  // up/down reordering.
+                  const inGroup = detail.items.filter((i) => i.sectionId === section!.id);
                   const displayOrder =
-                    ungrouped.length === 0 ? 0 : Math.max(...ungrouped.map((i) => i.displayOrder)) + 1;
+                    inGroup.length === 0
+                      ? 0
+                      : Math.max(...inGroup.map((i) => i.displayOrder)) + 1;
                   await catalogApi.addItem(menu.id, {
                     productId,
-                    sectionId: null,
+                    sectionId: section.id,
                     price: null,
                     description: null,
                     displayOrder,
                     isAvailable: true,
-                    dineIn: true,
-                    takeaway: true,
-                    whatsAppOrdering: true,
-                    delivery: true,
+                    ...flags,
+                  });
+                } else if (
+                  placed.sectionId !== section.id ||
+                  placed.dineIn !== flags.dineIn ||
+                  placed.takeaway !== flags.takeaway ||
+                  placed.whatsAppOrdering !== flags.whatsAppOrdering ||
+                  placed.delivery !== flags.delivery
+                ) {
+                  // Already placed by an earlier attempt: move it into
+                  // the chosen group with the Step 7 ways, in place.
+                  await catalogApi.updateItem(menu.id, placed.id, {
+                    sectionId: section.id,
+                    price: placed.price ?? null,
+                    description: placed.description ?? null,
+                    displayOrder: placed.displayOrder,
+                    isAvailable: placed.isAvailable,
+                    ...flags,
+                    concurrencyStamp: placed.concurrencyStamp ?? null,
                   });
                 }
+                stage = "placed";
                 await catalogApi.publishMenu(menu.id);
                 await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
-              }
-            }, 9);
+              },
+              9,
+              () =>
+                stage === "placed"
+                  ? "Your food is on the menu, but putting the menu live did not finish. Press Add and finish again:"
+                  : stage === "food"
+                    ? "Your food was saved, but putting it on the menu did not finish. Press Add and finish again — it will not be added twice:"
+                    : undefined,
+            );
+            })();
           }}
         />
       ) : null}
@@ -1275,7 +1495,7 @@ export default function OnboardingPage() {
       {step === 9 ? (
         <FinishStep
           slug={store.data?.slug ?? slug}
-          onChoosePlan={() => setStep(4)}
+          onStep={(n) => setStep(n)}
           onGo={() => navigate("/app", { replace: true })}
         />
       ) : null}
@@ -1288,9 +1508,14 @@ function FirstItemStep({
   busy,
   itemName,
   itemPrice,
+  itemGroup,
+  foundItem,
+  adoptionState,
+  onRetryAdoption,
   errors,
   onItemName,
   onItemPrice,
+  onItemGroup,
   onBack,
   onDone,
 }: {
@@ -1298,39 +1523,72 @@ function FirstItemStep({
   busy: boolean;
   itemName: string;
   itemPrice: string;
+  itemGroup: string;
+  foundItem: boolean;
+  /** Add stays disabled until the unplaced-food read settles, so a
+   *  fast tap can never duplicate a food from an earlier attempt. */
+  adoptionState: "checking" | "error" | "ready";
+  onRetryAdoption: () => void;
   errors: Record<string, string>;
   onItemName: (v: string) => void;
   onItemPrice: (v: string) => void;
+  onItemGroup: (v: string) => void;
   onBack: () => void;
   onDone: (skip: boolean) => void;
 }) {
   return (
     <section>
       <h1 className="mb-2 text-xl font-semibold">Add your first food item</h1>
-      <p className="mb-4 text-muted">Just one to start — you can add the rest of your menu after. On the next step we open your shop with this item on the menu.</p>
+      <p className="mb-4 text-muted">Just one to start — you can add the rest of your menu after. On the next step you open your shop with this item on the menu.</p>
+      {adoptionState === "checking" ? (
+        <p className="mb-4 text-sm text-muted" role="status">
+          Checking if you already started a food…
+        </p>
+      ) : adoptionState === "error" ? (
+        <div className="mb-4">
+          <ErrorState
+            message="We could not check if you already started a food, so adding is paused — adding now could make a duplicate. Please try again."
+            onRetry={onRetryAdoption}
+          />
+        </div>
+      ) : null}
+      {foundItem ? (
+        <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+          We found the food you started last time. Check it below and press Add and finish —
+          it will not be added twice.
+        </p>
+      ) : null}
       <Field label="Item name" htmlFor="obItem" error={errors.obItem}>
-        <Input id="obItem" value={itemName} onChange={(e) => onItemName(e.target.value)} placeholder="e.g. Chicken Burger" />
+        <Input id="obItem" maxLength={160} value={itemName} onChange={(e) => onItemName(e.target.value)} placeholder="e.g. Chicken Burger" />
+      </Field>
+      <Field
+        label="Group"
+        htmlFor="obGroup"
+        helper="Foods are shown in groups on your menu, like Burgers or Drinks. We filled one in for you — you can change it."
+        error={errors.obGroup}
+      >
+        <Input id="obGroup" maxLength={120} value={itemGroup} onChange={(e) => onItemGroup(e.target.value)} placeholder="e.g. Burgers" />
       </Field>
       <Field label={`Price (${currencyLabel})`} htmlFor="obPrice" error={errors.obPrice}>
         <Input id="obPrice" type="number" inputMode="decimal" min={0} value={itemPrice} onChange={(e) => onItemPrice(e.target.value)} placeholder="e.g. 450" />
       </Field>
       <div className="flex flex-wrap gap-2">
         <Button size="lg" variant="outline" onClick={onBack}>Back</Button>
-        <Button size="lg" variant="ghost" onClick={() => onDone(true)}>Skip for now</Button>
-        <Button size="lg" className="flex-1" disabled={busy} onClick={() => onDone(false)}>
+        <Button size="lg" variant="ghost" disabled={busy} onClick={() => onDone(true)}>Skip for now</Button>
+        <Button
+          size="lg"
+          className="flex-1"
+          disabled={busy || adoptionState !== "ready"}
+          onClick={() => onDone(false)}
+        >
           {busy ? "Please wait…" : "Add and finish"}
         </Button>
       </div>
+      <p className="mt-2 text-sm text-muted">
+        You can skip this, but your shop will not open until your menu has food on it and is live.
+      </p>
     </section>
   );
-}
-
-/** Store/branch lifecycle: Draft=0, Active=1, Suspended=2, Closed=3
- *  (numeric enums; name strings tolerated). */
-function lifecycleState(status: string | number | undefined): "draft" | "active" | "other" {
-  if (status === 0 || status === "Draft") return "draft";
-  if (status === 1 || status === "Active") return "active";
-  return "other";
 }
 
 /** SubscriptionStatus: Pending=0, Trialing=1, Active=2, PastDue=3,
@@ -1341,135 +1599,291 @@ function subscriptionState(status: string | number | undefined): "trial" | "acti
   return "other";
 }
 
+/**
+ * Step 9 — truthful ready + explicit open (UX-002/008, owner default
+ * 2026-12-17). Arriving here never opens the shop by itself, and
+ * "ready" is said only when every leg passes: plan on, contacts,
+ * main branch complete, menu live with food, shop + main branch open
+ * and public. Each missing leg is a card with one action deep-linking
+ * to its fixing step; the Open tap itself is offered only when the
+ * other legs pass (an Active-but-hidden shop gets the same Open tap,
+ * which makes it public).
+ */
 function FinishStep({
   slug,
-  onChoosePlan,
+  onStep,
   onGo,
 }: {
   slug: string;
-  onChoosePlan: () => void;
+  onStep: (step: number) => void;
   onGo: () => void;
 }) {
   const queryClient = useQueryClient();
   const gate = usePlanGate();
-  const sub = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionApi.current });
+  const sub = useQuery({ queryKey: ["subscription", "current"], queryFn: subscriptionApi.current, retry: false });
   const store = useQuery({ queryKey: ["store"], queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: ["store", "branches"], queryFn: storeApi.listBranches });
-  const [opening, setOpening] = useState(false);
-  const [openError, setOpenError] = useState<string | null>(null);
-  const openAttempted = useRef(false);
+  const branch = mainBranch(branches.data?.items);
+  const hours = useQuery({
+    queryKey: ["store", "branches", branch?.id, "hours"],
+    queryFn: () => storeApi.getHours(branch!.id),
+    enabled: !!branch,
+    retry: false,
+  });
+  const deliverySettings = useQuery({
+    queryKey: qk.deliverySettings(branch?.id ?? ""),
+    queryFn: () => deliveryApi.getSettings(branch!.id),
+    enabled: !!branch,
+    retry: false,
+  });
+  const defaultMenu = useQuery({
+    queryKey: ["catalog", "menus", "default"],
+    queryFn: catalogApi.getDefaultMenu,
+    enabled: !!store.data,
+    retry: false,
+  });
+  const menuDetail = useQuery({
+    queryKey: ["catalog", "menus", "detail", defaultMenu.data?.id],
+    queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
+    enabled: !!defaultMenu.data?.id,
+    retry: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const branch = branches.data?.items[0];
-  const storeState = store.data ? lifecycleState(store.data.status) : null;
-  const branchState = branch ? lifecycleState(branch.status) : null;
-  const isOpen = storeState === "active" && branchState === "active" && store.data?.isPublic === true;
-  const needsOpening = storeState === "draft" || branchState === "draft";
+  const facts: ResumeFacts = {
+    hasBusiness: true,
+    store: store.data ?? undefined,
+    entitled: gate.state === "loading" ? null : gate.entitled,
+    branches: branches.data?.items ?? null,
+    // A failed read is unknown, never known-missing (MF1): the leg
+    // says "We could not check…" with a retry, and ready/Open are
+    // never offered on a guess.
+    weekly: !branch
+      ? []
+      : hours.isFetched && !hours.isError
+        ? (hours.data?.weekly ?? [])
+        : undefined,
+    delivery: !branch
+      ? null
+      : deliverySettings.isFetched && !deliverySettings.isError
+        ? (deliverySettings.data ?? null)
+        : undefined,
+    menu:
+      defaultMenu.isError || menuDetail.isError
+        ? undefined
+        : defaultMenu.isFetched && menuDetail.isFetched && menuDetail.data
+          ? { itemCount: menuDetail.data.items.length, isPublished: menuDetail.data.menu.isPublished }
+          : undefined,
+  };
+  const legs = finishLegs(facts);
+  const ready = legs.every((leg) => leg.ok);
+  const unknownLegs = legs.filter((leg) => leg.unknown);
+  const knownMissing = legs.some((leg) => !leg.ok && !leg.unknown && leg.id !== "open");
+  const retryChecks = () => {
+    void hours.refetch();
+    void deliverySettings.refetch();
+    void defaultMenu.refetch();
+    void menuDetail.refetch();
+  };
+  const otherLegsOk = legs.filter((leg) => leg.id !== "open").every((leg) => leg.ok);
+  const menuLeg = legs.find((leg) => leg.id === "menu")!;
+  const shopOpenAlready =
+    !!store.data &&
+    lifecycleState(store.data.status) === "active" &&
+    !!branch &&
+    lifecycleState(branch.status) === "active";
+  const checking =
+    gate.state === "loading" ||
+    store.isLoading ||
+    branches.isLoading ||
+    (!!branch && !hours.isFetched && !hours.isError) ||
+    (!!branch && !deliverySettings.isFetched && !deliverySettings.isError) ||
+    (!!store.data && !defaultMenu.isFetched && !defaultMenu.isError) ||
+    (!!defaultMenu.data && !menuDetail.isFetched && !menuDetail.isError);
 
-  // The wizard creates the store and branch as Draft; customers cannot
-  // reach a Draft shop. Open both here (reading status first, so an
-  // already-open shop is left alone) and only then call it ready. This
-  // also covers resuming straight to this step with a Draft shop.
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["store"] });
+    await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
+  };
+
+  // Explicit Open: main branch first, then shop, then make it public
+  // if it was hidden. Fresh reads first so an already-open part is
+  // left alone; a refusal (store.incomplete) is shown verbatim and
+  // the shop stays honestly not open.
   const openShop = async () => {
-    setOpening(true);
-    setOpenError(null);
+    setBusy(true);
+    setActionError(null);
     try {
-      // Branch first, then shop: the backend completeness gate refuses to
-      // open a shop with no open branch (and a branch that is not finished
-      // — address, map pin, hours, ordering way, delivery area). If either
-      // is refused, the error below names what is still needed and the
-      // shop is honestly "not open yet", never "ready".
       const freshBranches = await storeApi.listBranches();
-      const first = freshBranches.items[0];
-      if (first && lifecycleState(first.status) === "draft") {
-        await storeApi.branchLifecycle(first.id, "activate");
+      const main = mainBranch(freshBranches.items);
+      if (main && lifecycleState(main.status) === "draft") {
+        await storeApi.branchLifecycle(main.id, "activate");
       }
-      const freshStore = await storeApi.getStore();
+      let freshStore = await storeApi.getStore();
       if (lifecycleState(freshStore.status) === "draft") {
-        await storeApi.lifecycle("activate");
+        freshStore = await storeApi.lifecycle("activate");
       }
-      await queryClient.invalidateQueries({ queryKey: ["store"] });
+      if (!freshStore.isPublic) {
+        await storeApi.updateProfile({
+          name: freshStore.name,
+          descriptionShort: freshStore.descriptionShort ?? null,
+          descriptionFull: freshStore.descriptionFull ?? null,
+          phone: freshStore.phone ?? null,
+          whatsAppNumber: freshStore.whatsAppNumber ?? null,
+          email: freshStore.email ?? null,
+          websiteUrl: freshStore.websiteUrl ?? null,
+          defaultCurrency: freshStore.defaultCurrency ?? "PKR",
+          defaultLocale: freshStore.defaultLocale ?? "en-PK",
+          isPublic: true,
+          businessType:
+            freshStore.businessType == null
+              ? null
+              : enumIndex(BUSINESS_TYPES, enumName(freshStore.businessType, BUSINESS_TYPES)),
+        });
+      }
+      await refresh();
     } catch (e) {
-      setOpenError(problemMessage(e));
+      setActionError(problemMessage(e));
+      await refresh();
     } finally {
-      setOpening(false);
+      setBusy(false);
     }
   };
-  useEffect(() => {
-    // D-146F: never open the shop without an entitled plan — ordering and
-    // the public menu would refuse anyway; say so plainly instead.
-    if (!needsOpening || openAttempted.current || !gate.entitled) return;
-    openAttempted.current = true;
-    void openShop();
-    // openShop reads fresh server state; run once when Draft is first seen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsOpening, gate.entitled]);
+
+  const putMenuLive = async () => {
+    if (!defaultMenu.data) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await catalogApi.publishMenu(defaultMenu.data.id);
+      await refresh();
+    } catch (e) {
+      setActionError(problemMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const s = sub.data;
   const subState = s ? subscriptionState(s.status) : null;
+
+  if (store.isError || branches.isError) {
+    return (
+      <section>
+        <ErrorState
+          message="We could not load your shop just now, so we cannot say if it is ready. Please try again."
+          onRetry={() => {
+            void store.refetch();
+            void branches.refetch();
+          }}
+        />
+      </section>
+    );
+  }
+
+  if (checking) {
+    return (
+      <section className="text-center">
+        <h1 className="mb-2 text-xl font-semibold">Checking your shop…</h1>
+        <p className="text-muted">One moment — we are checking every step before we call your shop ready.</p>
+      </section>
+    );
+  }
+
   return (
-    <section className="text-center">
-      <PartyPopper className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
-      {isOpen ? (
-        <>
-          <h1 className="mb-2 text-xl font-semibold">Your restaurant is ready!</h1>
-          <p className="mb-4 text-muted">Your shop is open. Customers can find you at your online menu address:</p>
-          <p className="mb-4">
-            <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
-              /s/{slug}
-            </a>
-          </p>
-        </>
-      ) : opening || (needsOpening && gate.entitled && !openError) ? (
-        <>
-          <h1 className="mb-2 text-xl font-semibold">Opening your shop…</h1>
-          <p className="mb-4 text-muted">One moment — we are opening your shop so customers can order.</p>
-        </>
-      ) : (
-        <>
-          <h1 className="mb-2 text-xl font-semibold">Your shop is set up, but not open yet</h1>
-          <p className="mb-4 text-muted">
-            Customers cannot order yet. Your online menu address will be{" "}
-            <span className="break-all font-semibold">/s/{slug}</span> once your shop is open and public.
-          </p>
-          {openError ? (
-            <div className="mb-4 text-start">
-              <ErrorState message={openError} />
-            </div>
-          ) : null}
-          {needsOpening && !gate.entitled && gate.state !== "loading" ? (
-            <Button size="lg" className="mb-4 w-full" onClick={onChoosePlan}>
-              Choose a plan to open your shop
-            </Button>
-          ) : needsOpening ? (
-            <Button
-              size="lg"
-              className="mb-4 w-full"
-              disabled={opening || !gate.entitled}
-              onClick={() => {
-                openAttempted.current = true;
-                void openShop();
-              }}
-            >
-              {opening ? "Please wait…" : "Open my shop now"}
-            </Button>
-          ) : null}
-          <p className="mb-4 text-sm text-muted">
-            You can also open it later from My shop (Start shop) and Branches (Open branch).
-          </p>
-          <div className="mb-4 flex flex-col gap-2">
-            {branch ? (
-              <Link to={`/app/store/branches/${branch.id}/basics`}>
-                <Button variant="outline" className="w-full">Finish my branch details</Button>
-              </Link>
+    <section>
+      <div className="text-center">
+        {ready ? <PartyPopper className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden /> : null}
+        {ready ? (
+          <>
+            <h1 className="mb-2 text-xl font-semibold">Your restaurant is ready!</h1>
+            <p className="mb-4 text-muted">Your shop is open and your menu is live. Customers can find you at your online menu address:</p>
+            <p className="mb-4">
+              <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className="break-all text-base font-bold text-brand">
+                /s/{slug}
+              </a>
+            </p>
+          </>
+        ) : unknownLegs.length > 0 && !knownMissing ? (
+          <>
+            <h1 className="mb-2 text-xl font-semibold">We could not check your shop</h1>
+            <p className="mb-4 text-muted">
+              Something did not load, so we cannot say if your shop is ready. Nothing below is
+              missing as far as we know — please try again.
+            </p>
+          </>
+        ) : shopOpenAlready && !menuLeg.ok && !menuLeg.unknown ? (
+          <>
+            <h1 className="mb-2 text-xl font-semibold">Your shop is open, but customers cannot order yet</h1>
+            <p className="mb-4 text-muted">
+              {menuLeg.detail} Finish the step below, then customers can order at{" "}
+              <span className="break-all font-semibold">/s/{slug}</span>.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="mb-2 text-xl font-semibold">Your shop is set up, but not open yet</h1>
+            <p className="mb-4 text-muted">
+              Customers cannot order yet. Finish every step below, then open your shop. Your online
+              menu address will be <span className="break-all font-semibold">/s/{slug}</span>.
+            </p>
+          </>
+        )}
+      </div>
+      {actionError ? (
+        <div className="mb-4">
+          <ErrorState message={actionError} />
+        </div>
+      ) : null}
+      <ul className="mb-4 flex flex-col gap-2" aria-label="What your shop still needs">
+        {legs.map((leg) => (
+          <li
+            key={leg.id}
+            className={`rounded-card border p-4 ${leg.ok ? "border-line bg-surface" : "border-warning/50 bg-warning/10"}`}
+          >
+            <p className="flex items-center gap-2 font-semibold">
+              {leg.ok ? (
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
+              ) : (
+                <CircleX className="h-5 w-5 shrink-0 text-warning" aria-hidden />
+              )}
+              {leg.title}
+              <span className="sr-only">
+                {leg.ok ? "(done)" : leg.unknown ? "(could not check)" : "(still needed)"}
+              </span>
+            </p>
+            <p className="mt-1 text-sm text-muted">{leg.detail}</p>
+            {!leg.ok && leg.actionLabel ? (
+              leg.unknown ? (
+                <Button size="lg" variant="outline" className="mt-3 w-full" onClick={retryChecks}>
+                  Try again
+                </Button>
+              ) : leg.id === "open" ? (
+                otherLegsOk ? (
+                  <Button size="lg" className="mt-3 w-full" disabled={busy} onClick={() => void openShop()}>
+                    {busy ? "Please wait…" : "Open my shop"}
+                  </Button>
+                ) : (
+                  <p className="mt-2 text-sm font-medium">
+                    The Open button appears here when every step above is done.
+                  </p>
+                )
+              ) : leg.id === "menu" && leg.fixStep === null ? (
+                <Button size="lg" className="mt-3 w-full" disabled={busy} onClick={() => void putMenuLive()}>
+                  {busy ? "Please wait…" : leg.actionLabel}
+                </Button>
+              ) : leg.fixStep !== null ? (
+                <Button size="lg" variant="outline" className="mt-3 w-full" onClick={() => onStep(leg.fixStep!)}>
+                  {leg.actionLabel}
+                </Button>
+              ) : null
             ) : null}
-            <Link to="/app/store">
-              <Button variant="outline" className="w-full">Go to My shop</Button>
-            </Link>
-          </div>
-        </>
-      )}
+          </li>
+        ))}
+      </ul>
       {s && subState === "trial" ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your free trial is on
           </p>
@@ -1482,7 +1896,7 @@ function FinishStep({
           </p>
         </div>
       ) : s && subState === "active" ? (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
+        <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="flex items-center gap-2 font-semibold">
             <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on
           </p>
@@ -1491,19 +1905,9 @@ function FinishStep({
             {s.currentPeriodEndsAtUtc ? ` · paid until ${new Date(s.currentPeriodEndsAtUtc).toLocaleDateString("en-PK")}` : ""}
           </p>
         </div>
-      ) : sub.isLoading ? null : (
-        <div className="mb-4 rounded-card border border-line bg-surface p-4 text-start">
-          <p className="font-semibold">No plan yet</p>
-          <p className="mt-1 text-sm text-muted">
-            Your shop needs a plan before it can open and take orders.
-          </p>
-          <Button size="lg" className="mt-3 w-full" onClick={onChoosePlan}>
-            Choose a plan
-          </Button>
-        </div>
-      )}
+      ) : null}
       <div className="mt-4 flex flex-col gap-2">
-        {isOpen ? (
+        {ready ? (
           <a href={`/s/${slug}`} target="_blank" rel="noreferrer">
             <Button variant="outline" className="w-full">See my shop as customers see it</Button>
           </a>
@@ -1511,7 +1915,12 @@ function FinishStep({
         <Button size="lg" className="w-full" onClick={onGo}>
           Go to my restaurant home
         </Button>
-        <Link to="/pricing" className="text-sm font-semibold text-brand">
+        {!ready && branch ? (
+          <Link to={`/app/store/branches/${branch.id}/basics`}>
+            <Button variant="outline" className="w-full">Finish my branch details</Button>
+          </Link>
+        ) : null}
+        <Link to="/pricing" className="text-center text-sm font-semibold text-brand">
           See the plans
         </Link>
       </div>
@@ -1544,6 +1953,19 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // A submitted payment waiting for checking must never be described
+  // as unpaid (UX-005): read the payments, like Plan & bills does.
+  const payments = useQuery({
+    queryKey: ["subscription", "payments"],
+    queryFn: subscriptionApi.payments,
+    enabled: gate.state === "pending-payment",
+    retry: false,
+  });
+  const pendingPayment = (payments.data ?? [])
+    .filter((pay) => isPendingReview(pay.status))
+    .sort((a, b) => b.submittedAtUtc.localeCompare(a.submittedAtUtc))[0];
+  const paymentsKnown = payments.isFetched && !payments.isError;
 
   const purchasable = (plans.data ?? []).filter((p) => p.publishedVersionId);
   const current = gate.subscription;
@@ -1594,9 +2016,15 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
       {current && gate.entitled ? (
         <div className="mb-4 rounded-card border border-line bg-surface p-4">
           <p className="flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden /> Your plan is on: {current.planName}
+            <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />{" "}
+            {subscriptionState(current.status) === "trial"
+              ? `Your free trial is on: ${current.planName}`
+              : `Your plan is on: ${current.planName}`}
           </p>
           <p className="mt-1 text-sm text-muted">
+            {subscriptionState(current.status) === "trial" && current.trialEndsAtUtc
+              ? `Your trial ends ${new Date(current.trialEndsAtUtc).toLocaleDateString("en-PK")}. `
+              : ""}
             You can continue with this plan, or pick a different one below — a different plan
             starts when the current period ends.
           </p>
@@ -1620,20 +2048,86 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
         </div>
       ) : gate.state === "pending-payment" && current ? (
         <div className="mb-4 rounded-card border border-line bg-surface p-4">
-          <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
-          <p className="mt-1 text-sm text-muted">
-            {current.trialAlreadyUsed
-              ? "Your shop already had its free trial, so there is no trial this time. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
-              : "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link to="/app/subscription">
-              <Button size="lg">See how to pay</Button>
-            </Link>
-            <Button size="lg" variant="outline" onClick={() => gate.refetch()}>
-              I paid — check again
-            </Button>
-          </div>
+          {pendingPayment ? (
+            <>
+              <p className="font-semibold">Payment waiting for checking</p>
+              <p className="mt-1 text-sm text-muted">
+                We received your payment of {money(pendingPayment.amount, pendingPayment.currency)}
+                {pendingPayment.reference ? (
+                  <>
+                    {" "}
+                    (reference <span className="break-all">{pendingPayment.reference}</span>)
+                  </>
+                ) : null}{" "}
+                for{" "}
+                {current.planName}. It is waiting for checking — please do not pay again. Your shop
+                opens when the payment is confirmed.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => {
+                    gate.refetch();
+                    void payments.refetch();
+                  }}
+                >
+                  Check again
+                </Button>
+                <Link to="/app/subscription">
+                  <Button size="lg" variant="ghost">See it in Plan &amp; bills</Button>
+                </Link>
+              </div>
+            </>
+          ) : paymentsKnown ? (
+            <>
+              <p className="font-semibold">You chose {current.planName} — payment is still needed</p>
+              <p className="mt-1 text-sm text-muted">
+                {current.trialAlreadyUsed
+                  ? "Your shop already had its free trial, so there is no trial this time. Your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."
+                  : "This plan has no free trial, so your shop opens after your payment is checked and confirmed. Pay under “Plan & bills”, then come back here."}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Link to="/app/subscription">
+                  <Button size="lg">See how to pay</Button>
+                </Link>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => {
+                    gate.refetch();
+                    void payments.refetch();
+                  }}
+                >
+                  I paid — check again
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">You chose {current.planName} — waiting for payment confirmation</p>
+              <p className="mt-1 text-sm text-muted">
+                Your shop opens after your payment is checked and confirmed. If you have already
+                paid, please do not pay again — check again in a little while, or see “Plan &amp;
+                bills”.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="lg"
+                  variant="outline"
+                  onClick={() => {
+                    gate.refetch();
+                    void payments.refetch();
+                  }}
+                >
+                  Check again
+                </Button>
+                <Link to="/app/subscription">
+                  <Button size="lg" variant="ghost">Go to Plan &amp; bills</Button>
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
       {err ? (

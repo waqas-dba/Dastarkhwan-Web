@@ -129,7 +129,14 @@ vi.mock("@/features/catalog/PlanMenuNote", () => ({
 }));
 
 vi.mock("@/features/subscription/api", () => ({
-  subscriptionApi: { alertsUnread: vi.fn(async () => 0) },
+  subscriptionApi: {
+    alertsUnread: vi.fn(async () => 0),
+    // Continue-setup derivation reads the plan gate (UX-003).
+    current: vi.fn(async () => ({
+      id: "sub1", planId: "plan1", planName: "Starter", status: 1, entitlements: [],
+    })),
+    operationsEntitled: vi.fn(async () => null),
+  },
 }));
 
 function renderToday() {

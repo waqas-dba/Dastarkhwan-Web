@@ -96,3 +96,162 @@ describe("firstIncompleteBranchStep (onboarding resume)", () => {
     expect(firstIncompleteBranchStep(branch(), null, delivery())).toBeNull();
   });
 });
+
+import {
+  deriveResumeStep,
+  finishLegs,
+  mainBranch,
+  type ResumeFacts,
+} from "./resume";
+
+const completeBranch = () => branch({ takeawayEnabled: true, status: "Active" });
+const readyFacts = (extra: Partial<ResumeFacts> = {}): ResumeFacts => ({
+  hasBusiness: true,
+  store: { phone: "0300 1234567", whatsAppNumber: null, status: "Active", isPublic: true },
+  entitled: true,
+  branches: [completeBranch()],
+  weekly: hours,
+  delivery: delivery(),
+  menu: { itemCount: 3, isPublished: true },
+  ...extra,
+});
+
+describe("deriveResumeStep (one derivation for wizard + dashboard, UX-003/004)", () => {
+  it("ready only when every leg passes", () => {
+    expect(deriveResumeStep(readyFacts())).toEqual({ kind: "ready" });
+  });
+
+  it("stopping at each step resumes at that step", () => {
+    expect(deriveResumeStep(readyFacts({ hasBusiness: false }))).toEqual({ kind: "step", step: 1 });
+    expect(deriveResumeStep(readyFacts({ store: null }))).toEqual({ kind: "step", step: 2 });
+    // Contacts before plan: leaving after step 2 never skips step 3,
+    // even when no plan is chosen yet.
+    expect(
+      deriveResumeStep(
+        readyFacts({
+          store: { phone: null, whatsAppNumber: null, status: "Draft", isPublic: true },
+          entitled: false,
+        }),
+      ),
+    ).toEqual({ kind: "step", step: 3 });
+    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 4 });
+    expect(deriveResumeStep(readyFacts({ branches: [] }))).toEqual({ kind: "step", step: 5 });
+    expect(deriveResumeStep(readyFacts({ weekly: noHours }))).toEqual({ kind: "step", step: 6 });
+    expect(
+      deriveResumeStep(readyFacts({ branches: [branch({ takeawayEnabled: false })] })),
+    ).toEqual({ kind: "step", step: 7 });
+    expect(deriveResumeStep(readyFacts({ menu: { itemCount: 0, isPublished: false } }))).toEqual({
+      kind: "step",
+      step: 8,
+    });
+    expect(deriveResumeStep(readyFacts({ menu: null }))).toEqual({ kind: "step", step: 8 });
+    // Food on the menu but not live, or shop not open yet: finish step.
+    expect(deriveResumeStep(readyFacts({ menu: { itemCount: 1, isPublished: false } }))).toEqual({
+      kind: "step",
+      step: 9,
+    });
+    expect(
+      deriveResumeStep(
+        readyFacts({
+          store: { phone: "0300 1234567", whatsAppNumber: null, status: "Draft", isPublic: true },
+        }),
+      ),
+    ).toEqual({ kind: "step", step: 9 });
+  });
+
+  it("an ended plan is never ready, even with an open shop and live menu", () => {
+    expect(deriveResumeStep(readyFacts({ entitled: false }))).toEqual({ kind: "step", step: 4 });
+  });
+
+  it("unknown reads wait instead of guessing a step", () => {
+    expect(deriveResumeStep(readyFacts({ entitled: null }))).toEqual({ kind: "unknown" });
+    expect(deriveResumeStep(readyFacts({ store: undefined }))).toEqual({ kind: "unknown" });
+    expect(deriveResumeStep(readyFacts({ weekly: undefined }))).toEqual({ kind: "unknown" });
+    expect(deriveResumeStep(readyFacts({ menu: undefined }))).toEqual({ kind: "unknown" });
+  });
+
+  it("uses the main branch, not branches[0]", () => {
+    const other = branch({ id: "b2", isMain: false, latitude: null, status: "Draft" });
+    const main = completeBranch();
+    expect(mainBranch([other, main])?.id).toBe("b1");
+    expect(deriveResumeStep(readyFacts({ branches: [other, main] }))).toEqual({ kind: "ready" });
+    // And when the main branch is the incomplete one, it decides.
+    expect(
+      deriveResumeStep(readyFacts({ branches: [branch({ id: "b2", isMain: false }), branch({ latitude: null })] })),
+    ).toEqual({ kind: "step", step: 5 });
+  });
+
+  it("PlanStep Continue with delivery known does not loop to step 7 (UX-038)", () => {
+    const facts = readyFacts({
+      delivery: delivery({ enabled: true, deliveryRadiusKm: 5 }),
+      menu: { itemCount: 0, isPublished: false },
+    });
+    expect(deriveResumeStep(facts)).toEqual({ kind: "step", step: 8 });
+  });
+});
+
+describe("finishLegs (truthful Step 9, UX-002/008)", () => {
+  it("empty menu: menu leg fails with the step-8 action, open leg not ready", () => {
+    const legs = finishLegs(readyFacts({ menu: { itemCount: 0, isPublished: false } }));
+    const menu = legs.find((l) => l.id === "menu")!;
+    expect(menu.ok).toBe(false);
+    expect(menu.fixStep).toBe(8);
+    expect(menu.actionLabel).toBe("Add your first food");
+    expect(legs.every((l) => l.ok)).toBe(false);
+  });
+
+  it("unpublished menu: put-live action, no wizard step", () => {
+    const legs = finishLegs(readyFacts({ menu: { itemCount: 2, isPublished: false } }));
+    const menu = legs.find((l) => l.id === "menu")!;
+    expect(menu.ok).toBe(false);
+    expect(menu.fixStep).toBeNull();
+    expect(menu.actionLabel).toBe("Put menu live");
+  });
+
+  it("active but not public: open leg fails with the Open action", () => {
+    const legs = finishLegs(
+      readyFacts({
+        store: { phone: "0300 1234567", whatsAppNumber: null, status: "Active", isPublic: false },
+      }),
+    );
+    const open = legs.find((l) => l.id === "open")!;
+    expect(open.ok).toBe(false);
+    expect(open.actionLabel).toBe("Open my shop");
+    expect(legs.filter((l) => l.id !== "open").every((l) => l.ok)).toBe(true);
+  });
+
+  it("ended plan and missing contacts each name their fixing step", () => {
+    const legs = finishLegs(
+      readyFacts({
+        entitled: false,
+        store: { phone: null, whatsAppNumber: null, status: "Active", isPublic: true },
+      }),
+    );
+    expect(legs.find((l) => l.id === "plan")).toMatchObject({ ok: false, fixStep: 4 });
+    expect(legs.find((l) => l.id === "contacts")).toMatchObject({ ok: false, fixStep: 3 });
+  });
+});
+
+describe("finishLegs unknown reads (MF1)", () => {
+  it("unreadable menu is unknown with retry, never empty-menu fact", () => {
+    const legs = finishLegs(readyFacts({ menu: undefined }));
+    const menu = legs.find((l) => l.id === "menu")!;
+    expect(menu.ok).toBe(false);
+    expect(menu.unknown).toBe(true);
+    expect(menu.actionLabel).toBe("Try again");
+    expect(menu.detail).toMatch(/could not check/);
+  });
+
+  it("unreadable hours/delivery is unknown branch leg with retry", () => {
+    for (const facts of [
+      readyFacts({ weekly: undefined }),
+      readyFacts({ delivery: undefined }),
+    ]) {
+      const branchLeg = finishLegs(facts).find((l) => l.id === "branch")!;
+      expect(branchLeg.ok).toBe(false);
+      expect(branchLeg.unknown).toBe(true);
+      expect(branchLeg.actionLabel).toBe("Try again");
+      expect(branchLeg.fixStep).toBeNull();
+    }
+  });
+});

@@ -557,7 +557,7 @@ export const catalogApi = {
   updateSection: (menuId: string, sectionId: string, body: SectionWrite) =>
     apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections/${sectionId}`, { method: "PUT", body }),
   toggleSection: (menuId: string, sectionId: string, active: boolean) =>
-    apiRequest(`${base}/menus/${menuId}/sections/${sectionId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
+    apiRequest<MenuSectionDto>(`${base}/menus/${menuId}/sections/${sectionId}/${active ? "activate" : "deactivate"}`, { method: "POST", body: {} }),
   /** Delete a group heading only: its foods are kept, with no group. */
   deleteSection: (menuId: string, sectionId: string) =>
     apiRequest(`${base}/menus/${menuId}/sections/${sectionId}`, { method: "DELETE" }),

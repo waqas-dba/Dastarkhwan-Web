@@ -1,0 +1,279 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import DashboardPage from "./DashboardPage";
+import { ApiProblem } from "@/lib/api/problem";
+
+/** Dashboard Continue-setup card (UX-003): driven by the wizard's own
+ *  resume derivation, so stopping at any step shows the correct next
+ *  step and a ready shop (or a staff member) never sees it. APIs are
+ *  mocked at the module boundary — mock-API limits: no live backend,
+ *  no real session/bootstrap. */
+
+const state = vi.hoisted(() => ({
+  tenants: [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }] as unknown[],
+  store: null as null | Record<string, unknown>,
+  branches: [] as Record<string, unknown>[],
+  subscription: null as unknown,
+  menu: { id: "menu1", name: "Main", isPublished: true, status: 1 } as Record<string, unknown>,
+  menuItems: [{ id: "item1", productId: "p1", sectionId: "sec1" }] as unknown[],
+  hoursError: false,
+  deliveryError: false,
+}));
+
+const completeBranch = (extra: Record<string, unknown> = {}) => ({
+  id: "b1",
+  name: "Main Branch",
+  code: "main",
+  isMain: true,
+  address: { province: "Punjab", district: "Lahore", city: "Lahore", street: "Main Road" },
+  latitude: 31.5,
+  longitude: 74.3,
+  timezone: "Asia/Karachi",
+  dineInEnabled: false,
+  takeawayEnabled: true,
+  whatsAppOrderingEnabled: false,
+  status: 1,
+  ...extra,
+});
+
+const readyStore = (extra: Record<string, unknown> = {}) => ({
+  id: "s1",
+  name: "Test Foods",
+  slug: "test-foods",
+  phone: "0300 1234567",
+  whatsAppNumber: null,
+  isPublic: true,
+  status: 1,
+  ...extra,
+});
+
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({
+    can: (p: string) =>
+      [
+        "orders.view",
+        "store.view",
+        "store.manage",
+        "catalog.view",
+        "catalog.manage",
+        "subscription.view",
+      ].includes(p),
+    canTenant: (p: string) => ["store.manage", "catalog.manage", "subscription.view"].includes(p),
+    access: { isMember: true, isOwner: true, permissions: [], roles: ["Owner"], branches: [] },
+  }),
+  useHasTenantScope: () => true,
+  useMyTenants: () => ({ isSuccess: true, isLoading: false, data: state.tenants }),
+}));
+
+vi.mock("@/lib/auth/session", () => ({
+  getSessionTenantId: () => "t1",
+}));
+
+vi.mock("@/lib/branch/BranchContext", () => ({
+  useBranch: () => ({
+    branches: [],
+    selectedBranch: null,
+    selectedBranchId: null,
+    selectBranch: vi.fn(),
+    hasTenantWideAccess: true,
+    isBranchOnly: false,
+    isLoading: false,
+    branchesUnavailable: false,
+    refetch: vi.fn(),
+  }),
+  branchStatusLabel: (status: string) => status,
+}));
+
+vi.mock("./api", () => ({
+  ordersApi: {
+    list: vi.fn(async () => ({ items: [], totalCount: 0, page: 1, pageSize: 30 })),
+    get: vi.fn(async () => ({})),
+    transition: vi.fn(async () => ({})),
+    counts: vi.fn(async () => ({
+      pendingConfirmation: 0,
+      confirmed: 0,
+      preparing: 0,
+      ready: 0,
+      completed: 0,
+      rejected: 0,
+      cancelled: 0,
+    })),
+    unreadCount: vi.fn(async () => 0),
+    summary: vi.fn(async () => ({})),
+  },
+}));
+
+vi.mock("@/features/store-admin/api", () => ({
+  storeApi: {
+    getStore: vi.fn(async () => {
+      if (!state.store)
+        throw new ApiProblem(404, "store.not_found", "This tenant has no store yet.");
+      return state.store;
+    }),
+    listBranches: vi.fn(async () => ({
+      items: state.branches,
+      totalCount: state.branches.length,
+      branchCount: state.branches.length,
+      branchLimit: null,
+      isUnlimited: true,
+      isOverLimit: false,
+    })),
+    getHours: vi.fn(async () => {
+      if (state.hoursError) throw new ApiProblem(500, "server.error", "Hours read failed.");
+      return {
+        timezone: "Asia/Karachi",
+        weekly: [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+          day,
+          intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+        })),
+        specialDates: [],
+      };
+    }),
+  },
+}));
+
+vi.mock("@/features/catalog/api", () => ({
+  catalogApi: {
+    getDefaultMenu: vi.fn(async () => state.menu),
+    getMenu: vi.fn(async () => ({
+      menu: state.menu,
+      sections: [{ id: "sec1", name: "Menu", isActive: true, displayOrder: 0 }],
+      items: state.menuItems,
+      branchIds: [],
+    })),
+  },
+}));
+
+vi.mock("@/features/catalog/PlanMenuNote", () => ({
+  useMenuPlanBlocked: () => false,
+}));
+
+vi.mock("@/features/subscription/api", () => ({
+  subscriptionApi: {
+    alertsUnread: vi.fn(async () => 0),
+    current: vi.fn(async () => {
+      if (!state.subscription)
+        throw new ApiProblem(404, "subscription.not_found", "No current subscription was found.");
+      return state.subscription;
+    }),
+    operationsEntitled: vi.fn(async () => null),
+  },
+}));
+
+vi.mock("@/features/delivery/api", () => ({
+  deliveryApi: {
+    getSettings: vi.fn(async () => {
+      if (state.deliveryError) throw new ApiProblem(500, "server.error", "Delivery read failed.");
+      return {
+        branchId: "b1",
+        enabled: false,
+        deliveryFeeAmount: 0,
+        deliveryRadiusKm: null,
+        deliveryAreaType: "radius",
+        deliveryPolygon: null,
+        branchLatitude: 31.5,
+        branchLongitude: 74.3,
+      };
+    }),
+  },
+}));
+
+function renderDashboard() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={["/app"]}>
+        <DashboardPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("dashboard Continue setup (UX-003)", () => {
+  beforeEach(() => {
+    state.tenants = [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }];
+    state.store = readyStore();
+    state.branches = [completeBranch()];
+    state.subscription = {
+      id: "sub1",
+      planId: "plan1",
+      planName: "Starter",
+      status: 1,
+      entitlements: [],
+    };
+    state.menu = { id: "menu1", name: "Main", isPublished: true, status: 1 };
+    state.menuItems = [{ id: "item1", productId: "p1", sectionId: "sec1" }];
+    state.hoursError = false;
+    state.deliveryError = false;
+  });
+
+  it("ready shop sees no setup card", async () => {
+    renderDashboard();
+    expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("stopped before contacts: card names step 3", async () => {
+    state.store = readyStore({ phone: null, status: 0 });
+    renderDashboard();
+    expect(await screen.findByText(/Step 3 of 9 — Contact numbers is next/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue setup" })).toBeInTheDocument();
+  });
+
+  it("stopped before plan: card names step 4", async () => {
+    state.subscription = null;
+    renderDashboard();
+    expect(await screen.findByText(/Step 4 of 9 — Choose your plan is next/)).toBeInTheDocument();
+  });
+
+  it("stopped before first food: card names step 8", async () => {
+    state.menu = { id: "menu1", name: "Main", isPublished: false, status: 1 };
+    state.menuItems = [];
+    renderDashboard();
+    expect(await screen.findByText(/Step 8 of 9 — Your first food is next/)).toBeInTheDocument();
+  });
+
+  it("everything done but shop not open: card names step 9", async () => {
+    state.store = readyStore({ status: 0 });
+    state.branches = [completeBranch({ status: 0 })];
+    renderDashboard();
+    expect(await screen.findByText(/Step 9 of 9 — Open your shop is next/)).toBeInTheDocument();
+  });
+
+  it("no store yet: card names step 2", async () => {
+    state.store = null;
+    renderDashboard();
+    expect(await screen.findByText(/Step 2 of 9 — Your restaurant is next/)).toBeInTheDocument();
+  });
+
+  it("staff member is never sent into owner setup", async () => {
+    state.tenants = [{ tenantId: "t1", name: "Test Foods", isOwner: false, isDefault: true }];
+    state.store = readyStore({ phone: null, status: 0 });
+    renderDashboard();
+    expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("MF1: failed hours read never nags a ready shop", async () => {
+    state.hoursError = true;
+    renderDashboard();
+    expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
+    // Give the failed read time to settle into the derivation.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("MF1: failed delivery read never nags a ready shop", async () => {
+    state.deliveryError = true;
+    renderDashboard();
+    expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+});
