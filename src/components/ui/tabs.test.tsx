@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { TabPanel, Tabs } from "./tabs";
+
+function Harness() {
+  const [value, setValue] = useState("one");
+  return (
+    <div>
+      <Tabs
+        idPrefix="demo"
+        label="Demo"
+        value={value}
+        onChange={setValue}
+        items={[
+          { value: "one", label: "One" },
+          { value: "two", label: "Two", disabled: true },
+          { value: "three", label: "Three" },
+        ]}
+      />
+      <TabPanel idPrefix="demo" value={value}>
+        Panel {value}
+      </TabPanel>
+    </div>
+  );
+}
+
+describe("Tabs (UX-023 APG pattern)", () => {
+  it("wires tablist/tab/tabpanel with aria-selected, controls, labelledby", () => {
+    render(<Harness />);
+    expect(screen.getByRole("tablist", { name: "Demo" })).toBeTruthy();
+    const one = screen.getByRole("tab", { name: "One" });
+    const three = screen.getByRole("tab", { name: "Three" });
+    expect(one).toHaveAttribute("aria-selected", "true");
+    expect(three).toHaveAttribute("aria-selected", "false");
+    expect(one).toHaveAttribute("aria-controls", "demo-panel-one");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveAttribute("id", "demo-panel-one");
+    expect(panel).toHaveAttribute("aria-labelledby", "demo-tab-one");
+    // Roving tabindex: only the selected tab is in the Tab order.
+    expect(one).toHaveAttribute("tabindex", "0");
+    expect(three).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("arrow keys move focus + activate, skipping disabled, wrapping", () => {
+    render(<Harness />);
+    const one = screen.getByRole("tab", { name: "One" });
+    const three = screen.getByRole("tab", { name: "Three" });
+    one.focus();
+    fireEvent.keyDown(one, { key: "ArrowRight" });
+    // "Two" is disabled, so ArrowRight lands on Three and selects it.
+    expect(document.activeElement).toBe(three);
+    expect(three).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Panel three");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "demo-tab-three");
+    fireEvent.keyDown(three, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(one);
+    fireEvent.keyDown(one, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(three);
+  });
+
+  it("Home/End jump to first/last enabled tab", () => {
+    render(<Harness />);
+    const one = screen.getByRole("tab", { name: "One" });
+    const three = screen.getByRole("tab", { name: "Three" });
+    one.focus();
+    fireEvent.keyDown(one, { key: "End" });
+    expect(document.activeElement).toBe(three);
+    fireEvent.keyDown(three, { key: "Home" });
+    expect(document.activeElement).toBe(one);
+    expect(one).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("click still selects; density classes hold 44px until lg", () => {
+    render(<Harness />);
+    const three = screen.getByRole("tab", { name: "Three" });
+    fireEvent.click(three);
+    expect(three).toHaveAttribute("aria-selected", "true");
+    expect(three.className).toContain("min-h-touch");
+    expect(three.className).toContain("lg:min-h-[38px]");
+    expect(three.className).not.toContain("sm:min-h");
+  });
+});

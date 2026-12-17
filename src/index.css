@@ -225,18 +225,59 @@ img { max-width: 100%; }
 /* Compact identity screens. The content may scroll only when validation or
    smaller-height viewports genuinely require it. */
 .auth-shell { min-height: 100svh; padding: clamp(.65rem, 2vh, 1.5rem) 1rem; background: rgb(var(--color-bg)); }
-.auth-shell > div { max-width: 27rem; }
-.auth-shell > div > div:nth-child(2) { margin-bottom: .65rem; }
-.auth-shell > div > div:last-child { border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-card); background: rgb(var(--color-surface)); padding: clamp(1rem, 3vh, 1.5rem); box-shadow: var(--shadow-card); }
+.auth-shell > main { max-width: 27rem; }
+.auth-shell > main > div:nth-child(2) { margin-bottom: .65rem; }
+.auth-shell > main > div:last-child { border: 1px solid rgb(var(--color-line)); border-radius: var(--radius-card); background: rgb(var(--color-surface)); padding: clamp(1rem, 3vh, 1.5rem); box-shadow: var(--shadow-card); }
 .auth-shell h1 { margin-bottom: .4rem; font-size: 1.25rem; line-height: 1.15; letter-spacing: -.035em; }
 .auth-shell form > p, .auth-shell form + p { margin-bottom: .75rem; }
 .auth-shell form > div { margin-bottom: .8rem; }
 .auth-shell input { min-height: 44px; }
 .auth-shell button[type=submit] { min-height: 48px; }
-@media (min-width: 640px) {
+/* Density breakpoint unified at lg (UX-021, owner default
+   2026-12-17): compact controls only at >=1024px; <=1023px every
+   primary target is >=44px, matching the tenant nav which already
+   held 44px until lg. */
+@media (min-width: 1024px) {
   .auth-shell input { min-height: var(--control-h); }
   .auth-shell button[type=submit] { min-height: 40px; }
   .appearance-options button { min-height: var(--control-h); }
+}
+
+/* Touch floor for hand-rolled controls inside the management shells:
+   feature pages still carry `sm:min-h-[38px]`-style shrink classes
+   (token drift, UX-053); unlayered CSS beats the layered Tailwind
+   utilities, so this one rule holds every button / select / text
+   input / flex link at >=44px until lg without editing every page.
+   Scoped to workspace/platform/auth shells — the public storefront
+   (.sf-root) is untouched. Checkboxes/radios/colour/range keep
+   their own size (their label row is the target); Leaflet map
+   controls keep theirs. :where() keeps specificity at zero so a
+   deliberate component rule can still override. */
+@media (max-width: 1023.98px) {
+  :where(.workspace-shell, .platform-shell, .auth-shell)
+    :is(
+      button,
+      select,
+      input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="color"]):not([type="range"]):not([type="file"]),
+      a.flex,
+      a.inline-flex,
+      [role="tab"],
+      [role="option"]
+    ) {
+    min-height: 44px;
+  }
+  .leaflet-container button,
+  .leaflet-container a {
+    min-height: 0;
+  }
+}
+
+/* Tabs sit in overflow-x-auto tablists: an outset focus ring would be
+   clipped vertically, so draw it inside the tab (still 3px, still the
+   focus-ring token). */
+[role="tab"]:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
 }
 .platform-login-shell { background: radial-gradient(ellipse at 50% 0%, #145a46, #101613 66%); }
 .platform-login-card { border: 1px solid rgb(255 255 255 / .14); border-radius: var(--radius-card); box-shadow: var(--shadow-float); }
@@ -439,7 +480,7 @@ img { max-width: 100%; }
 }
 @media (max-height: 760px) and (min-width: 600px) {
   .auth-shell { align-items: flex-start; }
-  .auth-shell > div { margin-block: auto; }
+  .auth-shell > main { margin-block: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; }

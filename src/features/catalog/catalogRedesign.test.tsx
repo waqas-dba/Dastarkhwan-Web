@@ -370,13 +370,13 @@ describe("compact phone actions (owner 2026-12-15)", () => {
     const labels = [...row.querySelectorAll("button")].map((b) => b.textContent?.trim());
     expect(labels).toEqual(["Add food", "Add deal", "Add group"]);
     for (const b of row.querySelectorAll("button")) {
-      // compact size: 44px touch target on phone, 34px desktop, tight
+      // compact size: 44px touch target <=1023px, 34px at lg+ (UX-021), tight
       // padding/text; flex-1 min-w-0 = fits 360px.
       expect(b.className).toContain("min-h-touch");
-      expect(b.className).toContain("sm:min-h-[34px]");
+      expect(b.className).toContain("lg:min-h-[34px]");
       expect(b.className).toContain("px-2.5");
       expect(b.className).toContain("text-[13px]");
-      expect(b.className).toContain("sm:min-h-[34px]");
+      expect(b.className).toContain("lg:min-h-[34px]");
       expect(b.className).toContain("min-w-0");
       expect(b.className).toContain("whitespace-nowrap");
       expect(b.className).not.toContain("min-h-touchxl");

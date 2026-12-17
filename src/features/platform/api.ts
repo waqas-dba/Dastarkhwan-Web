@@ -37,7 +37,10 @@ export interface PlatformLoginResult {
   [key: string]: unknown;
 }
 
-/** TenantDto — no slug, no owner (P-16). Status is a string on the wire. */
+/** TenantDto. Status is a string on the wire. B9 (UX-048): the platform
+ *  list enriches storeSlug/owner/planName server-side; null/absent on
+ *  other surfaces and when the tenant has none (or the caller's role
+ *  cannot read the plan leg) — render an honest dash, never a guess. */
 export interface TenantDto {
   id: string;
   name: string;
@@ -46,6 +49,10 @@ export interface TenantDto {
   createdAt: string;
   updatedAt?: string | null;
   statusChangedAt?: string;
+  storeSlug?: string | null;
+  ownerDisplayName?: string | null;
+  ownerEmail?: string | null;
+  planName?: string | null;
 }
 
 /** SubscriptionSummaryDto — tenantName + pending plan-change fields are
@@ -195,6 +202,9 @@ export interface SubscriptionAuditDto {
   entityType: string;
   entityId: string;
   actorId?: string | null;
+  /** B9: plain actor name composed server-side; null = short-id fallback. */
+  actorName?: string | null;
+  tenantName?: string | null;
   reason?: string | null;
   occurredAtUtc: string;
 }
@@ -203,10 +213,24 @@ export interface AccessAuditDto {
   id: string;
   action: string;
   actorUserId?: string | null;
+  /** B9: plain actor name when the host resolves it; null = short id. */
+  actorName?: string | null;
   actorType: string;
   actorSource?: string | null;
   details?: string | null;
   occurredAt: string;
+}
+
+/** IdentityAuditEntryDto (B9 typed; was rendered defensively as Dict). */
+export interface IdentityAuditDto {
+  id: string;
+  eventType: string;
+  userId?: string | null;
+  userDisplayName?: string | null;
+  userEmail?: string | null;
+  actorDisplayName?: string | null;
+  detail?: string | null;
+  occurredAtUtc: string;
 }
 
 /** PlatformStoreDomainDto (P-14). Status: 0 Pending, 1 Verified, 2 Active. */
@@ -408,12 +432,16 @@ export function platformLogout(): Promise<boolean> {
 // Tenants + support reads
 // ---------------------------------------------------------------------------
 
-export interface ListTenantsParams { search?: string; status?: string; page?: number; pageSize?: number }
+export interface ListTenantsParams {
+  search?: string; status?: string; page?: number; pageSize?: number;
+  /** B9 server sort: "name" | "joined" | "status" (+ desc). */
+  sort?: string; desc?: boolean;
+}
 
 export async function listTenants(params: ListTenantsParams = {}): Promise<Page<TenantDto>> {
   return list<TenantDto>(
     await apiRequest<unknown>(
-      `/platform/tenants${qs({ search: params.search, status: params.status, page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE })}`,
+      `/platform/tenants${qs({ search: params.search, status: params.status, page: params.page ?? 1, pageSize: params.pageSize ?? PAGE_SIZE, sort: params.sort, desc: params.desc ? true : undefined })}`,
       { auth: "platform" },
     ),
   );
@@ -703,6 +731,22 @@ export function listDues(): Promise<Page<DueDto>> {
   );
 }
 
+/** B9 nav badges: waiting-work counts from one-row pages (totalCount),
+ *  never the fetch-all lists — the shell must stay cheap on every page. */
+export async function countPendingPayments(): Promise<number> {
+  const page = list<PaymentDto>(
+    await apiRequest<unknown>("/platform/subscriptions/payments/pending?page=1&pageSize=1", { auth: "platform" }),
+  );
+  return page.totalCount;
+}
+
+export async function countDues(): Promise<number> {
+  const page = list<DueDto>(
+    await apiRequest<unknown>("/platform/subscriptions/payments/due?page=1&pageSize=1", { auth: "platform" }),
+  );
+  return page.totalCount;
+}
+
 export function verifyPayment(paymentId: string, reason?: string) {
   return apiRequest<unknown>(`/platform/subscriptions/payments/${paymentId}/verify`, {
     auth: "platform",
@@ -768,13 +812,13 @@ export async function savePaymentInstructions(rows: PaymentInstructionDto[]): Pr
   }
 }
 
-/** One server page of subscription audit; optional tenant filter. */
+/** One server page of subscription audit; optional tenant + operation filters. */
 export async function listSubscriptionAuditPage(
-  page = 1, pageSize = 50, tenantId?: string,
+  page = 1, pageSize = 50, tenantId?: string, operation?: string,
 ): Promise<Page<SubscriptionAuditDto>> {
   return list<SubscriptionAuditDto>(
     await apiRequest<unknown>(
-      `/platform/subscriptions/audit${qs({ page, pageSize, tenantId })}`,
+      `/platform/subscriptions/audit${qs({ page, pageSize, tenantId, operation })}`,
       { auth: "platform" },
     ),
   );
@@ -837,19 +881,29 @@ export function setRolePermissions(id: string, permissionNames: string[], concur
   });
 }
 
-/** One server page of access audit. */
-export async function listAccessAuditPage(page = 1, pageSize = 50): Promise<Page<AccessAuditDto>> {
+/** One server page of access audit; optional exact-action filter (B9). */
+export async function listAccessAuditPage(
+  page = 1, pageSize = 50, action?: string,
+): Promise<Page<AccessAuditDto>> {
   return list<AccessAuditDto>(
-    await apiRequest<unknown>(`/platform/access/audit?page=${page}&pageSize=${pageSize}`, { auth: "platform" }),
+    await apiRequest<unknown>(
+      `/platform/access/audit${qs({ page, pageSize, action })}`,
+      { auth: "platform" },
+    ),
   );
 }
 
 /** One server page of identity audit (login/lockout/password/MFA/admin
- *  actions; identity.users.read). Rows render defensively — the audit
- *  vocabulary is identity.* action names. */
-export async function listIdentityAuditPage(page = 1, pageSize = 50): Promise<Page<Dict>> {
-  return list<Dict>(
-    await apiRequest<unknown>(`/platform/users/audit?page=${page}&pageSize=${pageSize}`, { auth: "platform" }),
+ *  actions; identity.users.read), optionally filtered to one account
+ *  and/or one exact event type (B9 — the backend always supported both). */
+export async function listIdentityAuditPage(
+  page = 1, pageSize = 50, userId?: string, eventType?: string,
+): Promise<Page<IdentityAuditDto>> {
+  return list<IdentityAuditDto>(
+    await apiRequest<unknown>(
+      `/platform/users/audit${qs({ page, pageSize, userId, eventType })}`,
+      { auth: "platform" },
+    ),
   );
 }
 

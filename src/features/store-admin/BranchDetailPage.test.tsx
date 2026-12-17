@@ -116,8 +116,11 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
   it("warns on Basics and Ways to order when delivery/takeaway on but no resolved number; save stays enabled", async () => {
     renderPage();
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
-    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
-    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    // Basics stays mounted (hidden) so unsaved edits survive: assert a
+    // visible copy of the warning on Ways to order.
+    const warnings = await screen.findAllByText(/Customers will not get a WhatsApp message for their orders/i);
+    expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
     expect(screen.getByRole("button", { name: /^Save$/i })).not.toBeDisabled();
   });
 
@@ -141,8 +144,9 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     fx.dineIn = true;
     renderPage();
     await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
-    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
-    await screen.findByText(/Customers will not get a WhatsApp message for their orders/i);
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
+    const warnings = await screen.findAllByText(/Customers will not get a WhatsApp message for their orders/i);
+    expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
   });
 
   it("whitespace-only branch WhatsApp is not set — warning, shop number does not cover it", async () => {
@@ -150,21 +154,28 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     fx.storeWhatsApp = "0300 1234567";
     renderPage();
     await screen.findByText(/will not get a WhatsApp message/i);
-    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
-    expect(screen.getByText(/will not get a WhatsApp message/i)).toBeInTheDocument();
+    const warnings = screen.getAllByText(/will not get a WhatsApp message/i);
+    expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
   });
 
-  it("no delivery editor here any more: Payment links out and Ways to order points to the Delivery area", async () => {
+  it("B3: Delivery, Orders & payments and Tables & QR are real tabs inside the branch", async () => {
     renderPage();
     await screen.findByText(/no phone or WhatsApp number of its own yet/i);
-    expect(screen.queryByRole("link", { name: /Delivery & payment/i })).toBeNull();
-    expect(screen.getByRole("link", { name: /^Payment$/i }).getAttribute("href")).toBe(
-      "/app/store?tab=orders-payments&branchId=b1",
-    );
-    fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
+    for (const label of [/^Delivery/, /Orders & payments/, /Tables & QR/, /Employees/])
+      expect(screen.getByRole("tab", { name: label })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Payment$/i })).toBeNull();
+    // Ways to order points at this branch's Delivery tab, not out.
+    fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
-    expect(screen.queryByRole("switch", { name: /Delivery — you deliver/i })).toBeNull();
-    expect(screen.getByRole("link", { name: /Delivery area/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Delivery tab/i }).getAttribute("href")).toBe(
+      "/app/store/branches/b1/delivery",
+    );
+    // Delivery editor itself lives in the Delivery tab, branch fixed:
+    // no branch picker inside a branch.
+    fireEvent.click(screen.getByRole("tab", { name: /^Delivery/ }));
+    expect(await screen.findByRole("switch", { name: /Delivery — you deliver/i }, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Branch you are working in/i)).toBeNull();
   });
 });

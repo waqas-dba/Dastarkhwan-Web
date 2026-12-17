@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Search, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
@@ -168,28 +169,17 @@ export default function OrdersPage() {
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
         </p>
       ) : null}
-      <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Order status">
-        {TABS.map((t) => {
-          const active = (params.get("status") ?? "") === t.status;
-          return (
-            <button
-              key={t.label}
-              role="tab"
-              aria-selected={active}
-              aria-label={t.label}
-              onClick={() => setParam("status", t.status)}
-              className={cn(
-                "flex shrink-0 items-center whitespace-nowrap px-3 text-sm font-semibold min-h-touch sm:min-h-[38px] rounded-tab",
-                active
-                  ? "border-2 border-brand bg-brand-soft text-brand-deep"
-                  : "border border-line bg-surface text-ink",
-              )}
-            >
-              {t.status === "" ? "All orders" : <OrderStatusBadge status={Number(t.status)} />}
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        idPrefix="orders"
+        label="Order status"
+        className="mb-3"
+        items={TABS.map((t) => ({
+          value: t.status || "all",
+          label: t.status === "" ? "All orders" : <OrderStatusBadge status={Number(t.status)} />,
+        }))}
+        value={params.get("status") || "all"}
+        onChange={(v) => setParam("status", v === "all" ? "" : v)}
+      />
       <div className="mb-3 flex gap-2">
         <div className="relative min-w-0 flex-1">
           <Search className="absolute start-3 top-3.5 h-5 w-5 text-muted" aria-hidden />
@@ -271,6 +261,7 @@ export default function OrdersPage() {
       ) : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
+      <TabPanel idPrefix="orders" value={params.get("status") || "all"}>
       {orders.isLoading ? <SkeletonPage /> : null}
       {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
       {orders.data && orders.data.items.length === 0 ? (
@@ -379,6 +370,7 @@ export default function OrdersPage() {
           </>
         }
       />
+      </TabPanel>
     </div>
   );
 }

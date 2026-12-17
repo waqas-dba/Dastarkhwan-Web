@@ -474,25 +474,6 @@ export function breadcrumbFor(pathname: string): Breadcrumb | null {
   return { group, ancestors: [], parent: null, current: null };
 }
 
-/** Screens where the working-branch selector changes what is shown.
- *  Everywhere else (menu building, shop settings, plan, account) the
- *  selector is noise and is not rendered. Authorization is separate:
- *  the selector itself renders nothing without an authorized branch. */
-const BRANCH_RELEVANT = [
-  "/app/orders",
-  "/app/kitchen",
-  "/app/delivery",
-  "/app/tables",
-  "/app/notifications",
-  "/app/reports",
-  "/app/menu/branch-prices",
-  "/app/store/branches",
-];
-export function branchSelectorRelevant(pathname: string): boolean {
-  if (pathname === "/app") return true;
-  return BRANCH_RELEVANT.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-}
-
 /** Which bottom-bar tab is lit for a pathname. Longest matching route wins,
  *  so /app/orders/new lights "New order", not "Orders", when both are tabs;
  *  the Menu tab matches all of /app/menu/* via activePrefixes. */

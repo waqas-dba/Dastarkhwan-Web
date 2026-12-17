@@ -51,6 +51,9 @@ export interface MockState {
   platformRefreshConcurrentOnce?: boolean;
   /** Platform login/refresh answers auth.must_change_password. */
   platformMustChangePassword?: boolean;
+  /** Platform permissions for /platform/access/me (default none, the
+   *  historical mock); density/ARIA spec grants the audit trio. */
+  platformPermissions?: string[];
   codCollected?: boolean;
   delivered?: boolean;
   codCalls?: string[];
@@ -338,7 +341,19 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       });
     }
     if (path === "/platform/access/me") {
-      return json({ isMember: true, isOwner: false, permissions: [], roles: ["Administrator"] });
+      return json({
+        isMember: true,
+        isOwner: false,
+        permissions: state.platformPermissions ?? [],
+        roles: ["Administrator"],
+      });
+    }
+    if (
+      path === "/platform/subscriptions/audit" ||
+      path === "/platform/access/audit" ||
+      path === "/platform/users/audit"
+    ) {
+      return json({ items: [], totalCount: 0 });
     }
     if (path === "/tenants/me") {
       return json([{ tenantId: "t1", tenantName: "Test Foods", isOwner: false, isDefault: true }]);

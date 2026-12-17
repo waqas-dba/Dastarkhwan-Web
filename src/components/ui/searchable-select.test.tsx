@@ -15,6 +15,7 @@ function Harness() {
       emptyText="No city found."
       options={[
         { value: "Mirpur", label: "Mirpur" },
+        { value: "Closed", label: "Closed town", disabled: true },
         { value: "Lahore", label: "Lahore" },
       ]}
     />
@@ -34,6 +35,37 @@ describe("SearchableSelect (§17)", () => {
     expect((input as HTMLInputElement).value).toBe("Mirpur");
     fireEvent.focus(input);
     expect(screen.getByRole("option", { name: /Mirpur/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("aria-activedescendant tracks highlight; options are not buttons (UX-023)", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("City");
+    fireEvent.focus(input);
+    // Highlight starts on the first enabled option and is exposed to AT.
+    expect(input).toHaveAttribute("aria-activedescendant", "city-option-0");
+    const mirpur = screen.getByRole("option", { name: /Mirpur/ });
+    expect(mirpur.tagName).not.toBe("BUTTON");
+    expect(mirpur).toHaveAttribute("id", "city-option-0");
+    // ArrowDown skips the disabled option.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "city-option-2");
+    expect(screen.getByRole("option", { name: /Closed town/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    // Enter picks the highlighted option; focus never left the input.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect((input as HTMLInputElement).value).toBe("Lahore");
+    expect(input).not.toHaveAttribute("aria-activedescendant");
+    // Escape closes without changing the value; Tab closes too.
+    fireEvent.focus(input);
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect((input as HTMLInputElement).value).toBe("Lahore");
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("disabled until enabled (branch before city)", () => {

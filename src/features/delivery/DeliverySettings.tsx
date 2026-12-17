@@ -11,25 +11,55 @@ import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import { deliveryApi } from "./api";
 import { DeliveryZones } from "./DeliveryZones";
 import { amountError } from "@/features/store-admin/validate";
+import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
+import { GeoConcepts } from "@/features/store-admin/GeoConcepts";
+import { PERM } from "@/lib/permissions";
+import { usePermissions } from "@/lib/auth/useSession";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
 /**
- * Delivery settings for one branch (store.manage): on/off, the flat fee,
- * and the branch's delivery areas (zones — many per branch, each drawn
- * or a distance around the branch pin). This is the ONLY place these are
- * set; branch pages link here.
+ * Delivery settings for one branch (whole-business store.manage):
+ * on/off, the flat fee, and the branch's delivery areas (zones — many
+ * per branch, each drawn or a distance around the branch pin). One
+ * editor, two homes (B3): the branch workspace Delivery tab (branch
+ * fixed, no picker) and the Delivery area settings tab (picker synced
+ * to the shell working branch — one picker source, UX-029).
  */
-export function DeliverySettings({ initialBranchId }: { initialBranchId?: string }) {
-  const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
-  const [branchId, setBranchId] = useState(initialBranchId ?? "");
+export function DeliverySettings({
+  initialBranchId,
+  fixedBranchId,
+  embedded = false,
+  onDirtyChange,
+  readOnly = false,
+}: {
+  initialBranchId?: string;
+  fixedBranchId?: string;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  readOnly?: boolean;
+}) {
+  const branches = useQuery({
+    queryKey: qk.branches,
+    queryFn: storeApi.listBranches,
+    enabled: !fixedBranchId,
+  });
   const items = branches.data?.items ?? [];
-  const selectedId = items.some((b) => b.id === branchId) ? branchId : (items[0]?.id ?? "");
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const picker = useSyncedBranchPicker(
+    items.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain })),
+    fixedBranchId,
+    initialBranchId,
+    { dirty: settingsDirty, dirtyLabel: "delivery settings" },
+  );
+  const selectedId = picker.branchId;
+  const selectedName = items.find((b) => b.id === selectedId)?.name;
 
-  if (branches.isLoading) return <SkeletonPage />;
-  if (branches.isError)
+  if (!fixedBranchId && branches.isLoading) return <SkeletonPage />;
+  if (!fixedBranchId && branches.isError)
     return (
       <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
     );
-  if (items.length === 0)
+  if (!fixedBranchId && items.length === 0)
     return (
       <p className="rounded-card border border-line bg-surface p-4 text-base text-ink">
         Add a branch first, then set up delivery for it here.{" "}
@@ -41,21 +71,52 @@ export function DeliverySettings({ initialBranchId }: { initialBranchId?: string
 
   return (
     <div>
-      <Field label="Branch" htmlFor="deliveryBranch">
-        <Select id="deliveryBranch" value={selectedId} onChange={(e) => setBranchId(e.target.value)}>
-          {items.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <BranchDeliverySettings key={selectedId} branchId={selectedId} />
+      {!fixedBranchId && items.length > 1 ? (
+        <Field label="Branch you are working in" htmlFor="deliveryBranch">
+          <Select
+            id="deliveryBranch"
+            value={selectedId}
+            onChange={(e) => picker.pickBranch(e.target.value)}
+          >
+            {items.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+                {b.isMain ? " (main branch)" : ""}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      {selectedName ? (
+        <EditedBranchNote editedId={selectedId} editedName={selectedName} />
+      ) : null}
+      <BranchDeliverySettings
+        key={selectedId}
+        branchId={selectedId}
+        embedded={embedded}
+        onDirtyChange={(d) => {
+          setSettingsDirty(d);
+          onDirtyChange?.(d);
+        }}
+        readOnly={readOnly}
+      />
+      {picker.switchDialog}
     </div>
   );
 }
 
-function BranchDeliverySettings({ branchId }: { branchId: string }) {
+function BranchDeliverySettings({
+  branchId,
+  embedded = false,
+  onDirtyChange,
+  readOnly = false,
+}: {
+  branchId: string;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  readOnly?: boolean;
+}) {
+  const { can, canTenant } = usePermissions();
   const queryClient = useQueryClient();
   const settings = useQuery({
     queryKey: qk.deliverySettings(branchId),
@@ -76,6 +137,23 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
     setEnabled(saved.enabled);
     setFee(String(saved.deliveryFeeAmount ?? 0));
   }, [saved, branchId]);
+
+  const dirty =
+    !!saved &&
+    initializedFor.current === branchId &&
+    (enabled !== saved.enabled || fee !== String(saved.deliveryFeeAmount ?? 0));
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
+  // Standalone (Delivery area) this form guards leaving itself;
+  // embedded, the branch workspace owns the per-tab guard.
+  const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
+  useEffect(
+    () => () => onDirtyChange?.(false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    [],
+  );
 
   if (settings.isLoading) return <SkeletonPage />;
   if (settings.isError || !saved)
@@ -122,6 +200,14 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
 
   return (
     <section className="rounded-card border border-line bg-surface p-4" aria-label="Delivery settings">
+      <GeoConcepts
+        branchId={branchId}
+        current="delivery"
+        canOpenPin={can(PERM.storeView)}
+        canOpenBoundary={canTenant(PERM.storeManage)}
+        canOpenDelivery={canTenant(PERM.storeManage)}
+        canOpenDineIn={can(PERM.tablesManage) || canTenant(PERM.storeManage)}
+      />
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -135,7 +221,7 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
 
       <Switch
         checked={enabled}
-        disabled={busy || (notInPlan && !enabled)}
+        disabled={busy || readOnly || (notInPlan && !enabled)}
         onChange={setEnabled}
         label="Delivery — you deliver to the customer"
       />
@@ -158,14 +244,16 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
             step="0.01"
             value={fee}
             onChange={(e) => setFee(e.target.value)}
-            disabled={busy}
+            disabled={busy || readOnly}
           />
         </Field>
       </div>
 
-      <Button className="mt-2 w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
-        {busy ? "Please wait…" : "Save delivery settings"}
-      </Button>
+      {!readOnly ? (
+        <Button className="mt-2 w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
+          {busy ? "Please wait…" : "Save delivery settings"}
+        </Button>
+      ) : null}
 
       {enabled && !hasActiveZone ? (
         <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -181,10 +269,12 @@ function BranchDeliverySettings({ branchId }: { branchId: string }) {
         </p>
       ) : null}
 
+      {unsavedDialog}
       <DeliveryZones
         branchId={branchId}
         branchLatitude={saved.branchLatitude}
         branchLongitude={saved.branchLongitude}
+        readOnly={readOnly}
       />
     </section>
   );

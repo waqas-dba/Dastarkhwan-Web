@@ -30,8 +30,9 @@ import { probePlatformSession } from "@/lib/api/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
-import { getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
+import { countDues, countPendingPayments, getPlatformMe, platformLogout, updatePlatformProfile } from "./api";
 import {
+  P,
   firstAllowedPath,
   platformRouteAllowed,
   usePlatformAccess,
@@ -58,14 +59,14 @@ const ICONS: Record<string, LucideIcon> = {
 
 function navCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch sm:min-h-[38px] text-sm font-medium",
+    "platform-nav-link flex shrink-0 items-center gap-2 rounded-card px-3 min-h-touch lg:min-h-[38px] text-sm font-medium",
     isActive ? "is-active" : "",
   );
 }
 
 function sheetCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex min-h-touch sm:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60",
+    "flex min-h-touch lg:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60",
     isActive ? "bg-brand-soft font-semibold text-brand-deep" : "",
   );
 }
@@ -105,6 +106,40 @@ export default function PlatformShell() {
   });
   const queryClient = useQueryClient();
   const access = usePlatformAccess();
+  // B9 (UX-062): waiting-work badges on Payments/Dues. Permission-true
+  // (only a subscriptions manager's shell asks) and cheap (one-row
+  // count pages, never the fetch-all lists). A failed count shows no
+  // badge rather than a wrong zero.
+  const canMoney = access.isSuccess && access.can(P.subscriptionsManage);
+  const pendingCount = useQuery({
+    queryKey: ["platform", "payments", "pending-count"],
+    queryFn: countPendingPayments,
+    enabled: canMoney,
+    staleTime: 30_000,
+  });
+  const duesCount = useQuery({
+    queryKey: ["platform", "payments", "due-count"],
+    queryFn: countDues,
+    enabled: canMoney,
+    staleTime: 30_000,
+  });
+  const navBadge = (to: string): number | null => {
+    const n = to === "/platform/payments" ? pendingCount.data
+      : to === "/platform/dues" ? duesCount.data
+      : undefined;
+    return typeof n === "number" && n > 0 ? n : null;
+  };
+  const badgeEl = (to: string, label: string) => {
+    const n = navBadge(to);
+    return n === null ? null : (
+      <span
+        className="ms-auto rounded-full bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-foreground"
+        aria-label={`${n} waiting on ${label}`}
+      >
+        {n > 99 ? "99+" : n}
+      </span>
+    );
+  };
   // Reactive guard (G-02): token expiry mid-work returns to platform
   // sign-in with the destination preserved, instead of a shell of errors.
   const platformToken = useSyncExternalStore(subscribeSession, getPlatformToken);
@@ -190,7 +225,7 @@ export default function PlatformShell() {
               <div className="flex flex-col gap-1">
                 {group.items.map((item) => {
                   const Icon = ICONS[item.to] ?? Gauge;
-                  return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}</NavLink>;
+                  return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
                 })}
               </div>
             </div>
@@ -199,12 +234,12 @@ export default function PlatformShell() {
         <div className="platform-rail-footer px-5 py-4 text-xs">
           <button
             type="button"
-            className="flex min-h-touch sm:min-h-[38px] items-center font-semibold underline"
+            className="flex min-h-touch lg:min-h-[38px] items-center font-semibold underline"
             onClick={() => { setProfileSaved(false); setProfileName(null); setProfileOpen(true); }}
           >
             My profile
           </button>
-          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch sm:min-h-[38px] items-center font-semibold underline">
+          <Link to="/platform/login?setup=1" className="mb-2 flex min-h-touch lg:min-h-[38px] items-center font-semibold underline">
             Set up my authenticator
           </Link>
           Dastarkhwan · Internal administration
@@ -217,7 +252,7 @@ export default function PlatformShell() {
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
-                className="min-h-touch sm:min-h-[38px] lg:hidden"
+                className="min-h-touch lg:min-h-[38px] lg:hidden"
                 aria-haspopup="dialog"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen(true)}
@@ -235,7 +270,7 @@ export default function PlatformShell() {
             <div className="flex items-center gap-2">
               {access.roles.length > 0 ? <span className="platform-role-pill hidden sm:inline-flex">{access.roles.join(" · ")}</span> : null}
               <ThemeToggle />
-              <Button variant="outline" className="platform-signout min-h-touch sm:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
+              <Button variant="outline" className="platform-signout min-h-touch lg:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
                 <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
               </Button>
             </div>
@@ -259,6 +294,7 @@ export default function PlatformShell() {
                       >
                         <Icon className="h-5 w-5 shrink-0" aria-hidden />
                         {item.label}
+                        {badgeEl(item.to, item.label)}
                       </NavLink>
                     );
                   })}
@@ -272,7 +308,7 @@ export default function PlatformShell() {
               ) : null}
               <button
                 type="button"
-                className="flex min-h-touch sm:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60"
+                className="flex min-h-touch lg:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60"
                 onClick={() => {
                   setMenuOpen(false);
                   setProfileSaved(false);
@@ -285,7 +321,7 @@ export default function PlatformShell() {
               </button>
               <Link
                 to="/platform/login?setup=1"
-                className="flex min-h-touch sm:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60"
+                className="flex min-h-touch lg:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60"
                 onClick={() => setMenuOpen(false)}
               >
                 <KeyRound className="h-5 w-5 shrink-0" aria-hidden />
@@ -293,7 +329,7 @@ export default function PlatformShell() {
               </Link>
               <button
                 type="button"
-                className="flex min-h-touch sm:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60 disabled:opacity-60"
+                className="flex min-h-touch lg:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60 disabled:opacity-60"
                 disabled={signingOut}
                 onClick={() => {
                   setMenuOpen(false);
@@ -334,7 +370,7 @@ export default function PlatformShell() {
                 Display name
                 <input
                   id="platform-profile-name"
-                  className="mt-1 min-h-touch sm:min-h-[38px] w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
+                  className="mt-1 min-h-touch lg:min-h-[38px] w-full rounded-control border border-strong bg-surface px-3 text-base text-ink"
                   maxLength={200}
                   value={profileName ?? me.data.displayName ?? ""}
                   onChange={(e) => setProfileName(e.target.value)}
@@ -367,7 +403,7 @@ export default function PlatformShell() {
               <p className="mt-1 text-sm text-muted">
                 Nothing is shown until we know what your role may open. Check your connection and try again.
               </p>
-              <Button className="mt-4 min-h-touch sm:min-h-[38px]" onClick={() => void access.refetch()}>
+              <Button className="mt-4 min-h-touch lg:min-h-[38px]" onClick={() => void access.refetch()}>
                 Try again
               </Button>
             </div>
@@ -385,7 +421,7 @@ export default function PlatformShell() {
                 Your role ({access.roles.join(", ") || "no role yet"}) does not include it. If you need it,
                 ask a platform administrator to change your role.
               </p>
-              <Button className="mt-4 min-h-touch sm:min-h-[38px]" onClick={() => navigate(firstAllowedPath(access.can))}>
+              <Button className="mt-4 min-h-touch lg:min-h-[38px]" onClick={() => navigate(firstAllowedPath(access.can))}>
                 Go to my work
               </Button>
             </div>

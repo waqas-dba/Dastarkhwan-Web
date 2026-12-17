@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Map as MapIcon, MapPin, RotateCcw, Shapes, CircleDot } from "lucide-react";
+import { AlertTriangle, Map as MapIcon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { ErrorState, Field, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
+import { GeoConcepts } from "./GeoConcepts";
 import {
   isValidPolygon,
   polygonProblem,
@@ -28,8 +28,8 @@ const MapEditorDialog = lazy(() =>
 /**
  * Dine-in location verification for ONE branch, set from Tables & QR
  * (the branch is already chosen there and table setup lives there).
- * Three different places are kept apart in plain words: the branch
- * location pin, this verification area, and the delivery area.
+ * Four different map places are kept apart in plain words (GeoConcepts):
+ * branch pin, building boundary, delivery areas, this check.
  * QR-only is the default and never asks a guest for location.
  */
 
@@ -125,6 +125,8 @@ export function DineInVerificationSection({
   branchLatitude,
   branchLongitude,
   canManage,
+  canManageShop = false,
+  canOpenPin = false,
   onDirtyChange,
 }: {
   branchId: string;
@@ -133,6 +135,11 @@ export function DineInVerificationSection({
   branchLongitude: number | null;
   /** tables.manage OR store.manage — the same people who set up tables. */
   canManage: boolean;
+  /** Whole-business store.manage: may open the boundary/delivery homes
+   *  linked from the four-map-places guide (permission-true links). */
+  canManageShop?: boolean;
+  /** store.view: may open the branch Address & map tab (pin home). */
+  canOpenPin?: boolean;
   /** Lets the page's one unsaved-changes guard cover this form too. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -251,47 +258,15 @@ export function DineInVerificationSection({
         QR code is asked to share location once, when they send their order.
       </p>
 
-      {/* Three different places, kept apart so nobody edits the wrong one. */}
-      <div className="mb-4 grid gap-2 sm:grid-cols-3">
-        <div className="rounded-card border border-line bg-surface p-3">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-            <MapPin className="h-4 w-4 text-brand" aria-hidden /> Branch location
-          </p>
-          <p className="mt-0.5 text-sm text-muted">The pin that shows where this branch is.</p>
-          <Link
-            className="inline-flex min-h-touch items-center text-sm font-semibold text-brand sm:min-h-[38px]"
-            to={`/app/store/branches/${branchId}/address`}
-          >
-            Open branch place
-          </Link>
-        </div>
-        <div className="rounded-card border-2 border-brand bg-brand-soft/40 p-3">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-            <CircleDot className="h-4 w-4 text-brand" aria-hidden /> Dine-in verification area
-          </p>
-          <p className="mt-0.5 text-sm text-muted">
-            The area around this branch where a table guest&apos;s phone must be
-            when the check is on.
-          </p>
-          <p className="inline-flex min-h-touch items-center text-sm font-semibold text-brand-deep sm:min-h-[38px]">
-            You are setting this below
-          </p>
-        </div>
-        <div className="rounded-card border border-line bg-surface p-3">
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-            <Shapes className="h-4 w-4 text-brand" aria-hidden /> Delivery area
-          </p>
-          <p className="mt-0.5 text-sm text-muted">
-            Where this branch delivers food. It does not check table guests.
-          </p>
-          <Link
-            className="inline-flex min-h-touch items-center text-sm font-semibold text-brand sm:min-h-[38px]"
-            to={`/app/delivery?tab=settings&branchId=${branchId}`}
-          >
-            Open delivery areas
-          </Link>
-        </div>
-      </div>
+      {/* Four different map places, kept apart so nobody edits the wrong one. */}
+      <GeoConcepts
+        branchId={branchId}
+        current="dine-in"
+        canOpenPin={canOpenPin}
+        canOpenBoundary={canManageShop}
+        canOpenDelivery={canManageShop}
+        canOpenDineIn={canManage}
+      />
 
       {msg ? (
         <div className="mb-3">

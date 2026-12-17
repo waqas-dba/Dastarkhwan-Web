@@ -95,7 +95,7 @@ describe("branchChecklist mirrors the backend gate", () => {
   it("unknown delivery settings are never claimed done, and fix links to the Delivery area", () => {
     const item = branchChecklist(store, branch, hours, null).find((i) => i.id === "delivery-area");
     expect(item?.done).toBe(false);
-    expect(item?.fixHref).toBe("/app/delivery?tab=settings&branchId=b1");
+    expect(item?.fixHref).toBe("/app/store/branches/b1/delivery");
     const off = branchChecklist(store, branch, hours, { ...delivery, enabled: false, deliveryRadiusKm: null });
     expect(off.find((i) => i.id === "delivery-area")?.done).toBe(true);
   });

@@ -15,7 +15,6 @@ import { clearAllCachedData, resetAllCachedData } from "../providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
-  branchSelectorRelevant,
   breadcrumbFor,
   isMobileBarTabActive,
   isNavItemActive,
@@ -312,7 +311,14 @@ function TenantShellInner() {
     .reverse()
     .map((m) => (m.handle as { group?: string } | undefined)?.group)
     .find(Boolean);
-  const showBranch = branchSelectorRelevant(location.pathname) && branchCtx.branches.length > 0;
+  // B3 (UX-029): business + working-branch context is always visible,
+  // on every screen — not only where the selector changes the list.
+  const showBranch = branchCtx.branches.length > 0;
+  const workingBranchLabel = branchCtx.selectedBranch
+    ? `Working in: ${branchCtx.selectedBranch.name}`
+    : branchCtx.branches.length > 0
+      ? "Working in: All branches"
+      : null;
   // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
   // focusContainer (F-1): opening More must not focus its search field
   // and raise the phone keyboard over the pinned Plan & bills; the
@@ -412,8 +418,19 @@ function TenantShellInner() {
           </span>
         </div>
         {currentBusiness?.tenantName ? (
-          <p className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "hidden" : "hidden lg:block")}>
+          <p
+            title={currentBusiness.tenantName}
+            className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "px-2 text-center text-xs lg:block" : "px-2 text-center text-xs lg:px-4 lg:text-left lg:text-sm")}
+          >
             {currentBusiness.tenantName}
+          </p>
+        ) : null}
+        {workingBranchLabel ? (
+          <p
+            title={workingBranchLabel}
+            className={cn("truncate pb-1 text-muted", collapsed ? "px-2 text-center text-[11px]" : "px-2 text-center text-[11px] lg:px-4 lg:text-left lg:text-xs")}
+          >
+            {workingBranchLabel}
           </p>
         ) : null}
         {(myTenants.data?.length ?? 0) > 1 ? (
@@ -499,7 +516,12 @@ function TenantShellInner() {
             className="workspace-sidebar absolute inset-y-0 start-0 flex w-64 flex-col overflow-y-auto border-e border-line px-2 py-3 shadow-pop outline-none"
           >
             <div className="flex items-center justify-between px-2 pb-2">
-              <span className="truncate text-sm font-bold text-brand-deep">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold text-brand-deep">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
+                {workingBranchLabel ? (
+                  <span className="block truncate text-xs text-muted">{workingBranchLabel}</span>
+                ) : null}
+              </span>
               <button type="button" aria-label="Close menu" onClick={() => setDrawerOpen(false)} className="flex min-h-touch min-w-touch items-center justify-center rounded-control hover:bg-white/10">
                 <X className="h-5 w-5" aria-hidden />
               </button>
@@ -520,6 +542,11 @@ function TenantShellInner() {
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
           <div className="mx-auto flex h-12 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
             <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
+            {currentBusiness?.tenantName ? (
+              <span className="hidden max-w-44 truncate text-sm font-semibold text-ink xl:block" title={currentBusiness.tenantName}>
+                {currentBusiness.tenantName}
+              </span>
+            ) : null}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -659,6 +686,12 @@ function TenantShellInner() {
                 <p className="px-3 py-2 text-sm text-muted">Loading…</p>
               ) : (
                 <>
+                  <p className="truncate px-3 pb-2 text-sm font-semibold text-ink">
+                    {currentBusiness?.tenantName ?? "Dastarkhwan"}
+                    {workingBranchLabel ? (
+                      <span className="block truncate text-xs font-medium text-muted">{workingBranchLabel}</span>
+                    ) : null}
+                  </p>
                   <div className="relative px-1 pb-2">
                     <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
                     <Input

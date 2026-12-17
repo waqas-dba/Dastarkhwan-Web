@@ -113,4 +113,12 @@ export function storeWorkspaceRequirement(search: string): PermissionRequirement
 export interface StoreTabPageProps {
   embedded?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Inside a branch workspace tab (B3): the branch is fixed, so the
+   *  page renders no branch picker and never moves the shell working
+   *  branch. Undefined in the Shop tab, where the picker is synced to
+   *  the working branch (see lib/branch/branchPicker). */
+  fixedBranchId?: string;
+  /** Branch (or shop) Closed: present read-only instead of editors the
+   *  backend would refuse with 409. */
+  readOnly?: boolean;
 }

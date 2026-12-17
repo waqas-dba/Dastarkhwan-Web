@@ -204,7 +204,7 @@ export default function BranchesPage() {
                     editor they cannot use. */}
                 {canManage ? (
                   <Link
-                    to={`/app/delivery?tab=settings&branchId=${b.id}`}
+                    to={`/app/store/branches/${b.id}/delivery`}
                     className="mt-1 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand"
                   >
                     Delivery settings for this branch

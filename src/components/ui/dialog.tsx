@@ -242,7 +242,7 @@ export function Dialog({
               onClick={onClose}
               aria-label="Close"
               data-dialog-close
-              className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft sm:min-h-button sm:min-w-9"
+              className="-me-2 flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control hover:bg-brand-soft lg:min-h-button lg:min-w-9"
             >
               <X className="h-5 w-5" aria-hidden />
             </button>

@@ -1,0 +1,156 @@
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+/** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
+ *  roving tabindex (only the selected tab is in the Tab order),
+ *  ArrowLeft/ArrowRight move + activate (automatic activation — every
+ *  panel here is already-loaded local state, so there is no fetch cost
+ *  to selecting on arrow), Home/End jump to first/last. Each tab owns
+ *  `aria-controls` → its TabPanel, which points back with
+ *  `aria-labelledby`. Density: 44px touch target below lg, compact
+ *  38px at lg+ (UX-021 unified breakpoint). */
+export interface TabItem<T extends string = string> {
+  value: T;
+  label: ReactNode;
+  /** Accessible name when the visible label is a badge/icon composite. */
+  ariaLabel?: string;
+  disabled?: boolean;
+}
+
+export const tabId = (idPrefix: string, value: string) => `${idPrefix}-tab-${value}`;
+export const tabPanelId = (idPrefix: string, value: string) => `${idPrefix}-panel-${value}`;
+
+export function Tabs<T extends string>({
+  idPrefix,
+  label,
+  items,
+  value,
+  onChange,
+  className,
+  tabClassName,
+  variant = "soft",
+}: {
+  idPrefix: string;
+  label: string;
+  items: readonly TabItem<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  className?: string;
+  /** Extra (non-conflicting) classes per tab, e.g. flex-1 on phone. */
+  tabClassName?: (active: boolean) => string;
+  /** soft = brand-soft selected (Orders); filled = solid brand
+   *  selected (Delivery, Audit) — the two shipped looks, kept. */
+  variant?: "soft" | "filled";
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const focusTab = (index: number) => {
+    const el = listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index];
+    el?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    const enabled = items
+      .map((item, i) => ({ item, i }))
+      .filter(({ item }) => !item.disabled);
+    if (enabled.length === 0) return;
+    const current = enabled.findIndex(({ item }) => item.value === value);
+    // In RTL the visual "next" tab is ArrowLeft (APG); English-only app
+    // today, but the check is one line and keeps the pattern honest.
+    const rtl =
+      typeof document !== "undefined" &&
+      getComputedStyle(listRef.current ?? document.body).direction === "rtl";
+    let nextPos: number;
+    if (e.key === "Home") nextPos = 0;
+    else if (e.key === "End") nextPos = enabled.length - 1;
+    else {
+      const step = (e.key === "ArrowRight") !== rtl ? 1 : -1;
+      nextPos = (current + step + enabled.length) % enabled.length;
+    }
+    e.preventDefault();
+    const next = enabled[nextPos];
+    if (!next) return;
+    onChange(next.item.value);
+    focusTab(next.i);
+  };
+
+  // Roving tabindex anchor: the selected tab, or the first enabled tab
+  // when the selected one is disabled/absent (never strand keyboard
+  // users with no tab in the Tab order).
+  const anchor =
+    items.find((i) => i.value === value && !i.disabled)?.value ??
+    items.find((i) => !i.disabled)?.value;
+
+  return (
+    // Keyboard handler lives on the tablist; focus itself is on the
+    // tabs (roving tabindex) — the APG pattern, so the tablist is
+    // deliberately not focusable.
+    // eslint-disable-next-line jsx-a11y/interactive-supports-focus
+    <div
+      ref={listRef}
+      role="tablist"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      className={cn("flex gap-1.5 overflow-x-auto pb-1", className)}
+    >
+      {items.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="tab"
+            id={tabId(idPrefix, item.value)}
+            aria-selected={active}
+            aria-controls={tabPanelId(idPrefix, item.value)}
+            aria-label={item.ariaLabel}
+            disabled={item.disabled}
+            tabIndex={item.value === anchor ? 0 : -1}
+            onClick={() => onChange(item.value)}
+            className={cn(
+              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-sm font-semibold lg:min-h-[38px]",
+              active
+                ? variant === "filled"
+                  ? "border border-brand bg-brand text-on-brand"
+                  : "border-2 border-brand bg-brand-soft text-brand-deep"
+                : "border border-line bg-surface text-ink",
+              "disabled:cursor-not-allowed disabled:opacity-50",
+              tabClassName?.(active),
+            )}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The panel a Tabs tab controls. Render the active tab's content
+ *  inside one TabPanel whose `value` is the active tab value; the id /
+ *  aria-labelledby pair then always matches the selected tab. */
+export function TabPanel({
+  idPrefix,
+  value,
+  className,
+  children,
+}: {
+  idPrefix: string;
+  value: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="tabpanel"
+      id={tabPanelId(idPrefix, value)}
+      aria-labelledby={tabId(idPrefix, value)}
+      tabIndex={0}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+}

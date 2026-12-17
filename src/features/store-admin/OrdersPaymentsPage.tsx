@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,20 +25,25 @@ import { storeApi } from "./api";
 import { PaymentTab } from "./BranchDetailPage";
 import { percentError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
+import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
+import { branchTabUrl } from "./branchTabs";
 
 /**
- * Orders & payments (redesign P4): store-wide tax / service charge /
- * discount-approval threshold, plus per-branch payment ways. Delivery fee
- * and area stay in the Delivery module — linked, never duplicated.
+ * Orders & payments (redesign P4; B3 branch tab): store-wide tax /
+ * service charge / discount-approval threshold (whole-shop banner,
+ * its own save), plus per-branch payment ways (branch banner, its own
+ * save) — honest save boundaries, never one fake save. Embedded in a
+ * branch workspace the branch is fixed; in the Shop tab the picker is
+ * the shell working branch. Delivery fee/areas live on the branch
+ * Delivery tab — linked, never duplicated.
  * The backend calculates every order; the example below is display only.
  */
-export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
+export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
-  const canManage = canTenant(PERM.storeManage);
+  const canManage = canTenant(PERM.storeManage) && !readOnly;
   const { busy, guard } = useBusyGuard();
-  const [params, setParams] = useSearchParams();
-  const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
+    const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
   const [form, setForm] = useState({ tax: "", service: "", threshold: "" });
   const [baseline, setBaseline] = useState("");
@@ -51,6 +56,19 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
   // state aggregates into the tab's, so the workspace marker/guard and
   // the standalone guard both cover it.
   const [paymentDirty, setPaymentDirty] = useState(false);
+  // B3: one picker source — the picker is the shell working branch
+  // (deep link wins on arrival and syncs the shell). Inside a branch
+  // workspace tab the branch is fixed and no picker renders.
+  const picker = useSyncedBranchPicker(
+    (branches.data?.items ?? []).map((b) => ({ id: b.id, name: b.name, isMain: b.isMain })),
+    fixedBranchId,
+    undefined,
+    // Payment ways are per-branch: a switch while they are unsaved is
+    // held behind a confirm (whole-shop tax above is not branch-bound
+    // and simply stays). PaymentTab is keyed by branch below, so a
+    // confirmed switch can never carry branch A's toggles into B.
+    { dirty: paymentDirty, dirtyLabel: "payment ways" },
+  );
   const anyDirty = dirty || paymentDirty;
   const unsavedDialog = useUnsavedGuard(anyDirty && !busy, !embedded);
   useEffect(() => {
@@ -84,10 +102,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
   const s = store.data;
   const currency = s.defaultCurrency;
   const branchItems = branches.data.items;
-  const wantedBranchId = params.get("branchId");
-  const branchId =
-    (wantedBranchId && branchItems.some((b) => b.id === wantedBranchId) ? wantedBranchId : null) ??
-    branchItems.find((b) => b.isMain)?.id ?? branchItems[0]?.id ?? "";
+  const branchId = picker.branchId;
   const branch = branchItems.find((b) => b.id === branchId);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -188,18 +203,12 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
         ) : null}
       </SectionCard>
 
-      {branchItems.length > 1 ? (
-        <Field label="Branch" htmlFor="payBranch">
+      {!fixedBranchId && branchItems.length > 1 ? (
+        <Field label="Branch you are working in" htmlFor="payBranch">
           <Select
             id="payBranch"
             value={branchId}
-            onChange={(e) =>
-              setParams((prev) => {
-                const next = new URLSearchParams(prev);
-                next.set("branchId", e.target.value);
-                return next;
-              })
-            }
+            onChange={(e) => picker.pickBranch(e.target.value)}
           >
             {branchItems.map((b) => (
               <option key={b.id} value={b.id}>
@@ -213,8 +222,16 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
 
       {branch ? (
         <>
-          <ScopeBanner scope={branch.name} />
+          {/* Inside a branch workspace the workspace already banners
+              edited branch + scope; in the Shop tab name it here. */}
+          {!fixedBranchId ? (
+            <>
+              <ScopeBanner scope={branch.name} />
+              <EditedBranchNote editedId={branch.id} editedName={branch.name} />
+            </>
+          ) : null}
           <PaymentTab
+            key={branch.id}
             b={branch}
             canManage={canManage}
             run={guardedRun}
@@ -223,8 +240,8 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
           />
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
-            Delivery fee and area for this branch are set in{" "}
-            <Link className="font-semibold text-brand" to={`/app/delivery?tab=settings&branchId=${branch.id}`}>
+            Delivery fee and areas for this branch are set on its{" "}
+            <Link className="font-semibold text-brand" to={branchTabUrl(branch.id, "delivery")}>
               Delivery settings
             </Link>
             .
@@ -247,6 +264,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: 
         }}
       />
       {unsavedDialog}
+      {picker.switchDialog}
     </div>
   );
 }

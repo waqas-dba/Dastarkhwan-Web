@@ -7,7 +7,12 @@ import { cn } from "@/lib/utils";
  *  <Select>. The option list opens in normal flow under the field, so it
  *  can never be clipped by a dialog or popup and needs no portal/z-index
  *  juggling. Filter while typing, selected row highlighted, short
- *  no-match line, full keyboard support (arrows/Enter/Escape). */
+ *  no-match line, full keyboard support (arrows/Enter/Escape).
+ *  ARIA (UX-023, APG combobox + listbox popup): focus stays in the
+ *  input; the highlighted option is exposed via aria-activedescendant
+ *  and options are non-focusable role=option rows (never buttons, so
+ *  they cannot enter the Tab order or be announced as buttons).
+ *  Density: 44px targets <=1023px, compact at lg+ (UX-021). */
 export interface SearchableOption {
   value: string;
   label: string;
@@ -44,6 +49,7 @@ export function SearchableSelect({
   const [highlight, setHighlight] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const selected = options.find((o) => o.value === value) ?? null;
   const filtered = useMemo(() => {
@@ -63,6 +69,34 @@ export function SearchableSelect({
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open ]);
 
+  const optionId = (index: number) => `${id}-option-${index}`;
+  /** First enabled index stepping from `from` in `dir`, wrapping; -1 if none. */
+  const stepEnabled = (from: number, dir: 1 | -1): number => {
+    if (filtered.length === 0) return -1;
+    for (let n = 1; n <= filtered.length; n++) {
+      const i = (((from + dir * n) % filtered.length) + filtered.length) % filtered.length;
+      if (!filtered[i]?.disabled) return i;
+    }
+    return -1;
+  };
+  const firstEnabled = () => filtered.findIndex((o) => !o.disabled);
+
+  // Keep the highlighted row visible while arrowing through a long list.
+  useEffect(() => {
+    if (!open || highlight < 0) return;
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    rows?.[highlight]?.scrollIntoView?.({ block: "nearest" });
+  }, [open, highlight]);
+
+  // Typing can shrink the list under the highlight or land it on a
+  // disabled row: re-anchor to the first enabled option.
+  useEffect(() => {
+    if (!open) return;
+    if (highlight >= filtered.length || filtered[highlight]?.disabled) {
+      setHighlight(filtered.findIndex((o) => !o.disabled));
+    }
+  }, [open, filtered, highlight]);
+
   const pick = (option: SearchableOption) => {
     if (option.disabled) return;
     onChange(option.value);
@@ -75,12 +109,11 @@ export function SearchableSelect({
       e.preventDefault();
       if (!open) {
         setOpen(true);
+        setHighlight(firstEnabled());
         return;
       }
-      setHighlight((h) => {
-        const next = e.key === "ArrowDown" ? h + 1 : h - 1;
-        return Math.max(0, Math.min(filtered.length - 1, next));
-      });
+      const next = stepEnabled(highlight, e.key === "ArrowDown" ? 1 : -1);
+      if (next >= 0) setHighlight(next);
     } else if (e.key === "Enter" && open) {
       e.preventDefault();
       const option = filtered[highlight];
@@ -88,6 +121,11 @@ export function SearchableSelect({
     } else if (e.key === "Escape" && open) {
       e.preventDefault();
       e.stopPropagation();
+      setOpen(false);
+      setQuery("");
+    } else if (e.key === "Tab" && open) {
+      // Focus is leaving the combobox: close, never strand an open
+      // listbox behind the next field.
       setOpen(false);
       setQuery("");
     }
@@ -112,24 +150,34 @@ export function SearchableSelect({
           aria-expanded={open}
           aria-controls={`${id}-listbox`}
           aria-autocomplete="list"
+          aria-activedescendant={
+            open && highlight >= 0 && filtered[highlight] && !filtered[highlight].disabled
+              ? optionId(highlight)
+              : undefined
+          }
           autoComplete="off"
           disabled={disabled || loading}
           value={open ? query : (selected?.label ?? "")}
           placeholder={loading ? "Loading…" : placeholder}
           onFocus={() => {
             setQuery("");
-            setHighlight(Math.max(0, options.findIndex((o) => o.value === value)));
+            const selectedIndex = options.findIndex((o) => o.value === value && !o.disabled);
+            setHighlight(
+              selectedIndex >= 0 ? selectedIndex : options.findIndex((o) => !o.disabled),
+            );
             setOpen(true);
           }}
           onChange={(e) => {
             setQuery(e.target.value);
-            setHighlight(0);
             setOpen(true);
+            // Highlight is recomputed against the new filter below via
+            // the effect on `filtered`; start from the top meanwhile.
+            setHighlight(0);
           }}
           onKeyDown={onKeyDown}
           className={cn(
             "min-h-touch w-full rounded-control border border-strong bg-surface ps-9 pe-9 text-base text-ink placeholder:text-muted",
-            "disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-control sm:text-sm",
+            "disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-control lg:text-sm",
             selected && !open && "font-semibold",
           )}
         />
@@ -140,6 +188,7 @@ export function SearchableSelect({
       </div>
       {open && !disabled ? (
         <div
+          ref={listRef}
           id={`${id}-listbox`}
           role="listbox"
           aria-label={listLabel ?? label ?? placeholder}
@@ -151,18 +200,29 @@ export function SearchableSelect({
             filtered.map((option, i) => {
               const isSelected = option.value === value;
               return (
-                <button
+                // APG combobox: focus stays in the input and the active
+                // option is named by aria-activedescendant, so option
+                // rows are deliberately not focusable / keyboard targets;
+                // the click handler is the pointer path only.
+                // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
+                <div
                   key={option.value || "__empty"}
-                  type="button"
+                  id={optionId(i)}
                   role="option"
                   aria-selected={isSelected}
-                  disabled={option.disabled}
-                  onMouseEnter={() => setHighlight(i)}
+                  aria-disabled={option.disabled || undefined}
+                  onMouseEnter={() => {
+                    if (!option.disabled) setHighlight(i);
+                  }}
+                  // mousedown preventDefault keeps focus in the input
+                  // (APG combobox); the click that follows picks.
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(option)}
                   className={cn(
-                    "flex min-h-touch w-full items-center gap-2 rounded-option px-2.5 py-1.5 text-start sm:min-h-option",
+                    "flex min-h-touch w-full cursor-pointer items-center gap-2 rounded-option px-2.5 py-1.5 text-start lg:min-h-option",
                     isSelected && "bg-brand-soft font-bold text-brand-deep",
-                    !isSelected && i === highlight && "bg-warm",
+                    i === highlight && "bg-warm",
+                    isSelected && i === highlight && "bg-brand-soft",
                     option.disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
@@ -177,7 +237,7 @@ export function SearchableSelect({
                     ) : null}
                   </span>
                   {isSelected ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
-                </button>
+                </div>
               );
             })
           )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchSelectorRelevant, breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, searchableNav, visibleNav } from "./nav";
+import { breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, searchableNav, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -321,10 +321,4 @@ describe("management shell program", () => {
     expect(isNavItemActive(owner, byLabel("Home"), "/app/orders")).toBe(false);
   });
 
-  it("branch selector only where branch context changes the screen", () => {
-    for (const p of ["/app", "/app/orders", "/app/orders/abc", "/app/kitchen", "/app/delivery", "/app/reports", "/app/menu/branch-prices"])
-      expect(branchSelectorRelevant(p), p).toBe(true);
-    for (const p of ["/app/menu/builder", "/app/store/details", "/app/subscription", "/app/settings", "/app/team", "/app/customers"])
-      expect(branchSelectorRelevant(p), p).toBe(false);
-  });
 });

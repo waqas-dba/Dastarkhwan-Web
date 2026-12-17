@@ -226,7 +226,7 @@ export function ConfirmDialog({
             id="confirm-type"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            className="min-h-touch w-full rounded-control border border-strong px-3 text-base sm:min-h-control sm:text-sm"
+            className="min-h-touch w-full rounded-control border border-strong px-3 text-base lg:min-h-control lg:text-sm"
             autoComplete="off"
           />
         </div>

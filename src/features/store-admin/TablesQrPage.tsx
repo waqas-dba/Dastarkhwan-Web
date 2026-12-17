@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import { storeApi } from "./api";
 import { BranchTablesTab, QrTab } from "./BranchDetailPage";
 import { DineInVerificationSection } from "./DineInVerificationSection";
 import type { StoreTabPageProps } from "./storeTabs";
+import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
 
 /**
  * Tables & QR (redesign P4): the single setup home for sections, tables,
@@ -30,14 +31,13 @@ import type { StoreTabPageProps } from "./storeTabs";
  * table setup is tables.manage OR store.manage (backend any-of), so a
  * Manager can set up tables here; shop/branch QR stays store.manage.
  */
-export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
+export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { can, canTenant } = usePermissions();
-  const canManageStore = canTenant(PERM.storeManage);
-  const canManageTables = can(PERM.tablesManage) || canManageStore;
+  const canManageStore = canTenant(PERM.storeManage) && !readOnly;
+  const canManageTables = (can(PERM.tablesManage) || canTenant(PERM.storeManage)) && !readOnly;
   const { busy, guard } = useBusyGuard();
-  const [params, setParams] = useSearchParams();
-  const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
+    const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore, retry: false });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches, retry: false });
   const summaries = useQuery({
     queryKey: ["store", "branch-summaries"],
@@ -55,10 +55,17 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
     branchItems.length > 0
       ? branchItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }))
       : summaryItems.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain }));
-  const wantedBranchId = params.get("branchId");
-  const branchId =
-    (wantedBranchId && options.some((b) => b.id === wantedBranchId) ? wantedBranchId : null) ??
-    options.find((b) => b.isMain)?.id ?? options[0]?.id ?? "";
+  // Mirror of the branch forms' dirty state for the switch guard
+  // (lifetime/verification dirty is derived from the picked branch,
+  // so it feeds back into the picker one render later).
+  const [formDirty, setFormDirty] = useState(false);
+  // B3: one picker source (shell working branch; deep link wins on
+  // arrival). Inside a branch workspace tab the branch is fixed.
+  const picker = useSyncedBranchPicker(options, fixedBranchId, undefined, {
+    dirty: formDirty,
+    dirtyLabel: "table settings",
+  });
+  const branchId = picker.branchId;
   const branch = branchItems.find((b) => b.id === branchId);
   const lifetimeDirty =
     !!branch && lifetime !== "" && lifetime !== String(branch.tableSessionLifetimeHours ?? 12);
@@ -70,6 +77,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
   }, []);
   const unsavedLifetimeDialog = useUnsavedGuard((lifetimeDirty || verificationDirty) && !busy, !embedded);
   useEffect(() => {
+    setFormDirty(lifetimeDirty || verificationDirty);
     onDirtyChange?.(lifetimeDirty || verificationDirty);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
   }, [lifetimeDirty, verificationDirty]);
@@ -153,15 +161,9 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
         <p className="text-sm text-muted">Add a branch first — tables belong to a branch.</p>
       ) : (
         <>
-          {options.length > 1 ? (
-            <Field label="Branch" htmlFor="tablesBranch">
-              <Select id="tablesBranch" value={branchId} onChange={(e) =>
-                  setParams((prev) => {
-                    const next = new URLSearchParams(prev);
-                    next.set("branchId", e.target.value);
-                    return next;
-                  })
-                }>
+          {!fixedBranchId && options.length > 1 ? (
+            <Field label="Branch you are working in" htmlFor="tablesBranch">
+              <Select id="tablesBranch" value={branchId} onChange={(e) => picker.pickBranch(e.target.value)}>
                 {options.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -171,13 +173,21 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
               </Select>
             </Field>
           ) : null}
-          <ScopeBanner scope={options.find((b) => b.id === branchId)?.name ?? "this branch"} />
+          {!fixedBranchId ? (
+            <>
+              <ScopeBanner scope={options.find((b) => b.id === branchId)?.name ?? "this branch"} />
+              <EditedBranchNote
+                editedId={branchId}
+                editedName={options.find((b) => b.id === branchId)?.name ?? "this branch"}
+              />
+            </>
+          ) : null}
           <BranchTablesTab
             branchId={branchId}
             storeName={store.data?.name ?? "Our shop"}
             readOnly={!canManageTables}
           />
-          {canManageTables ? (
+          {canManageTables || readOnly ? (
             <DineInVerificationSection
               key={branchId}
               branchId={branchId}
@@ -185,10 +195,12 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
               branchLatitude={branch?.latitude ?? null}
               branchLongitude={branch?.longitude ?? null}
               canManage={canManageTables}
+              canManageShop={canTenant(PERM.storeManage)}
+              canOpenPin={can(PERM.storeView)}
               onDirtyChange={onVerificationDirty}
             />
           ) : null}
-          {branch && canManageStore ? (
+          {branch && (canManageStore || readOnly) ? (
             <SectionCard title="Table setting">
               <Field
                 label="How long a table stays open (hours)"
@@ -202,10 +214,12 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
                   min={1}
                   max={720}
                   value={lifetime}
+                  disabled={readOnly}
                   onChange={(e) => setLifetime(e.target.value)}
                   className="max-w-[200px]"
                 />
               </Field>
+              {canManageStore ? (
               <Button
                 variant="outline"
                 disabled={busy}
@@ -220,10 +234,12 @@ export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreT
               >
                 {busy ? "Saving…" : "Save table setting"}
               </Button>
+              ) : null}
             </SectionCard>
           ) : null}
-          {branch && canManageStore ? <QrTab b={branch} canManage={canManageStore} run={run} /> : null}
+          {branch && (canManageStore || readOnly) ? <QrTab b={branch} canManage={canManageStore} run={run} /> : null}
           {unsavedLifetimeDialog}
+          {picker.switchDialog}
           <p className="mt-4 text-sm text-muted">
             Working the floor?{" "}
             <Link className="font-semibold text-brand" to="/app/tables">

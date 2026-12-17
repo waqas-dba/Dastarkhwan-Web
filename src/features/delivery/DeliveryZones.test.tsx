@@ -93,11 +93,11 @@ function zone(extra: Record<string, unknown> = {}) {
   };
 }
 
-function renderZones() {
+function renderZones(readOnly = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <DeliveryZones branchId="b1" branchLatitude={31.52} branchLongitude={74.36} />
+      <DeliveryZones branchId="b1" branchLatitude={31.52} branchLongitude={74.36} readOnly={readOnly} />
     </QueryClientProvider>,
   );
 }
@@ -216,5 +216,20 @@ describe("DeliveryZones list", () => {
     expect(
       screen.getByText(/referenceItems store:My Shop,branch:This branch,zone:City centre/),
     ).toBeTruthy();
+  });
+});
+
+describe("DeliveryZones readOnly (closed branch)", () => {
+  it("areas shown but no write affordance: switch disabled, no add/edit/delete", async () => {
+    renderZones(true);
+    expect(await screen.findByText("City centre")).toBeInTheDocument();
+    expect(screen.getByText(/delivery areas can no longer be changed/i)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /On/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Add delivery area/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Edit/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/i })).toBeNull();
+    // Viewing stays available.
+    expect(screen.getByRole("button", { name: /View areas on map/i })).toBeInTheDocument();
+    expect(state.calls.some((c) => c.method)).toBe(false);
   });
 });

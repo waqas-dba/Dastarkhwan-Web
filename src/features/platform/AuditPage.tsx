@@ -1,20 +1,25 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
-import { Button } from "@/components/ui/button";
+import { TabPanel, Tabs, type TabItem } from "@/components/ui/tabs";
+import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import {
   listAccessAuditPage,
   listIdentityAuditPage,
   listSubscriptionAuditPage,
+  type PlatformUserDto,
   type TenantDto,
 } from "./api";
+import {
+  ACCESS_ACTION_OPTIONS, IDENTITY_EVENT_OPTIONS, SUBSCRIPTION_OPERATION_OPTIONS,
+  accessActionLabel, identityEventLabel, subscriptionOperationLabel,
+} from "./auditLabels";
 import { shortId } from "./contract";
-import { TenantPicker } from "./pickers";
+import { TenantPicker, UserPicker } from "./pickers";
 import { P, usePlatformAccess } from "./platformAccess";
-import { Pager, TableShell, pick, str, tdCls, thCls } from "./shared";
+import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
 
 /**
  * Audit trails, one tab per backend permission — a role holding only one
@@ -24,7 +29,10 @@ import { Pager, TableShell, pick, str, tdCls, thCls } from "./shared";
  *   identity       identity.users.read (sign-ins, lockouts, password/MFA
  *                  and admin account actions)
  * Every tab pages on the server with an honest total; nothing is fetched
- * whole and sliced, and no older page is unreachable.
+ * whole and sliced, and no older page is unreachable. B9 (UX-048):
+ * plain action labels (raw code in the title), plain actor names from
+ * the backend with short-id fallback, tenant name deep-links, and a
+ * server-side filter per tab (operation / action / event + account).
  */
 const PAGE_SIZE = 50;
 type Tab = "subscriptions" | "access" | "identity";
@@ -34,26 +42,29 @@ export default function AuditPage() {
   const canSubs = can(P.subscriptionsAudit);
   const canAccess = can(P.accessAuditRead);
   const canIdentity = can(P.usersRead);
-  const canOpenTenant = can(P.supportRead);
   const canSearchTenants = can(P.tenantsPlatform);
   const firstTab: Tab = canSubs ? "subscriptions" : canAccess ? "access" : "identity";
   const [tab, setTab] = useState<Tab>(firstTab);
   const [page, setPage] = useState(1);
   const [tenantFilter, setTenantFilter] = useState<TenantDto | null>(null);
+  const [operationFilter, setOperationFilter] = useState("");
+  const [actionFilter, setActionFilter] = useState("");
+  const [eventFilter, setEventFilter] = useState("");
+  const [userFilter, setUserFilter] = useState<PlatformUserDto | null>(null);
 
   const subs = useQuery({
-    queryKey: ["platform", "audit", "subscriptions", page, tenantFilter?.id ?? ""],
-    queryFn: () => listSubscriptionAuditPage(page, PAGE_SIZE, tenantFilter?.id),
+    queryKey: ["platform", "audit", "subscriptions", page, tenantFilter?.id ?? "", operationFilter],
+    queryFn: () => listSubscriptionAuditPage(page, PAGE_SIZE, tenantFilter?.id, operationFilter || undefined),
     enabled: tab === "subscriptions" && canSubs,
   });
   const access = useQuery({
-    queryKey: ["platform", "audit", "access", page],
-    queryFn: () => listAccessAuditPage(page, PAGE_SIZE),
+    queryKey: ["platform", "audit", "access", page, actionFilter],
+    queryFn: () => listAccessAuditPage(page, PAGE_SIZE, actionFilter || undefined),
     enabled: tab === "access" && canAccess,
   });
   const identity = useQuery({
-    queryKey: ["platform", "audit", "identity", page],
-    queryFn: () => listIdentityAuditPage(page, PAGE_SIZE),
+    queryKey: ["platform", "audit", "identity", page, userFilter?.id ?? "", eventFilter],
+    queryFn: () => listIdentityAuditPage(page, PAGE_SIZE, userFilter?.id, eventFilter || undefined),
     enabled: tab === "identity" && canIdentity,
   });
   const active = tab === "subscriptions" ? subs : tab === "access" ? access : identity;
@@ -70,55 +81,86 @@ export default function AuditPage() {
         title="Audit"
         subtitle="Who changed what, and when. This record cannot be edited. Newest first."
       />
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Audit type">
-        {canSubs ? (
-          <Button
-            size="sm"
-            role="tab"
-            aria-selected={tab === "subscriptions"}
-            variant={tab === "subscriptions" ? "primary" : "outline"}
-            onClick={() => switchTab("subscriptions")}
-          >
-            Subscription audit
-          </Button>
-        ) : null}
-        {canAccess ? (
-          <Button
-            size="sm"
-            role="tab"
-            aria-selected={tab === "access"}
-            variant={tab === "access" ? "primary" : "outline"}
-            onClick={() => switchTab("access")}
-          >
-            Access audit
-          </Button>
-        ) : null}
-        {canIdentity ? (
-          <Button
-            size="sm"
-            role="tab"
-            aria-selected={tab === "identity"}
-            variant={tab === "identity" ? "primary" : "outline"}
-            onClick={() => switchTab("identity")}
-          >
-            Sign-in &amp; account audit
-          </Button>
-        ) : null}
-      </div>
+      <Tabs
+        idPrefix="audit"
+        label="Audit type"
+        variant="filled"
+        className="flex-wrap gap-2"
+        items={
+          [
+            canSubs ? { value: "subscriptions", label: "Subscription audit" } : null,
+            canAccess ? { value: "access", label: "Access audit" } : null,
+            canIdentity ? { value: "identity", label: "Sign-in & account audit" } : null,
+          ].filter(Boolean) as TabItem<Tab>[]
+        }
+        value={tab}
+        onChange={switchTab}
+      />
 
-      {tab === "subscriptions" && canSearchTenants ? (
-        <TenantPicker
-          idPrefix="audit-tenant"
-          label="Only this business"
-          optional
-          helper="Leave empty to see every business."
-          value={tenantFilter}
-          onChange={(t) => {
-            setTenantFilter(t);
-            setPage(1);
-          }}
-        />
-      ) : null}
+      <TabPanel idPrefix="audit" value={tab} className="space-y-4">
+      {tab === "subscriptions" ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          {canSearchTenants ? (
+            <div className="flex-1">
+              <TenantPicker
+                idPrefix="audit-tenant"
+                label="Only this business"
+                optional
+                helper="Leave empty to see every business."
+                value={tenantFilter}
+                onChange={(t) => {
+                  setTenantFilter(t);
+                  setPage(1);
+                }}
+              />
+            </div>
+          ) : null}
+          <label className="flex items-center gap-2 text-sm">
+            What happened
+            <Select aria-label="Filter by operation" className="w-auto" value={operationFilter}
+              onChange={(e) => { setOperationFilter(e.target.value); setPage(1); }}>
+              <option value="">Everything</option>
+              {SUBSCRIPTION_OPERATION_OPTIONS.map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </Select>
+          </label>
+        </div>
+      ) : tab === "access" ? (
+        <label className="flex items-center gap-2 text-sm">
+          What happened
+          <Select aria-label="Filter by action" className="w-auto" value={actionFilter}
+            onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}>
+            <option value="">Everything</option>
+            {ACCESS_ACTION_OPTIONS.map(([code, label]) => (
+              <option key={code} value={code}>{label}</option>
+            ))}
+          </Select>
+        </label>
+      ) : (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <UserPicker
+              idPrefix="audit-user"
+              label="Only this account"
+              optional
+              helper="Leave empty to see every account."
+              value={userFilter}
+              onChange={(u) => { setUserFilter(u); setPage(1); }}
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            What happened
+            <Select aria-label="Filter by event" className="w-auto" value={eventFilter}
+              onChange={(e) => { setEventFilter(e.target.value); setPage(1); }}>
+              <option value="">Everything</option>
+              {IDENTITY_EVENT_OPTIONS.map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </Select>
+          </label>
+        </div>
+      )}
 
       {active.isLoading ? (
         <div className="space-y-3" role="status" aria-label="Loading audit entries">
@@ -151,23 +193,18 @@ export default function AuditPage() {
               {(subs.data?.items ?? []).map((a) => (
                 <tr key={a.id} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>{formatDateTime(a.occurredAtUtc)}</td>
-                  <td className={`${tdCls} font-medium`}>{a.operation}</td>
-                  <td className={`${tdCls} font-mono text-xs`}>{shortId(a.actorId)}</td>
+                  <td className={`${tdCls} font-medium`} title={a.operation}>
+                    {subscriptionOperationLabel(a.operation)}
+                  </td>
                   <td className={tdCls}>
-                    {a.tenantId ? (
-                      canOpenTenant ? (
-                        <Link
-                          className="font-mono text-xs text-brand underline"
-                          to={`/platform/tenants/${a.tenantId}`}
-                        >
-                          {shortId(a.tenantId)}
-                        </Link>
-                      ) : (
-                        <span className="font-mono text-xs">{shortId(a.tenantId)}</span>
-                      )
-                    ) : (
-                      "—"
+                    {a.actorName ?? (
+                      <span className="font-mono text-xs" title={a.actorId ?? undefined}>
+                        {shortId(a.actorId)}
+                      </span>
                     )}
+                  </td>
+                  <td className={tdCls}>
+                    <TenantCell tenantId={a.tenantId} tenantName={a.tenantName} />
                   </td>
                   <td className={tdCls}>
                     {a.reason ?? "—"}
@@ -197,9 +234,15 @@ export default function AuditPage() {
               {(access.data?.items ?? []).map((a) => (
                 <tr key={a.id} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>{formatDateTime(a.occurredAt)}</td>
-                  <td className={`${tdCls} font-medium`}>{a.action}</td>
+                  <td className={`${tdCls} font-medium`} title={a.action}>
+                    {accessActionLabel(a.action)}
+                  </td>
                   <td className={tdCls}>
-                    <span className="font-mono text-xs">{shortId(a.actorUserId)}</span>
+                    {a.actorName ?? (
+                      <span className="font-mono text-xs" title={a.actorUserId ?? undefined}>
+                        {shortId(a.actorUserId)}
+                      </span>
+                    )}
                     <span className="block text-xs text-muted">
                       {a.actorType}
                       {a.actorSource ? ` · ${a.actorSource}` : ""}
@@ -224,25 +267,33 @@ export default function AuditPage() {
             </tr>
           </thead>
           <tbody>
-            {(identity.data?.items ?? []).map((a, i) => {
-              const when = str(pick(a, "occurredAtUtc", "occurredAt", "createdAtUtc", "createdAt"));
-              const actor = str(pick(a, "actorUserId", "actorId", "userId"));
-              return (
-                <tr
-                  key={str(pick(a, "id")) === "—" ? i : str(pick(a, "id"))}
-                  className="border-b border-line/60 last:border-0"
-                >
-                  <td className={tdCls}>{when === "—" ? "—" : formatDateTime(when)}</td>
-                  <td className={`${tdCls} font-medium`}>
-                    {str(pick(a, "action", "operation", "eventType", "type"))}
-                  </td>
-                  <td className={`${tdCls} font-mono text-xs`}>
-                    {actor === "—" ? "—" : shortId(actor)}
-                  </td>
-                  <td className={tdCls}>{str(pick(a, "details", "detail", "reason"))}</td>
-                </tr>
-              );
-            })}
+            {(identity.data?.items ?? []).map((a) => (
+              <tr key={a.id} className="border-b border-line/60 last:border-0">
+                <td className={tdCls}>{formatDateTime(a.occurredAtUtc)}</td>
+                <td className={`${tdCls} font-medium`} title={a.eventType}>
+                  {identityEventLabel(a.eventType)}
+                </td>
+                <td className={tdCls}>
+                  {a.userDisplayName || a.userEmail ? (
+                    <>
+                      <span className="font-medium">{a.userDisplayName ?? a.userEmail}</span>
+                      {a.userDisplayName && a.userEmail
+                        ? <span className="block text-xs text-muted">{a.userEmail}</span> : null}
+                    </>
+                  ) : (
+                    <span className="font-mono text-xs" title={a.userId ?? undefined}>
+                      {shortId(a.userId)}
+                    </span>
+                  )}
+                  {a.actorDisplayName ? (
+                    <span className="block text-xs text-muted">by {a.actorDisplayName}</span>
+                  ) : null}
+                </td>
+                <td className={tdCls}>
+                  {a.detail && !a.detail.startsWith("actor:") ? a.detail : "—"}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </TableShell>
       )}
@@ -250,6 +301,7 @@ export default function AuditPage() {
       {!active.isLoading && !active.isError ? (
         <Pager page={page} pageSize={PAGE_SIZE} totalCount={total} onPage={setPage} noun="entries" />
       ) : null}
+      </TabPanel>
     </div>
   );
 }

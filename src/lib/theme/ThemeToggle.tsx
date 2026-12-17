@@ -13,7 +13,7 @@ export function ThemeToggle({ className, onDarkBar = false }: { className?: stri
       onClick={() => setMode(next)}
       aria-label={`Switch to ${next} mode`}
       title={`Switch to ${next} mode`}
-      className={cn("theme-toggle inline-flex min-h-touch items-center gap-2 rounded-control px-3 text-sm font-semibold sm:min-h-9", onDarkBar && "theme-toggle-dark", className)}
+      className={cn("theme-toggle inline-flex min-h-touch items-center gap-2 rounded-control px-3 text-sm font-semibold lg:min-h-9", onDarkBar && "theme-toggle-dark", className)}
     >
       <Icon className="h-[18px] w-[18px]" aria-hidden />
       <span>{mode === "light" ? "Dark" : "Light"}</span>

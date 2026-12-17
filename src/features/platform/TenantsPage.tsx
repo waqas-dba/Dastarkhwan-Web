@@ -21,8 +21,11 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
   return "warning";
 }
 
-/** Tenant list. TenantDto has no slug/owner (P-16), so neither is shown or
- *  promised in search; search + status run on the server (P-15).
+/** Tenant list. B9 (UX-048): owner / shop slug / plan columns are
+ *  enriched server-side on this list; search (business name or exact
+ *  tenant id), status and sort all run on the server (P-15) so paging
+ *  stays truthful — owner/slug/plan are shown, not searched, and the
+ *  placeholder says exactly what search covers.
  *  Search/status/page live in the URL (UX-067) so opening a tenant and
  *  coming Back — browser Back or the detail page's "All tenants" link,
  *  which receives this URL in router state — restores the exact list the
@@ -41,19 +44,24 @@ export default function TenantsPage() {
     ? statusParam : "all";
   const pageParam = Number(searchParams.get("page"));
   const page = Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1;
+  const sortParam = searchParams.get("sort") ?? "name";
+  const sort = ["name", "name-desc", "joined", "joined-desc", "status"].includes(sortParam)
+    ? sortParam : "name";
   // Replace (never push) so typing does not flood browser history; the
   // detail link carries this URL so its back link restores the list.
-  function updateListState(patch: { q?: string; status?: string; page?: number }) {
+  function updateListState(patch: { q?: string; status?: string; page?: number; sort?: string }) {
     const params = new URLSearchParams(searchParams);
-    const next = { q: search, status, page, ...patch };
+    const next = { q: search, status, page, sort, ...patch };
     if (next.q) params.set("q", next.q); else params.delete("q");
     if (next.status !== "all") params.set("status", next.status); else params.delete("status");
     if (next.page > 1) params.set("page", String(next.page)); else params.delete("page");
+    if (next.sort !== "name") params.set("sort", next.sort); else params.delete("sort");
     setSearchParams(params, { replace: true });
   }
   const setSearch = (v: string) => updateListState({ q: v, page: 1 });
   const setStatus = (v: string) => updateListState({ status: v, page: 1 });
   const setPage = (v: number) => updateListState({ page: v });
+  const setSort = (v: string) => updateListState({ sort: v, page: 1 });
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -62,8 +70,14 @@ export default function TenantsPage() {
   const [owner, setOwner] = useState<PlatformUserDto | null>(null);
 
   const query = useQuery({
-    queryKey: ["platform", "tenants", search.trim(), status, page],
-    queryFn: () => listTenants({ search: search.trim() || undefined, status: status === "all" ? undefined : status, page, pageSize: 50 }),
+    queryKey: ["platform", "tenants", search.trim(), status, page, sort],
+    queryFn: () => listTenants({
+      search: search.trim() || undefined,
+      status: status === "all" ? undefined : status,
+      page, pageSize: 50,
+      sort: sort.replace("-desc", ""),
+      desc: sort.endsWith("-desc"),
+    }),
   });
   const rows = query.data?.items ?? [];
   const total = query.data?.totalCount ?? 0;
@@ -120,13 +134,21 @@ export default function TenantsPage() {
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input aria-label="Search tenants" placeholder="Search by business name" className="ps-9"
+          <Input aria-label="Search tenants" placeholder="Search by business name or tenant id" className="ps-9"
             value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Select aria-label="Filter by status" className="sm:w-48" value={status}
           onChange={(e) => setStatus(e.target.value)}>
           <option value="all">All statuses</option>
           {TENANT_STATUS.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+        <Select aria-label="Sort tenants" className="sm:w-48" value={sort}
+          onChange={(e) => setSort(e.target.value)}>
+          <option value="name">Sort: name A–Z</option>
+          <option value="name-desc">Sort: name Z–A</option>
+          <option value="joined-desc">Sort: newest first</option>
+          <option value="joined">Sort: oldest first</option>
+          <option value="status">Sort: status</option>
         </Select>
       </div>
       {query.isLoading ? (
@@ -139,7 +161,9 @@ export default function TenantsPage() {
         <>
           <TableShell>
             <thead><tr className="border-b border-line">
-              <th className={thCls}>Business</th><th className={thCls}>Status</th>
+              <th className={thCls}>Business</th><th className={thCls}>Owner</th>
+              <th className={thCls}>Shop</th><th className={thCls}>Plan</th>
+              <th className={thCls}>Status</th>
               <th className={thCls}>Joined</th><th className={thCls}>Open</th>
             </tr></thead>
             <tbody>
@@ -150,6 +174,19 @@ export default function TenantsPage() {
                     <span className="block font-mono text-xs text-muted">{t.id}</span>
                     {t.statusReason ? <span className="block text-xs text-muted">{t.statusReason}</span> : null}
                   </td>
+                  <td className={tdCls}>
+                    {t.ownerDisplayName || t.ownerEmail ? (
+                      <>
+                        <span className="font-medium">{t.ownerDisplayName ?? t.ownerEmail}</span>
+                        {t.ownerDisplayName && t.ownerEmail
+                          ? <span className="block text-xs text-muted">{t.ownerEmail}</span> : null}
+                      </>
+                    ) : <span className="text-muted">No owner yet</span>}
+                  </td>
+                  <td className={tdCls}>{t.storeSlug
+                    ? <span className="font-mono text-xs">{t.storeSlug}</span>
+                    : <span className="text-muted">No shop yet</span>}</td>
+                  <td className={tdCls}>{t.planName ?? <span className="text-muted">—</span>}</td>
                   <td className={tdCls}><Badge tone={statusTone(t.status)}>{t.status}</Badge></td>
                   <td className={tdCls}>{formatDate(t.createdAt)}</td>
                   <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}`} state={{ from: `${location.pathname}${location.search}` }} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>

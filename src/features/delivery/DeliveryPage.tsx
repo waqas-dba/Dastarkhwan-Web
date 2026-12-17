@@ -1,11 +1,12 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import {
   EmptyState,
@@ -54,6 +55,13 @@ export default function DeliveryPage() {
     params.get("tab") === "settings" && canSettings ? "settings" : canBoard ? "board" : "settings",
   );
   const active = tab === "settings" && canSettings ? "settings" : "board";
+  // Settings stay mounted (hidden) once visited: switching to the
+  // board and back must not lose unsaved delivery edits (B3 dirty
+  // guard, same pattern as the Shop/branch workspaces).
+  const [settingsVisited, setSettingsVisited] = useState(active === "settings");
+  useEffect(() => {
+    if (active === "settings") setSettingsVisited(true);
+  }, [active]);
 
   return (
     <div>
@@ -62,26 +70,30 @@ export default function DeliveryPage() {
         subtitle="Orders to deliver, who is taking them, and your delivery area and fee."
       />
       {canBoard && canSettings ? (
-        <div className="mb-3 flex gap-1" role="tablist" aria-label="Delivery">
-          {(
-            [
-              { key: "board", label: "Orders to deliver" },
-              { key: "settings", label: "Delivery settings" },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.key}
-              role="tab"
-              aria-selected={active === t.key}
-              onClick={() => setTab(t.key)}
-              className={`min-h-touch sm:min-h-[38px] min-w-0 flex-1 rounded-tab px-2 text-sm font-medium sm:flex-none sm:px-3 ${active === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          idPrefix="delivery"
+          label="Delivery"
+          variant="filled"
+          className="mb-3 gap-1"
+          tabClassName={() => "min-w-0 flex-1 px-2 font-medium sm:flex-none sm:px-3"}
+          items={[
+            { value: "board", label: "Orders to deliver" },
+            { value: "settings", label: "Delivery settings" },
+          ]}
+          value={active}
+          onChange={setTab}
+        />
       ) : null}
-      {active === "settings" ? (
+      {canBoard && canSettings ? (
+        <TabPanel idPrefix="delivery" value={active}>
+          {settingsVisited ? (
+            <div hidden={active !== "settings"}>
+              <DeliverySettings initialBranchId={params.get("branchId") ?? undefined} />
+            </div>
+          ) : null}
+          {active === "board" ? <DeliveryBoard /> : null}
+        </TabPanel>
+      ) : active === "settings" ? (
         <DeliverySettings initialBranchId={params.get("branchId") ?? undefined} />
       ) : (
         <DeliveryBoard />
@@ -251,23 +263,21 @@ function DeliveryBoard() {
         </Field>
       ) : null}
 
-      <div className="mb-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Delivery step">
-        {DELIVERY_TABS.map((t) => {
-          const count = items.filter((i) => Number(i.deliveryStatus) === t.status).length;
-          return (
-            <button
-              key={t.status}
-              role="tab"
-              aria-selected={status === t.status}
-              onClick={() => setStatus(t.status)}
-              className={`min-h-touch sm:min-h-[38px] whitespace-nowrap rounded-tab px-3 text-sm font-medium ${status === t.status ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
-            >
-              {t.label} ({count})
-            </button>
-          );
-        })}
-      </div>
+      <Tabs
+        idPrefix="delivery-step"
+        label="Delivery step"
+        variant="filled"
+        className="mb-3 gap-1"
+        tabClassName={() => "font-medium"}
+        items={DELIVERY_TABS.map((t) => ({
+          value: String(t.status),
+          label: `${t.label} (${items.filter((i) => Number(i.deliveryStatus) === t.status).length})`,
+        }))}
+        value={String(status)}
+        onChange={(v) => setStatus(Number(v))}
+      />
 
+      <TabPanel idPrefix="delivery-step" value={String(status)}>
       {shown.length === 0 ? (
         <EmptyState title={activeTab.empty} />
       ) : (
@@ -294,6 +304,7 @@ function DeliveryBoard() {
           ))}
         </ul>
       )}
+      </TabPanel>
 
       <Dialog
         open={codFor !== null}

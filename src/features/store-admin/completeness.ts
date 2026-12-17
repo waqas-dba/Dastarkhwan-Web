@@ -115,14 +115,14 @@ export function branchChecklist(
       // The settings editor is store.manage-only; readers without it
       // get no link into a tab they cannot use.
       ...(deliveryAccess.canManage
-        ? { fixHref: `/app/delivery?tab=settings&branchId=${b.id}`, fixLabel: "Set up delivery" }
+        ? { fixHref: `/app/store/branches/${b.id}/delivery`, fixLabel: "Set up delivery" }
         : {}),
     },
     {
       id: "payment",
       label: "At least one way for customers to pay",
       done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled,
-      fixHref: `/app/store?tab=orders-payments&branchId=${b.id}`,
+      fixHref: `/app/store/branches/${b.id}/orders-payments`,
       fixLabel: "Set payment ways",
     },
   ];

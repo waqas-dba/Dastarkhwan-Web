@@ -81,6 +81,7 @@ import {
 } from "./DineInVerificationSection";
 
 function renderSection(canManage = true) {
+  // canManageShop/canOpenPin: owner-like, so all four geo homes link.
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -91,6 +92,8 @@ function renderSection(canManage = true) {
           branchLatitude={33.7}
           branchLongitude={73.0}
           canManage={canManage}
+          canManageShop
+          canOpenPin
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -112,16 +115,20 @@ beforeEach(() => {
 });
 
 describe("dine-in verification config", () => {
-  it("three places kept apart, QR-only default, nothing to save yet", async () => {
+  it("four map places kept apart, QR-only default, nothing to save yet", async () => {
     renderSection();
-    expect(await screen.findByText("Branch location")).toBeTruthy();
-    expect(screen.getByText("Dine-in verification area")).toBeTruthy();
-    expect(screen.getByText("Delivery area")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open branch place" }).getAttribute("href")).toBe(
+    expect(await screen.findByText("Branch pin")).toBeTruthy();
+    expect(screen.getByText("Building boundary (whole shop)")).toBeTruthy();
+    expect(screen.getByText("Delivery areas")).toBeTruthy();
+    expect(screen.getByText("Dine-in check (table guests)")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open branch pin" }).getAttribute("href")).toBe(
       "/app/store/branches/b1/address",
     );
+    expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe(
+      "/app/store?tab=boundary",
+    );
     expect(screen.getByRole("link", { name: "Open delivery areas" }).getAttribute("href")).toBe(
-      "/app/delivery?tab=settings&branchId=b1",
+      "/app/store/branches/b1/delivery",
     );
     expect(
       (screen.getByLabelText(/When a guest sends/) as HTMLSelectElement).value,

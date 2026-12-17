@@ -48,10 +48,14 @@ export function DeliveryZones({
   branchId,
   branchLatitude,
   branchLongitude,
+  readOnly = false,
 }: {
   branchId: string;
   branchLatitude: number | null;
   branchLongitude: number | null;
+  /** Closed branch/shop: areas are shown, never edited — every write
+   *  affordance (on/off, add, edit, delete, map edit) is removed. */
+  readOnly?: boolean;
 }) {
   const queryClient = useQueryClient();
   const zonesQuery = useQuery({
@@ -111,6 +115,11 @@ export function DeliveryZones({
         Customers can order delivery when their place is inside any area that is on.{" "}
         {allowanceText(allowance)}
       </p>
+      {readOnly ? (
+        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+          This branch is closed — delivery areas can no longer be changed.
+        </p>
+      ) : null}
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -141,24 +150,30 @@ export function DeliveryZones({
               </span>
               <Switch
                 checked={zone.isActive}
-                disabled={busy}
+                disabled={busy || readOnly}
                 onChange={(v) => void toggle(zone, v)}
                 label={zone.isActive ? "On" : "Off"}
               />
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditing(zone)}>
-                <Pencil className="h-4 w-4" aria-hidden /> Edit
-              </Button>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDeleting(zone)}>
-                <Trash2 className="h-4 w-4" aria-hidden /> Delete
-              </Button>
+              {!readOnly ? (
+                <>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditing(zone)}>
+                    <Pencil className="h-4 w-4" aria-hidden /> Edit
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => setDeleting(zone)}>
+                    <Trash2 className="h-4 w-4" aria-hidden /> Delete
+                  </Button>
+                </>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={busy || !addAllowed} onClick={() => setEditing("new")}>
-          <Plus className="h-4 w-4" aria-hidden /> Add delivery area
-        </Button>
+        {!readOnly ? (
+          <Button disabled={busy || !addAllowed} onClick={() => setEditing("new")}>
+            <Plus className="h-4 w-4" aria-hidden /> Add delivery area
+          </Button>
+        ) : null}
         <Button variant="outline" disabled={busy} onClick={() => setViewingMap(true)}>
           <MapIcon className="h-4 w-4" aria-hidden /> View areas on map
         </Button>
@@ -214,7 +229,7 @@ export function DeliveryZones({
               })),
             ]}
             onClose={() => setViewingMap(false)}
-            onEditItem={(item) => {
+            onEditItem={readOnly ? undefined : (item) => {
               const zone = zones.find((z) => z.id === item.id);
               if (!zone) return;
               setViewingMap(false);
@@ -223,7 +238,7 @@ export function DeliveryZones({
           />
         </Suspense>
       ) : null}
-      {!addAllowed ? (
+      {!readOnly && !addAllowed ? (
         <p className="mt-2 text-sm text-muted">
           {allowance.configured
             ? "You have used all the delivery areas in your plan. Delete an area or upgrade your plan to add more."
@@ -231,7 +246,7 @@ export function DeliveryZones({
         </p>
       ) : null}
 
-      {editing ? (
+      {!readOnly && editing ? (
         <ZoneEditor
           branchId={branchId}
           zone={editing === "new" ? null : editing}
@@ -250,7 +265,7 @@ export function DeliveryZones({
         />
       ) : null}
       <ConfirmDialog
-        open={deleting !== null}
+        open={!readOnly && deleting !== null}
         title="Delete this delivery area?"
         body={
           deleting

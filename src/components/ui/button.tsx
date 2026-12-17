@@ -17,16 +17,18 @@ const variants: Record<Variant, string> = {
   destructive: "bg-danger text-on-danger hover:brightness-110",
 };
 const sizes: Record<Size, string> = {
-  // Density standard (owner 2026-12-16): 44px touch target on phone;
-  // desktop default 36 / lg 38 / sm+compact 34 / icon 36.
-  default: "min-h-touch gap-2 px-4 text-sm sm:min-h-button sm:px-3.5",
-  lg: "min-h-touch gap-2 px-6 text-base sm:min-h-control sm:px-5 sm:text-sm",
-  sm: "min-h-touch min-w-touch gap-2 px-3 text-sm sm:min-h-[34px] sm:min-w-9",
-  icon: "min-h-touch min-w-touch gap-2 p-0 sm:min-h-button sm:min-w-9",
+  // Density standard (owner 2026-12-16, breakpoint unified at lg
+  // 2026-12-17 UX-021): 44px touch target at <=1023px (phones AND
+  // touch tablets / landscape phones); compact only at lg+ —
+  // default 36 / lg 38 / sm+compact 34 / icon 36.
+  default: "min-h-touch gap-2 px-4 text-sm lg:min-h-button lg:px-3.5",
+  lg: "min-h-touch gap-2 px-6 text-base lg:min-h-control lg:px-5 lg:text-sm",
+  sm: "min-h-touch min-w-touch gap-2 px-3 text-sm lg:min-h-[34px] lg:min-w-9",
+  icon: "min-h-touch min-w-touch gap-2 p-0 lg:min-h-button lg:min-w-9",
   // Compact action row (Menu Builder Add/Delete/group): tight padding and
-  // 13px text so a row fits 360px, still a 44px touch target on phone;
-  // 34px on desktop.
-  compact: "min-h-touch gap-1 px-2.5 text-[13px] sm:min-h-[34px] sm:gap-1.5 sm:px-3 sm:text-sm",
+  // 13px text so a row fits 360px, still a 44px touch target <=1023px;
+  // 34px at lg+.
+  compact: "min-h-touch gap-1 px-2.5 text-[13px] lg:min-h-[34px] lg:gap-1.5 lg:px-3 lg:text-sm",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

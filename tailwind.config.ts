@@ -59,8 +59,11 @@ export default {
       fontFamily: {
         sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
       },
-      // Density standard (owner 2026-12-16): desktop control 38 /
-      // button 36 / option 34; phone touch floor stays 44 (touch).
+      // Density standard (owner 2026-12-16; breakpoint unified at lg
+      // 2026-12-17, UX-021): compact control 38 / button 36 / option
+      // 34 applies only at lg+ (>=1024px); <=1023px the touch floor
+      // is 44 (touch) — primitives switch at lg:, and index.css holds
+      // hand-rolled shell controls to the same floor.
       minHeight: { touch: "44px", touchlg: "48px", touchxl: "56px", control: "38px", button: "36px", option: "34px" },
       // Light radius: control/menu 6, option/badge 4, dialog/card 8,
       // table 6, tab 5. `sheet` stays as a compat alias of dialog.

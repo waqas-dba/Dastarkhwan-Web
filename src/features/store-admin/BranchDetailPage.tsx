@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, Navigate, NavLink, useParams } from "react-router-dom";
+import { Link, Navigate, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,15 @@ import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
 import { AccessDeniedState, Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, ScopeBanner, problemMessage } from "@/components/shared";
 import { useBranch } from "@/lib/branch/BranchContext";
+import { EditedBranchNote } from "@/lib/branch/branchPicker";
+import {
+  branchTabUrl,
+  isSameBranchWorkspaceUrl,
+  resolveBranchSection,
+  visibleBranchTabs,
+  type BranchTabKey,
+} from "./branchTabs";
+import { GeoConcepts } from "./GeoConcepts";
 import { useCurrentTenant } from "@/lib/auth/useSession";
 import { EmployeesSection } from "@/features/team/EmployeesSection";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
@@ -45,17 +54,36 @@ const MapEditorDialog = lazy(() =>
 );
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const SECTIONS = [
-  { key: "people", label: "Employees" },
-  { key: "basics", label: "Basics" },
-  { key: "address", label: "Address & place" },
-  { key: "hours", label: "Opening hours" },
-  { key: "ways-to-order", label: "Ways to order" },
-] as const;
-type SectionKey = (typeof SECTIONS)[number]["key"];
+// Delivery / Orders & payments / Tables & QR embed the same page
+// components their other homes render, branch fixed (B3). Lazy: those
+// pages import PaymentTab/BranchTablesTab/QrTab from this file, and
+// lazy tabs keep the branch first paint light.
+const DeliverySettings = lazy(() =>
+  import("@/features/delivery/DeliverySettings").then((m) => ({
+    default: m.DeliverySettings,
+  })),
+);
+const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+const TablesQrPage = lazy(() => import("./TablesQrPage"));
 
 export default function BranchDetailPage() {
   const { branchId: id = "", section } = useParams();
+  // Keyed by branch: opening another branch starts a fresh workspace
+  // (visited tabs and dirty state never carry across branches).
+  return <BranchWorkspace key={id} branchId={id} section={section} />;
+}
+
+/**
+ * Branch workspace (B3, UX-012/029/031): every branch setting is a tab
+ * here — Basics, Address & map, Opening hours, Ways to order,
+ * Delivery, Orders & payments, Tables & QR, Employees. No link-as-tab
+ * out to another home. Visited tabs stay mounted (hidden) so unsaved
+ * edits survive a tab switch; switching away from a dirty tab warns
+ * and keeps the edits, leaving the branch with any dirty tab is
+ * blocked — the B2 Shop-workspace pattern. Each tab saves on its own.
+ */
+function BranchWorkspace({ branchId: id, section }: { branchId: string; section?: string }) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, canTenant, canInBranch } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -63,7 +91,11 @@ export default function BranchDetailPage() {
   const tenant = useCurrentTenant();
   const canSeePeople =
     canInBranch(PERM.accessAssignmentsRead, id) || canTenant(PERM.accessAssignmentsRead);
-  const sections = SECTIONS.filter((t) => t.key !== "people" || canSeePeople);
+  const sections = visibleBranchTabs({
+    canManageShop: canManage,
+    canManageTables: can(PERM.tablesManage),
+    canSeePeople,
+  });
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const hours = useQuery({
@@ -106,14 +138,61 @@ export default function BranchDetailPage() {
       }
     });
 
-  const activeSection: SectionKey = sections.some((x) => x.key === section)
-    ? (section as SectionKey)
-    : "basics";
-  // Old tab names land on their new single homes, not silently on Basics.
-  if (section === "payment") return <Navigate to={`/app/store?tab=orders-payments&branchId=${id}`} replace />;
-  if (section === "qr" || section === "tables") return <Navigate to={`/app/store?tab=tables-qr&branchId=${id}`} replace />;
-  if (section !== undefined && !SECTIONS.some((x) => x.key === section))
-    return <Navigate to={`/app/store/branches/${id}/basics`} replace />;
+  // Old section names land on their tab inside this branch; a tab this
+  // person may not open lands on Basics (role matrix unchanged).
+  const resolved = resolveBranchSection(id, section, sections.map((t) => t.key));
+  const activeSection: BranchTabKey = "tab" in resolved ? resolved.tab : "basics";
+
+  const [visited, setVisited] = useState<BranchTabKey[]>([activeSection]);
+  useEffect(() => {
+    setVisited((v) => (v.includes(activeSection) ? v : [...v, activeSection]));
+  }, [activeSection]);
+  const [dirtyTabs, setDirtyTabs] = useState<Partial<Record<BranchTabKey, boolean>>>({});
+  const reportDirty = useCallback((tab: BranchTabKey, dirty: boolean) => {
+    setDirtyTabs((prev) => (prev[tab] === dirty ? prev : { ...prev, [tab]: dirty }));
+  }, []);
+  const anyDirty = Object.values(dirtyTabs).some(Boolean);
+  useEffect(() => {
+    if (!anyDirty) return;
+    const handler = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [anyDirty]);
+  let blocker: ReturnType<typeof useBlocker> | null = null;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- unconditional; throws only outside a data router (tests)
+    blocker = useBlocker(
+      ({ nextLocation }) =>
+        // Tab URLs change the pathname, but edits stay mounted inside
+        // this branch: exempt same-branch tab moves (the switch-tab
+        // confirm already ran) — never double-prompt with false
+        // "lost" wording. Leaving the branch still blocks.
+        anyDirty && !isSameBranchWorkspaceUrl(id, nextLocation.pathname),
+    );
+  } catch {
+    blocker = null;
+  }
+  const [pendingTab, setPendingTab] = useState<BranchTabKey | null>(null);
+  const tabRefs = useRef<Partial<Record<BranchTabKey, HTMLButtonElement | null>>>({});
+  const requestTab = (key: BranchTabKey) => {
+    if (key === activeSection) return;
+    if (dirtyTabs[activeSection]) setPendingTab(key);
+    else navigate(branchTabUrl(id, key));
+  };
+  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
+    const last = sections.length - 1;
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") nextIndex = index === last ? 0 : index + 1;
+    else if (e.key === "ArrowLeft") nextIndex = index === 0 ? last : index - 1;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = last;
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const tab = sections[nextIndex]!;
+    tabRefs.current[tab.key]?.focus();
+    requestTab(tab.key);
+  };
+  if ("redirect" in resolved) return <Navigate to={resolved.redirect} replace />;
   // Branch detail read is for authorized branches only: a branch-only person
   // opening another branch by URL gets a plain refusal (server enforces too).
   if (
@@ -177,51 +256,139 @@ export default function BranchDetailPage() {
       {!frozen && statusWords.key !== "open-now" && statusWords.key !== "open-hours-unknown" ? (
         <p className="mb-3 text-sm text-muted" role="note">{statusWords.helper}</p>
       ) : null}
+      <p className="mb-2 text-sm font-medium text-ink" role="note">
+        You are editing: <strong>{b.name}</strong>
+      </p>
+      <EditedBranchNote editedId={id} editedName={b.name} />
       <ScopeBanner scope={b.name} />
-      <nav className="mb-4 flex gap-1 overflow-x-auto pb-1" aria-label="Branch settings">
-        {sections.map((t) => (
-          <NavLink
+      <div role="tablist" aria-label="Branch settings" className="mb-4 flex gap-1 overflow-x-auto pb-1">
+        {sections.map((t, index) => (
+          <button
             key={t.key}
-            to={`/app/store/branches/${id}/${t.key}`}
-            aria-current={activeSection === t.key ? "page" : undefined}
-            className={`flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control px-3 font-medium ${activeSection === t.key ? "bg-brand text-on-brand" : "bg-surface text-ink border border-line"}`}
+            ref={(el) => {
+              tabRefs.current[t.key] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`branch-tab-${t.key}`}
+            aria-selected={activeSection === t.key}
+            aria-controls={`branch-panel-${t.key}`}
+            tabIndex={activeSection === t.key ? 0 : -1}
+            onClick={() => requestTab(t.key)}
+            onKeyDown={(e) => onTabKeyDown(e, index)}
+            className={`flex min-h-touch items-center whitespace-nowrap rounded-control px-3 font-medium sm:min-h-[38px] ${activeSection === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
           >
             {t.label}
-          </NavLink>
+            {dirtyTabs[t.key] ? (
+              <span className="ms-1.5 text-xs font-semibold" aria-label="(unsaved changes)">
+                • unsaved
+              </span>
+            ) : null}
+          </button>
         ))}
-        {canManage ? (
-          <Link to={`/app/store?tab=orders-payments&branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
-            Payment
-          </Link>
-        ) : null}
-        {can(PERM.tablesManage) || canManage ? (
-          <Link to={`/app/store?tab=tables-qr&branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
-            Tables &amp; QR
-          </Link>
-        ) : null}
-      </nav>
+      </div>
+      <p className="mb-3 text-sm text-muted">Every setting for this branch is in these tabs. Each tab saves on its own.</p>
       {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
 
       {status === "Draft" || status === "Suspended" ? (
         <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess)} />
       ) : null}
 
-      {activeSection === "people" ? (
-        <EmployeesSection tenantId={tenant?.tenantId ?? ""} fixedBranchId={id} fixedBranchName={b.name} />
-      ) : null}
-      {activeSection === "basics" ? (
-        <BasicsTab
-          b={b}
-          deliveryEnabled={delivery.data?.enabled === true}
-          complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess))}
-          canManage={canEdit}
-          run={run}
+      {visited
+        .filter((key) => sections.some((t) => t.key === key))
+        .map((key) => (
+          <div
+            key={key}
+            role="tabpanel"
+            id={`branch-panel-${key}`}
+            aria-labelledby={`branch-tab-${key}`}
+            hidden={key !== activeSection}
+          >
+            {key === "people" ? (
+              <EmployeesSection tenantId={tenant?.tenantId ?? ""} fixedBranchId={id} fixedBranchName={b.name} />
+            ) : key === "basics" ? (
+              <BasicsTab
+                b={b}
+                deliveryEnabled={delivery.data?.enabled === true}
+                complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess))}
+                canManage={canEdit}
+                run={run}
+                onDirtyChange={(d) => reportDirty("basics", d)}
+              />
+            ) : key === "address" ? (
+              <AddressTab
+                b={b}
+                canManage={canEdit}
+                canManageShop={canManage}
+                canManageTables={can(PERM.tablesManage)}
+                run={run}
+                onDirtyChange={(d) => reportDirty("address", d)}
+              />
+            ) : key === "hours" ? (
+              <HoursTab branchId={id} canManage={canEdit} run={run} onDirtyChange={(d) => reportDirty("hours", d)} />
+            ) : key === "ways-to-order" ? (
+              <ChannelsTab
+                b={b}
+                deliveryEnabled={delivery.data?.enabled === true}
+                canManage={canEdit}
+                canOpenTables={can(PERM.tablesManage) || canManage}
+                canManageShop={canManage}
+                run={run}
+                onDirtyChange={(d) => reportDirty("ways-to-order", d)}
+              />
+            ) : key === "delivery" ? (
+              <Suspense fallback={<SkeletonPage />}>
+                <DeliverySettings
+                  fixedBranchId={id}
+                  embedded
+                  readOnly={frozen}
+                  onDirtyChange={(d) => reportDirty("delivery", d)}
+                />
+              </Suspense>
+            ) : key === "orders-payments" ? (
+              <Suspense fallback={<SkeletonPage />}>
+                <OrdersPaymentsPage
+                  fixedBranchId={id}
+                  embedded
+                  readOnly={frozen}
+                  onDirtyChange={(d) => reportDirty("orders-payments", d)}
+                />
+              </Suspense>
+            ) : (
+              <Suspense fallback={<SkeletonPage />}>
+                <TablesQrPage
+                  fixedBranchId={id}
+                  embedded
+                  readOnly={frozen}
+                  onDirtyChange={(d) => reportDirty("tables-qr", d)}
+                />
+              </Suspense>
+            )}
+          </div>
+        ))}
+
+      <ConfirmDialog
+        open={pendingTab !== null}
+        title="You have unsaved changes here"
+        body={`Your changes in ${sections.find((t) => t.key === activeSection)?.label ?? "this tab"} are not saved yet. They will stay here while you look at another tab — come back to this tab to save them. Nothing is lost.`}
+        confirmLabel="Switch tab — keep my changes"
+        onClose={() => setPendingTab(null)}
+        onConfirm={() => {
+          const key = pendingTab;
+          setPendingTab(null);
+          if (key) navigate(branchTabUrl(id, key));
+        }}
+      />
+      {blocker && blocker.state === "blocked" ? (
+        <ConfirmDialog
+          open
+          title="Leave without saving?"
+          body={`You have changes for ${b.name} that are not saved yet. If you leave now, they will be lost.`}
+          confirmLabel="Yes, leave"
+          destructive
+          onClose={() => blocker.reset?.()}
+          onConfirm={() => blocker.proceed?.()}
         />
-      ) : null}
-      {activeSection === "address" ? <AddressTab b={b} canManage={canEdit} run={run} /> : null}
-      {activeSection === "hours" ? <HoursTab branchId={id} canManage={canEdit} run={run} /> : null}
-      {activeSection === "ways-to-order" ? (
-        <ChannelsTab b={b} deliveryEnabled={delivery.data?.enabled === true} canManage={canEdit} run={run} />
       ) : null}
     </div>
   );
@@ -229,19 +396,34 @@ export default function BranchDetailPage() {
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-/** Link into the delivery settings editor — store.manage only. Staff
- *  without it (even orders.view readers) get plain words, not a link
- *  into a tab they cannot use. */
+/** Link into this branch's Delivery tab — whole-business store.manage
+ *  only. Staff without it (even orders.view readers) get plain words,
+ *  not a link into a tab they cannot use. */
 function DeliveryAreaLink({ branchId, canManage }: { branchId: string; canManage: boolean }) {
-  if (!canManage) return <>Delivery area</>;
+  if (!canManage) return <>Delivery tab</>;
   return (
-    <Link className="font-semibold text-brand" to={`/app/delivery?tab=settings&branchId=${branchId}`}>
-      Delivery area
+    <Link className="font-semibold text-brand" to={branchTabUrl(branchId, "delivery")}>
+      Delivery tab
     </Link>
   );
 }
 
-function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: BranchDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run }) {
+/** Report a sub-tab's dirty state to the workspace guard (B3): the
+ *  workspace owns leaving, so sub-tabs run no router blocker of their
+ *  own — that would prompt "leave and lose" on a mere tab switch. */
+function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void) {
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
+  useEffect(
+    () => () => onDirtyChange?.(false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    [],
+  );
+}
+
+function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -250,7 +432,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
   const [form, setForm] = useState(initial);
   const [baseline, setBaseline] = useState(JSON.stringify(initial));
   const dirty = JSON.stringify(form) !== baseline;
-  const unsavedDialog = useUnsavedGuard(dirty);
+  useReportDirty(dirty, onDirtyChange);
   useEffect(() => {
     const next = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
     // H2: after a save the server copy equals the form — clear dirty.
@@ -389,7 +571,6 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
           void run(() => storeApi.branchLifecycle(b.id, "suspend"), "Branch paused by you.");
         }}
       />
-      {unsavedDialog}
       <ConfirmDialog
         open={confirmClose}
         title="Close this branch forever?"
@@ -410,7 +591,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
   );
 }
 
-function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; run: Run }) {
+function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirtyChange }: { b: BranchDto; canManage: boolean; canManageShop: boolean; canManageTables: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const a = b.address ?? {};
   const [form, setForm] = useState({
     country: a.country ?? "PK",
@@ -449,7 +630,7 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
     setForm(serverForm); setPin(serverPin); setBaseline(serverSnap);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
-  const unsavedDialog = useUnsavedGuard(dirty);
+  useReportDirty(dirty, onDirtyChange);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
   const addressError = (): string | null => {
@@ -465,15 +646,16 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
-      <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-muted">
-        <a
-          href="#building-boundary"
-          className="inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]"
-        >
-          Draw your building boundary
-        </a>
-        <span>— one boundary for the whole shop building, set at the bottom of this page.</span>
-      </p>
+      <div id="building-boundary" className="scroll-mt-28 sm:scroll-mt-4">
+        <GeoConcepts
+          branchId={b.id}
+          current="pin"
+          canOpenPin
+          canOpenBoundary={canManageShop}
+          canOpenDelivery={canManageShop}
+          canOpenDineIn={canManageTables || canManageShop}
+        />
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
         <Field label="Province / Region" htmlFor="province"><Input id="province" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /></Field>
@@ -533,8 +715,8 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
       <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
       <p className="mb-2 text-sm text-muted">
         Put the pin on your branch — it is needed before the branch can open, and delivery
-        distance is measured from it. Delivery itself (on/off, fee and area) is set in the{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManage} />
+        distance is measured from it. Delivery itself (on/off, fee and areas) is set on the{" "}
+        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />
         .
       </p>
       {pin.latitude == null ? (
@@ -673,27 +855,11 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
           }, "Map place removed.");
         }}
       />
-      <div id="building-boundary" className="mt-8 scroll-mt-28 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep sm:scroll-mt-4" role="note">
-        <p>
-          Whole shop — same for every branch. The building boundary belongs to your whole shop,
-          not only to {b.name}, so it is set once in Shop, not on each branch.
-        </p>
-        {canManage ? (
-          <p className="mt-1">
-            <Link className="font-semibold underline" to="/app/store?tab=boundary">
-              Set the building boundary in Shop
-            </Link>
-          </p>
-        ) : (
-          <p className="mt-1">The shop owner or a shop manager sets it in Shop → Building boundary.</p>
-        )}
-      </div>
-      {unsavedDialog}
     </section>
   );
 }
 
-function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: boolean; run: Run }) {
+function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: string; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const hours = useQuery({ queryKey: ["store", "hours", branchId], queryFn: () => storeApi.getHours(branchId) });
   const [days, setDays] = useState<{ day: number; intervals: { opensAt: string; closesAt: string }[] }[]>([]);
   const [special, setSpecial] = useState({ date: "", closed: true, reason: "" });
@@ -706,7 +872,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   const [hoursBaseline, setHoursBaseline] = useState("");
   const hoursDirty = hoursBaseline !== "" && JSON.stringify(days) !== hoursBaseline;
   const specialDirty = special.date !== "" || special.reason !== "" || !special.closed;
-  const unsavedHoursDialog = useUnsavedGuard(hoursDirty || specialDirty);
+  useReportDirty(hoursDirty || specialDirty, onDirtyChange);
   useEffect(() => {
     if (hours.data) {
       if (hoursDirty) return; // refetch must not wipe unsaved hours (A-02)
@@ -786,7 +952,6 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
           ? "Closed every day."
           : `Open ${days.filter((d) => d.intervals.length > 0).map((d) => DAY_NAMES[d.day]).join(", ")}.`}
       </p>
-      {unsavedHoursDialog}
       {canManage ? (
         <Button
           className="mt-4"
@@ -957,7 +1122,7 @@ function HoursTab({ branchId, canManage, run }: { branchId: string; canManage: b
   );
 }
 
-function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; run: Run }) {
+function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageShop, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; canManage: boolean; canOpenTables: boolean; canManageShop: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const [ch, setCh] = useState({
     dineIn: b.dineInEnabled,
     takeaway: b.takeawayEnabled,
@@ -965,7 +1130,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
   });
   const chDirty =
     ch.dineIn !== b.dineInEnabled || ch.takeaway !== b.takeawayEnabled || ch.whatsApp !== b.whatsAppOrderingEnabled;
-  const unsavedChDialog = useUnsavedGuard(chDirty);
+  useReportDirty(chDirty, onDirtyChange);
   useEffect(() => {
     if (chDirty) return;
     setCh({ dineIn: b.dineInEnabled, takeaway: b.takeawayEnabled, whatsApp: b.whatsAppOrderingEnabled });
@@ -1011,22 +1176,25 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
       </p>
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
       <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-        Delivery {deliveryEnabled ? "is on" : "is set"} in the{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManage} />{" "}
-        — turn it on or off there, and set the fee and delivery area.
+        Delivery {deliveryEnabled ? "is on" : "is set"} on the{" "}
+        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />{" "}
+        — turn it on or off there, and set the fee and delivery areas.
       </p>
       {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
       {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers send their placed order on WhatsApp")}
       {ch.dineIn ? (
         <p className="mb-2 text-sm text-muted">
-          Dine-in needs tables with QR codes — set them up under{" "}
-          <Link className="font-semibold text-brand" to={`/app/store?tab=tables-qr&branchId=${b.id}`}>
-            Tables &amp; QR
-          </Link>
+          Dine-in needs tables with QR codes — set them up on this branch&apos;s{" "}
+          {canOpenTables ? (
+            <Link className="font-semibold text-brand" to={branchTabUrl(b.id, "tables-qr")}>
+              Tables &amp; QR tab
+            </Link>
+          ) : (
+            <>Tables &amp; QR tab</>
+          )}
           .
         </p>
       ) : null}
-      {unsavedChDialog}
       {/* Dine-in counts too (table orders get the handoff).
           Branch-own only: the shop's number never covers a branch. */}
       {(deliveryEnabled || ch.takeaway || ch.dineIn) &&
@@ -1103,7 +1271,7 @@ export function PaymentTab({
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
-        Delivery fee and area are set in the{" "}
+        Delivery fee and areas are set on the{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />
         .
       </p>
