@@ -83,7 +83,6 @@ vi.mock("@/lib/branch/BranchContext", () => ({
     branchesUnavailable: false,
     refetch: vi.fn(),
   }),
-  branchStatusLabel: (status: string) => status,
 }));
 
 vi.mock("./api", () => ({

@@ -104,7 +104,7 @@ export function BoundaryEditor({
 
   if (boundary.isLoading)
     return (
-      <div className="mt-8 scroll-mt-28 sm:scroll-mt-4" id="building-boundary">
+      <div className="mt-3 scroll-mt-28 sm:scroll-mt-4">
         <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
         <p className="text-muted" role="status">Loading shop boundary…</p>
       </div>
@@ -160,11 +160,12 @@ export function BoundaryEditor({
   };
 
   return (
-    <div className="mt-8 scroll-mt-28 pb-24 sm:scroll-mt-4 sm:pb-0" id="building-boundary">
+    <div className="mt-3 scroll-mt-28 pb-24 sm:scroll-mt-4 sm:pb-0">
       <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
       <p className="mb-3 text-sm text-muted">
-        One boundary for your whole shop building — it belongs to the shop, not
-        to this branch alone, so every branch sees the same boundary. You set
+        Whole shop — same for every branch. One boundary for your whole shop
+        building — it belongs to the shop, not to this branch alone, so every
+        branch sees the same boundary. You set
         it here because this is where the branch place is. A circle around the
         building or a shape you draw; this is not your delivery area and not
         the branch pin, it only marks your building/site.

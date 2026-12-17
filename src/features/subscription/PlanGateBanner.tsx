@@ -2,6 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PLAN_GATE_MESSAGE, usePlanGate } from "./gate";
+import { PLAN_PAUSED_WORDS } from "@/lib/shopStatus";
 
 /**
  * Shell-wide plain explanation when the shop has no entitled plan
@@ -27,7 +28,7 @@ export function PlanGateBanner() {
       role="status"
       className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-4"
     >
-      <p className="font-semibold">Your shop is paused — a plan is needed</p>
+      <p className="font-semibold">Your shop is {PLAN_PAUSED_WORDS.label.toLowerCase()}</p>
       <p className="mt-1 text-sm text-muted">{PLAN_GATE_MESSAGE[gate.state]}</p>
       {canViewPlan ? (
         <Link

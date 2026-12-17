@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, Switch } from "@/components/ui/misc";
 import { ORDER_STATUS } from "@/lib/enums";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -15,7 +15,7 @@ import {
   assignPlan, deleteTenant, extendGrace, extendTrial, getTenant, getTenantInvoices,
   getTenantOrder, getTenantOrders, listFeatures, listPlanVersions, listPlans,
   reactivateSubscription, recordCashPayment, setOverrides, suspendSubscription,
-  tenantLifecycle, type EntitlementOverride, type TenantLifecycleAction,
+  tenantLifecycle, type EntitlementOverride, type InvoiceDto, type TenantLifecycleAction,
 } from "./api";
 import {
   assignableVersion, billingCycleName, diffOverrides, invoiceStatusName, isPayableInvoice,
@@ -72,6 +72,189 @@ function SafeOrderSupportDetails({ data }: { data: Record<string, unknown> }) {
   );
 }
 
+/**
+ * The ONE invoices table for this tenant (UX-013: two cards with differing
+ * columns used to render the same query). Columns are the union of both old
+ * copies — Paid and Issued from the second, plain "Still owed", the honest
+ * total and the retryable error from the first — so nothing either copy
+ * showed is lost. Self-contained so the B4 tab split can relocate it as-is.
+ */
+function TenantInvoicesCard({
+  items, totalCount, isLoading, isError, onRetry,
+}: {
+  items: InvoiceDto[];
+  totalCount: number;
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <Card title="Invoices">
+      {isLoading ? (
+        <Skeleton className="h-16 w-full" />
+      ) : isError ? (
+        <ErrorState message="Invoices could not be loaded." onRetry={onRetry} />
+      ) : items.length === 0 ? (
+        <EmptyState title="No invoices yet" />
+      ) : (
+        <>
+          <TableShell>
+            <thead>
+              <tr className="border-b border-line">
+                <th className={thCls}>Invoice</th>
+                <th className={thCls}>Status</th>
+                <th className={thCls}>Total</th>
+                <th className={thCls}>Paid</th>
+                <th className={thCls}>Still owed</th>
+                <th className={thCls}>Issued / due</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((inv) => (
+                <tr key={inv.id} className="border-b border-line/60 last:border-0">
+                  <td className={tdCls}>
+                    <span className="font-mono text-xs">{inv.number}</span>
+                    <span className="block text-xs text-muted">
+                      {formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}
+                    </span>
+                  </td>
+                  <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
+                  <td className={tdCls}>{money(inv.total, inv.currency)}</td>
+                  <td className={tdCls}>{money(inv.paid, inv.currency)}</td>
+                  <td className={tdCls}>{money(inv.outstanding, inv.currency)}</td>
+                  <td className={tdCls}>
+                    {formatDate(inv.issuedAtUtc)}
+                    <span className="block text-xs text-muted">due {formatDate(inv.dueAtUtc)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </TableShell>
+          <p className="mt-2 text-sm text-muted" role="status">
+            All {totalCount} invoice(s) for this business.
+          </p>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Delete-tenant confirmation to the erasure page's standard (UX-014;
+ * ErasurePage identity echo + scope + typed + reason): the business is
+ * echoed back by name and shop address, the deletion scope is listed
+ * (verified against the backend purge: tenant/settings/members/access,
+ * store+slug, catalog, orders/customers, delivery, COD payments go;
+ * subscription billing records and the audit trail stay), the admin must
+ * type the shop address (business name when there is no store) exactly,
+ * and a reason is required before the delete button unlocks. Wording is
+ * deliberately unlike Suspend/Archive: this is permanent, nothing is
+ * restored afterwards. A failed delete keeps this dialog open with the
+ * error inside it, where the admin is looking.
+ *
+ * The reason is sent with the DELETE and recorded in the platform audit
+ * detail ("deleted; reason: …"), like suspend/archive reasons.
+ */
+function DeleteTenantDialog({
+  open, tenantName, slug, busy, error, onClose, onConfirm,
+}: {
+  open: boolean;
+  tenantName: string;
+  slug: string | null;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+  // Fresh gate every time the dialog opens — a typed echo from an earlier
+  // open must never unlock a later one.
+  useEffect(() => {
+    if (open) { setTyped(""); setReason(""); }
+  }, [open ]);
+  const echo = slug ?? tenantName;
+  const echoOk = typed.trim() === echo;
+  const reasonOk = reason.trim().length > 0;
+  return (
+    <Dialog
+      open={open}
+      onClose={busy ? () => {} : onClose}
+      title={`Delete "${tenantName}" permanently?`}
+      size="sm"
+      footer={
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
+            Go back
+          </Button>
+          <Button
+            variant="destructive"
+            className="flex-1"
+            disabled={!echoOk || !reasonOk || busy}
+            onClick={() => onConfirm(reason.trim())}
+          >
+            {busy ? "Deleting…" : `Delete "${tenantName}" permanently`}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-sm leading-snug text-ink">
+        <p>
+          You are about to permanently delete the archived business{" "}
+          <strong>"{tenantName}"</strong>
+          {slug ? <> (shop address <span className="font-mono text-xs">{slug}</span>)</> : null}.
+          This is not suspending or archiving — afterwards there is nothing to restore.
+        </p>
+        <div>
+          <p className="font-semibold">What will be removed:</p>
+          <ul className="mt-1 list-disc space-y-1 ps-5">
+            <li>The business account, its settings, staff memberships and access roles.</li>
+            <li>
+              The store and its branches
+              {slug ? <> — the shop address <span className="font-mono text-xs">{slug}</span> is released and can be reused</> : null}.
+            </li>
+            <li>The menu, orders, customer details, delivery records and order payment records.</li>
+            <li>
+              Its subscription. Invoice and subscription payment records are kept for the
+              books where they exist, and the platform audit record of this deletion stays.
+            </li>
+          </ul>
+          <p className="mt-2 font-semibold">This cannot be undone.</p>
+        </div>
+        <Field
+          label="Why is this business being deleted?"
+          htmlFor="td-delete-reason"
+          helper="Required. It is recorded in the platform audit trail with this deletion (500 characters at most)."
+        >
+          <Textarea
+            id="td-delete-reason"
+            value={reason}
+            maxLength={500}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </Field>
+        <Field
+          label={slug ? `Type the shop address "${slug}" to confirm` : `Type the business name "${tenantName}" to confirm`}
+          htmlFor="td-delete-echo"
+          error={typed.trim() && !echoOk ? `That does not match "${echo}" — check it and type it exactly.` : undefined}
+        >
+          <Input
+            id="td-delete-echo"
+            value={typed}
+            autoComplete="off"
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        </Field>
+        {error ? (
+          <p role="alert" className="rounded-control bg-danger/10 px-3 py-2 font-medium text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export default function TenantDetailPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
@@ -119,10 +302,18 @@ export default function TenantDetailPage() {
     onSuccess: (_d, action) => done(action === "restore" ? "Tenant restored as Suspended. Activate it when it should trade again." : `Tenant ${{ activate: "activated", suspend: "suspended", archive: "archived", restore: "restored" }[action]}.`),
     onError: failed,
   });
+  // Delete has its own erasure-standard dialog (UX-014), not the generic
+  // lifecycle confirm. Failure stays inside that dialog (feedback in
+  // place); success leaves for the list because this tenant no longer
+  // exists to show.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleteMut = useMutation({
-    mutationFn: () => deleteTenant(id),
-    onSuccess: () => navigate("/platform/tenants"),
-    onError: failed,
+    // The dialog's reason is sent with the DELETE and recorded in the
+    // platform audit detail (see DeleteTenantDialog note).
+    mutationFn: (reason: string) => deleteTenant(id, reason),
+    onSuccess: () => { setDeleteOpen(false); navigate("/platform/tenants"); },
+    onError: (err) => setDeleteError(errText(err)),
   });
 
   // --- Assign plan (P-5) ----------------------------------------------------
@@ -398,48 +589,13 @@ export default function TenantDetailPage() {
       </Card>
 
       {canSubs ? (
-        <Card title="Invoices">
-          {invoices.isLoading ? (
-            <Skeleton className="h-16 w-full" />
-          ) : invoices.isError ? (
-            <ErrorState message="Invoices could not be loaded." onRetry={() => void invoices.refetch()} />
-          ) : (invoices.data?.items ?? []).length === 0 ? (
-            <EmptyState title="No invoices yet" />
-          ) : (
-            <>
-              <TableShell>
-                <thead>
-                  <tr className="border-b border-line">
-                    <th className={thCls}>Invoice</th>
-                    <th className={thCls}>Status</th>
-                    <th className={thCls}>Total</th>
-                    <th className={thCls}>Still owed</th>
-                    <th className={thCls}>Due</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(invoices.data?.items ?? []).map((inv) => (
-                    <tr key={inv.id} className="border-b border-line/60 last:border-0">
-                      <td className={tdCls}>
-                        <span className="font-mono text-xs">{inv.number}</span>
-                        <span className="block text-xs text-muted">
-                          {formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}
-                        </span>
-                      </td>
-                      <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
-                      <td className={tdCls}>{money(inv.total, inv.currency)}</td>
-                      <td className={tdCls}>{money(inv.outstanding, inv.currency)}</td>
-                      <td className={tdCls}>{formatDate(inv.dueAtUtc)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-              <p className="mt-2 text-sm text-muted" role="status">
-                All {invoices.data?.totalCount ?? 0} invoice(s) for this business.
-              </p>
-            </>
-          )}
-        </Card>
+        <TenantInvoicesCard
+          items={invoices.data?.items ?? []}
+          totalCount={invoices.data?.totalCount ?? 0}
+          isLoading={invoices.isLoading}
+          isError={invoices.isError}
+          onRetry={() => void invoices.refetch()}
+        />
       ) : null}
 
       <Card title="Orders (support view)">
@@ -493,7 +649,7 @@ export default function TenantDetailPage() {
 
       {canLifecycle || canDeleteTenant ? (
       <Card title="Tenant lifecycle">
-        <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive (500 characters at most).">
+        <Field label="Reason" htmlFor="td-lifecycle-reason" optional helper="Recorded for suspend and archive (500 characters at most). Delete tenant asks for its own reason and typed confirmation.">
           <Input id="td-lifecycle-reason" maxLength={500} value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} />
         </Field>
         <div className="flex flex-wrap gap-2">
@@ -501,17 +657,24 @@ export default function TenantDetailPage() {
             <Button key={action} size="sm"
               variant={action === "suspend" || action === "archive" || action === "delete" ? "destructive" : "outline"}
               disabled={lifecycleMut.isPending || deleteMut.isPending}
-              onClick={() => setConfirm({
-                title: `${LIFECYCLE_LABEL[action]} this tenant?`,
-                body: action === "delete"
-                  ? `The archived tenant ${tenant.name} will be deleted. This cannot be undone.`
-                  : action === "restore"
+              onClick={() => {
+                if (action === "delete") {
+                  // Erasure-standard dialog (identity echo + scope + typed
+                  // + reason), never the generic lifecycle confirm.
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                  return;
+                }
+                setConfirm({
+                  title: `${LIFECYCLE_LABEL[action]} this tenant?`,
+                  body: action === "restore"
                     ? `${tenant.name} comes back as Suspended, not Active. Activate it afterwards if it should trade again.`
                     : `This will ${action} ${tenant.name}.`,
-                label: LIFECYCLE_LABEL[action] ?? action,
-                destructive: action !== "activate" && action !== "restore",
-                run: () => (action === "delete" ? deleteMut.mutate() : lifecycleMut.mutate(action)),
-              })}>
+                  label: LIFECYCLE_LABEL[action] ?? action,
+                  destructive: action !== "activate" && action !== "restore",
+                  run: () => lifecycleMut.mutate(action),
+                });
+              }}>
               {LIFECYCLE_LABEL[action]}
             </Button>
           ))}
@@ -717,36 +880,6 @@ export default function TenantDetailPage() {
         )}
       </Card>
 
-      <Card title="Invoices">
-        {invoices.isLoading ? (
-          <Skeleton className="h-16 w-full" />
-        ) : invoices.isError ? (
-          <p className="text-sm text-muted">Invoices could not be loaded.</p>
-        ) : (invoices.data?.items ?? []).length === 0 ? (
-          <EmptyState title="No invoices yet" />
-        ) : (
-          <TableShell>
-            <thead><tr className="border-b border-line">
-              <th className={thCls}>Invoice</th><th className={thCls}>Total</th><th className={thCls}>Paid</th>
-              <th className={thCls}>Outstanding</th><th className={thCls}>Status</th>
-              <th className={thCls}>Period</th><th className={thCls}>Issued / due</th>
-            </tr></thead>
-            <tbody>
-              {(invoices.data?.items ?? []).map((inv) => (
-                <tr key={inv.id} className="border-b border-line/60 last:border-0">
-                  <td className={`${tdCls} font-mono text-xs`}>{inv.number}</td>
-                  <td className={tdCls}>{money(inv.total, inv.currency)}</td>
-                  <td className={tdCls}>{money(inv.paid, inv.currency)}</td>
-                  <td className={tdCls}>{money(inv.outstanding, inv.currency)}</td>
-                  <td className={tdCls}><Badge tone="brand">{invoiceStatusName(inv.status)}</Badge></td>
-                  <td className={tdCls}>{formatDate(inv.periodStartUtc)} – {formatDate(inv.periodEndUtc)}</td>
-                  <td className={tdCls}>{formatDate(inv.issuedAtUtc)}<span className="block text-xs text-muted">due {formatDate(inv.dueAtUtc)}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        )}
-      </Card>
       </>) : null}
 
       <Dialog open={cashOpen} onClose={() => setCashOpen(false)} title="Record cash payment">
@@ -787,6 +920,18 @@ export default function TenantDetailPage() {
           </Button>
         </form>
       </Dialog>
+
+      {canDeleteTenant ? (
+        <DeleteTenantDialog
+          open={deleteOpen}
+          tenantName={tenant.name}
+          slug={store?.slug ?? null}
+          busy={deleteMut.isPending}
+          error={deleteError}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={(reason) => { setDeleteError(null); deleteMut.mutate(reason); }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={!!confirm}

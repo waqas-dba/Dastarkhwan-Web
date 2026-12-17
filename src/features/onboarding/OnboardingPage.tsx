@@ -18,6 +18,9 @@ import { usePlanGate } from "@/features/subscription/gate";
 import { entitlementView } from "@/features/subscription/entitlements";
 import { isPendingReview, money, planPriceForCycle } from "@/features/subscription/model";
 import { onboardingApi } from "./api";
+import { CHANNELS, channelAvailability, planChannelSummary } from "./channels";
+import { searchPlaces } from "@/lib/geocoding";
+import type { LatLng } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { qk } from "@/lib/api/queryKeys";
 import {
@@ -39,8 +42,11 @@ import {
   WHATSAPP_INVALID_MESSAGE,
 } from "./validation";
 
-const MapPicker = lazy(() =>
-  import("@/components/shared/MapPicker").then((m) => ({ default: m.MapPicker })),
+// Step 5 reuses THE shared map editor (UX-006): place search, "Locate
+// me" asked only on tap, and the same denied-permission words as every
+// management surface — no second map implementation for onboarding.
+const MapEditorDialog = lazy(() =>
+  import("@/components/shared/map-editor").then((m) => ({ default: m.MapEditorDialog })),
 );
 
 const TOTAL_STEPS = 9;
@@ -182,6 +188,12 @@ export default function OnboardingPage() {
     longitude: null,
     radiusKm: null,
   });
+  // Step 5 map editor (UX-006): opened only on the owner's tap, so
+  // location permission is asked only from "Locate me" inside it.
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapBusy, setMapBusy] = useState(false);
+  const [mapCenter, setMapCenter] = useState<LatLng | null>(null);
+  const [mapNote, setMapNote] = useState<string | null>(null);
   const [deliveryRadius, setDeliveryRadius] = useState("");
   const [deliveryFee, setDeliveryFee] = useState("");
   const [itemName, setItemName] = useState("");
@@ -221,6 +233,56 @@ export default function OnboardingPage() {
   const existingBusiness =
     ownedTenants.find((t) => t.id === status.data?.preferredTenantId) ?? ownedTenants[0];
   const branch = mainBranch(branches.data?.items);
+
+  // Step 7 plan annotation (UX-007), from the real current-subscription
+  // entitlements — the same list Plan & bills shows. Unreadable (still
+  // loading, no subscription row readable, or the API sent no list)
+  // stays "unknown": switches usable, honest note, no false disable.
+  // A plan that is known not to be on grants no channel enable either
+  // (the backend gate), so that reads as not-included for every way.
+  const channelPlan =
+    gate.state === "loading"
+      ? channelAvailability(undefined)
+      : gate.state !== "entitled"
+        ? channelAvailability([])
+        : channelAvailability(gate.subscription?.entitlements);
+  const channelsUnknown = CHANNELS.some((c) => channelPlan[c.id] === "unknown");
+
+  // Open the shared map editor for the branch pin (UX-006). With no
+  // pin yet, centre on the typed city first (one submit-style place
+  // search on this tap — the same free Nominatim search the editor
+  // itself uses); a city that cannot be found still opens the map,
+  // where search / Locate me / tap all work by hand.
+  const openBranchMap = async () => {
+    setMapNote(null);
+    if (pin.latitude == null && city.trim().length >= 3) {
+      setMapBusy(true);
+      try {
+        const query = [city.trim(), district.trim(), province.trim(), "Pakistan"]
+          .filter(Boolean)
+          .join(", ");
+        const found = await searchPlaces(query);
+        if (found[0]) {
+          setMapCenter(found[0].coords);
+        } else {
+          setMapCenter(null);
+          setMapNote(
+            `We could not find ${city.trim()} on the map. Search for the place inside the map, tap “Locate me”, or tap your place yourself.`,
+          );
+        }
+      } catch {
+        setMapCenter(null);
+        setMapNote(
+          "Place search is not working right now. Tap “Locate me” inside the map, or tap your place yourself.",
+        );
+      } finally {
+        setMapBusy(false);
+      }
+    } else {
+      setMapCenter(null);
+    }
+    setMapOpen(true);
+  };
 
   // Prefill each step's fields from the saved records, once, so going Back
   // (or returning later) shows what is already saved instead of blank boxes
@@ -335,7 +397,11 @@ export default function OnboardingPage() {
       prefilledItem.current = true;
       return;
     }
-    if (!unplacedProducts.isFetched && !unplacedProducts.isError) return;
+    if (!unplacedProducts.isFetched) return;
+    // A failed read must NOT consume the one prefill: the step shows a
+    // Try again, and a successful retry still has to adopt the food
+    // (and the group name) exactly like a first-try success.
+    if (unplacedProducts.isError) return;
     prefilledItem.current = true;
     const firstSection = menuDetail.data.sections.find((sec) => sec.isActive);
     if (firstSection && !itemTouched.current.group) setItemGroup(firstSection.name);
@@ -934,23 +1000,60 @@ export default function OnboardingPage() {
           </div>
           <p className="mb-1 mt-2 font-medium">Where is your branch on the map?</p>
           <p className="mb-2 text-sm text-muted">
-            Tap the map where your branch is. The pin is needed before your branch can open, and
-            delivery distance is measured from it.
+            Put the pin where your branch is. The pin is needed before your branch can open, and
+            delivery distance is measured from it. Inside the map you can search for the place, or
+            tap “Locate me” — your location is asked only if you tap that, and you can always tap
+            the map yourself instead.
           </p>
           {pin.latitude == null ? (
             <p className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-              No pin yet — tap the map where your branch is.
+              No pin yet — open the map and put the pin where your branch is.
             </p>
+          ) : (
+            <p className="mb-2 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
+              Pin is set. You can open the map again to move it.
+            </p>
+          )}
+          <Button
+            size="lg"
+            variant="outline"
+            className="mb-2 w-full"
+            disabled={mapBusy}
+            onClick={() => void openBranchMap()}
+          >
+            {mapBusy
+              ? "Finding your city…"
+              : pin.latitude == null
+                ? "Put the pin on the map"
+                : "Change the pin on the map"}
+          </Button>
+          {mapNote ? (
+            <p className="mb-2 text-sm font-medium text-warning" role="note">{mapNote}</p>
           ) : null}
-          <Suspense fallback={<p className="text-muted">Loading map…</p>}>
-            <MapPicker
-              value={pin}
-              onChange={(v) => {
-                setPin(v);
-                clearError("obPin");
-              }}
-            />
-          </Suspense>
+          {mapOpen ? (
+            <Suspense fallback={<p className="text-muted">Loading map…</p>}>
+              <MapEditorDialog
+                open
+                mode="branch-location"
+                title="Where is your branch?"
+                saveLabel="Use this pin"
+                initial={{
+                  point:
+                    pin.latitude != null && pin.longitude != null
+                      ? { lat: pin.latitude, lng: pin.longitude }
+                      : null,
+                }}
+                initialCenter={mapCenter}
+                onClose={() => setMapOpen(false)}
+                onSave={(result) => {
+                  if (result.kind !== "location") return;
+                  setPin((p) => ({ ...p, latitude: result.latitude, longitude: result.longitude }));
+                  clearError("obPin");
+                  setMapNote(null);
+                }}
+              />
+            </Suspense>
+          ) : null}
           {errors.obPin ? (
             <p className="mb-2 mt-2 text-sm font-medium text-danger" role="alert">{errors.obPin}</p>
           ) : null}
@@ -993,7 +1096,7 @@ export default function OnboardingPage() {
                 if (!street.trim()) errs.obStreet = need;
                 else if (street.trim().length > 200) errs.obStreet = "Street can be at most 200 characters.";
                 if (pin.latitude == null || pin.longitude == null)
-                  errs.obPin = "Please tap the map where your branch is — the pin is needed before it can open.";
+                  errs.obPin = "Please put the pin on the map where your branch is — the pin is needed before it can open.";
                 setErrors((p) => ({ ...p, ...errs }));
                 if (Object.keys(errs).length > 0) return;
                 void next(async () => {
@@ -1133,11 +1236,49 @@ export default function OnboardingPage() {
       {step === 7 ? (
         <section>
           <h1 className="mb-2 text-xl font-semibold">How can customers order?</h1>
-          <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, we will tell you here.</p>
-          <Switch checked={channels.takeaway} onChange={(v) => { setChannels((c) => ({ ...c, takeaway: v })); clearError("obChannels"); }} label="Takeaway — order and collect" />
-          <Switch checked={channels.delivery} onChange={(v) => { setChannels((c) => ({ ...c, delivery: v })); clearError("obChannels"); }} label="Delivery — you deliver" />
-          <Switch checked={channels.dineIn} onChange={(v) => { setChannels((c) => ({ ...c, dineIn: v })); clearError("obChannels"); }} label="Dine-in — order at the table" />
-          <Switch checked={channels.whatsApp} onChange={(v) => { setChannels((c) => ({ ...c, whatsApp: v })); clearError("obChannels"); }} label="WhatsApp — customers can message you" />
+          <p className="mb-4 text-muted">Turn on the ways that suit your shop. If a way is not in your plan, it says so here — before you save, not after.</p>
+          {channelsUnknown ? (
+            <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+              We could not check what your plan includes, so every way is shown. If a way is not in
+              your plan, saving will tell you which one.
+            </p>
+          ) : null}
+          {CHANNELS.map((channel) => {
+            const availability = channelPlan[channel.id];
+            const checked = channels[channel.id];
+            // Not in plan + off: cannot turn on (the backend refuses
+            // the enable). Not in plan + on: turning OFF is always
+            // allowed, so the switch stays usable with the warning.
+            const blocked = availability === "not-included" && !checked;
+            return (
+              <div key={channel.id}>
+                <Switch
+                  checked={checked}
+                  disabled={blocked}
+                  onChange={(v) => {
+                    setChannels((c) => ({ ...c, [channel.id]: v }));
+                    clearError("obChannels");
+                  }}
+                  label={channel.label}
+                />
+                {availability === "not-included" ? (
+                  <p className="mb-1 text-sm font-medium text-warning" role="note">
+                    {checked
+                      ? "Not in your plan. It is on now — you can turn it off, but you cannot turn it on again with your plan."
+                      : "Not in your plan — you cannot turn this on with your plan."}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
+          {!channelsUnknown &&
+          CHANNELS.every((c) => channelPlan[c.id] === "not-included" && !channels[c.id]) ? (
+            <p className="mb-2 mt-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+              None of these ways is in your plan, so your branch cannot open yet. Go back to
+              “Choose your plan” (step 4) and pick a plan that includes a way for customers to
+              order.
+            </p>
+          ) : null}
           {channels.delivery ? (
             <Field
               label={`Delivery fee (${store.data?.defaultCurrency === "PKR" || !store.data?.defaultCurrency ? "Rs" : store.data.defaultCurrency})`}
@@ -2209,9 +2350,45 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                         ? `Free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
                         : "No free trial — your shop opens after your first payment is confirmed."}
                   </span>
+                  {/* Ways to order, stated plainly on the card
+                      (UX-007) — the owner must never first learn a
+                      channel is missing from a refused save at
+                      Step 7. Absent from the plan's list = not in
+                      the plan, exactly like the backend gate. */}
+                  {(() => {
+                    const summary = planChannelSummary(plan.entitlements);
+                    if (!summary.known)
+                      return (
+                        <span className="mt-2 block text-sm text-muted">
+                          Ways customers can order are not listed for this plan yet.
+                        </span>
+                      );
+                    return (
+                      <span className="mt-2 block text-sm">
+                        {summary.included.length > 0 ? (
+                          <span className="font-medium">
+                            Customers can order by: {summary.included.join(", ")}.
+                          </span>
+                        ) : (
+                          <span className="font-medium text-warning">
+                            No way for customers to order is in this plan yet.
+                          </span>
+                        )}
+                        {summary.notIncluded.length > 0 && summary.included.length > 0 ? (
+                          <span className="text-muted">
+                            {" "}
+                            Not in this plan: {summary.notIncluded.join(", ")}.
+                          </span>
+                        ) : null}
+                      </span>
+                    );
+                  })()}
                   {plan.entitlements && plan.entitlements.length > 0 ? (
                     <span className="mt-2 block text-sm text-muted">
                       {plan.entitlements
+                        // Channels are stated above in plain words;
+                        // repeating their keys here would only bury it.
+                        .filter((e) => !CHANNELS.some((c) => c.featureKey === e.featureKey))
                         .map((e) => {
                           const v = entitlementView(e);
                           return v.state === "included" ? v.label : `${v.label}: ${v.text}`;

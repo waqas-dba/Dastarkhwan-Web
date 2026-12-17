@@ -37,6 +37,7 @@ import { requestCurrentPosition } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
+import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -140,6 +141,14 @@ export default function BranchDetailPage() {
   // Closed — present read-only instead of editors that always 409.
   const frozen = status === "Closed" || storeStatus === "Closed";
   const canEdit = canManage && !frozen;
+  // UX-010: one status vocabulary — an Active branch outside its
+  // opening hours must not badge "Open". Hours unreadable stays the
+  // plain "Open", never a faked "Open now".
+  const statusWords = shopStatusWords({
+    status: b.status,
+    withinHours: hours.isSuccess ? withinOpeningHours(hours.data) : null,
+    subject: "branch",
+  });
 
   return (
     <div>
@@ -151,7 +160,7 @@ export default function BranchDetailPage() {
         subtitle={`Branch code: ${b.code}`}
         action={
           <div className="flex items-center gap-2">
-            <Badge tone={status === "Active" ? "success" : "warning"}>{{ Draft: "Not open yet", Active: "Open", Suspended: "Paused", Closed: "Closed" }[status] ?? status}</Badge>
+            <Badge tone={statusWords.tone}>{statusWords.label}</Badge>
             {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
           </div>
         }
@@ -166,6 +175,9 @@ export default function BranchDetailPage() {
         </p>
       ) : null}
 
+      {!frozen && statusWords.key !== "open-now" && statusWords.key !== "open-hours-unknown" ? (
+        <p className="mb-3 text-sm text-muted" role="note">{statusWords.helper}</p>
+      ) : null}
       <ScopeBanner scope={b.name} />
       <nav className="mb-4 flex gap-1 overflow-x-auto pb-1" aria-label="Branch settings">
         {sections.map((t) => (
@@ -375,7 +387,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run }: { b: Branch
         onClose={() => setConfirmSuspend(false)}
         onConfirm={() => {
           setConfirmSuspend(false);
-          void run(() => storeApi.branchLifecycle(b.id, "suspend"), "Branch paused.");
+          void run(() => storeApi.branchLifecycle(b.id, "suspend"), "Branch paused by you.");
         }}
       />
       {unsavedDialog}
@@ -662,6 +674,10 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
           }, "Map place removed.");
         }}
       />
+      <p id="building-boundary" className="mt-8 scroll-mt-28 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep sm:scroll-mt-4" role="note">
+        Whole shop — same for every branch. The building boundary below belongs to your whole
+        shop, not only to {b.name}: changing it here changes it for every branch.
+      </p>
       <BoundaryEditor
         canManage={canManage}
         branchLatitude={pin.latitude}

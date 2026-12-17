@@ -10,6 +10,7 @@ import {
   useTenantSession,
   type MyBranch,
 } from "@/lib/auth/useSession";
+import { shopStatusWords } from "@/lib/shopStatus";
 import {
   getSelectedBranchId,
   isClosedBranchStatus,
@@ -55,25 +56,6 @@ const BranchContext = createContext<BranchContextValue>(DEFAULT_VALUE);
 
 export function useBranch(): BranchContextValue {
   return useContext(BranchContext);
-}
-
-export function branchStatusLabel(status: string): string {
-  switch (status) {
-    case "Active":
-    case "1":
-      return "Open";
-    case "Suspended":
-    case "2":
-      return "Paused";
-    case "Closed":
-    case "3":
-      return "Closed";
-    case "Draft":
-    case "0":
-      return "Not open yet";
-    default:
-      return status;
-  }
 }
 
 export function BranchProvider({ children }: { children: ReactNode }) {
@@ -202,19 +184,27 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
   // when every branch is closed the indicator says so instead of offering
   // a picker with nothing pickable.
   const allClosed = branches.every((b) => isClosedBranchStatus(b.status));
+  // One status vocabulary (UX-010): hours/plan are not read in the
+  // switcher, so an Active branch stays the plain "Open" (no badge,
+  // no suffix) and every other state takes the shared words.
   if ((branches.length === 1 && selectedBranch) || allClosed) {
     const shown = selectedBranch ?? branches[0];
-    const status = shown ? branchStatusLabel(shown.status) : "";
+    const words = shown ? shopStatusWords({ status: shown.status, subject: "branch" }) : null;
     return (
       <p className="flex min-h-touch items-center gap-2 px-3 text-sm font-medium text-ink" role="status">
         <MapPin className="h-4 w-4 shrink-0 text-brand" aria-hidden />
         <span className="min-w-0 truncate">
           {allClosed && branches.length > 1 ? "Your branches" : shown?.name}
         </span>
-        {status && status !== "Open" ? <Badge tone="warning">{status}</Badge> : null}
+        {shown?.status && words && words.key !== "open-hours-unknown" ? (
+          <Badge tone={words.tone}>{words.label}</Badge>
+        ) : null}
       </p>
     );
   }
+  const selectedWords = selectedBranch
+    ? shopStatusWords({ status: selectedBranch.status, subject: "branch" })
+    : null;
   return (
     <div className={compact ? "min-w-0 flex-1" : "px-2 py-1"}>
       <label htmlFor={compact ? "branch-select-mobile" : "branch-select"} className="sr-only">
@@ -229,19 +219,19 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
       >
         {hasTenantWideAccess ? <option value="">All branches</option> : null}
         {branches.map((b) => {
-          const status = branchStatusLabel(b.status);
+          const words = shopStatusWords({ status: b.status, subject: "branch" });
           return (
             <option key={b.branchId} value={b.branchId} disabled={isClosedBranchStatus(b.status)}>
               {b.name}
               {b.isMain ? " (main)" : ""}
-              {status && status !== "Open" ? ` — ${status}` : ""}
+              {b.status && words.key !== "open-hours-unknown" ? ` — ${words.label}` : ""}
             </option>
           );
         })}
       </Select>
-      {selectedBranch && branchStatusLabel(selectedBranch.status) !== "Open" && selectedBranch.status ? (
+      {selectedBranch?.status && selectedWords && selectedWords.key !== "open-hours-unknown" ? (
         <p className="px-1 pt-1 text-xs font-medium text-warning" role="note">
-          This branch is {branchStatusLabel(selectedBranch.status).toLowerCase()}.
+          {selectedWords.helper}
         </p>
       ) : null}
     </div>

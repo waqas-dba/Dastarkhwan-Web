@@ -11,7 +11,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
-import { branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
 import { roleLabel } from "@/lib/rolePresentation";
 import { storeApi } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
@@ -51,6 +52,20 @@ export default function BranchesPage() {
       retry: false,
     })),
   });
+  // UX-010: an Active branch outside its hours must not badge "Open".
+  const branchHours = useQueries({
+    queries: (branches.data?.items ?? []).map((b) => ({
+      queryKey: ["store", "hours", b.id],
+      queryFn: () => storeApi.getHours(b.id),
+      retry: false,
+    })),
+  });
+  const withinHoursByBranch = new Map(
+    (branches.data?.items ?? []).map((b, i) => [
+      b.id,
+      branchHours[i]?.isSuccess ? withinOpeningHours(branchHours[i].data) : null,
+    ]),
+  );
   const deliveryOn = new Map(
     (branches.data?.items ?? []).map((b, i) => [
       b.id,
@@ -71,17 +86,18 @@ export default function BranchesPage() {
         <PageHeader title="Branches" subtitle="The branches you work at. Open one to see its people and details." />
         <ul className="space-y-3">
           {branchCtx.branches.map((b) => {
-            const status = branchStatusLabel(b.status);
+            const words = shopStatusWords({ status: b.status, subject: "branch" });
             return (
               <li key={b.branchId} className="rounded-card border border-line bg-surface p-4">
                 <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
-                    {status ? (
-                      <Badge tone={status === "Open" ? "success" : status === "Closed" ? "danger" : "warning"}>{status}</Badge>
-                    ) : null}
+                    {b.status ? <Badge tone={words.tone}>{words.label}</Badge> : null}
                   </span>
+                  {words.key !== "open-now" && words.key !== "open-hours-unknown" ? (
+                    <span className="mt-1 block text-sm text-muted">{words.helper}</span>
+                  ) : null}
                   {b.roles.length > 0 ? (
                     <span className="mt-1 block text-sm text-muted">
                       Your job here: {b.roles.map(roleLabel).join(", ")}
@@ -157,14 +173,22 @@ export default function BranchesPage() {
         <ul className="space-y-3">
           {[...data.items].sort((a, b2) => Number(enumName(a.status, BRANCH_STATUS) === "Closed") - Number(enumName(b2.status, BRANCH_STATUS) === "Closed")).map((b) => {
             const status = enumName(b.status, BRANCH_STATUS);
+            const words = shopStatusWords({
+              status: b.status,
+              withinHours: withinHoursByBranch.get(b.id) ?? null,
+              subject: "branch",
+            });
             return (
               <li key={b.id} className="rounded-card border border-line bg-surface p-4">
                 <Link to={`/app/store/branches/${b.id}/basics`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
                     {b.isMain ? <Badge tone="brand">Main branch</Badge> : null}
-                    <Badge tone={status === "Active" ? "success" : status === "Closed" ? "danger" : "warning"}>{{ Draft: "Not open yet", Active: "Open", Suspended: "Paused", Closed: "Closed" }[status] ?? status}</Badge>
+                    <Badge tone={words.tone}>{words.label}</Badge>
                   </div>
+                  {words.key !== "open-now" && words.key !== "open-hours-unknown" ? (
+                    <p className="mt-1 text-sm text-muted">{words.helper}</p>
+                  ) : null}
                   <p className="mt-1 flex items-center gap-1 text-sm text-muted">
                     <MapPin className="h-4 w-4" aria-hidden />
                     {[b.address?.city, b.address?.district].filter(Boolean).join(", ") || "No address yet"} · Code: <bdi>{b.code}</bdi>

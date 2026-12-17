@@ -88,6 +88,12 @@ beforeEach(() => {
 });
 
 describe("BoundaryEditor", () => {
+  it("labels the boundary whole-shop, same for every branch (UX-009)", async () => {
+    renderEditor();
+    expect(await screen.findByText(/Whole shop — same for every branch/)).toBeTruthy();
+    expect(screen.getByText(/not to this branch alone/)).toBeTruthy();
+  });
+
   it("saves a circle boundary around the building", async () => {
     renderEditor();
     expect(await screen.findByText(/No boundary saved yet/)).toBeTruthy();

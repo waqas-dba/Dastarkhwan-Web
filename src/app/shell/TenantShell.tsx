@@ -28,7 +28,8 @@ import {
   visibleNav,
   type NavItem,
 } from "../nav";
-import { BranchProvider, BranchSelector, branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { BranchProvider, BranchSelector, useBranch } from "@/lib/branch/BranchContext";
+import { shopStatusWords } from "@/lib/shopStatus";
 import { isClosedBranchStatus } from "@/lib/branch/branchState";
 import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shared";
 import { Input, Select } from "@/components/ui/input";
@@ -365,9 +366,14 @@ function TenantShellInner() {
     branchCtx.branches.every((b) => isClosedBranchStatus(b.status)) &&
     !branchCtx.hasTenantWideAccess &&
     !location.pathname.startsWith("/app/settings");
-  const selectedStatus = branchCtx.selectedBranch
-    ? branchStatusLabel(branchCtx.selectedBranch.status)
-    : "";
+  // One status vocabulary (UX-010), branch lifecycle only: hours are
+  // not read in the shell (Active stays the plain "Open", no banner),
+  // and plan-paused is already named by PlanGateBanner directly below
+  // from its cached gate read — a second stacked banner would only
+  // repeat it.
+  const selectedWords = branchCtx.selectedBranch
+    ? shopStatusWords({ status: branchCtx.selectedBranch.status, subject: "branch" })
+    : null;
   const unreadCount = unread.data ?? 0;
 
   const signOut = async () => {
@@ -598,10 +604,11 @@ function TenantShellInner() {
             />
           ) : (
             <>
-              {branchCtx.selectedBranch && selectedStatus && selectedStatus !== "Open" ? (
+              {branchCtx.selectedBranch?.status &&
+              selectedWords &&
+              selectedWords.key !== "open-hours-unknown" ? (
                 <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-                  {branchCtx.selectedBranch.name} is {selectedStatus.toLowerCase()}
-                  {selectedStatus === "Paused" ? " — work here is paused until the owner opens it again." : "."}
+                  {branchCtx.selectedBranch.name} — {selectedWords.label}. {selectedWords.helper}
                 </p>
               ) : null}
               {breadcrumbFor(location.pathname)?.parent ? (

@@ -96,6 +96,10 @@ export interface MapEditorDialogProps {
   /** Footer save label override (e.g. "Save Boundary"). */
   saveLabel?: string;
   initial?: MapEditorInitial;
+  /** Where the map first looks when there is no saved geometry to fit
+   *  (onboarding centres on the typed city, UX-006). View only — it
+   *  never places a pin or changes the draft. */
+  initialCenter?: LatLng | null;
   /** Shop/branches/saved areas shown for context (tappable in view-only). */
   referenceItems?: MapOverviewItem[];
   /** Circle centre fixed by the caller (delivery circle = branch pin). */
@@ -288,6 +292,10 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
       // Initial view: fit the draft + reference, else Pakistan default.
       const bounds = collectBounds(L, start, p.referenceItems ?? []);
       if (bounds) map.fitBounds(bounds.pad(0.15), { maxZoom: 16, ...fitPadding() });
+      else if (p.initialCenter)
+        // Typed-city centre (UX-006): close enough to tap the street,
+        // and no pin is implied — the draft is still empty.
+        map.setView([p.initialCenter.lat, p.initialCenter.lng], 13);
       else map.setView([FALLBACK_CENTER.lat, FALLBACK_CENTER.lng], 6);
       initialViewRef.current = {
         center: { lat: map.getCenter().lat, lng: map.getCenter().lng },

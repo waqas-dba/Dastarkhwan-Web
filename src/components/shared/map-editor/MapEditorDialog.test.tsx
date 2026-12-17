@@ -7,6 +7,7 @@ import { MapEditorDialog } from "./MapEditorDialog";
 const fake = vi.hoisted(() => ({
   handlers: {} as Record<string, (e: unknown) => void>,
   flyTo: vi.fn(),
+  setView: vi.fn(),
   removed: vi.fn(),
 }));
 
@@ -29,9 +30,15 @@ vi.mock("leaflet", () => {
   class Path {}
   class Marker {}
   const bounds = () => {
+    // Real Leaflet: an empty bounds is invalid until extended — the
+    // dialog's initial-view choice depends on that.
+    let valid = false;
     const self = {
-      extend: () => self,
-      isValid: () => true,
+      extend: () => {
+        valid = true;
+        return self;
+      },
+      isValid: () => valid,
       pad: () => self,
     };
     return self;
@@ -43,7 +50,7 @@ vi.mock("leaflet", () => {
     off: () => undefined,
     once: () => undefined,
     fitBounds: () => undefined,
-    setView: () => undefined,
+    setView: fake.setView,
     getCenter: () => ({ lat: 31.52, lng: 74.36 }),
     getZoom: () => 13,
     invalidateSize: () => undefined,
@@ -81,6 +88,7 @@ function tapMap(lat: number, lng: number) {
 beforeEach(() => {
   fake.handlers = {};
   fake.flyTo.mockClear();
+  fake.setView.mockClear();
   fake.removed.mockClear();
 });
 
@@ -452,6 +460,59 @@ describe("place search", () => {
       expect(signal.signal.aborted).toBe(true);
       expect(screen.queryByText("Searching…")).toBeNull();
       expect(screen.queryByRole("button", { name: /DHA Phase 2, Lahore/ })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("locate + initial centre (UX-006 onboarding reuse)", () => {
+  it("initialCenter centres the first view without placing a pin", async () => {
+    render(
+      <MapEditorDialog
+        open
+        mode="branch-location"
+        initialCenter={{ lat: 31.5497, lng: 74.3436 }}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(fake.handlers["click"]).toBeDefined());
+    expect(fake.setView).toHaveBeenCalledWith([31.5497, 74.3436], 13);
+    // View only: no pin was implied, Save stays disabled.
+    expect(screen.getByRole("button", { name: "Save Location" })).toBeDisabled();
+  });
+
+  it("denied location permission degrades to search/manual tap — pin still placeable", async () => {
+    const getCurrentPosition = vi.fn(
+      (_ok: unknown, err: (e: { code: number }) => void) => err({ code: 1 }),
+    );
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+    try {
+      const onSave = vi.fn();
+      render(<MapEditorDialog open mode="branch-location" onClose={vi.fn()} onSave={onSave} />);
+      await waitFor(() => expect(fake.handlers["click"]).toBeDefined());
+      // Permission is asked only on this tap, never on open.
+      expect(getCurrentPosition).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Locate me" }));
+      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+      expect(
+        await screen.findByText(
+          "Location permission was not given. Search for the place or tap the map yourself.",
+        ),
+      ).toBeInTheDocument();
+      // Manual path still works after denial.
+      tapMap(31.5204, 74.3587);
+      const save = screen.getByRole("button", { name: "Save Location" });
+      expect(save).toBeEnabled();
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(onSave).toHaveBeenCalledWith({
+          kind: "location",
+          latitude: 31.5204,
+          longitude: 74.3587,
+        }),
+      );
     } finally {
       vi.unstubAllGlobals();
     }

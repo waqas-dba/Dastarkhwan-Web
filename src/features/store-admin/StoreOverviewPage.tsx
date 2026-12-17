@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bike,
   ExternalLink,
@@ -28,18 +28,14 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
+import { planGateState } from "@/features/subscription/gate";
 import { storeApi } from "./api";
 import { BeforeYouOpen } from "./BeforeYouOpen";
 import { checklistComplete, storeChecklist } from "./completeness";
 import { shopPath } from "./shopAddress";
+import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
-const STATUS_WORDS: Record<string, string> = {
-  Draft: "Not open yet",
-  Active: "Open",
-  Suspended: "Paused",
-  Closed: "Closed forever",
-};
 
 /**
  * Store Overview (redesign P2): "Am I open, can customers order, what must
@@ -70,6 +66,17 @@ export default function StoreOverviewPage() {
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
     enabled: !!defaultMenu.data?.id,
     retry: false,
+  });
+  // UX-010 open-now axis: hours of the branches that are switched on.
+  const activeBranchIds = (branches.data?.items ?? [])
+    .filter((b) => enumName(b.status, STORE_STATUS) === "Active")
+    .map((b) => b.id);
+  const branchHours = useQueries({
+    queries: activeBranchIds.map((id) => ({
+      queryKey: ["store", "hours", id],
+      queryFn: () => storeApi.getHours(id),
+      retry: false,
+    })),
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -106,6 +113,30 @@ export default function StoreOverviewPage() {
   const branchItems = branches.data?.items ?? [];
   const mainBranch = branchItems.find((b) => b.isMain);
   const openBranches = branchItems.filter((b) => enumName(b.status, STORE_STATUS) === "Active").length;
+  // One status vocabulary (UX-010): self-paused vs plan-paused vs
+  // outside-hours are different states with different remedies.
+  // Unknown plan/hours are never assumed — the words stay plain.
+  // Same entitlement rule as the shell banner (PastDue inside grace
+  // is still entitled) — never badge plan-paused while entitled.
+  const planKnownActive =
+    mayReadPlan && plan.isSuccess ? planGateState(plan.data) === "entitled" : null;
+  const hoursVerdicts = branchHours.map((q) =>
+    q.isSuccess ? withinOpeningHours(q.data) : null,
+  );
+  const withinHours =
+    activeBranchIds.length === 0
+      ? null
+      : hoursVerdicts.some((v) => v === true)
+        ? true
+        : hoursVerdicts.every((v) => v === false)
+          ? false
+          : null;
+  const statusWords = shopStatusWords({
+    status: s.status,
+    planPaused: planKnownActive === null ? undefined : !planKnownActive,
+    withinHours,
+    subject: "shop",
+  });
 
   const run = (fn: () => Promise<unknown>, ok: string) =>
     guard(async () => {
@@ -135,13 +166,11 @@ export default function StoreOverviewPage() {
       <PageHeader
         title={s.name}
         subtitle={
-          shopLive
-            ? `Customers see your shop at /s/${s.slug}`
-            : statusName === "Closed"
-              ? "This shop is closed."
-              : statusName === "Suspended"
-                ? "Your shop is paused — customers cannot see it or order."
-                : `Your shop is not open to customers yet. When you start it, customers will see it at /s/${s.slug}`
+          statusWords.key === "closed-forever"
+            ? statusWords.helper
+            : shopLive && (statusWords.key === "open-now" || statusWords.key === "open-hours-unknown")
+              ? `Customers see your shop at /s/${s.slug}`
+              : `${statusWords.helper}${s.isPublic && statusName === "Active" ? ` Customers see your shop at /s/${s.slug}.` : ""}`
         }
         action={
           shopLive ? (
@@ -167,10 +196,9 @@ export default function StoreOverviewPage() {
 
       <SectionCard title="Shop status" ariaLabel="Shop status">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={statusName === "Active" ? "success" : statusName === "Closed" ? "danger" : "warning"}>
-            {STATUS_WORDS[statusName] ?? statusName}
-          </Badge>
+          <Badge tone={statusWords.tone}>{statusWords.label}</Badge>
           <span className="text-sm text-muted">
+            {statusWords.helper}{" "}
             {s.isPublic ? "Customers can see the shop online (when it is open)." : "The shop is hidden from customers online."}
           </span>
         </div>
@@ -186,7 +214,7 @@ export default function StoreOverviewPage() {
               ? "No branches yet."
               : `${openBranches} of ${branches.data?.branchCount ?? branchItems.length} branch${
                   (branches.data?.branchCount ?? branchItems.length) === 1 ? "" : "es"
-                } open${mainBranch ? ` · Main branch: ${mainBranch.name}` : ""}${
+                } set to open${mainBranch ? ` · Main branch: ${mainBranch.name}` : ""}${
                   branches.data && !branches.data.isUnlimited && branches.data.branchLimit != null
                     ? ` · Plan allows ${branches.data.branchLimit}`
                     : ""
@@ -271,7 +299,7 @@ export default function StoreOverviewPage() {
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
-          void run(() => storeApi.lifecycle("suspend"), "Your shop is paused.");
+          void run(() => storeApi.lifecycle("suspend"), "Your shop is paused by you.");
         }}
       />
       <ConfirmDialog

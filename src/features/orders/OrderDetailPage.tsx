@@ -26,6 +26,13 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { ordersApi } from "./api";
 import { codState, codStatusName } from "./cod";
 import { PaymentForm } from "./PaymentForm";
+import {
+  CANCEL_REASONS,
+  REFUSE_REASONS,
+  ReasonPicker,
+  composeReason,
+  reasonReady,
+} from "./ReasonPicker";
 import { hasUsableWhatsAppNumber, openStaffWhatsApp } from "@/lib/whatsapp";
 
 interface NextAction {
@@ -106,12 +113,19 @@ export default function OrderDetailPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<NextAction | null>(null);
-  const [reason, setReason] = useState("");
+  const [reasonChoice, setReasonChoice] = useState("");
+  const [reasonNote, setReasonNote] = useState("");
+  // UX-017: ONE busy state for every transition/collect action on this
+  // page. While any request is in flight all of them are disabled, and
+  // the ref guard ignores a second tap that lands before React
+  // re-renders — a double-tap does nothing, so it can never turn a
+  // success into an error message.
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [waBusy, setWaBusy] = useState(false);
   const [codFailOpen, setCodFailOpen] = useState(false);
   const [codFailChoice, setCodFailChoice] = useState("");
   const [codFailText, setCodFailText] = useState("");
-  const [codFailBusy, setCodFailBusy] = useState(false);
   // The COD dialog owns its error: a stale page error must not appear
   // inside it, and a COD error must not linger on the page (R2-FE-06).
   const [codFailError, setCodFailError] = useState<string | null>(null);
@@ -123,17 +137,37 @@ export default function OrderDetailPage() {
     await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] });
   };
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    setErr(null);
-    setMsg(null);
+  /** Runs fn under the single busy guard; a call made while busy is
+   *  ignored entirely (returns false, touches no message state). Busy
+   *  is held across the refresh too, so no action can fire against the
+   *  stale stamp still on screen. */
+  const runBusy = async (fn: () => Promise<void>): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
     try {
       await fn();
-      setMsg(ok);
-      await refresh();
-    } catch (e) {
-      setErr(problemMessage(e));
+      return true;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
+  const run = (fn: () => Promise<unknown>, ok: string) =>
+    runBusy(async () => {
+      setErr(null);
+      setMsg(null);
+      try {
+        await fn();
+        setMsg(ok);
+        await refresh();
+      } catch (e) {
+        setErr(problemMessage(e));
+        // The order may have changed under us; refresh so the screen
+        // tells the truth either way.
+        await refresh().catch(() => undefined);
+      }
+    });
 
   if (order.isLoading) return <SkeletonPage />;
   if (order.isError || !order.data)
@@ -181,12 +215,13 @@ export default function OrderDetailPage() {
         variant={a.danger ? "destructive" : "primary"}
         size="lg"
         className="min-h-touchxl w-full"
-        disabled={completeBlocked || refundBlocked}
+        disabled={busy || completeBlocked || refundBlocked}
         onClick={() => {
           if (a.danger) {
             // Refuse and cancel always ask first; reasons are only
             // collected where the backend requires one.
-            setReason("");
+            setReasonChoice("");
+            setReasonNote("");
             setPendingAction(a);
           } else if (!canUpdate && canKitchen && (a.to === 2 || a.to === 3)) {
             void run(() => ordersApi.kitchenTransition(o.id, a.to, null), a.done);
@@ -278,8 +313,13 @@ export default function OrderDetailPage() {
             <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Next steps">
               <h2 className="mb-1 text-base font-semibold">What to do now</h2>
               {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
-              <div className="space-y-2">
+              <div className="space-y-2" aria-busy={busy}>
                 {mainActions.map(renderAction)}
+                {busy ? (
+                  <p className="text-base text-muted" role="status">
+                    Please wait…
+                  </p>
+                ) : null}
                 {statusName === "Ready" && (!fulfillmentDone || codDue > 0) && canUpdate ? (
                   <p className="text-base text-muted">
                     {typeName === "Delivery" && codDue > 0
@@ -312,7 +352,7 @@ export default function OrderDetailPage() {
           fulfillmentName === "AwaitingPickup" ? (
             <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Hand over">
               <h2 className="mb-3 text-base font-semibold">Hand over</h2>
-              <Button className="min-h-touchxl w-full" size="lg" variant="outline" onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
+              <Button className="min-h-touchxl w-full" size="lg" variant="outline" disabled={busy} onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
                 Handed to customer
               </Button>
             </section>
@@ -390,6 +430,7 @@ export default function OrderDetailPage() {
                         <>
                         <Button
                           className="w-full"
+                          disabled={busy}
                           onClick={() =>
                             void run(async () => {
                               // Exact amount + stamp from a fresh COD
@@ -414,6 +455,7 @@ export default function OrderDetailPage() {
                           <Button
                             variant="outline"
                             className="mt-2 w-full"
+                            disabled={busy}
                             onClick={() => {
                               setCodFailChoice("");
                               setCodFailText("");
@@ -446,6 +488,7 @@ export default function OrderDetailPage() {
                 You can take it all, or take part now and the rest later.
               </p>
               <PaymentForm
+                disabled={busy}
                 key={outstanding}
                 amount={outstanding}
                 editableAmount
@@ -467,6 +510,7 @@ export default function OrderDetailPage() {
                 You can give back part or all of the {pkr(refundable)} taken.
               </p>
               <PaymentForm
+                disabled={busy}
                 key={refundable}
                 amount={refundable}
                 editableAmount
@@ -627,41 +671,57 @@ export default function OrderDetailPage() {
 
       <Dialog
         open={pendingAction !== null}
-        onClose={() => setPendingAction(null)}
+        onClose={() => {
+          if (!busy) setPendingAction(null);
+        }}
         title={pendingAction?.label ?? ""}
       >
         <p className="mb-3 text-base">
           {pendingAction?.to === 5
-            ? "The customer will see this order as refused. Please write why."
+            ? "The customer will see this order as refused and it will not be cooked. Please say why — a reason is required."
             : pendingAction?.reason
-              ? "This order will be cancelled. Please write why."
+              ? "This order will be cancelled. Please say why — a reason is required."
               : "This order will be cancelled, and a cancelled order cannot be changed back. Are you sure?"}
         </p>
         {pendingAction?.reason ? (
-          <Field label="Reason" htmlFor="actionReason">
-            <Input id="actionReason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Write the reason" />
-          </Field>
+          <ReasonPicker
+            reasons={pendingAction.to === 5 ? REFUSE_REASONS : CANCEL_REASONS}
+            choice={reasonChoice}
+            onChoice={setReasonChoice}
+            note={reasonNote}
+            onNote={setReasonNote}
+            noteId="actionReason"
+            groupLabel={pendingAction.to === 5 ? "Reason for refusing" : "Reason for cancelling"}
+            disabled={busy}
+          />
         ) : null}
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => setPendingAction(null)}>
+        <div className="mt-4 flex gap-2">
+          <Button
+            variant="outline"
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={busy}
+            onClick={() => setPendingAction(null)}
+          >
             Go back
           </Button>
           <Button
             variant="destructive"
-            className="flex-1"
-            disabled={!!pendingAction?.reason && !reason.trim()}
+            size="lg"
+            className="flex-1 min-h-touchxl"
+            disabled={busy || (!!pendingAction?.reason && !reasonReady(reasonChoice, reasonNote))}
             onClick={() => {
               const action = pendingAction;
+              if (!action || busy) return;
+              const reason = action.reason ? composeReason(reasonChoice, reasonNote) : null;
               setPendingAction(null);
-              if (action) {
-                void run(
-                  () => ordersApi.transition(o.id, action.to, action.reason ? reason.trim() : null, o.concurrencyStamp),
-                  action.done,
-                );
-              }
+              void run(
+                () => ordersApi.transition(o.id, action.to, reason, o.concurrencyStamp),
+                action.done,
+              );
             }}
           >
-            {pendingAction?.label ?? "Confirm"}
+            {busy ? "Please wait…" : (pendingAction?.label ?? "Confirm")}
           </Button>
         </div>
       </Dialog>
@@ -669,7 +729,7 @@ export default function OrderDetailPage() {
       <Dialog
         open={codFailOpen}
         onClose={() => {
-          if (!codFailBusy) setCodFailOpen(false);
+          if (!busy) setCodFailOpen(false);
         }}
         title={`Cash not collected — order ${o.orderNumber}?`}
       >
@@ -690,6 +750,7 @@ export default function OrderDetailPage() {
               key={reason}
               type="button"
               aria-pressed={codFailChoice === reason}
+              disabled={busy}
               onClick={() => setCodFailChoice(reason)}
               className={`flex min-h-touchxl w-full items-center border px-4 text-left text-base font-medium rounded-control ${codFailChoice === reason ? "border-brand bg-brand-soft text-brand-deep" : "border-strong bg-surface text-ink"}`}
             >
@@ -704,6 +765,7 @@ export default function OrderDetailPage() {
                 id="codFailReason"
                 value={codFailText}
                 maxLength={500}
+                disabled={busy}
                 onChange={(e) => setCodFailText(e.target.value)}
                 placeholder="Write the reason"
               />
@@ -715,7 +777,7 @@ export default function OrderDetailPage() {
             variant="outline"
             size="lg"
             className="flex-1 min-h-touchxl"
-            disabled={codFailBusy}
+            disabled={busy}
             onClick={() => setCodFailOpen(false)}
           >
             Go back
@@ -725,17 +787,16 @@ export default function OrderDetailPage() {
             size="lg"
             className="flex-1 min-h-touchxl"
             disabled={
-              codFailBusy ||
+              busy ||
               !(codFailChoice === COD_FAIL_OTHER ? codFailText.trim() : codFailChoice)
             }
             onClick={() => {
               const reason =
                 codFailChoice === COD_FAIL_OTHER ? codFailText.trim() : codFailChoice;
-              if (!reason) return;
-              setCodFailBusy(true);
+              if (!reason || busy) return;
               setCodFailError(null);
               setMsg(null);
-              void (async () => {
+              void runBusy(async () => {
                 try {
                   // Fresh COD read for the stamp, like collect; a repeat
                   // fail is idempotent on the server.
@@ -757,13 +818,11 @@ export default function OrderDetailPage() {
                   // marked, and the cash is still to collect.
                   setCodFailError(problemMessage(e));
                   await refresh().catch(() => undefined);
-                } finally {
-                  setCodFailBusy(false);
                 }
-              })();
+              });
             }}
           >
-            {codFailBusy ? "Please wait…" : "Cash not collected"}
+            {busy ? "Please wait…" : "Cash not collected"}
           </Button>
         </div>
       </Dialog>

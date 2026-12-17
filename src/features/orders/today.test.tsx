@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   listCalls: [] as { status?: string; branchId?: string }[],
   countsCalls: [] as (string | undefined)[],
   planBlocked: false,
+  branchStatus: "Active",
   detailFails: false,
   accessKnown: true,
   storeCalls: 0,
@@ -57,9 +58,9 @@ vi.mock("@/lib/auth/useSession", () => ({
 vi.mock("@/lib/branch/BranchContext", () => ({
   useBranch: () => ({
     branches: [
-      { branchId: "b1", name: "Main Branch", status: "Active", isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
+      { branchId: "b1", name: "Main Branch", status: state.branchStatus, isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
     ],
-    selectedBranch: { branchId: "b1", name: "Main Branch", status: "Active", isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
+    selectedBranch: { branchId: "b1", name: "Main Branch", status: state.branchStatus, isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
     selectedBranchId: "b1",
     selectBranch: vi.fn(),
     hasTenantWideAccess: true,
@@ -68,8 +69,6 @@ vi.mock("@/lib/branch/BranchContext", () => ({
     branchesUnavailable: false,
     refetch: vi.fn(),
   }),
-  branchStatusLabel: (status: string) =>
-    status === "Active" || status === "1" ? "Open" : status,
 }));
 
 vi.mock("./api", () => ({
@@ -158,6 +157,7 @@ beforeEach(() => {
   state.listCalls = [];
   state.countsCalls = [];
   state.planBlocked = false;
+  state.branchStatus = "Active";
   state.detailFails = false;
   state.accessKnown = true;
   state.storeCalls = 0;
@@ -177,6 +177,21 @@ describe("Today home", () => {
     expect(screen.getByText(/1,450/)).toBeInTheDocument();
     expect(screen.getByText("Main Branch")).toBeInTheDocument();
     expect(screen.getByText("Open")).toBeInTheDocument();
+  });
+
+  it("badge uses the one status vocabulary: owner-paused is not bare 'Paused' (UX-010)", async () => {
+    state.branchStatus = "Suspended";
+    renderToday();
+    expect(await screen.findByText("Paused by you")).toBeInTheDocument();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByText("Open")).toBeNull();
+  });
+
+  it("badge names a closed branch 'Closed forever', not bare 'Closed' (UX-010)", async () => {
+    state.branchStatus = "Closed";
+    renderToday();
+    expect(await screen.findByText("Closed forever")).toBeInTheDocument();
+    expect(screen.queryByText("Closed")).toBeNull();
   });
 
   it("Accept calls the transition API once with targetStatus 1", async () => {
@@ -208,6 +223,25 @@ describe("Today home", () => {
       "stamp-1",
     );
     expect(await screen.findByText("Order A-101 refused.")).toBeInTheDocument();
+  });
+
+  it("Refuse chip plus optional note sends both, same pattern as detail (UX-043)", async () => {
+    renderToday();
+    const refuse = await screen.findByRole("button", { name: "Refuse order A-101" });
+    await waitFor(() => expect(refuse).not.toBeDisabled());
+    fireEvent.click(refuse);
+    fireEvent.click(screen.getByRole("button", { name: "We are closing now" }));
+    fireEvent.change(screen.getByLabelText("Add a note (optional)"), {
+      target: { value: "last order at 10" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Refuse order" }));
+    await waitFor(() => expect(state.transition).toHaveBeenCalledTimes(1));
+    expect(state.transition).toHaveBeenCalledWith(
+      "o1",
+      5,
+      "We are closing now — last order at 10",
+      "stamp-1",
+    );
   });
 
   it("shows the plain empty state when no orders are waiting", async () => {

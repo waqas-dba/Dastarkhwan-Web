@@ -16,12 +16,16 @@ export function PaymentForm({
   submitLabel = "Payment taken",
   editableAmount = false,
   amountLabel = "How much to give back?",
+  disabled = false,
   onSubmit,
 }: {
   amount: number;
   submitLabel?: string;
   editableAmount?: boolean;
   amountLabel?: string;
+  /** UX-017: the order page's single busy state — while any
+   *  transition/collect is pending this form cannot submit again. */
+  disabled?: boolean;
   onSubmit: (method: number, reference: string | null, amount: number) => void;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -45,6 +49,7 @@ export function PaymentForm({
             min="0"
             max={amount}
             value={amountText}
+            disabled={disabled}
             onChange={(e) => setAmountText(e.target.value)}
           />
         </Field>
@@ -53,10 +58,10 @@ export function PaymentForm({
       )}
       <p className="mb-3 text-base font-semibold">Cash</p>
       <Field label="Reference" htmlFor={`payRef-${uid}`} optional helper="Optional note, for example who took the cash.">
-        <Input id={`payRef-${uid}`} value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} />
+        <Input id={`payRef-${uid}`} value={reference} maxLength={120} disabled={disabled} onChange={(e) => setReference(e.target.value)} />
       </Field>
-      <Button className="min-h-touchxl w-full" size="lg" disabled={!amountOk} onClick={() => onSubmit(0, reference || null, chosen)}>
-        {submitLabel}
+      <Button className="min-h-touchxl w-full" size="lg" disabled={disabled || !amountOk} onClick={() => { if (!disabled) onSubmit(0, reference || null, chosen); }}>
+        {disabled ? "Please wait…" : submitLabel}
       </Button>
     </div>
   );

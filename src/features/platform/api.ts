@@ -448,9 +448,17 @@ export function tenantLifecycle(id: string, action: TenantLifecycleAction, reaso
   return apiRequest<unknown>(`/platform/tenants/${id}/${action}`, { auth: "platform", body });
 }
 
-/** P-18: only an Archived tenant can be deleted (backend enforces). */
-export function deleteTenant(id: string) {
-  return apiRequest<unknown>(`/platform/tenants/${id}`, { auth: "platform", method: "DELETE" });
+/**
+ * P-18: only an Archived tenant can be deleted (backend enforces). The
+ * optional {reason} body mirrors suspend/archive's ChangeTenantStatusRequest
+ * (trimmed, ≤500 backend-side) and is recorded in the audit detail.
+ */
+export function deleteTenant(id: string, reason?: string) {
+  return apiRequest<unknown>(`/platform/tenants/${id}`, {
+    auth: "platform",
+    method: "DELETE",
+    body: { reason: reason?.trim() || null },
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -31,6 +31,9 @@ const state = vi.hoisted(() => ({
   hoursError: false,
   menuError: false,
   productsDelayMs: 0,
+  productsError: false,
+  cityCoords: null as null | { lat: number; lng: number },
+  citySearches: [] as string[],
   calls: [] as { path: string; method?: string; body?: Record<string, unknown> }[],
 }));
 
@@ -156,6 +159,8 @@ vi.mock("@/lib/api/client", () => ({
       return product ?? { id, ...body };
     }
     if (path.startsWith("/catalog/products")) {
+      if (state.productsError)
+        throw new ApiProblem(500, "server.error", "Products read failed.");
       if (state.productsDelayMs > 0)
         await new Promise((resolve) => setTimeout(resolve, state.productsDelayMs));
       return { items: state.products, totalCount: state.products.length };
@@ -184,6 +189,8 @@ vi.mock("@/lib/api/client", () => ({
             entitlements: [
               { featureKey: "store.max_branches", numericValue: 1 },
               { featureKey: "store.digital_menu", booleanValue: true },
+              { featureKey: "ordering.takeaway", booleanValue: true },
+              { featureKey: "ordering.delivery", booleanValue: true },
             ],
           },
         ],
@@ -191,6 +198,61 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     throw new Error(`unexpected ${path}`);
+  }),
+}));
+
+// Step 5 map (UX-006): the shared MapEditorDialog is stubbed here —
+// its own test file proves search / Locate me / denied-permission /
+// manual tap. This file proves the onboarding wiring: typed-city
+// centring, pin adoption, and that no pin means no branch create.
+vi.mock("@/components/shared/map-editor", () => ({
+  MapEditorDialog: (props: {
+    open: boolean;
+    initialCenter?: { lat: number; lng: number } | null;
+    initial?: { point?: { lat: number; lng: number } | null };
+    onClose: () => void;
+    onSave?: (r: { kind: "location"; latitude: number; longitude: number }) => void;
+  }) =>
+    props.open ? (
+      <div>
+        <p>Map editor stub</p>
+        <p>
+          centre:{" "}
+          {props.initialCenter
+            ? `${props.initialCenter.lat},${props.initialCenter.lng}`
+            : "none"}
+        </p>
+        <p>
+          pin:{" "}
+          {props.initial?.point
+            ? `${props.initial.point.lat},${props.initial.point.lng}`
+            : "none"}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            props.onSave?.({ kind: "location", latitude: 31.52, longitude: 74.36 });
+            props.onClose();
+          }}
+        >
+          Use this pin
+        </button>
+        <button type="button" onClick={props.onClose}>
+          Close map
+        </button>
+      </div>
+    ) : null,
+}));
+
+vi.mock("@/lib/geocoding", () => ({
+  GEOCODING_MIN_QUERY: 3,
+  GEOCODING_MAX_RESULTS: 5,
+  GEOCODING_DEBOUNCE_MS: 600,
+  isDebouncedGeocodingEnabled: () => false,
+  parseGeocodeResults: () => [],
+  searchPlaces: vi.fn(async (q: string) => {
+    state.citySearches.push(q);
+    return state.cityCoords ? [{ label: q, coords: state.cityCoords }] : [];
   }),
 }));
 
@@ -226,6 +288,9 @@ describe("onboarding wizard resume", () => {
     state.hoursError = false;
     state.menuError = false;
     state.productsDelayMs = 0;
+    state.productsError = false;
+    state.cityCoords = null;
+    state.citySearches = [];
     state.calls = [];
     // The wizard runs signed-in; tenant-scoped reads wait for a scoped
     // token (tenant_id claim), so the harness signs in scoped.
@@ -594,17 +659,141 @@ describe("onboarding wizard resume", () => {
   });
 
 
-  it("scenarios 7/8: branch step validates address + pin at the field; map has no locate yet (B1 gap, honest)", async () => {
+  it("scenarios 7/8 (UX-006): branch step validates address + pin; map opens centred on the typed city", async () => {
     entitledSetup();
     state.branches = [];
+    state.cityCoords = { lat: 31.5497, lng: 74.3436 };
     renderWizard();
     expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
-    // Current behaviour, honestly: tap-the-map only. No search/locate
-    // exists in this round (B1), so permission denial cannot occur.
-    expect(screen.queryByRole("button", { name: /my location/i })).not.toBeInTheDocument();
+    // No pin yet: Continue is refused at the pin, nothing created.
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect((await screen.findAllByText(/tap the map where your branch is/)).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText(/put the pin on the map where your branch is/)).length,
+    ).toBeGreaterThan(0);
     expect(state.calls.some((c) => c.path === "/store/branches" && c.method === "POST")).toBe(false);
+    // Typed city centres the shared editor (search/locate/manual tap
+    // live inside it — proven in MapEditorDialog.test).
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/^District/), { target: { value: "Lahore" } });
+    fireEvent.change(screen.getByLabelText(/Province/), { target: { value: "Punjab" } });
+    fireEvent.change(screen.getByLabelText(/^Street/), { target: { value: "Main Road" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put the pin on the map" }));
+    expect(await screen.findByText("Map editor stub")).toBeInTheDocument();
+    expect(screen.getByText("centre: 31.5497,74.3436")).toBeInTheDocument();
+    expect(state.citySearches[0]).toContain("Lahore");
+    fireEvent.click(screen.getByRole("button", { name: "Use this pin" }));
+    expect(await screen.findByText(/Pin is set/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
+    const create = state.calls.find((c) => c.path === "/store/branches" && c.method === "POST");
+    expect(create?.body).toMatchObject({ latitude: 31.52, longitude: 74.36 });
+  });
+
+  it("UX-006: city not found still opens the map for manual pin, with honest note", async () => {
+    entitledSetup();
+    state.branches = [];
+    state.cityCoords = null;
+    renderWizard();
+    expect(await screen.findByText("Your main branch", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^City/), { target: { value: "Nowhereville" } });
+    fireEvent.click(screen.getByRole("button", { name: "Put the pin on the map" }));
+    expect(await screen.findByText("Map editor stub")).toBeInTheDocument();
+    expect(screen.getByText("centre: none")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close map" }));
+    expect(await screen.findByText(/could not find Nowhereville on the map/)).toBeInTheDocument();
+    expect(screen.getByText(/No pin yet/)).toBeInTheDocument();
+  });
+
+  it("UX-007: step 7 disables ways not in the plan and says so before Save", async () => {
+    entitledSetup();
+    state.subscription = {
+      id: "sub1", planId: "plan1", planName: "Starter", status: 1,
+      entitlements: [
+        { featureKey: "ordering.takeaway", booleanValue: true },
+        { featureKey: "ordering.delivery", booleanValue: false },
+      ],
+    };
+    state.branches = [savedBranch()];
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: /Takeaway/ })).not.toBeDisabled();
+    // Delivery false, dine-in + WhatsApp absent: all refused by the
+    // backend gate, so all disabled + annotated here.
+    for (const name of [/Delivery/, /Dine-in/, /WhatsApp/]) {
+      expect(screen.getByRole("switch", { name })).toBeDisabled();
+    }
+    expect(screen.getAllByText(/Not in your plan — you cannot turn this on/)).toHaveLength(3);
+  });
+
+  it("UX-007: a way already on but not in the plan can still be turned off", async () => {
+    entitledSetup();
+    state.subscription = {
+      id: "sub1", planId: "plan1", planName: "Starter", status: 1,
+      entitlements: [{ featureKey: "ordering.takeaway", booleanValue: true }],
+    };
+    state.branches = [savedBranch({ takeawayEnabled: true, dineInEnabled: true })];
+    // Hours unsaved so resume lands on step 6; saving walks to step 7
+    // (with channels already on, resume would skip straight past it).
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
+    renderWizard();
+    expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    const dineIn = screen.getByRole("switch", { name: /Dine-in/ });
+    expect(dineIn).not.toBeDisabled();
+    expect(dineIn).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/It is on now — you can turn it off/)).toBeInTheDocument();
+    fireEvent.click(dineIn);
+    // Once off it cannot be turned back on with this plan.
+    expect(screen.getByRole("switch", { name: /Dine-in/ })).toBeDisabled();
+  });
+
+  it("UX-007: unreadable entitlements keep every switch usable, with an honest note", async () => {
+    entitledSetup();
+    // Entitled trial, but the API sent no entitlement list at all.
+    state.subscription = { id: "sub1", planId: "plan1", planName: "Starter", status: 1 };
+    state.branches = [savedBranch()];
+    renderWizard();
+    expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
+    expect(screen.getByText(/could not check what your plan includes/)).toBeInTheDocument();
+    for (const name of [/Takeaway/, /Delivery/, /Dine-in/, /WhatsApp/]) {
+      expect(screen.getByRole("switch", { name })).not.toBeDisabled();
+    }
+    expect(screen.queryByText(/Not in your plan/)).not.toBeInTheDocument();
+  });
+
+  it("UX-007: step 4 plan card states channel inclusions plainly", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    renderWizard();
+    expect(await screen.findByText("Choose your plan", { selector: "h1" })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Customers can order by: Takeaway, Delivery\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Not in this plan: Dine-in, WhatsApp\./)).toBeInTheDocument();
+  });
+
+  it("carried fix: adoption retry after an unplaced-read error still adopts the food", async () => {
+    completeBranchSetup();
+    state.products = [
+      { id: "p-old", name: "Chicken Burger", basePrice: 450, isActive: true, isDeal: false, currency: "PKR" },
+    ];
+    state.productsError = true;
+    renderWizard();
+    expect(await screen.findByText(/could not check if you already started a food/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add and finish" })).toBeDisabled();
+    state.productsError = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    // The successful retry adopts exactly like a first-try success:
+    // found note, name/price prefilled, no duplicate created.
+    expect(await screen.findByText(/found the food you started last time/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Item name/)).toHaveValue("Chicken Burger");
+    expect(screen.getByLabelText(/Price/)).toHaveValue(450);
+    await addAndFinish();
+    expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/catalog/products" && c.method === "POST")).toBe(false);
+    const itemCall = state.calls.find((c) => c.path === "/catalog/menus/menu1/items");
+    expect(itemCall?.body).toMatchObject({ productId: "p-old" });
   });
 
 

@@ -20,14 +20,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, pkr } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
-import { branchStatusLabel, useBranch } from "@/lib/branch/BranchContext";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { shopStatusWords } from "@/lib/shopStatus";
 import { ApiProblem } from "@/lib/api/problem";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "@/features/catalog/api";
@@ -44,6 +44,7 @@ import {
 } from "@/features/onboarding/resume";
 import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
+import { REFUSE_REASONS, ReasonPicker, composeReason, reasonReady } from "./ReasonPicker";
 import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
@@ -53,18 +54,6 @@ function shownCount(loading: boolean, failed: boolean, value: number | undefined
   if (loading || value === undefined) return "…";
   return String(value);
 }
-
-/** Refuse reasons a person can tap instead of typing. The backend takes a
- *  free-text reason (required, ≤500 chars — OrderStatusTransitions.
- *  RequiresReason: reject always needs one); the tapped words are sent
- *  exactly as written here, or the person's own words under "Other". */
-const REFUSE_REASONS = [
-  "Kitchen is too busy right now",
-  "We are closing now",
-  "An item in this order is sold out",
-  "Delivery is not possible to this address",
-] as const;
-const OTHER_REASON = "Other — write the reason";
 
 /**
  * Today: the shift home. New orders come first and can be answered right
@@ -223,9 +212,9 @@ export default function DashboardPage() {
   const [refusing, setRefusing] = useState<OrderSummary | null>(null);
   const [refuseChoice, setRefuseChoice] = useState<string>("");
   const [refuseText, setRefuseText] = useState("");
-  const refuseReason =
-    refuseChoice === OTHER_REASON ? refuseText.trim() : refuseChoice;
-  const refuseReady = refuseReason.length > 0 && refuseReason.length <= 500;
+  // Same refuse pattern as order detail (UX-043): chips + optional note.
+  const refuseReason = composeReason(refuseChoice, refuseText);
+  const refuseReady = reasonReady(refuseChoice, refuseText);
   const refusingDetailReady =
     !refusing ||
     !!answerableDetails[answerable.findIndex((o) => o.id === refusing.id)]?.data;
@@ -356,7 +345,19 @@ export default function DashboardPage() {
       : null;
   const branchParam = scopeBranchId ? `&branchId=${scopeBranchId}` : "";
   const selectedBranch = branchCtx.selectedBranch;
-  const branchState = selectedBranch ? branchStatusLabel(selectedBranch.status) : "";
+  // One status vocabulary (UX-010): hours are not read for the badge,
+  // so Active stays the plain "Open" — never a faked "Open now". The
+  // plan gate above is reused only when it has already answered for
+  // the setup derivation; while it is loading/disabled the plan axis
+  // stays unknown rather than assumed (the shell PlanGateBanner still
+  // names plan-paused for everyone).
+  const branchWords = selectedBranch
+    ? shopStatusWords({
+        status: selectedBranch.status,
+        planPaused: setupGate.state === "loading" ? undefined : !setupGate.entitled,
+        subject: "branch",
+      })
+    : null;
 
   return (
     <div className="mx-auto w-full max-w-5xl">
@@ -366,8 +367,8 @@ export default function DashboardPage() {
           {selectedBranch ? (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
               <span className="font-medium text-ink">{selectedBranch.name}</span>
-              {branchState ? (
-                <Badge tone={branchState === "Open" ? "success" : "warning"}>{branchState}</Badge>
+              {selectedBranch.status && branchWords ? (
+                <Badge tone={branchWords.tone}>{branchWords.label}</Badge>
               ) : null}
             </p>
           ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
@@ -801,41 +802,16 @@ export default function DashboardPage() {
             {err}
           </p>
         ) : null}
-        <div className="space-y-2" role="group" aria-label="Reason for refusing">
-          {[...REFUSE_REASONS, OTHER_REASON].map((reason) => (
-            <button
-              key={reason}
-              type="button"
-              aria-pressed={refuseChoice === reason}
-              onClick={() => setRefuseChoice(reason)}
-              className={cn(
-                "flex w-full items-center gap-2 border px-4 text-left text-base font-medium min-h-touchxl rounded-control",
-                refuseChoice === reason
-                  ? "border-brand bg-brand-soft text-brand-deep"
-                  : "border-strong bg-surface text-ink",
-              )}
-            >
-              {refuseChoice === reason ? (
-                <Check className="h-5 w-5 shrink-0" aria-hidden />
-              ) : null}
-              {reason}
-            </button>
-          ))}
-        </div>
-        {refuseChoice === OTHER_REASON ? (
-          <div className="mt-3">
-            <label htmlFor="refuse-reason-text" className="mb-1 block text-base font-medium">
-              Write the reason
-            </label>
-            <Textarea
-              id="refuse-reason-text"
-              value={refuseText}
-              maxLength={500}
-              onChange={(e) => setRefuseText(e.target.value)}
-              placeholder="Write the reason"
-            />
-          </div>
-        ) : null}
+        <ReasonPicker
+          reasons={REFUSE_REASONS}
+          choice={refuseChoice}
+          onChoice={setRefuseChoice}
+          note={refuseText}
+          onNote={setRefuseText}
+          noteId="refuse-reason-text"
+          groupLabel="Reason for refusing"
+          disabled={busyId !== null}
+        />
         <div className="mt-4 flex gap-2">
           <Button
             variant="outline"
