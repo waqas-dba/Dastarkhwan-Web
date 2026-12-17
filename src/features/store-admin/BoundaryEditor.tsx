@@ -51,17 +51,19 @@ export function boundaryFailureMessage(err: unknown, action: "load" | "save"): s
  * circle around the building or a drawn shape. It is separate from
  * delivery areas (where you deliver) and from the branch pin (where the
  * branch is); the pin is shown on the map for reference and does not
- * move here. Shown in branch setup/detail because that is where owners
- * set the place, labelled as a shop-level setting.
+ * move here. Its home is the Shop workspace Building boundary tab
+ * (B2); branch pages only point there.
  */
 export function BoundaryEditor({
   canManage,
   branchLatitude,
   branchLongitude,
+  onDirtyChange,
 }: {
   canManage: boolean;
   branchLatitude: number | null;
   branchLongitude: number | null;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const boundary = useQuery({ queryKey: qk.storeBoundary, queryFn: storeApi.getBoundary });
@@ -82,9 +84,15 @@ export function BoundaryEditor({
   // A drawing made while the saved boundary could not load must never
   // be overwritten when a later retry succeeds.
   const draftTouched = useRef(false);
+  const [touched, setTouched] = useState(false);
   const markTouched = () => {
     draftTouched.current = true;
+    setTouched(true);
   };
+  useEffect(() => {
+    onDirtyChange?.(touched);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [touched]);
 
   const saved = boundary.data;
   useEffect(() => {
@@ -150,6 +158,7 @@ export function BoundaryEditor({
         isActive,
         expectedConcurrencyStamp: saved?.concurrencyStamp ?? null,
       });
+      setTouched(false);
       setMsg("Building boundary saved.");
       await queryClient.invalidateQueries({ queryKey: qk.storeBoundary });
     } catch (e) {
@@ -164,9 +173,8 @@ export function BoundaryEditor({
       <h3 className="mb-1 text-base font-semibold">Draw your building boundary</h3>
       <p className="mb-3 text-sm text-muted">
         Whole shop — same for every branch. One boundary for your whole shop
-        building — it belongs to the shop, not to this branch alone, so every
-        branch sees the same boundary. You set
-        it here because this is where the branch place is. A circle around the
+        building — it belongs to the shop, not to one branch alone, so every
+        branch sees the same boundary. A circle around the
         building or a shape you draw; this is not your delivery area and not
         the branch pin, it only marks your building/site.
         {saved
@@ -309,7 +317,7 @@ export function BoundaryEditor({
                     {
                       id: "branch",
                       kind: "branch" as const,
-                      name: "Branch pin",
+                      name: "Shop pin",
                       point: { lat: branchLatitude, lng: branchLongitude },
                     },
                   ]
@@ -406,6 +414,7 @@ export function BoundaryEditor({
               initialized.current = false;
               setPolygon(null);
               setCenter({ latitude: branchLatitude, longitude: branchLongitude, radiusKm: null });
+              setTouched(false);
               setMsg("Building boundary removed.");
               await queryClient.invalidateQueries({ queryKey: qk.storeBoundary });
             } catch (e) {

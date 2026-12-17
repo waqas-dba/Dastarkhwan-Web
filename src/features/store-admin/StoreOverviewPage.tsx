@@ -34,6 +34,7 @@ import { BeforeYouOpen } from "./BeforeYouOpen";
 import { checklistComplete, storeChecklist } from "./completeness";
 import { shopPath } from "./shopAddress";
 import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
+import type { StoreTabPageProps } from "./storeTabs";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -42,7 +43,7 @@ const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
  * I fix?" — readiness first, then branch summary and shortcuts. No invented
  * KPIs: every fact comes from the store/branch/plan/menu reads.
  */
-export default function StoreOverviewPage() {
+export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -153,12 +154,14 @@ export default function StoreOverviewPage() {
     });
 
   const shortcuts = [
-    { to: "/app/store/details", label: "Shop details", hint: "Name, pictures, phone and WhatsApp", icon: StoreIcon },
+    { to: "/app/store?tab=details", label: "Details & pictures", hint: "Name, pictures, phone and WhatsApp", icon: StoreIcon },
     { to: "/app/store/branches", label: "Branches", hint: "Address, opening time, ways to order", icon: LayoutGrid },
-    { to: "/app/store/tables-qr", label: "Tables & QR", hint: "Table areas, tables and QR codes", icon: QrCode },
-    { to: "/app/store/orders-payments", label: "Orders & payments", hint: "Tax, service charge and how customers pay", icon: ReceiptText },
+    { to: "/app/store?tab=tables-qr", label: "Tables & QR", hint: "Table areas, tables and QR codes", icon: QrCode },
+    { to: "/app/store?tab=orders-payments", label: "Orders & payments", hint: "Tax, service charge and how customers pay", icon: ReceiptText },
     { to: "/app/delivery?tab=settings", label: "Delivery", hint: "Delivery on/off, fee and area per branch", icon: Bike },
-    { to: "/app/store/online", label: "Online shop", hint: "Shop colours and look, web address and sharing", icon: Palette },
+    { to: "/app/store?tab=online", label: "Online shop", hint: "Web address, sharing and QR codes", icon: Palette },
+    { to: "/app/store?tab=boundary", label: "Building boundary", hint: "The boundary around your building — same for every branch", icon: LayoutGrid },
+    { to: "/app/store?tab=business", label: "Business", hint: "Your business name and account status — customers don't see this", icon: StoreIcon },
   ];
 
   return (

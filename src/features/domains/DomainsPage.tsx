@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,10 +29,12 @@ import { formatDate } from "@/lib/format";
 import { domainsApi, type DomainDto, type DomainVerification } from "./api";
 import { DomainStatusBadge } from "./DomainStatusBadge";
 import { domainServingView, domainStatusView, normalizeHost } from "./status";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
+import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
 
 const DOMAINS_KEY = ["store", "domains"] as const;
 
-export default function DomainsPage() {
+export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -61,6 +63,12 @@ export default function DomainsPage() {
   // B1: the TXT proof is returned ONCE by POST /store/domains and is never
   // in the list response — keep it here, keyed by domain id, or it is lost.
   const [proofs, setProofs] = useState<Record<string, DomainVerification>>({});
+  const hostDirty = host.trim() !== "";
+  const unsavedDialog = useUnsavedGuard(hostDirty && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(hostDirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [hostDirty]);
   const [confirm, setConfirm] = useState<
     | { kind: "delete"; domain: DomainDto }
     | { kind: "primary"; domain: DomainDto }
@@ -110,10 +118,17 @@ export default function DomainsPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Connect your own web address"
-        subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
-      />
+      {embedded ? (
+        <p className="mb-3 text-sm text-muted">
+          Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers
+          can open your shop at it.
+        </p>
+      ) : (
+        <PageHeader
+          title="Connect your own web address"
+          subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
+        />
+      )}
       <p className="mb-6 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
         When your address is proved and chosen as your main address, it opens your shop for
         customers. Your free /s/ address keeps working too. If an address is not opening your
@@ -266,6 +281,7 @@ export default function DomainsPage() {
             }, "Address removed.");
         }}
       />
+      {unsavedDialog}
     </div>
   );
 }

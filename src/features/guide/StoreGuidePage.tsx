@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDown,
   ArrowRight,
+  Bell,
   Bike,
   CheckCircle2,
   ChevronDown,
@@ -269,7 +270,7 @@ function GettingStarted() {
             icon: QrCode,
             label: "Tables & QR codes",
             hint: "For customers eating at a table",
-            to: "/app/store/tables-qr",
+            to: "/app/store?tab=tables-qr",
           },
         ]
       : []),
@@ -528,6 +529,12 @@ export default function StoreGuidePage() {
               {canOrders ? (
                 <Steps
                   steps={[
+                    {
+                      icon: Bell,
+                      title: "Turn on the new order sound",
+                      body: "In Settings, tap “Sound on” under New order sound, then “Test sound” to hear it. The choice is kept on this phone or computer only, so turn it on on every device used for orders. Sound works only while Dastarkhwan is open and showing: if the tab is hidden, you are in another app, or the phone is locked, there is no sound and no alert until you open Dastarkhwan again — keep the orders screen open during busy hours.",
+                      link: { to: "/app/settings", label: "Open Settings" },
+                    },
                     {
                       icon: ClipboardList,
                       title: "A new order waits for an answer",

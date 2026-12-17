@@ -32,7 +32,6 @@ import {
   type HourInterval,
 } from "./validate";
 import { BeforeYouOpen } from "./BeforeYouOpen";
-import { BoundaryEditor } from "./BoundaryEditor";
 import { requestCurrentPosition } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
@@ -111,8 +110,8 @@ export default function BranchDetailPage() {
     ? (section as SectionKey)
     : "basics";
   // Old tab names land on their new single homes, not silently on Basics.
-  if (section === "payment") return <Navigate to={`/app/store/orders-payments?branchId=${id}`} replace />;
-  if (section === "qr" || section === "tables") return <Navigate to={`/app/store/tables-qr?branchId=${id}`} replace />;
+  if (section === "payment") return <Navigate to={`/app/store?tab=orders-payments&branchId=${id}`} replace />;
+  if (section === "qr" || section === "tables") return <Navigate to={`/app/store?tab=tables-qr&branchId=${id}`} replace />;
   if (section !== undefined && !SECTIONS.some((x) => x.key === section))
     return <Navigate to={`/app/store/branches/${id}/basics`} replace />;
   // Branch detail read is for authorized branches only: a branch-only person
@@ -191,12 +190,12 @@ export default function BranchDetailPage() {
           </NavLink>
         ))}
         {canManage ? (
-          <Link to={`/app/store/orders-payments?branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store?tab=orders-payments&branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
             Payment
           </Link>
         ) : null}
         {can(PERM.tablesManage) || canManage ? (
-          <Link to={`/app/store/tables-qr?branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
+          <Link to={`/app/store?tab=tables-qr&branchId=${id}`} className="flex min-h-touch sm:min-h-[38px] items-center whitespace-nowrap rounded-control border border-line bg-surface px-3 font-medium text-ink">
             Tables &amp; QR
           </Link>
         ) : null}
@@ -674,15 +673,21 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
           }, "Map place removed.");
         }}
       />
-      <p id="building-boundary" className="mt-8 scroll-mt-28 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep sm:scroll-mt-4" role="note">
-        Whole shop — same for every branch. The building boundary below belongs to your whole
-        shop, not only to {b.name}: changing it here changes it for every branch.
-      </p>
-      <BoundaryEditor
-        canManage={canManage}
-        branchLatitude={pin.latitude}
-        branchLongitude={pin.longitude}
-      />
+      <div id="building-boundary" className="mt-8 scroll-mt-28 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep sm:scroll-mt-4" role="note">
+        <p>
+          Whole shop — same for every branch. The building boundary belongs to your whole shop,
+          not only to {b.name}, so it is set once in Shop, not on each branch.
+        </p>
+        {canManage ? (
+          <p className="mt-1">
+            <Link className="font-semibold underline" to="/app/store?tab=boundary">
+              Set the building boundary in Shop
+            </Link>
+          </p>
+        ) : (
+          <p className="mt-1">The shop owner or a shop manager sets it in Shop → Building boundary.</p>
+        )}
+      </div>
       {unsavedDialog}
     </section>
   );
@@ -1015,7 +1020,7 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
       {ch.dineIn ? (
         <p className="mb-2 text-sm text-muted">
           Dine-in needs tables with QR codes — set them up under{" "}
-          <Link className="font-semibold text-brand" to={`/app/store/tables-qr?branchId=${b.id}`}>
+          <Link className="font-semibold text-brand" to={`/app/store?tab=tables-qr&branchId=${b.id}`}>
             Tables &amp; QR
           </Link>
           .
@@ -1054,7 +1059,23 @@ function ChannelsTab({ b, deliveryEnabled, canManage, run }: { b: BranchDto; del
   );
 }
 
-export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; run: Run }) {
+export function PaymentTab({
+  b,
+  canManage,
+  run,
+  embedded = false,
+  onDirtyChange,
+}: {
+  b: BranchDto;
+  canManage: boolean;
+  run: Run;
+  /** Inside the Shop workspace tab: the workspace owns the leave guard
+   *  and dirty marker, so this sub-form must not run its own router
+   *  blocker (it would false-block a mere tab switch) and must report
+   *  its dirty state up instead. */
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [methods, setMethods] = useState({
     cashAtCounter: b.cashAtCounterEnabled,
     cashOnDelivery: b.cashOnDeliveryEnabled,
@@ -1064,7 +1085,16 @@ export function PaymentTab({ b, canManage, run }: { b: BranchDto; canManage: boo
     methods.cashAtCounter !== b.cashAtCounterEnabled ||
     methods.cashOnDelivery !== b.cashOnDeliveryEnabled ||
     methods.manualTransfer !== b.manualTransferEnabled;
-  const unsavedPayDialog = useUnsavedGuard(payDirty);
+  const unsavedPayDialog = useUnsavedGuard(payDirty, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(payDirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [payDirty]);
+  useEffect(
+    () => () => onDirtyChange?.(false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    [],
+  );
   useEffect(() => {
     if (payDirty) return;
     setMethods({ cashAtCounter: b.cashAtCounterEnabled, cashOnDelivery: b.cashOnDeliveryEnabled, manualTransfer: b.manualTransferEnabled });

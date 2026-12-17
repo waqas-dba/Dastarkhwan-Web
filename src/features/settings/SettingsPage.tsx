@@ -18,12 +18,20 @@ import {
   PASSWORD_TOO_SHORT,
 } from "@/features/auth/schemas";
 import { AppearanceSection } from "./AppearanceSection";
+import { OrderSoundSection } from "./OrderSoundSection";
+import { usePermissions } from "@/lib/auth/useSession";
+import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
 export default function SettingsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useTenantSession();
+  // Order alerts run only for people who can see orders (same gate as
+  // TenantShell's useOrderAlerts), so the sound setting shows only to
+  // them — nobody else is offered a control that would do nothing.
+  const { can } = usePermissions();
+  const receivesOrderAlerts = can(PERM.ordersView);
   const tenants = useMyTenants();
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -220,6 +228,8 @@ export default function SettingsPage() {
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
       </section>
+
+      {receivesOrderAlerts ? <OrderSoundSection /> : null}
 
       <AppearanceSection />
 

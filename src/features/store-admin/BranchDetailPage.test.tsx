@@ -160,7 +160,7 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     await screen.findByText(/no phone or WhatsApp number of its own yet/i);
     expect(screen.queryByRole("link", { name: /Delivery & payment/i })).toBeNull();
     expect(screen.getByRole("link", { name: /^Payment$/i }).getAttribute("href")).toBe(
-      "/app/store/orders-payments?branchId=b1",
+      "/app/store?tab=orders-payments&branchId=b1",
     );
     fireEvent.click(screen.getByRole("link", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);

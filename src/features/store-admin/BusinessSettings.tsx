@@ -18,14 +18,14 @@ import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
  * permission-gated with the same permission the backend enforces — a block
  * the signed-in person may not use is not rendered at all.
  */
-export function BusinessSettings() {
+export function BusinessSettings({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
   const { can, canTenant } = usePermissions();
   const tenant = useCurrentTenant();
   const tenantId = tenant?.tenantId ?? "";
   if (!tenantId) return null;
   return (
     <>
-      {can(PERM.tenantsRead) ? <BusinessProfile tenantId={tenantId} canUpdate={can(PERM.tenantsUpdate)} /> : null}
+      {can(PERM.tenantsRead) ? <BusinessProfile tenantId={tenantId} canUpdate={can(PERM.tenantsUpdate)} onDirtyChange={onDirtyChange} /> : null}
       {canTenant(PERM.catalogManage) ? <Downloads /> : null}
       {can(PERM.storeView) || can(PERM.catalogView) ? (
         <ShopActivity showStore={can(PERM.storeView)} showCatalog={can(PERM.catalogView)} />
@@ -34,7 +34,7 @@ export function BusinessSettings() {
   );
 }
 
-function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate: boolean }) {
+function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: string; canUpdate: boolean; onDirtyChange?: (dirty: boolean) => void }) {
   const queryClient = useQueryClient();
   const { busy, guard } = useBusyGuard();
   const profile = useQuery({
@@ -44,17 +44,30 @@ function BusinessProfile({ tenantId, canUpdate }: { tenantId: string; canUpdate:
   const [name, setName] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const dirty = !!profile.data && name !== (profile.data.name ?? "");
   useEffect(() => {
-    if (profile.data) setName(profile.data.name ?? "");
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
+  useEffect(() => {
+    // A refetch must never overwrite an unsaved business-name edit.
+    if (profile.data && !dirty) setName(profile.data.name ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dirty read at refetch time
   }, [profile.data]);
 
   return (
     <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your business">
       <h2 className="mb-2 text-base font-semibold">Your business</h2>
       <p className="mb-4 text-sm text-muted">
-        This is the name of your business account with Dastarkhwan — for bills and records. Customers see your shop
-        name above, not this one.
+        This is the name of your business account with Dastarkhwan — for bills and records.
+        Customers don&apos;t see this; they see your shop name in Details &amp; pictures.
       </p>
+      {profile.data ? (
+        <p className="mb-4 text-sm text-ink" role="status">
+          Business account: <strong>{businessStatusWords(profile.data.status)}</strong>
+          {profile.data.statusReason ? ` — ${profile.data.statusReason}` : ""}
+        </p>
+      ) : null}
       {msg ? <div className="mb-3"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
       {profile.isError ? (
@@ -207,4 +220,21 @@ function plainOperation(op: string): string {
 }
 function plainEntity(entity: string): string {
   return plainOperation(entity.replace(/^Store/, "").replace(/^Catalog/, "") || entity).toLowerCase();
+}
+
+/** Tenant (business account) status in plain words — the axis is named
+ *  so it is never confused with shop open/paused or plan state. */
+export function businessStatusWords(status: string | undefined): string {
+  switch (status) {
+    case "Active":
+      return "Active";
+    case "Pending":
+      return "Waiting to start";
+    case "Suspended":
+      return "Suspended by Dastarkhwan — contact support";
+    case "Archived":
+      return "Closed";
+    default:
+      return status ? "Status unknown — ask support" : "Status not shown";
+  }
 }

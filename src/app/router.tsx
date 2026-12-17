@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
+import { storeTabRedirect } from "@/features/store-admin/storeTabs";
 
 const lazyDefault = <T extends Record<string, unknown>>(
   loader: () => Promise<T>,
@@ -65,13 +66,9 @@ const PreviewPage = lazy(() => import("@/features/catalog/PreviewPage"));
 const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
 const CustomerDetailPage = lazyDefault(() => import("@/features/customers/CustomersPage"), "CustomerDetailPage");
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
-const StorePage = lazy(() => import("@/features/store-admin/StorePage"));
-const StoreOverviewPage = lazy(() => import("@/features/store-admin/StoreOverviewPage"));
-const OrdersPaymentsPage = lazy(() => import("@/features/store-admin/OrdersPaymentsPage"));
-const TablesQrPage = lazy(() => import("@/features/store-admin/TablesQrPage"));
-const OnlineShopPage = lazy(() => import("@/features/store-admin/OnlineShopPage"));
-const StorefrontThemePage = lazy(() => import("@/features/storefront-theme/StorefrontThemePage"));
-const DomainsPage = lazy(() => import("@/features/domains/DomainsPage"));
+// B2 Store workspace: one route with tabs; the old store page files
+// live on as tab content inside it, and their old routes redirect.
+const StoreWorkspacePage = lazy(() => import("@/features/store-admin/StoreWorkspacePage"));
 const BranchesPage = lazy(() => import("@/features/store-admin/BranchesPage"));
 const BranchDetailPage = lazy(() => import("@/features/store-admin/BranchDetailPage"));
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
@@ -108,6 +105,15 @@ function TableSessionAlias() {
 }
 
 const wrap = (el: React.ReactNode) => <Suspense fallback={<LoadingFallback />}>{el}</Suspense>;
+
+/** Old store route → its Shop workspace tab, preserving deep-link
+ *  params (branchId). The shell guard has already applied the old
+ *  route's own requirement before this redirect runs. */
+function StoreTabRedirect() {
+  const location = useLocation();
+  const target = storeTabRedirect(location.pathname, location.search);
+  return <Navigate to={target ?? "/app/store"} replace />;
+}
 
 export const router = createBrowserRouter([
   {
@@ -202,13 +208,13 @@ export const router = createBrowserRouter([
       { path: "customers", handle: { group: "Customers" }, element: wrap(<CustomersPage />) },
       { path: "customers/:id", handle: { group: "Customers" }, element: wrap(<CustomerDetailPage />) },
       { path: "reports", handle: { group: "Business" }, element: wrap(<ReportsPage />) },
-      { path: "store", handle: { group: "Store" }, element: wrap(<StoreOverviewPage />) },
-      { path: "store/details", handle: { group: "Store" }, element: wrap(<StorePage />) },
-      { path: "store/tables-qr", handle: { group: "Store" }, element: wrap(<TablesQrPage />) },
-      { path: "store/orders-payments", handle: { group: "Store" }, element: wrap(<OrdersPaymentsPage />) },
-      { path: "store/online", handle: { group: "Store" }, element: wrap(<OnlineShopPage />) },
-      { path: "store/storefront", handle: { group: "Store" }, element: wrap(<StorefrontThemePage />) },
-      { path: "store/domains", handle: { group: "Store" }, element: wrap(<DomainsPage />) },
+      { path: "store", handle: { group: "Store" }, element: wrap(<StoreWorkspacePage />) },
+      { path: "store/details", handle: { group: "Store" }, element: <StoreTabRedirect /> },
+      { path: "store/tables-qr", handle: { group: "Store" }, element: <StoreTabRedirect /> },
+      { path: "store/orders-payments", handle: { group: "Store" }, element: <StoreTabRedirect /> },
+      { path: "store/online", handle: { group: "Store" }, element: <StoreTabRedirect /> },
+      { path: "store/storefront", handle: { group: "Store" }, element: <StoreTabRedirect /> },
+      { path: "store/domains", handle: { group: "Store" }, element: <StoreTabRedirect /> },
       { path: "store/branches", handle: { group: "Store" }, element: wrap(<BranchesPage />) },
       { path: "store/branches/:branchId/:section?", handle: { group: "Store" }, element: wrap(<BranchDetailPage />) },
       { path: "team", handle: { group: "Team" }, element: wrap(<TeamPage />) },

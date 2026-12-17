@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
 import { EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -22,16 +22,38 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
 }
 
 /** Tenant list. TenantDto has no slug/owner (P-16), so neither is shown or
- *  promised in search; search + status run on the server (P-15). */
+ *  promised in search; search + status run on the server (P-15).
+ *  Search/status/page live in the URL (UX-067) so opening a tenant and
+ *  coming Back — browser Back or the detail page's "All tenants" link,
+ *  which receives this URL in router state — restores the exact list the
+ *  admin left instead of a reset first page. */
 export default function TenantsPage() {
   const { can } = usePlatformAccess();
   const canCreate = can(P.tenantsCreate);
   const canPickOwner = can(P.usersRead);
   const canOpenDetail = can(P.supportRead);
   const qc = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const search = searchParams.get("q") ?? "";
+  const statusParam = searchParams.get("status") ?? "all";
+  const status = statusParam === "all" || (TENANT_STATUS as readonly string[]).includes(statusParam)
+    ? statusParam : "all";
+  const pageParam = Number(searchParams.get("page"));
+  const page = Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1;
+  // Replace (never push) so typing does not flood browser history; the
+  // detail link carries this URL so its back link restores the list.
+  function updateListState(patch: { q?: string; status?: string; page?: number }) {
+    const params = new URLSearchParams(searchParams);
+    const next = { q: search, status, page, ...patch };
+    if (next.q) params.set("q", next.q); else params.delete("q");
+    if (next.status !== "all") params.set("status", next.status); else params.delete("status");
+    if (next.page > 1) params.set("page", String(next.page)); else params.delete("page");
+    setSearchParams(params, { replace: true });
+  }
+  const setSearch = (v: string) => updateListState({ q: v, page: 1 });
+  const setStatus = (v: string) => updateListState({ status: v, page: 1 });
+  const setPage = (v: number) => updateListState({ page: v });
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -99,10 +121,10 @@ export default function TenantsPage() {
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input aria-label="Search tenants" placeholder="Search by business name" className="ps-9"
-            value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+            value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Select aria-label="Filter by status" className="sm:w-48" value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          onChange={(e) => setStatus(e.target.value)}>
           <option value="all">All statuses</option>
           {TENANT_STATUS.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
@@ -130,7 +152,7 @@ export default function TenantsPage() {
                   </td>
                   <td className={tdCls}><Badge tone={statusTone(t.status)}>{t.status}</Badge></td>
                   <td className={tdCls}>{formatDate(t.createdAt)}</td>
-                  <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}`} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>
+                  <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}`} state={{ from: `${location.pathname}${location.search}` }} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>

@@ -369,7 +369,7 @@ export function TablesPage() {
           {canManageHere && activeBranch ? (
             <p className="mt-4 text-sm text-muted">
               Need to add tables or print QR codes?{" "}
-              <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand" to={`/app/store/tables-qr?branchId=${activeBranch}`}>
+              <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand" to={`/app/store?tab=tables-qr&branchId=${activeBranch}`}>
                 Set up tables &amp; QR
               </Link>
             </p>

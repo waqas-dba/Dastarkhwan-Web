@@ -9,7 +9,6 @@ import {
   Clock,
   CreditCard,
   FileText,
-  Image as ImageIcon,
   LayoutTemplate,
   Lock,
   MapPin,
@@ -46,6 +45,7 @@ import {
   type ThemeColorName,
 } from "./theme";
 import { ThemePreview } from "./ThemePreview";
+import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
 
 const CONFIG_KEY = ["store", "storefront-config"] as const;
 
@@ -53,7 +53,7 @@ function sameConfig(a: StorefrontConfig | null, b: StorefrontConfig | null): boo
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export default function StorefrontThemePage() {
+export default function StorefrontThemePage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -81,7 +81,29 @@ export default function StorefrontThemePage() {
 
   const publishedEarly = configQuery.data?.published ?? null;
   const unsavedEarly = draft !== null && !sameConfig(draft, configQuery.data?.draft ?? publishedEarly);
-  const unsavedDialog = useUnsavedGuard(unsavedEarly && !busy);
+  const unsavedDialog = useUnsavedGuard(unsavedEarly && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(unsavedEarly);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [unsavedEarly]);
+  // Cover visibility is edited with the picture (Details & pictures) and
+  // publishes this same resource; it is not editable here. When that
+  // switch publishes, merge ONLY showCover from the fresh config into
+  // this tab's draft — clean or dirty — so a later Save/Publish here
+  // can never silently revert it, and unsaved look edits here are kept.
+  // (No cover toggle = fresh showCover equals the draft's, a no-op.)
+  useEffect(() => {
+    if (!configQuery.data || draft === null) return;
+    const fresh = configQuery.data.draft ?? configQuery.data.published;
+    if (!fresh) return;
+    if (!unsavedEarly) {
+      if (!sameConfig(draft, fresh))
+        setDraft({ ...fresh, sectionOrder: [...fresh.sectionOrder] });
+    } else if (draft.showCover !== fresh.showCover) {
+      setDraft((d) => (d ? { ...d, showCover: fresh.showCover } : d));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fresh-config sync only
+  }, [configQuery.data]);
 
   if (configQuery.isLoading || draft === null) {
     if (configQuery.isError) {
@@ -177,6 +199,7 @@ export default function StorefrontThemePage() {
 
   return (
     <div>
+      {embedded ? null : (
       <PageHeader
         title="Shop look & colours"
         subtitle="Change your shop colours and choose how your online shop looks to customers."
@@ -190,7 +213,15 @@ export default function StorefrontThemePage() {
           )
         }
       />
-      <ScopeBanner scope="shop" />
+      )}
+      {embedded ? null : <ScopeBanner scope="shop" />}
+      <p className="mb-4 text-sm text-muted">
+        The cover picture and whether it shows are with your pictures in{" "}
+        <Link className="font-semibold text-brand" to="/app/store?tab=details">
+          Details &amp; pictures
+        </Link>
+        .
+      </p>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {!canManage ? (
@@ -255,13 +286,6 @@ export default function StorefrontThemePage() {
               <SlidersHorizontal className="h-5 w-5 text-brand" aria-hidden /> What customers see
             </h2>
             <div>
-              <SwitchRow
-                icon={<ImageIcon className="h-5 w-5 text-brand" aria-hidden />}
-                label="Cover photo at the top"
-                checked={draft.showCover}
-                disabled={!canManage}
-                onChange={(v) => patch({ showCover: v })}
-              />
               <SwitchRow
                 icon={<FileText className="h-5 w-5 text-brand" aria-hidden />}
                 label="About — the story of your shop"
@@ -340,12 +364,15 @@ export default function StorefrontThemePage() {
                   : "Customers see exactly this look right now."
                 : "Nothing published yet — customers see the standard look. Publish to use your look."}
               {unsaved && !unpublished ? " Your draft is not saved yet." : ""}
+              {configQuery.isFetching
+                ? " Checking the latest saved look — Save and Publish wait a moment so nothing is overwritten."
+                : ""}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="lg" disabled={!canManage || busy} onClick={saveDraft}>
+              <Button variant="outline" size="lg" disabled={!canManage || busy || configQuery.isFetching} onClick={saveDraft}>
                 <Save className="h-5 w-5" aria-hidden /> Save draft
               </Button>
-              <Button size="lg" disabled={!canManage || busy} onClick={publish}>
+              <Button size="lg" disabled={!canManage || busy || configQuery.isFetching} onClick={publish}>
                 <Send className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Publish — make it live"}
               </Button>
               {published && unpublished ? (

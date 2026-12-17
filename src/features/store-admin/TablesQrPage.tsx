@@ -21,6 +21,7 @@ import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { BranchTablesTab, QrTab } from "./BranchDetailPage";
 import { DineInVerificationSection } from "./DineInVerificationSection";
+import type { StoreTabPageProps } from "./storeTabs";
 
 /**
  * Tables & QR (redesign P4): the single setup home for sections, tables,
@@ -29,7 +30,7 @@ import { DineInVerificationSection } from "./DineInVerificationSection";
  * table setup is tables.manage OR store.manage (backend any-of), so a
  * Manager can set up tables here; shop/branch QR stays store.manage.
  */
-export default function TablesQrPage() {
+export default function TablesQrPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { can, canTenant } = usePermissions();
   const canManageStore = canTenant(PERM.storeManage);
@@ -67,7 +68,11 @@ export default function TablesQrPage() {
   const onVerificationDirty = useCallback((dirty: boolean) => {
     setVerificationDirty(dirty);
   }, []);
-  const unsavedLifetimeDialog = useUnsavedGuard((lifetimeDirty || verificationDirty) && !busy);
+  const unsavedLifetimeDialog = useUnsavedGuard((lifetimeDirty || verificationDirty) && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(lifetimeDirty || verificationDirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [lifetimeDirty, verificationDirty]);
 
   const lifetimeBranchRef = useRef<string | null>(null);
   useEffect(() => {
@@ -123,10 +128,16 @@ export default function TablesQrPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Tables & QR"
-        subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
-      />
+      {embedded ? (
+        <p className="mb-3 text-sm text-muted">
+          Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen.
+        </p>
+      ) : (
+        <PageHeader
+          title="Tables & QR"
+          subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
+        />
+      )}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -144,7 +155,13 @@ export default function TablesQrPage() {
         <>
           {options.length > 1 ? (
             <Field label="Branch" htmlFor="tablesBranch">
-              <Select id="tablesBranch" value={branchId} onChange={(e) => setParams({ branchId: e.target.value })}>
+              <Select id="tablesBranch" value={branchId} onChange={(e) =>
+                  setParams((prev) => {
+                    const next = new URLSearchParams(prev);
+                    next.set("branchId", e.target.value);
+                    return next;
+                  })
+                }>
                 {options.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}

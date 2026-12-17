@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchSelectorRelevant, breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, visibleNav } from "./nav";
+import { branchSelectorRelevant, breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, searchableNav, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -29,7 +29,7 @@ const labels = (perms: string[]) => visibleNav(canFor(perms)).map((i) => i.label
 
 describe("permission-true nav", () => {
   it("owner sees everything", () => {
-    expect(visibleNav(() => true)).toHaveLength(28);
+    expect(visibleNav(() => true)).toHaveLength(23); // B2: 7 store routes -> Shop workspace tabs
   });
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
@@ -117,7 +117,9 @@ describe("route guards", () => {
     expect(meetsRequirement(can, routeRequirement("/app/menu/import") ?? undefined)).toBe(true);
     for (const path of ["/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview"])
       expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
-    expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(false);
+    // Bare /app/store lands a tables manager on their Tables & QR tab.
+    expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(true);
+    expect(meetsRequirement(can, routeRequirement("/app/store", "?tab=overview") ?? undefined)).toBe(false);
     expect(meetsRequirement(can, routeRequirement("/app/subscription") ?? undefined)).toBe(false);
   });
 });
@@ -130,11 +132,11 @@ describe("mobile More sheet (G1 — Plan & bills reachable on a phone)", () => {
     const more = mobileMoreNav(() => true);
     const menu = more.map((i) => i.label);
     expect(menu).toContain("Plan & bills");
-    expect(menu).toContain("Shop overview");
+    expect(menu).toContain("Shop");
     expect(menu).toContain("Preview");
-    expect(menu).toContain("Online shop");
-    expect(menu).toContain("Shop look & colours");
-    expect(menu).toContain("Own web address");
+    expect(menu).not.toContain("Online shop"); // tab inside Shop
+    expect(menu).not.toContain("Shop look & colours"); // tab inside Shop
+    expect(menu).not.toContain("Own web address"); // tab inside Shop
     expect(menu).toContain("Alerts");
     expect(menu).toContain("Manage employees");
     // No destination is in both, and together they cover the whole nav
@@ -170,9 +172,9 @@ describe("redesign IA groups and new nav entries", () => {
   it("Alerts needs orders.view; Shop look and Own web address need whole-business store.manage", () => {
     expect(labels(["orders.view"])).toContain("Alerts");
     expect(labels([])).not.toContain("Alerts");
-    expect(labels(["store.manage"])).toEqual(
-      expect.arrayContaining(["Online shop", "Shop look & colours", "Own web address"]),
-    );
+    // B2: look/domain/online are tabs inside the one Shop entry.
+    expect(labels(["store.manage"])).toContain("Shop");
+    expect(labels(["store.manage"])).not.toContain("Online shop");
     // Nav gate and route guard agree for the new entries.
     for (const path of ["/app/store/storefront", "/app/store/domains"]) {
       expect(meetsRequirement(canFor(["store.manage"]), routeRequirement(path) ?? undefined)).toBe(true);
@@ -199,17 +201,14 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).toContain("Branches");
     expect(labels).toContain("Manage employees");
     expect(labels).toContain("All foods");
-    expect(labels).not.toContain("Shop overview");
-    expect(labels).not.toContain("Shop details");
+    expect(labels).not.toContain("Shop");
     expect(labels).not.toContain("Menu builder");
     expect(labels).not.toContain("Add-on groups");
     expect(labels).not.toContain("Deals");
     expect(labels).not.toContain("Branch prices");
     expect(labels).not.toContain("Import / Export");
     expect(labels).not.toContain("Plan & bills");
-    expect(labels).not.toContain("Online shop");
-    expect(labels).not.toContain("Shop look & colours");
-    expect(labels).not.toContain("Own web address");
+    expect(labels).toContain("Tables & QR"); // tables.manage tab stays reachable
     expect(labels).toContain("Alerts");
     // R-03: branch tenants.members.read opens branch Reports, never the
     // whole-business Customers book.
@@ -250,9 +249,9 @@ describe("management shell program", () => {
 
   it("nav search finds plain synonyms and never leaks unassigned screens", () => {
     const owner = visibleNav(() => true);
-    expect(searchNav(owner, "tax").map((i) => i.label)).toEqual(["Orders & payments"]);
+    expect(searchNav(searchableNav(() => true), "tax").map((i) => i.label)).toEqual(["Orders & payments"]);
     expect(searchNav(owner, "riders").map((i) => i.label)).toEqual(["Delivery"]);
-    expect(searchNav(owner, "colours").map((i) => i.label)).toContain("Shop look & colours");
+    expect(searchNav(searchableNav(() => true), "colours").map((i) => i.label)).toContain("Look & colours");
     expect(searchNav(owner, "staff").map((i) => i.label)).toContain("Manage employees");
     expect(searchNav(owner, "bills").map((i) => i.label)).toContain("Plan & bills");
     // Waiter: tax/plan screens are not assigned — search must not surface them.
@@ -313,8 +312,12 @@ describe("management shell program", () => {
     expect(isNavItemActive(owner, byLabel("New order"), "/app/orders/new")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/new")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/abc")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Shop overview"), "/app/store/details")).toBe(false);
-    expect(isNavItemActive(owner, byLabel("Shop details"), "/app/store/details")).toBe(true);
+    // Shop workspace: Shop lights on its tabs, Tables & QR only on its tab.
+    expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", "?tab=details")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=details")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=tables-qr")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", "?tab=tables-qr")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Branches"), "/app/store/branches")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Home"), "/app/orders")).toBe(false);
   });
 

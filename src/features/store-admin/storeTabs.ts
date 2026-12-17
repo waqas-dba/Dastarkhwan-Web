@@ -1,0 +1,116 @@
+import { PERM } from "@/lib/permissions";
+import type { PermissionRequirement } from "@/app/nav";
+
+/**
+ * Store workspace (B2, UX-011/025/027/030 partial): the seven old store
+ * routes live as tabs of one workspace at /app/store?tab=…. This module is
+ * the single source for tab identity, tab requirements and old-route
+ * redirects, so nav, the direct-URL guard, the router and the workspace
+ * cannot drift apart.
+ *
+ * Role matrix is unchanged from the seven routes: every tab needs
+ * whole-business store.manage, except Tables & QR, which keeps its
+ * backend any-of (tables.manage OR store.manage, not tenant-only) so a
+ * branch manager who could set up tables before still can — and still
+ * sees no other tab. Branches keep their shipped routes (store.view).
+ */
+export type StoreTabKey =
+  | "overview"
+  | "details"
+  | "online"
+  | "look"
+  | "domain"
+  | "boundary"
+  | "orders-payments"
+  | "tables-qr"
+  | "business";
+
+export interface StoreTab {
+  key: StoreTabKey;
+  label: string;
+  requirement: PermissionRequirement;
+  /** Whole-shop scope banner applies (tables/orders tabs name their own
+   *  branch scope inside the tab instead). */
+  wholeShop: boolean;
+}
+
+const WHOLE_SHOP_MANAGE: PermissionRequirement = {
+  allOf: [PERM.storeManage],
+  tenantOnly: true,
+};
+
+export const STORE_TABS: StoreTab[] = [
+  { key: "overview", label: "Overview", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "details", label: "Details & pictures", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "online", label: "Online shop", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "orders-payments", label: "Orders & payments", requirement: WHOLE_SHOP_MANAGE, wholeShop: false },
+  {
+    key: "tables-qr",
+    label: "Tables & QR",
+    requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] },
+    wholeShop: false,
+  },
+  { key: "business", label: "Business", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+];
+
+export function storeTab(key: string | null | undefined): StoreTab | null {
+  return STORE_TABS.find((t) => t.key === key) ?? null;
+}
+
+/** Canonical workspace URL for a tab (extra params like branchId kept). */
+export function storeTabUrl(key: StoreTabKey, extra?: Record<string, string>): string {
+  const params = new URLSearchParams({ tab: key, ...(extra ?? {}) });
+  return `/app/store?${params.toString()}`;
+}
+
+/**
+ * Old store routes → workspace tab. Every old route redirects (never
+ * 404s); other query params (branchId on tables/orders deep links) are
+ * preserved. Returns null for paths that are not old store routes —
+ * including /app/store itself and the kept /app/store/branches routes.
+ */
+const OLD_STORE_ROUTES: Record<string, StoreTabKey> = {
+  "/app/store/details": "details",
+  "/app/store/online": "online",
+  "/app/store/storefront": "look",
+  "/app/store/domains": "domain",
+  "/app/store/orders-payments": "orders-payments",
+  "/app/store/tables-qr": "tables-qr",
+};
+
+export function storeTabRedirect(pathname: string, search: string): string | null {
+  const tab = OLD_STORE_ROUTES[pathname];
+  if (!tab) return null;
+  const incoming = new URLSearchParams(search);
+  incoming.delete("tab");
+  const params = new URLSearchParams({ tab });
+  incoming.forEach((value, key) => params.append(key, value));
+  return `/app/store?${params.toString()}`;
+}
+
+/** Requirement for the workspace URL itself, by ?tab=. A named tab keeps
+ *  exactly its old route's requirement. No tab / unknown tab: anyone who
+ *  may open at least one tab may enter — the workspace lands them on
+ *  their first permitted tab (a tables-only manager reaches Tables & QR
+ *  from bare /app/store instead of a refusal). This widens nothing: the
+ *  anyOf is tables.manage OR store.manage, and tab visibility inside
+ *  still filters whole-shop tabs on whole-business store.manage. */
+export function storeWorkspaceRequirement(search: string): PermissionRequirement {
+  const tab = storeTab(new URLSearchParams(search).get("tab"));
+  return tab
+    ? tab.requirement
+    : { anyOf: [PERM.tablesManage, PERM.storeManage] };
+}
+
+/** Props every tab page accepts when embedded in the workspace: the
+ *  workspace owns the leave guard (per-tab dirty state, edits survive a
+ *  tab switch), so an embedded page must not run its own router blocker
+ *  — that would prompt "leave and lose" on a mere tab switch. Standalone
+ *  rendering (tests, shims) keeps the page's own guard. */
+export interface StoreTabPageProps {
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+}

@@ -100,8 +100,9 @@ describe("mobile More sheet destinations", () => {
     expect(more.filter((i) => bar.some((t) => t.to === i.to))).toEqual([]);
     expect(more.map((i) => i.label)).toContain("Plan & bills");
     expect(more.map((i) => i.label)).toContain("Alerts");
-    expect(more.map((i) => i.label)).toContain("Shop look & colours");
-    expect(more.map((i) => i.label)).toContain("Own web address");
+    expect(more.map((i) => i.label)).toContain("Shop");
+    expect(more.map((i) => i.label)).not.toContain("Shop look & colours"); // tab inside Shop
+    expect(more.map((i) => i.label)).not.toContain("Own web address"); // tab inside Shop
     expect(more.map((i) => i.label)).toContain("All foods");
     expect(more.map((i) => i.label)).toContain("Settings");
     // Bar + More together cover the whole visible nav exactly once.

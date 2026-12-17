@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { visibleNav } from "../nav";
+import { searchableNav, visibleNav } from "../nav";
 import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
 import { NavList } from "./TenantShell";
@@ -16,7 +16,7 @@ describe("NavSearch (Ctrl+K palette)", () => {
     const onClose = vi.fn();
     render(
       <MemoryRouter initialEntries={["/app"]}>
-        <NavSearch open onClose={onClose} items={visibleNav(() => true)} />
+        <NavSearch open onClose={onClose} items={searchableNav(() => true)} />
         <Routes>
           <Route path="*" element={<LocationProbe />} />
         </Routes>
@@ -27,7 +27,7 @@ describe("NavSearch (Ctrl+K palette)", () => {
     expect(screen.getByRole("option", { name: /Orders & payments/ })).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onClose).toHaveBeenCalled();
-    expect(screen.getByTestId("path").textContent).toBe("/app/store/orders-payments");
+    expect(screen.getByTestId("path").textContent).toBe("/app/store"); // Orders & payments tab
   });
 
   it("arrow keys move the active result", () => {

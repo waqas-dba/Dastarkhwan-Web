@@ -20,10 +20,17 @@ import { ORDER_STATUS } from "@/lib/enums";
  * (browser autoplay rules): "Enable sound" unlocks WebAudio on tap;
  * mute persists on this device. Polling pauses while hidden and stops
  * on unmount/logout (the shell unmounts).
+ *
+ * The sound choice is a per-device preference (localStorage, never a
+ * token/secret) shared by the toast buttons and the Settings section
+ * (B8/UX-019): changing it anywhere updates every mounted listener at
+ * once via a window event, and other tabs via the storage event — no
+ * reload, and no waiting for a toast to discover the setting.
  */
 
 const POLL_MS = 5_000;
 const SOUND_KEY = "dk.orderSound";
+const SOUND_EVENT = "dk:order-sound-changed";
 
 export interface OrderToast {
   id: string;
@@ -32,9 +39,11 @@ export interface OrderToast {
   body: string;
 }
 
-type SoundMode = "off" | "on" | "muted";
+/** "off" = never chosen on this device; "muted" = chosen off. Both are
+ *  silent; the difference only keeps the first-run toast prompt honest. */
+export type SoundMode = "off" | "on" | "muted";
 
-function loadSoundMode(): SoundMode {
+export function loadSoundMode(): SoundMode {
   try {
     const raw = localStorage.getItem(SOUND_KEY);
     return raw === "on" || raw === "muted" ? raw : "off";
@@ -43,8 +52,23 @@ function loadSoundMode(): SoundMode {
   }
 }
 
+/** Persist the choice on this device and tell every listener (this tab
+ *  via SOUND_EVENT, other tabs via the storage event). */
+export function saveSoundMode(mode: SoundMode) {
+  try {
+    localStorage.setItem(SOUND_KEY, mode);
+  } catch {
+    /* device storage blocked — mode still applies this visit */
+  }
+  window.dispatchEvent(new CustomEvent<SoundMode>(SOUND_EVENT, { detail: mode }));
+}
+
 let audioCtx: AudioContext | null = null;
-function beep() {
+/** Play the new-order sound once. Also the Settings "Test sound"
+ *  button — it plays even while sound is off, so the person can hear
+ *  what they would be turning on. Best-effort: browsers may refuse
+ *  audio before any tap on the page. */
+export function playOrderSound() {
   try {
     audioCtx ??= new AudioContext();
     if (audioCtx.state === "suspended") void audioCtx.resume();
@@ -69,10 +93,46 @@ function beep() {
   }
 }
 
+/**
+ * The per-device order-sound choice, shared by the shell's alert loop,
+ * the toast buttons and the Settings section. Every mounted copy stays
+ * in step: a change in Settings applies to the very next order alert
+ * without a reload, and a change in another tab applies here too.
+ */
+export function useOrderSound() {
+  const [soundMode, setSoundMode] = useState<SoundMode>(loadSoundMode);
+
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const mode = (e as CustomEvent<SoundMode>).detail;
+      if (mode === "on" || mode === "muted" || mode === "off") setSoundMode(mode);
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SOUND_KEY) setSoundMode(loadSoundMode());
+    };
+    window.addEventListener(SOUND_EVENT, onChange);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(SOUND_EVENT, onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  const setSound = useCallback((mode: SoundMode) => {
+    setSoundMode(mode);
+    saveSoundMode(mode);
+    // Turning sound on plays it once, on the tap — this is also what
+    // unlocks WebAudio under browser autoplay rules.
+    if (mode === "on") playOrderSound();
+  }, []);
+
+  return { soundMode, setSound };
+}
+
 export function useOrderAlerts(enabled: boolean) {
   const queryClient = useQueryClient();
   const [toasts, setToasts] = useState<OrderToast[]>([]);
-  const [soundMode, setSoundMode] = useState<SoundMode>(loadSoundMode);
+  const { soundMode, setSound } = useOrderSound();
   const cursorRef = useRef<string | null>(null);
   const seenRef = useRef<Set<string>>(new Set());
   const soundRef = useRef(soundMode);
@@ -80,16 +140,6 @@ export function useOrderAlerts(enabled: boolean) {
 
   const dismiss = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  const setSound = useCallback((mode: SoundMode) => {
-    setSoundMode(mode);
-    try {
-      localStorage.setItem(SOUND_KEY, mode);
-    } catch {
-      /* device storage blocked — mode still applies this visit */
-    }
-    if (mode === "on") beep();
   }, []);
 
   useEffect(() => {
@@ -156,7 +206,7 @@ export function useOrderAlerts(enabled: boolean) {
               });
             }
             setToasts((prev) => [...shown, ...prev].slice(0, 5));
-            if (soundRef.current === "on") beep();
+            if (soundRef.current === "on") playOrderSound();
             for (const toast of shown)
               window.setTimeout(() => dismiss(toast.id), 30_000);
           }

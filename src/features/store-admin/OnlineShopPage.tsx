@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Globe, MessageCircle, Palette } from "lucide-react";
+import { Check, Copy, ExternalLink, Globe, MessageCircle, Palette, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
@@ -24,6 +24,7 @@ import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 import { normalizeSlug, slugError } from "./validate";
+import type { StoreTabPageProps } from "./storeTabs";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -33,7 +34,7 @@ const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
  * linked as their own screens. Internal admin vs public appearance stay
  * clearly separated.
  */
-export default function OnlineShopPage() {
+export default function OnlineShopPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -47,7 +48,11 @@ export default function OnlineShopPage() {
   const [confirmSlug, setConfirmSlug] = useState<string | null>(null);
   const initializedFor = useRef<string | null>(null);
   const dirty = !!store.data && slug !== store.data.slug;
-  const unsavedDialog = useUnsavedGuard(dirty && !busy);
+  const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
 
   useEffect(() => {
     if (store.data && initializedFor.current !== store.data.slug) {
@@ -78,11 +83,15 @@ export default function OnlineShopPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Online shop"
-        subtitle="The shop page customers see — its web address, look and sharing."
-      />
-      <ScopeBanner scope="shop" />
+      {embedded ? null : (
+        <>
+          <PageHeader
+            title="Online shop"
+            subtitle="The shop page customers see — its web address, look and sharing."
+          />
+          <ScopeBanner scope="shop" />
+        </>
+      )}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -100,6 +109,16 @@ export default function OnlineShopPage() {
         </p>
         <p className="mb-3 break-all rounded-control bg-brand-soft/50 px-3 py-2.5 text-base font-semibold text-ink">
           <bdi>{shopUrl(window.location.origin, s.slug)}</bdi>
+        </p>
+        <p className="mb-3 text-sm text-muted">
+          {s.isPublic
+            ? "Customers can see your shop online (when it is open)."
+            : "Your shop is hidden from customers online."}{" "}
+          Turn this on or off in{" "}
+          <Link className="font-semibold text-brand" to="/app/store?tab=details">
+            Details &amp; pictures
+          </Link>
+          .
         </p>
         {!live ? (
           <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
@@ -185,7 +204,7 @@ export default function OnlineShopPage() {
       <SectionCard title="Shop look and own web address">
         <ul className="grid gap-2 sm:grid-cols-2">
           <li>
-            <Link to="/app/store/storefront" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store?tab=look" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
               <Palette className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Shop look & colours</span>
@@ -194,11 +213,20 @@ export default function OnlineShopPage() {
             </Link>
           </li>
           <li>
-            <Link to="/app/store/domains" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
+            <Link to="/app/store?tab=domain" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
               <Globe className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
               <span>
                 <span className="block font-semibold text-ink">Your own web address</span>
                 <span className="block text-sm text-muted">Connect a domain you own — once proved, customers can open your shop at it.</span>
+              </span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/app/store?tab=tables-qr" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
+              <QrCode className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
+              <span>
+                <span className="block font-semibold text-ink">Shop &amp; table QR codes</span>
+                <span className="block text-sm text-muted">Make, print or stop QR codes in Tables &amp; QR.</span>
               </span>
             </Link>
           </li>

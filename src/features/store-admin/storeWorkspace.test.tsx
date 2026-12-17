@@ -1,0 +1,208 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import StoreWorkspacePage from "./StoreWorkspacePage";
+import { storeTabRedirect, STORE_TABS } from "./storeTabs";
+import { routeRequirement, requirementMet } from "@/app/nav";
+import type { StoreTabPageProps } from "./storeTabs";
+
+/**
+ * B2 Store workspace: redirect matrix, role-matrix tab visibility and
+ * the dirty guard. Tab pages are stubs here (their own behaviour is
+ * covered by their tests); the workspace shell is the real component.
+ */
+// jsdom's AbortSignal is not undici's, so the data router's internal
+// Request construction throws in tests; dropping the signal is safe here.
+const OriginalRequest = globalThis.Request;
+globalThis.Request = class extends OriginalRequest {
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    super(input, { ...init, signal: undefined });
+  }
+} as typeof Request;
+
+const fx = vi.hoisted(() => ({
+  can: ((_p: string) => true) as (p: string) => boolean,
+  canTenant: ((_p: string) => true) as (p: string) => boolean,
+}));
+
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({
+    can: fx.can,
+    canTenant: fx.canTenant,
+    canInBranch: fx.can,
+    canAny: () => true,
+    canAll: () => true,
+  }),
+  useCurrentTenant: () => ({ tenantId: "t1" }),
+}));
+
+function stub(label: string) {
+  return function Stub({ onDirtyChange }: StoreTabPageProps = {}) {
+    const [value, setValue] = useState("");
+    return (
+      <div>
+        <p>{label} tab content</p>
+        <label>
+          {label} note
+          <input
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              onDirtyChange?.(e.target.value !== "");
+            }}
+          />
+        </label>
+      </div>
+    );
+  };
+}
+vi.mock("./StoreOverviewPage", () => ({ default: stub("Overview") }));
+vi.mock("./StorePage", () => ({ default: stub("Details") }));
+vi.mock("./OnlineShopPage", () => ({ default: stub("Online") }));
+vi.mock("./OrdersPaymentsPage", () => ({ default: stub("OrdersPayments") }));
+vi.mock("./TablesQrPage", () => ({ default: stub("TablesQr") }));
+vi.mock("@/features/storefront-theme/StorefrontThemePage", () => ({ default: stub("Look") }));
+vi.mock("@/features/domains/DomainsPage", () => ({ default: stub("Domain") }));
+vi.mock("./BusinessSettings", () => ({
+  BusinessSettings: () => <p>Business identity stub</p>,
+}));
+vi.mock("./BoundaryEditor", () => ({
+  BoundaryEditor: () => <p>Boundary editor stub</p>,
+}));
+vi.mock("./api", () => ({
+  storeApi: {
+    getStore: async () => ({ id: "s1", name: "Shop", slug: "shop", latitude: 33.7, longitude: 73 }),
+  },
+}));
+
+function renderWorkspace(entry = "/app/store") {
+  const router = createMemoryRouter(
+    [
+      { path: "/app/store", element: <StoreWorkspacePage /> },
+      { path: "/app/other", element: <p>Other page</p> },
+    ],
+    { initialEntries: [entry] },
+  );
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+beforeEach(() => {
+  fx.can = () => true;
+  fx.canTenant = () => true;
+});
+
+describe("old store routes redirect to the correct tab", () => {
+  it.each([
+    ["/app/store/details", "", "/app/store?tab=details"],
+    ["/app/store/online", "", "/app/store?tab=online"],
+    ["/app/store/storefront", "", "/app/store?tab=look"],
+    ["/app/store/domains", "", "/app/store?tab=domain"],
+    ["/app/store/orders-payments", "?branchId=b1", "/app/store?tab=orders-payments&branchId=b1"],
+    ["/app/store/tables-qr", "?branchId=b2", "/app/store?tab=tables-qr&branchId=b2"],
+  ])("%s%s -> %s", (path, search, expected) => {
+    expect(storeTabRedirect(path, search)).toBe(expected);
+  });
+
+  it("workspace and branches are not redirected", () => {
+    expect(storeTabRedirect("/app/store", "?tab=details")).toBeNull();
+    expect(storeTabRedirect("/app/store/branches", "")).toBeNull();
+    expect(storeTabRedirect("/app/store/branches/b1/address", "")).toBeNull();
+  });
+});
+
+describe("role matrix: tab visibility and direct-URL guard agree", () => {
+  it("owner sees every tab", async () => {
+    renderWorkspace();
+    for (const tab of STORE_TABS)
+      expect(await screen.findByRole("tab", { name: new RegExp(tab.label.replace(/[&]/g, "\\&")) })).toBeTruthy();
+  });
+
+  it("tables manager (no whole-business store.manage) sees only Tables & QR", async () => {
+    fx.can = (p) => ["tables.manage", "store.view"].includes(p);
+    fx.canTenant = () => false;
+    renderWorkspace("/app/store?tab=tables-qr");
+    expect(await screen.findByRole("tab", { name: /Tables & QR/ })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /Overview/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Business/ })).toBeNull();
+    expect(await screen.findByText("TablesQr tab content")).toBeTruthy();
+    // Guard: same person refused every other tab, allowed tables-qr.
+    for (const tab of STORE_TABS) {
+      const req = routeRequirement("/app/store", `?tab=${tab.key}`);
+      expect(requirementMet(fx.can, fx.canTenant, req), tab.key).toBe(tab.key === "tables-qr");
+    }
+    // Bare / unknown-tab /app/store: enters and lands on Tables & QR.
+    expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store"))).toBe(true);
+    expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store", "?tab=nope"))).toBe(true);
+    const nobody = () => false;
+    expect(requirementMet(nobody, nobody, routeRequirement("/app/store"))).toBe(false);
+  });
+
+  it("branch-only store.manage does not open whole-shop tabs", () => {
+    const branchEffective = (p: string) => ["store.manage", "tables.manage"].includes(p);
+    const noTenant = () => false;
+    for (const tab of STORE_TABS) {
+      const req = routeRequirement("/app/store", `?tab=${tab.key}`);
+      expect(requirementMet(branchEffective, noTenant, req), tab.key).toBe(
+        tab.key === "tables-qr",
+      );
+    }
+  });
+
+  it("unknown tab deep link lands on a real tab, keeping branchId", async () => {
+    const router = renderWorkspace("/app/store?tab=nope&branchId=b9");
+    expect(await screen.findByText("Overview tab content")).toBeTruthy();
+    expect(router.state.location.search).toContain("tab=overview");
+    expect(router.state.location.search).toContain("branchId=b9");
+  });
+});
+
+describe("dirty guard: edits survive a tab switch, with a warning", () => {
+  it("warns, keeps the edit mounted, and marks the tab unsaved", async () => {
+    renderWorkspace("/app/store?tab=details");
+    const input = await screen.findByLabelText(/Details note/);
+    fireEvent.change(input, { target: { value: "unsaved name" } });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Online shop/ }));
+    // Warning first — not a silent switch, not a discard.
+    expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
+    expect(await screen.findByText("Online tab content")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Details & pictures/ }).textContent).toContain("unsaved");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Details & pictures/ }));
+    const back = await screen.findByLabelText(/Details note/);
+    expect((back as HTMLInputElement).value).toBe("unsaved name");
+  });
+
+  it("staying on the dirty tab keeps editing without switching", async () => {
+    const router = renderWorkspace("/app/store?tab=details");
+    const input = await screen.findByLabelText(/Details note/);
+    fireEvent.change(input, { target: { value: "x" } });
+    fireEvent.click(screen.getByRole("tab", { name: /Online shop/ }));
+    expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
+    // ConfirmDialog close = stay.
+    const cancel = screen.queryByRole("button", { name: /cancel|stay|keep editing/i });
+    if (cancel) fireEvent.click(cancel);
+    else fireEvent.keyDown(document, { key: "Escape" });
+    expect(router.state.location.search).toContain("tab=details");
+  });
+
+  it("leaving the workspace with unsaved edits is blocked", async () => {
+    const router = renderWorkspace("/app/store?tab=details");
+    const input = await screen.findByLabelText(/Details note/);
+    fireEvent.change(input, { target: { value: "x" } });
+    await act(async () => {
+      await router.navigate("/app/other");
+    });
+    expect(await screen.findByText(/Leave without saving/)).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/app/store");
+  });
+});

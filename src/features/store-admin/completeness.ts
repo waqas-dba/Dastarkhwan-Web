@@ -122,7 +122,7 @@ export function branchChecklist(
       id: "payment",
       label: "At least one way for customers to pay",
       done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled,
-      fixHref: `/app/store/orders-payments?branchId=${b.id}`,
+      fixHref: `/app/store?tab=orders-payments&branchId=${b.id}`,
       fixLabel: "Set payment ways",
     },
   ];
@@ -151,8 +151,8 @@ export function storeChecklist(
       id: "contact",
       label: "Phone or WhatsApp number customers can reach",
       done: nonEmpty(s.phone) || nonEmpty(s.whatsAppNumber),
-      fixHref: "/app/store/details",
-      fixLabel: "Add in Shop details",
+      fixHref: "/app/store?tab=details",
+      fixLabel: "Add in Details & pictures",
     },
     {
       id: "branch",
@@ -195,8 +195,8 @@ export function storeChecklist(
     id: "public",
     label: "“Customers can see my shop online” turned on and saved",
     done: !!s.isPublic,
-    fixHref: "/app/store/details",
-    fixLabel: "Turn on in Shop details",
+    fixHref: "/app/store?tab=details",
+    fixLabel: "Turn on in Details & pictures",
   });
   return items;
 }

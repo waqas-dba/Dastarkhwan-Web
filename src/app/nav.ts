@@ -3,7 +3,6 @@ import {
   Bike,
   BookOpen,
   ChefHat,
-  Globe,
   Layers,
   MapPin,
   Percent,
@@ -14,12 +13,8 @@ import {
   Home,
   LayoutGrid,
   Menu as MenuIcon,
-  LayoutDashboard,
-  Palette,
   Plus,
   QrCode,
-  ReceiptText,
-  ShoppingBag,
   Settings as SettingsIcon,
   Store as StoreIcon,
   TrendingUp,
@@ -28,6 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { PERM } from "@/lib/permissions";
+import { storeWorkspaceRequirement } from "@/features/store-admin/storeTabs";
 
 /**
  * Permission-true navigation (owner directive 2026-12-10): a screen a person
@@ -119,6 +115,10 @@ export interface NavItem {
   /** Plain words a person may type in nav search for this screen
    *  (tax, riders, colours…). Search only — never a route or label. */
   synonyms?: string[];
+  /** Search-only destination (a Shop workspace tab): findable by its
+   *  plain words in nav search, never a sidebar/More row — the Shop
+   *  entry is the one visible destination for its tabs. */
+  searchOnly?: boolean;
 }
 
 export const NAV: NavItem[] = [
@@ -233,14 +233,22 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["spreadsheet", "excel", "upload menu", "download menu"],
   },
-  { to: "/app/store", label: "Shop overview", icon: LayoutDashboard, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop status", "pause shop", "close shop"] },
-  { to: "/app/store/details", label: "Shop details", icon: StoreIcon, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop name", "phone", "address", "logo"] },
+  // B2 Store workspace: one Shop entry opens /app/store with tabs
+  // (Overview, Details & pictures, Online shop, Look & colours, Own web
+  // address, Building boundary, Orders & payments, Tables & QR,
+  // Business). Synonyms carry every old screen's plain words to it.
+  // Tables & QR keeps its own entry because tables.manage holders who
+  // are not whole-business store managers must still reach that tab.
+  { to: "/app/store", label: "Shop", icon: StoreIcon, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop overview", "shop status", "pause shop", "close shop"] },
+  { to: "/app/store?tab=details", label: "Details & pictures", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop details", "shop name", "phone", "address", "logo", "cover picture", "contact"] },
+  { to: "/app/store?tab=online", label: "Online shop", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address", "slug"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
+  { to: "/app/store?tab=domain", label: "Own web address", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
+  { to: "/app/store?tab=boundary", label: "Building boundary", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
+  { to: "/app/store?tab=orders-payments", label: "Orders & payments", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
+  { to: "/app/store?tab=business", label: "Business", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
   { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Store", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
-  { to: "/app/store/tables-qr", label: "Tables & QR", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["qr code", "qr", "table qr"] },
-  { to: "/app/store/orders-payments", label: "Orders & payments", icon: ReceiptText, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
-  { to: "/app/store/online", label: "Online shop", icon: ShoppingBag, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address"] },
-  { to: "/app/store/storefront", label: "Shop look & colours", icon: Palette, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["colours", "colors", "theme", "logo", "design"] },
-  { to: "/app/store/domains", label: "Own web address", icon: Globe, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
+  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["qr code", "qr", "table qr"] },
   { to: "/app/customers", label: "Customers", icon: Users, group: "Customers", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
   { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Business", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
@@ -260,6 +268,17 @@ export const NAV: NavItem[] = [
 ];
 
 export function visibleNav(
+  can: (permission: string) => boolean,
+  canTenant: (permission: string) => boolean = can,
+): NavItem[] {
+  return NAV.filter(
+    (item) => !item.searchOnly && requirementMet(can, canTenant, item.requirement),
+  );
+}
+
+/** Nav search destinations: visible nav plus search-only tab deep
+ *  links, all permission-true. Sidebar/More keep using visibleNav. */
+export function searchableNav(
   can: (permission: string) => boolean,
   canTenant: (permission: string) => boolean = can,
 ): NavItem[] {
@@ -366,13 +385,26 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
 /** Which sidebar/More item is lit: longest matching route wins, so
  *  /app/orders/new lights New order only (not Orders too) and a branch
  *  detail lights Branches. Home and Shop overview match exactly. */
-export function isNavItemActive(items: NavItem[], item: NavItem, pathname: string): boolean {
+export function isNavItemActive(
+  items: NavItem[],
+  item: NavItem,
+  pathname: string,
+  search = "",
+): boolean {
   const matchLength = (candidate: NavItem): number => {
-    if (candidate.to === "/app" || candidate.to === "/app/store")
-      return pathname === candidate.to ? candidate.to.length : -1;
-    return pathname === candidate.to || pathname.startsWith(`${candidate.to}/`)
-      ? candidate.to.length
-      : -1;
+    const [path, query] = candidate.to.split("?");
+    // A tab deep link (Tables & QR inside the Shop workspace) lights
+    // only on its own tab, and outranks the plain workspace entry.
+    if (query) {
+      if (pathname !== path) return -1;
+      const wanted = new URLSearchParams(query).get("tab");
+      return new URLSearchParams(search).get("tab") === wanted
+        ? candidate.to.length + 10
+        : -1;
+    }
+    if (path === "/app" || path === "/app/store")
+      return pathname === path ? path.length : -1;
+    return pathname === path || pathname.startsWith(`${path}/`) ? path!.length : -1;
   };
   const mine = matchLength(item);
   if (mine < 0) return false;
@@ -531,7 +563,16 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/subscription", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true } },
 ];
 
-export function routeRequirement(pathname: string): PermissionRequirement | null {
+export function routeRequirement(
+  pathname: string,
+  search = "",
+): PermissionRequirement | null {
+  // The Shop workspace guard follows the ?tab= being opened, so each tab
+  // keeps exactly the requirement its old route had (Tables & QR stays
+  // reachable for tables.manage; every other tab stays whole-business
+  // store.manage). Old store paths below keep their own entries: the
+  // guard answers before the redirect to the tab runs.
+  if (pathname === "/app/store") return storeWorkspaceRequirement(search);
   const matches = ROUTE_REQUIREMENTS.filter(
     (r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`),
   ).sort((a, b) => b.prefix.length - a.prefix.length);

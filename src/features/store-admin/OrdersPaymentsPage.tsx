@@ -24,6 +24,7 @@ import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { PaymentTab } from "./BranchDetailPage";
 import { percentError } from "./validate";
+import type { StoreTabPageProps } from "./storeTabs";
 
 /**
  * Orders & payments (redesign P4): store-wide tax / service charge /
@@ -31,7 +32,7 @@ import { percentError } from "./validate";
  * and area stay in the Delivery module — linked, never duplicated.
  * The backend calculates every order; the example below is display only.
  */
-export default function OrdersPaymentsPage() {
+export default function OrdersPaymentsPage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -46,7 +47,16 @@ export default function OrdersPaymentsPage() {
   const [confirmMoney, setConfirmMoney] = useState(false);
   const initializedFor = useRef<string | null>(null);
   const dirty = baseline !== "" && JSON.stringify(form) !== baseline;
-  const unsavedDialog = useUnsavedGuard(dirty && !busy);
+  // The per-branch payment-ways sub-form is part of this tab: its dirty
+  // state aggregates into the tab's, so the workspace marker/guard and
+  // the standalone guard both cover it.
+  const [paymentDirty, setPaymentDirty] = useState(false);
+  const anyDirty = dirty || paymentDirty;
+  const unsavedDialog = useUnsavedGuard(anyDirty && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [anyDirty]);
 
   useEffect(() => {
     if (!store.data) return;
@@ -135,7 +145,13 @@ export default function OrdersPaymentsPage() {
 
   return (
     <div>
-      <PageHeader title="Orders & payments" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
+      {embedded ? (
+        <p className="mb-3 text-sm text-muted">
+          Tax and charges for the whole shop, and how customers pay at each branch.
+        </p>
+      ) : (
+        <PageHeader title="Orders & payments" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
+      )}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -177,7 +193,13 @@ export default function OrdersPaymentsPage() {
           <Select
             id="payBranch"
             value={branchId}
-            onChange={(e) => setParams({ branchId: e.target.value })}
+            onChange={(e) =>
+              setParams((prev) => {
+                const next = new URLSearchParams(prev);
+                next.set("branchId", e.target.value);
+                return next;
+              })
+            }
           >
             {branchItems.map((b) => (
               <option key={b.id} value={b.id}>
@@ -192,7 +214,13 @@ export default function OrdersPaymentsPage() {
       {branch ? (
         <>
           <ScopeBanner scope={branch.name} />
-          <PaymentTab b={branch} canManage={canManage} run={guardedRun} />
+          <PaymentTab
+            b={branch}
+            canManage={canManage}
+            run={guardedRun}
+            embedded={embedded}
+            onDirtyChange={setPaymentDirty}
+          />
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery fee and area for this branch are set in{" "}

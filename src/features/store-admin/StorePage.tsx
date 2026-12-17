@@ -23,7 +23,8 @@ import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { storeApi } from "./api";
-import { BusinessSettings } from "./BusinessSettings";
+import { CoverVisibility } from "./CoverVisibility";
+import type { StoreTabPageProps } from "./storeTabs";
 import {
   brandingUrlToSave,
   brandingUrlWillBeRefused,
@@ -60,7 +61,7 @@ type Form = Record<string, string>;
  * Online shop — one home per setting. Profile and branding are
  * separate backend saves and are labelled as such.
  */
-export default function StorePage() {
+export default function StorePage({ embedded = false, onDirtyChange }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -83,7 +84,11 @@ export default function StorePage() {
   const profileDirty = profileBaseline !== "" && profileSnapshot(form, isPublic, businessType) !== profileBaseline;
   const pictureDirty = pictureBaseline !== "" && pictureSnapshot(form) !== pictureBaseline;
   const dirty = profileDirty || pictureDirty;
-  const unsavedDialog = useUnsavedGuard(dirty && !busy);
+  const unsavedDialog = useUnsavedGuard(dirty && !busy, !embedded);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- report value only
+  }, [dirty]);
 
   useEffect(() => {
     if (!store.data) return;
@@ -136,10 +141,10 @@ export default function StorePage() {
       }
     });
 
-  // Pictures save the moment they are chosen/removed (owner report
-  // 2026-12-15: cover uploaded, hero showed nothing — the separate
-  // "Save pictures" step was easy to miss, so the shop page never got
-  // the picture). The button below stays as a retry/confirm.
+  // One picture save model (UX-027): pictures save the moment they are
+  // chosen/removed/linked (owner report 2026-12-15: a separate Save step
+  // was easy to miss). No Save button — only a labelled retry appears
+  // if an auto-save fails and the change is still unsaved.
   const savePictures = (logoUrl: string, coverUrl: string) => {
     if (!canManage) return;
     if (brandingUrlWillBeRefused(logoUrl) || brandingUrlWillBeRefused(coverUrl)) {
@@ -187,11 +192,15 @@ export default function StorePage() {
 
   return (
     <div>
-      <PageHeader
-        title="Shop details"
-        subtitle="Your shop's name, contacts and pictures — customers see these online."
-      />
-      <ScopeBanner scope="shop" />
+      {embedded ? null : (
+        <>
+          <PageHeader
+            title="Shop details"
+            subtitle="Your shop's name, contacts and pictures — customers see these online."
+          />
+          <ScopeBanner scope="shop" />
+        </>
+      )}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -239,6 +248,13 @@ export default function StorePage() {
         <Field label="Full description" htmlFor="descriptionFull" optional error={fieldErr.descriptionFull}>
           <Textarea id="descriptionFull" value={form.descriptionFull ?? ""} onChange={set("descriptionFull")} disabled={!canManage} />
         </Field>
+        <h3 className="mb-1 mt-2 text-base font-semibold text-ink">
+          Contact — shown to customers
+        </h3>
+        <p className="mb-3 text-sm text-muted">
+          These are the shop&apos;s own contact details. Each branch also has its own phone and
+          opening hours — set those under Branches.
+        </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Phone number customers call" htmlFor="phone" optional error={fieldErr.phone}>
             <Input id="phone" type="tel" inputMode="tel" value={form.phone ?? ""} onChange={set("phone")} disabled={!canManage} />
@@ -264,7 +280,7 @@ export default function StorePage() {
           Money is in {s.defaultCurrency ?? "your shop currency"} · Language: English
           {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
           <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
-          <Link className="font-semibold text-brand" to="/app/store/online">
+          <Link className="font-semibold text-brand" to="/app/store?tab=online">
             Online shop
           </Link>
           .
@@ -356,8 +372,9 @@ export default function StorePage() {
 
       <SectionCard title="Pictures">
         <p className="mb-4 text-sm text-muted">
-          Choose a picture from your phone or computer — it saves by itself and customers see it on your
-          shop page. If you paste a link instead, it must be a secure link starting with https://.
+          Pictures save by themselves — choose, remove or paste a link and it is saved straight
+          away; there is no Save button for pictures. If you paste a link, it must be a secure
+          link starting with https://.
         </p>
         <div className="mb-5">
           <p className="mb-1 text-sm font-medium text-ink" id="logoLabel">
@@ -397,8 +414,13 @@ export default function StorePage() {
             />
           </div>
         </div>
-        {canManage ? (
-          <Button
+        <CoverVisibility canManage={canManage} />
+        {canManage && pictureDirty && !busy ? (
+          <div className="mt-4">
+            <p className="mb-2 text-sm font-medium text-warning" role="alert">
+              The last picture change did not finish saving.
+            </p>
+            <Button
             variant="outline"
             disabled={busy}
             onClick={() => {
@@ -417,21 +439,12 @@ export default function StorePage() {
               );
             }}
           >
-            {busy ? "Saving…" : "Save pictures"}
-          </Button>
+            {busy ? "Saving…" : "Try saving pictures again"}
+            </Button>
+          </div>
         ) : null}
       </SectionCard>
 
-      <details className="mb-6 rounded-card border border-line bg-surface p-4">
-        <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-base font-bold text-ink">
-          Advanced settings (only if support asks you)
-        </summary>
-        <p className="mb-3 mt-1 text-sm text-muted">
-          These are technical settings. Most shops never need them — changing one by mistake can
-          break how your shop works.
-        </p>
-        <BusinessSettings />
-      </details>
       {unsavedDialog}
     </div>
   );

@@ -332,6 +332,7 @@ export interface TenantProfile {
   id: string;
   name: string;
   status?: string;
+  statusReason?: string | null;
   createdAt?: string;
 }
 export const tenantApi = {

@@ -25,6 +25,7 @@ import {
   requirementMet,
   routeRequirement,
   searchNav,
+  searchableNav,
   visibleNav,
   type NavItem,
 } from "../nav";
@@ -56,6 +57,7 @@ export function NavList({
   items,
   allItems,
   pathname,
+  search = "",
   unreadCount,
   mode,
   collapsed = false,
@@ -65,6 +67,8 @@ export function NavList({
   items: NavItem[];
   allItems: NavItem[];
   pathname: string;
+  /** Query string, so tab deep links (Shop workspace) light correctly. */
+  search?: string;
   unreadCount: number;
   mode: "rail" | "expanded" | "more";
   collapsed?: boolean;
@@ -97,7 +101,7 @@ export function NavList({
   return (
     <>
       {items.map((item, idx) => {
-        const active = isNavItemActive(allItems, item, pathname);
+        const active = isNavItemActive(allItems, item, pathname, search);
         const badge =
           (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0;
         return (
@@ -112,9 +116,8 @@ export function NavList({
                 ) : null}
               </>
             ) : null}
-            <NavLink
+            <Link
               to={item.to}
-              end={item.to === "/app" || item.to === "/app/store"}
               onClick={() => {
                 hideTooltip();
                 onNavigate?.();
@@ -152,7 +155,7 @@ export function NavList({
               {badge && mode === "rail" ? (
                 <span aria-hidden className={cn("absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger", collapsed ? "" : "lg:hidden")} />
               ) : null}
-            </NavLink>
+            </Link>
           </Fragment>
         );
       })}
@@ -230,6 +233,7 @@ function TenantShellInner() {
   // Branch/permission scoping is server-side; targeted cache updates only.
   const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
   const visible = visibleNav(can, canTenant);
+  const searchable = searchableNav(can, canTenant);
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
   // plus a labelled "More" button that opens a sheet with everything else
   // the person may open (permission-true, same rules as the sidebar).
@@ -317,7 +321,7 @@ function TenantShellInner() {
   // Direct-URL guard: an unassigned screen shows a plain refusal, never a
   // broken screen or raw server error. Only enforced once /access/me has
   // answered — pre-setup owners (no tenant yet) are not locked out.
-  const requirement = routeRequirement(location.pathname);
+  const requirement = routeRequirement(location.pathname, location.search);
   const refused = !!access && !!requirement && !requirementMet(can, canTenant, requirement);
   // D-10 + REV-E-01: a gated direct URL waits for /access/me instead
   // of mounting the page and firing queries that can only refuse.
@@ -390,7 +394,7 @@ function TenantShellInner() {
     <div className="workspace-shell flex min-h-screen bg-warm">
       <SkipLink />
       {matches.length > 0 ? <ScrollRestoration /> : null}
-      <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={visible} />
+      <NavSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={searchable} />
       <aside
         className={cn(
           "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface md:flex",
@@ -432,7 +436,7 @@ function TenantShellInner() {
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">Loading…</p>
           ) : (
-            <NavList items={visible} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark />
+            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark />
           )}
         </nav>
         {/* Tablet: expand the rail into a drawer. Desktop: collapse toggle. */}
@@ -503,7 +507,7 @@ function TenantShellInner() {
             {isLoading ? (
               <p className="px-3 py-2 text-sm text-muted">Loading…</p>
             ) : (
-              <NavList items={visible} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
+              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
             )}
             <button type="button" onClick={() => void signOut()} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10">
               <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
@@ -669,22 +673,22 @@ function TenantShellInner() {
                     />
                   </div>
                   {moreQuery.trim() ? (
-                    searchNav(visible, moreQuery).length === 0 ? (
+                    searchNav(searchable, moreQuery).length === 0 ? (
                       <p className="px-3 py-3 text-sm text-muted" role="status">
                         No screen matches “{moreQuery}”.
                       </p>
                     ) : (
-                      <NavList items={searchNav(visible, moreQuery)} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                      <NavList items={searchNav(searchable, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
                     )
                   ) : (
                     <>
                       {morePinned.length > 0 ? (
                         <>
                           <p className="px-3 pb-1 pt-1 text-xs font-bold uppercase tracking-wide text-muted">Pinned</p>
-                          <NavList items={morePinned.map((i) => ({ ...i, group: undefined }))} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                          <NavList items={morePinned.map((i) => ({ ...i, group: undefined }))} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
                         </>
                       ) : null}
-                      <NavList items={moreItems} allItems={visible} pathname={location.pathname} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                      <NavList items={moreItems} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
                     </>
                   )}
                   <button

@@ -124,8 +124,8 @@ describe("StoreGuidePage", () => {
     // (No business-type item: not required, never blocks — 2026-12-13.)
     expect(await screen.findByText(/5 of 6 done/)).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5");
-    const fix = screen.getByRole("link", { name: /Turn on in Shop details/ });
-    expect(fix).toHaveAttribute("href", "/app/store/details");
+    const fix = screen.getByRole("link", { name: /Turn on in Details & pictures/ });
+    expect(fix).toHaveAttribute("href", "/app/store?tab=details");
     // Deep links into the real screens.
     expect(screen.getByRole("link", { name: /Open Manage employees/ })).toHaveAttribute(
       "href",
@@ -141,7 +141,7 @@ describe("StoreGuidePage", () => {
     expect(screen.getByText(/you can skip these/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Tables & QR codes/ })).toHaveAttribute(
       "href",
-      "/app/store/tables-qr",
+      "/app/store?tab=tables-qr",
     );
   });
 
@@ -189,6 +189,21 @@ describe("StoreGuidePage", () => {
     expect(await screen.findByText("Managing orders")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Kitchen/ })).toHaveAttribute("href", "/app/kitchen");
     expect(screen.queryByRole("link", { name: /Open Orders/ })).not.toBeInTheDocument();
+    // No order alerts without orders.view, so no sound step either (B8).
+    expect(screen.queryByText(/Turn on the new order sound/)).not.toBeInTheDocument();
+  });
+
+  it("order-alert receivers are taught the sound setting and its hidden-tab limit (B8/UX-019)", async () => {
+    state.tenant = [];
+    state.effective = ["orders.view"];
+    renderGuide();
+    expect(await screen.findByText(/Turn on the new order sound/)).toBeInTheDocument();
+    expect(screen.getByText(/only while Dastarkhwan is open and showing/)).toBeInTheDocument();
+    expect(screen.getByText(/phone is locked, there is no sound/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open Settings/ })).toHaveAttribute(
+      "href",
+      "/app/settings",
+    );
   });
 
   it("a person with no assigned sections gets a plain explanation, not an empty page", async () => {
