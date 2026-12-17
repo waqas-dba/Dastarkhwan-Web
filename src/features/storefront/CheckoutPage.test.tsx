@@ -72,7 +72,8 @@ vi.mock("@/lib/api/client", () => ({
         throw new ApiProblem(409, code, "refused");
       }
       fx.placed.push(opts?.body as Record<string, unknown>);
-      return { orderNumber: "DK-main-1", status: 0 };
+      // S-01: placement issues the per-order access token once.
+      return { orderNumber: "DK-main-1", status: 0, accessToken: "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9" };
     }
     throw new Error(`unexpected ${path}`);
   }),
@@ -208,7 +209,13 @@ describe("checkout order-type switch (root-cause regression)", () => {
     // WhatsApp: link fetched for the placed order, pre-opened window navigated.
     expect(fx.waCalls).toHaveLength(1);
     expect(fx.waCalls[0]!.path).toBe("/s/shop/orders/DK-main-1/whatsapp-link");
-    expect(fx.waCalls[0]!.body).toEqual({ phone: "03217778888" });
+    // S-01: the WhatsApp-link fetch carries phone + access token.
+    expect(fx.waCalls[0]!.body).toEqual({ phone: "03217778888", accessToken: "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9" });
+    // S-01: the confirmation link carries the token in its fragment
+    // (never path/query), and the same-tab stash holds phone + token.
+    const checkLink = screen.getByRole("link", { name: /Check my order/i });
+    expect(checkLink.getAttribute("href")).toBe("/s/shop/order/DK-main-1#t=xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9");
+    expect(sessionStorage.getItem("dk.orderAccessToken.shop.DK-main-1")).toBe("xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9");
     expect(fakeWindows).toHaveLength(1);
     expect(fakeWindows[0]!.location.href).toContain("wa.me");
     expect(screen.queryByText(/Order on WhatsApp instead/i)).toBeNull();

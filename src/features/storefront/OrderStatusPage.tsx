@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -24,7 +24,13 @@ import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
 import { cn, enumName } from "@/lib/utils";
-import { cancelOrder, getOrderStatus, getProfile, getReceipt } from "./api";
+import { cancelOrder, getOrderStatus, getProfile, getReceipt, whatsAppLink } from "./api";
+import {
+  accessTokenFromHash,
+  stashAccessToken,
+  stashedAccessToken,
+  stashedOrderPhone,
+} from "./orderAccess";
 import {
   hasOrderWhatsApp,
   openWhatsAppForPlacedOrder,
@@ -37,10 +43,11 @@ import { dealComponentsLine } from "./cart";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
-/** One identical message for a wrong phone and an unknown order — the lookup
- *  must never reveal which one was wrong. */
+/* One identical message for a wrong phone, a wrong/expired order link
+ * and an unknown order — the lookup must never reveal which was wrong
+ * (S-01: number + phone alone is no longer a credential). */
 const NOT_FOUND_DEFAULT =
-  "We could not find this order. Please check the order number and your mobile number, then try again.";
+  "We could not find this order. Please open the order link you got when you placed it, check your mobile number, then try again.";
 
 /* Same card language as checkout / table (token utilities .sf-root remaps
    to the shop's colours) — one customer journey, not three admin pages. */
@@ -310,13 +317,42 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
 export default function OrderStatusPage() {
   useEffect(() => { document.title = "Check my order — Dastarkhwan"; }, []);
   const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
+  const location = useLocation();
   const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), enabled: !!slug });
   // S-10: checkout already asked for the phone — carry it over (same tab,
   // sessionStorage) instead of asking again.
-  const [phone, setPhone] = useState(() => {
-    try { return sessionStorage.getItem(`dk.orderPhone.${slug}.${orderNumber}`) ?? ""; }
-    catch { return ""; }
-  });
+  const [phone, setPhone] = useState(() => stashedOrderPhone(slug, orderNumber));
+  // S-01 (L4-01): the per-order access token — from the link fragment
+  // (#t=…, never sent to a server) or the same-tab placement stash.
+  // Without it there is NO lookup: number + phone alone was the
+  // guessable credential, so the page shows recovery via the shop
+  // instead of a phone-only form that can only fail (or worse, work).
+  // Derived per render, not captured once: pasting a fresh order link
+  // over a stale one (hash-only navigation) must take effect.
+  const fragmentToken = accessTokenFromHash(location.hash);
+  const accessToken = fragmentToken ?? stashedAccessToken(slug, orderNumber);
+  useEffect(() => {
+    // A fragment token survives a stripped URL in this tab.
+    if (accessToken) stashAccessToken(slug, orderNumber, accessToken);
+    // S-01 fix cycle 1: once the fragment token is safely stashed,
+    // scrub it from the address bar (same posture as the table QR
+    // page) so the credential does not linger in history,
+    // screenshots or a copied URL. A refresh in this tab still works
+    // from the stash; a copied scrubbed link lands on recovery, as a
+    // tokenless link should. If storage is blocked the readback
+    // fails and the fragment stays, so a refresh keeps working.
+    if (
+      fragmentToken &&
+      stashedAccessToken(slug, orderNumber) === fragmentToken &&
+      accessTokenFromHash(window.location.hash) === fragmentToken
+    ) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+  }, [slug, orderNumber, accessToken, fragmentToken]);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [status, setStatus] = useState<PublicOrderStatus | null>(null);
@@ -329,7 +365,7 @@ export default function OrderStatusPage() {
   // PS-09: a failed background refresh must not wipe the verified
   // order — it only earns this quiet note beside the last good status.
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
-  // PS-06: the ORDER's branch (from the phone-verified receipt — the
+  // PS-06: the ORDER's branch (from the credential-verified receipt — the
   // status DTO carries no branch) decides WhatsApp gating with the
   // store fallback, exactly like the server. null = not learned yet,
   // "unknown" = receipt could not be read, server decides on tap.
@@ -356,7 +392,7 @@ export default function OrderStatusPage() {
   const learnOrderBranch = (lookupPhone: string) => {
     if (orderBranchRef.current !== null) return;
     orderBranchRef.current = "unknown"; // one attempt; replaced below
-    void getReceipt(slug, orderNumber, lookupPhone)
+    void getReceipt(slug, orderNumber, lookupPhone, accessToken)
       .then((r) =>
         setOrderBranch({ code: r.branchCode ?? null, name: r.branchName ?? null }),
       )
@@ -364,7 +400,7 @@ export default function OrderStatusPage() {
   };
   const statusMutation = useMutation({
     mutationFn: (vars: { phone: string; kind: LookupKind }) =>
-      getOrderStatus(slug, orderNumber, vars.phone),
+      getOrderStatus(slug, orderNumber, vars.phone, accessToken),
     onSuccess: (res, vars) => {
       setStatus(res);
       setLookupError(null);
@@ -387,7 +423,7 @@ export default function OrderStatusPage() {
   });
 
   const receiptMutation = useMutation({
-    mutationFn: () => getReceipt(slug, orderNumber, verifiedPhone ?? phone.trim()),
+    mutationFn: () => getReceipt(slug, orderNumber, verifiedPhone ?? phone.trim(), accessToken),
     onSuccess: (res) => {
       setReceipt(res);
       setReceiptError(null);
@@ -397,7 +433,7 @@ export default function OrderStatusPage() {
   });
 
   // Same handoff mechanics as checkout (§5.3): pre-open synchronously in
-  // the tap, fetch the phone-verified link for this already-placed order,
+  // the tap, fetch the credential-verified link for this already-placed order,
   // navigate the pre-opened window. Retry never touches the order.
   const openWhatsApp = () => {
     if (waState === "preparing" || waRetryRef.current) return;
@@ -408,6 +444,7 @@ export default function OrderStatusPage() {
       slug,
       orderNumber,
       phone: verifiedPhone ?? phone.trim(),
+      accessToken,
       preOpened: win,
     })
       .then(setWaState)
@@ -439,7 +476,8 @@ export default function OrderStatusPage() {
     !!profile && !!orderBranch && orderBranch !== "unknown" && !usableWhatsApp;
 
   const cancelMutation = useMutation({
-    mutationFn: () => cancelOrder(slug, orderNumber, verifiedPhone ?? phone.trim(), cancelReason.trim() || undefined),
+    mutationFn: () =>
+      cancelOrder(slug, orderNumber, verifiedPhone ?? phone.trim(), accessToken, cancelReason.trim() || undefined),
     onSuccess: () => {
       setConfirmCancel(false);
       setCancelDone(true);
@@ -461,14 +499,16 @@ export default function OrderStatusPage() {
     statusMutation.mutate({ phone: phone.trim(), kind: "manual" });
   };
 
-  // Auto-load when checkout stashed the phone from placement — the
-  // customer already proved it by placing the order in this tab.
+  // Auto-load when checkout stashed the phone from placement and the
+  // access token is present — the customer already proved both by
+  // placing the order in this tab.
   const autoLoadedRef = useRef(false);
   const autoLoad = statusMutation.mutate;
   useEffect(() => {
     if (autoLoadedRef.current) return;
     autoLoadedRef.current = true;
-    if (phone && isValidPkMobile(phone)) autoLoad({ phone: phone.trim(), kind: "auto" });
+    if (accessToken && phone && isValidPkMobile(phone))
+      autoLoad({ phone: phone.trim(), kind: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -561,15 +601,56 @@ export default function OrderStatusPage() {
       </header>
 
       <div className="mx-auto w-full max-w-5xl space-y-4 px-4 pt-5 sm:px-7">
-        {/* Lookup: the phone that placed the order is the key — the same
-            oracle-free check the backend makes, said in plain words. */}
+        {/* Lookup (S-01): the order link's secret token plus the mobile
+            number open the order — the same oracle-free check the
+            backend makes, said in plain words. Without the token there
+            is no phone-only lookup any more (that pair was guessable);
+            the customer is pointed at their link, or at the shop. */}
+        {!accessToken ? (
+          <section className={CARD} aria-labelledby="os-recovery-heading">
+            <h2 id="os-recovery-heading" className="text-lg font-extrabold tracking-tight text-ink">
+              Open your order link
+            </h2>
+            <p className="mb-3 mt-1 text-base text-muted">
+              For your safety, this order opens only from the link you got
+              when you placed it, together with your mobile number. Please
+              open that link again.
+            </p>
+            <p className="mb-4 text-base text-muted">
+              If you lost the link, contact the shop and tell them your
+              order number and mobile number — they can help you with
+              this order.
+            </p>
+            <div className="flex flex-col gap-2">
+              {shopPhone ? (
+                <a href={`tel:${shopPhone}`} className="block">
+                  <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-control font-extrabold">
+                    <Phone className="h-5 w-5" aria-hidden /> Call the shop
+                  </Button>
+                </a>
+              ) : null}
+              {whatsAppLink(profile?.whatsAppNumber) ? (
+                <a
+                  href={whatsAppLink(profile?.whatsAppNumber) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block"
+                >
+                  <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-control font-extrabold">
+                    <MessageCircle className="h-5 w-5" aria-hidden /> Message the shop on WhatsApp
+                  </Button>
+                </a>
+              ) : null}
+            </div>
+          </section>
+        ) : (
         <section className={CARD} aria-labelledby="os-lookup-heading">
           <h2 id="os-lookup-heading" className="text-lg font-extrabold tracking-tight text-ink">
             {status ? "Your order" : "Find your order"}
           </h2>
           <p className="mb-3 mt-1 text-sm text-muted">
-            Write the mobile number you ordered with. Only that number can open
-            this order.
+            Write the mobile number you ordered with. Your order link and
+            that number together open this order.
           </p>
           <form onSubmit={submitLookup} noValidate className="sm:flex sm:items-end sm:gap-3">
             <div className="flex-1">
@@ -605,6 +686,7 @@ export default function OrderStatusPage() {
             </p>
           ) : null}
         </section>
+        )}
 
         {status ? (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(19rem,0.85fr)]">

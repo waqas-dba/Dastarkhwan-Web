@@ -42,7 +42,7 @@ import type { PublicBranch, StoreProfile } from "./types";
  * Exemptions, precisely:
  * - Dine-in table QR (`/t/:token`, `/t`) never renders through this
  *   gate — the table session itself carries the branch context.
- * - Order-status tracking is not gated (post-order, phone-verified;
+ * - Order-status tracking is not gated (post-order, phone-and-token-verified (S-01);
  *   not a menu/cart/checkout surface).
  * - A shop with the digital menu off, or with no branch that can
  *   take a delivery/pickup order, has nothing to select: the page

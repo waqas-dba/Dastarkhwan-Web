@@ -50,14 +50,20 @@ export function placeOrder(
   return apiRequest<PublicOrderPlaced>(path, { auth: "none", body });
 }
 
+/* S-01 (L4-01): status / receipt / WhatsApp-link / cancel require the
+ * per-order access token issued at placement, sent with the phone in
+ * the POST body — never in a URL (URLs are logged; the token is a
+ * credential and the phone is PII). Order number + phone alone now
+ * answer the same generic orders.not_found as a wrong token. */
 export function getOrderStatus(
   slug: string,
   orderNumber: string,
   phone: string,
+  accessToken: string | null,
 ): Promise<PublicOrderStatus> {
   return apiRequest<PublicOrderStatus>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/status`, {
     auth: "none",
-    body: { phone },
+    body: { phone, accessToken },
   });
 }
 
@@ -65,10 +71,11 @@ export function getReceipt(
   slug: string,
   orderNumber: string,
   phone: string,
+  accessToken: string | null,
 ): Promise<PublicReceipt> {
   return apiRequest<PublicReceipt>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/receipt`, {
     auth: "none",
-    body: { phone },
+    body: { phone, accessToken },
   });
 }
 
@@ -79,10 +86,11 @@ export function getOrderWhatsAppLink(
   slug: string,
   orderNumber: string,
   phone: string,
+  accessToken: string | null,
 ): Promise<{ url: string }> {
   return apiRequest<{ url: string }>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/whatsapp-link`, {
     auth: "none",
-    body: { phone },
+    body: { phone, accessToken },
   });
 }
 
@@ -90,11 +98,12 @@ export function cancelOrder(
   slug: string,
   orderNumber: string,
   phone: string,
+  accessToken: string | null,
   reason?: string,
 ): Promise<unknown> {
   return apiRequest<unknown>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/cancel`, {
     auth: "none",
-    body: { phone, reason: reason || undefined },
+    body: { phone, accessToken, reason: reason || undefined },
   });
 }
 

@@ -80,7 +80,7 @@ vi.mock("@/lib/api/client", () => ({
         throw new ApiProblem(422, code, "nope");
       }
       fx.orderPosts.push(opts?.body as Record<string, unknown>);
-      return { orderNumber: "DK-T-1", status: 0 };
+      return { orderNumber: "DK-T-1", status: 0, accessToken: "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9" };
     }
     if (path === "/qr/table/bill") {
       fx.billCalls += 1;

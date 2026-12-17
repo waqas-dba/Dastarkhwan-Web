@@ -231,6 +231,12 @@ export interface PublicOrderRequest {
 export interface PublicOrderPlaced {
   orderNumber: string;
   status: number | string;
+  /** S-01 (L4-01): the per-order public access token, disclosed once
+   *  in this placement response (only its hash is stored server-side).
+   *  Required with the phone for status / receipt / cancel /
+   *  WhatsApp-link; carried in the order link's fragment, never in a
+   *  URL path/query. Null/absent only from a pre-S-01 backend. */
+  accessToken?: string | null;
 }
 
 export interface PublicOrderStatus {
@@ -281,7 +287,7 @@ export interface PublicReceipt {
   createdAtUtc?: string | null;
   customerName?: string | null;
   /** Appended by the backend (Phase 2): the customer's own delivery
-   *  details on their phone-verified receipt — the same facts the
+   *  details on their phone-and-token-verified receipt — the same facts the
    *  WhatsApp message carries. */
   deliveryAddress?: string | null;
   deliveryInstructions?: string | null;

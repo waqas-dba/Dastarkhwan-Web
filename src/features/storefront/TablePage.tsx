@@ -203,7 +203,13 @@ export default function TablePage() {
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);
-  const [sentOrder, setSentOrder] = useState<{ number: string; phone: string } | null>(null);
+  // S-01: accessToken is the per-order credential from the placement
+  // response, needed (with the phone) for the WhatsApp-link fetch.
+  const [sentOrder, setSentOrder] = useState<{
+    number: string;
+    phone: string;
+    accessToken: string | null;
+  } | null>(null);
   const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
   const sendingRef = useRef(false);
   // L1: retry double-tap guard must be a ref — state flips only after a
@@ -386,7 +392,11 @@ export default function TablePage() {
       setDrawerOpen(false);
       setGuestOpen(false);
       setSendError(null);
-      setSentOrder({ number: res.orderNumber, phone: guestPhone.trim() });
+      setSentOrder({
+        number: res.orderNumber,
+        phone: guestPhone.trim(),
+        accessToken: res.accessToken ?? null,
+      });
       setSentNote(
         `Sent! Your order number is ${res.orderNumber}. The shop will confirm it. You can order more any time — it all goes on your table's bill.`,
       );
@@ -415,6 +425,7 @@ export default function TablePage() {
           slug,
           orderNumber: res.orderNumber,
           phone: guestPhone.trim(),
+          accessToken: res.accessToken ?? null,
           preOpened: win,
         }),
       );
@@ -722,6 +733,7 @@ export default function TablePage() {
       slug,
       orderNumber: sentOrder.number,
       phone: sentOrder.phone,
+      accessToken: sentOrder.accessToken,
       preOpened: win,
     })
       .then(setWaState)

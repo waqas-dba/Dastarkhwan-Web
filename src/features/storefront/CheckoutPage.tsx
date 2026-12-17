@@ -29,6 +29,7 @@ import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile, placeOrder } from "./api";
+import { orderStatusPath, stashOrderAccess } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, mergeBranches } from "./location";
 import {
@@ -98,6 +99,11 @@ function CheckoutForm({
   const queryClient = useQueryClient();
   const [placedNumber, setPlacedNumber] = useState<string | null>(null);
   const [placedPhone, setPlacedPhone] = useState("");
+  // S-01: the per-order access token from the placement response —
+  // the credential (with the phone) for status/receipt/cancel and the
+  // WhatsApp link. Carried in the order link's fragment, never a URL
+  // path/query.
+  const [placedAccessToken, setPlacedAccessToken] = useState<string | null>(null);
   const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
   // Pre-opened WhatsApp window for the in-flight placement (§5.3): opened
   // synchronously in the tap handler, navigated only after the order is
@@ -410,9 +416,10 @@ function CheckoutForm({
       submittingRef.current = false;
       idemRef.current = null; // next order is a new attempt
       lastPriceChangedTotal.current = null;
-      try {
-        sessionStorage.setItem(`dk.orderPhone.${slug}.${res.orderNumber}`, body.customerPhone);
-      } catch { /* storage blocked — status page will ask again */ }
+      // Same-tab stash: phone + access token (S-01), so the status
+      // page opens without asking again. The confirmation link's
+      // fragment is the durable carrier.
+      stashOrderAccess(slug, res.orderNumber, body.customerPhone, res.accessToken);
       cart.clear();
       // Remember for next time on this phone ONLY with the customer's
       // explicit tick (never payment — none exists; COD/cash only).
@@ -432,6 +439,7 @@ function CheckoutForm({
       // Keep the phone the customer already typed so the WhatsApp handoff
       // can use it — never ask for it again.
       setPlacedPhone(body.customerPhone);
+      setPlacedAccessToken(res.accessToken ?? null);
       setPlacedNumber(res.orderNumber);
       // The order is saved. Only now may WhatsApp open, with the
       // server-composed message for THIS order; the customer presses
@@ -449,6 +457,7 @@ function CheckoutForm({
           slug,
           orderNumber: res.orderNumber,
           phone: body.customerPhone,
+          accessToken: res.accessToken ?? null,
           preOpened: win,
         }),
       );
@@ -566,6 +575,7 @@ function CheckoutForm({
       slug,
       orderNumber: placedNumber,
       phone: placedPhone,
+      accessToken: placedAccessToken,
       preOpened: win,
     })
       .then(setWaState)
@@ -758,7 +768,7 @@ function CheckoutForm({
                 </Button>
               </a>
             ) : null}
-            <Link to={`/s/${slug}/order/${encodeURIComponent(placedNumber)}`} className="block">
+            <Link to={orderStatusPath(slug, placedNumber, placedAccessToken)} className="block">
               <Button size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
                 <ClipboardList className="h-5 w-5" aria-hidden /> Check my order
               </Button>

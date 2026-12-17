@@ -62,21 +62,28 @@ export type WhatsAppHandoffState =
   "idle" | "preparing" | "opened" | "blocked" | "failed" | "no-number";
 
 /**
- * Fetch the phone-verified link for an ALREADY PLACED order and open it
- * in the pre-opened window. Never places or resubmits an order.
- * A 404 here means the shop has no usable WhatsApp number on the server
- * (the phone is the one the order was placed/verified with, so the
- * oracle-free not-found cannot be a wrong-phone answer in this flow).
+ * Fetch the credential-verified link for an ALREADY PLACED order and
+ * open it in the pre-opened window. Never places or resubmits an
+ * order. A 404 here means the shop has no usable WhatsApp number on
+ * the server (the phone + access token are the ones the order was
+ * placed/verified with — S-01 — so the oracle-free not-found cannot
+ * be a wrong-credential answer in this flow).
  */
 export async function openWhatsAppForPlacedOrder(args: {
   slug: string;
   orderNumber: string;
   phone: string;
+  accessToken: string | null;
   preOpened: Window | null;
 }): Promise<WhatsAppHandoffState> {
   let url: string;
   try {
-    const res = await getOrderWhatsAppLink(args.slug, args.orderNumber, args.phone);
+    const res = await getOrderWhatsAppLink(
+      args.slug,
+      args.orderNumber,
+      args.phone,
+      args.accessToken,
+    );
     url = res.url;
   } catch (err) {
     closeWhatsAppWindow(args.preOpened);

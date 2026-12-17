@@ -4,6 +4,11 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import OrderStatusPage from "./OrderStatusPage";
 
+/* S-01: the per-order access token issued at placement (43 base64url
+ * chars). The mocked backend refuses every credential call without it,
+ * exactly like the real one — number + phone alone finds nothing. */
+const ACCESS_TOKEN = "xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9-_aB3xY9";
+
 const fx = vi.hoisted(() => ({
   statusCalls: 0,
   waCalls: 0,
@@ -20,7 +25,7 @@ const fx = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  apiRequest: vi.fn(async (path: string, opts?: { body?: { phone?: string } }) => {
+  apiRequest: vi.fn(async (path: string, opts?: { body?: { phone?: string; accessToken?: string | null } }) => {
     if (path === "/s/shop") {
       return {
         slug: "shop",
@@ -39,7 +44,7 @@ vi.mock("@/lib/api/client", () => ({
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(500, statusError, "boom");
       }
-      if (opts?.body?.phone !== fx.orderPhone) {
+      if (opts?.body?.phone !== fx.orderPhone || opts?.body?.accessToken !== ACCESS_TOKEN) {
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(404, "orders.not_found", "nope");
       }
@@ -54,7 +59,7 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path.endsWith("/receipt")) {
-      if (opts?.body?.phone !== fx.orderPhone) {
+      if (opts?.body?.phone !== fx.orderPhone || opts?.body?.accessToken !== ACCESS_TOKEN) {
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(404, "orders.not_found", "nope");
       }
@@ -68,8 +73,8 @@ vi.mock("@/lib/api/client", () => ({
     if (path.endsWith("/whatsapp-link")) {
       fx.waCalls += 1;
       fx.waPhones.push(opts?.body?.phone ?? "");
-      if (opts?.body?.phone !== fx.orderPhone) {
-        // Wrong phone: the same oracle-free 404 as a missing number.
+      if (opts?.body?.phone !== fx.orderPhone || opts?.body?.accessToken !== ACCESS_TOKEN) {
+        // Wrong credential: the same oracle-free 404 as a missing number.
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(404, "orders.not_found", "nope");
       }
@@ -92,11 +97,11 @@ let fakeWindow: {
   close: ReturnType<typeof vi.fn>;
 };
 
-function renderPage() {
+function renderPage(entry = "/s/shop/order/DK-main-1") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={["/s/shop/order/DK-main-1"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/s/:slug/order/:orderNumber" element={<OrderStatusPage />} />
         </Routes>
@@ -118,6 +123,7 @@ beforeEach(() => {
   fx.receiptAddress = "House 4, Main Road";
   fx.statusErrors = [];
   sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
   fakeWindow = {
     closed: false,
     opener: {},
@@ -135,6 +141,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("order status page", () => {
   it("auto-loads status when the phone was stashed at placement", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
     expect(fx.statusCalls).toBe(1);
@@ -142,6 +149,7 @@ describe("order status page", () => {
 
   it("receipt shows the customer's own name, address, instructions and note", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
     expect(await screen.findByText("Ali Raza")).toBeInTheDocument();
@@ -153,6 +161,7 @@ describe("order status page", () => {
   it("receipt shows delivery instructions even without an address", async () => {
     fx.receiptAddress = null;
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
     expect(await screen.findByText("Delivery instructions")).toBeInTheDocument();
@@ -162,6 +171,7 @@ describe("order status page", () => {
 
   it("WhatsApp handoff pre-opens, navigates, then offers Open WhatsApp again", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     const btn = await screen.findByRole("button", { name: /Send order on WhatsApp/i });
     fireEvent.click(btn);
@@ -172,6 +182,7 @@ describe("order status page", () => {
 
   it("editing the phone after lookup does not kill WhatsApp — handoff uses the verified phone", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     const btn = await screen.findByRole("button", { name: /Send order on WhatsApp/i });
     // Customer edits the field to a different (wrong) mobile, then taps
@@ -188,6 +199,7 @@ describe("order status page", () => {
   it("a no-number verdict clears when the phone is edited, so the action returns", async () => {
     fx.waErrors = ["orders.not_found"];
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: /Send order on WhatsApp/i }));
     await screen.findByText(/has not set up WhatsApp/i);
@@ -205,6 +217,7 @@ describe("order status page", () => {
   it("hides the WhatsApp action when the shop has no usable number", async () => {
     fx.whatsAppNumber = null;
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
     // Honest copy once gating knows there is truly no number (PS-06).
@@ -222,6 +235,7 @@ describe("order status page", () => {
     ];
     fx.receiptBranchCode = "main";
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
     await screen.findByText(/has not set up WhatsApp/i);
@@ -236,6 +250,7 @@ describe("order status page", () => {
     ];
     fx.receiptBranchCode = "main";
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     expect(
       await screen.findByRole("button", { name: /Send order on WhatsApp/i }),
@@ -244,6 +259,7 @@ describe("order status page", () => {
 
   it("poll failure keeps the verified order + quiet note; next poll recovers (PS-09)", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     // Fake timers BEFORE render so the 30s poll interval is fake too;
     // shouldAdvanceTime lets findBy* settle the first lookup.
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -272,6 +288,7 @@ describe("order status page", () => {
 
   it("manual lookup failure shows the oracle-free not-found (PS-09)", async () => {
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
     await screen.findByText(/Waiting — the shop has your order/i);
     fireEvent.change(document.querySelector("#os-phone") as Element, {
@@ -287,6 +304,7 @@ describe("status journey (design lane)", () => {
   it("Preparing: icon+words journey with current step marked, what-happens-next, call action, self-updating note", async () => {
     fx.statusCode = 2; // Preparing
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
      expect((await screen.findAllByText(/Your food is being made/i)).length).toBeGreaterThan(0);
     const journey = screen.getByLabelText("Order progress");
@@ -306,10 +324,77 @@ describe("status journey (design lane)", () => {
   it("Rejected: no journey steps, honest next step instead", async () => {
     fx.statusCode = 5; // Rejected
     sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
     renderPage();
      expect((await screen.findAllByText(/The shop could not take this order/i)).length).toBeGreaterThan(0);
     expect(screen.queryByLabelText("Order progress")).toBeNull();
     expect(screen.getByText(/place a new order from the menu/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /WhatsApp/i })).toBeNull();
+  });
+});
+
+describe("S-01 order access token", () => {
+  it("without a token there is no phone-only lookup — recovery via the shop", async () => {
+    // Even with the correct phone stashed, no token = no lookup form,
+    // no status call: number + phone alone was the guessable credential.
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage();
+    expect(await screen.findByText(/Open your order link/i)).toBeTruthy();
+    expect(screen.getByText(/contact the shop/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/Your mobile number/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Check my order/i })).toBeNull();
+    expect(await screen.findByRole("link", { name: /Call the shop/i })).toBeTruthy();
+    expect(fx.statusCalls).toBe(0);
+  });
+
+  it("the link fragment token + typed phone opens the order", async () => {
+    renderPage(`/s/shop/order/DK-main-1#t=${ACCESS_TOKEN}`);
+    fireEvent.change(await screen.findByLabelText(/Your mobile number/i), {
+      target: { value: "03217778888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check my order/i }));
+    await screen.findByText(/Waiting — the shop has your order/i);
+    expect(fx.statusCalls).toBe(1);
+  });
+
+  it("the fragment token is scrubbed from the URL once stashed, and a refresh still opens the order", async () => {
+    // S-01 fix cycle 1: the credential must not linger in the
+    // address bar / history once this tab has it stashed.
+    window.history.replaceState(
+      null,
+      "",
+      `/s/shop/order/DK-main-1#t=${ACCESS_TOKEN}`,
+    );
+    const first = renderPage(`/s/shop/order/DK-main-1#t=${ACCESS_TOKEN}`);
+    await screen.findByLabelText(/Your mobile number/i);
+    expect(window.location.pathname).toBe("/s/shop/order/DK-main-1");
+    expect(window.location.hash).toBe("");
+    expect(sessionStorage.getItem("dk.orderAccessToken.shop.DK-main-1")).toBe(
+      ACCESS_TOKEN,
+    );
+    fireEvent.change(screen.getByLabelText(/Your mobile number/i), {
+      target: { value: "03217778888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check my order/i }));
+    await screen.findByText(/Waiting — the shop has your order/i);
+
+    // Refresh: no fragment in the URL any more — the same-tab stash
+    // alone must still open the order.
+    first.unmount();
+    renderPage("/s/shop/order/DK-main-1");
+    fireEvent.change(await screen.findByLabelText(/Your mobile number/i), {
+      target: { value: "03217778888" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check my order/i }));
+    await screen.findByText(/Waiting — the shop has your order/i);
+    expect(fx.statusCalls).toBe(2);
+  });
+
+  it("a wrong token in the link is the same generic not-found", async () => {
+    const wrong = "Z".repeat(43);
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    renderPage(`/s/shop/order/DK-main-1#t=${wrong}`);
+    await screen.findByText(/could not find this order/i);
+    expect(screen.queryByText(/Waiting — the shop has your order/i)).toBeNull();
   });
 });
