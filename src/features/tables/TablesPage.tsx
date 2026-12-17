@@ -599,11 +599,10 @@ export function SessionDetailPage() {
   const blockers = closeBlockers(bill.orders);
   const needsGuestPhone = !session.customerPhone;
   const needsGuestName = !session.customerName;
-  // Every session order needs a guest name AND mobile (from the session
-  // or supplied here) — the backend funnel refuses either missing.
-  const guestPhoneOk =
-    (!needsGuestPhone || isPakistaniMobile(guestPhone)) &&
-    (!needsGuestName || guestName.trim().length > 0);
+  // E-02: guest name/mobile are optional at the table (a scan-opened
+  // table may have neither) — staff can add food without inventing
+  // them. A typed mobile must still be a real one.
+  const guestPhoneOk = !guestPhone.trim() || isPakistaniMobile(guestPhone);
   const canUpdateHere = canInBranch(PERM.ordersUpdate, session.branchId);
   const canCreateHere = canInBranch(PERM.ordersCreate, session.branchId);
   const discProblem = can(PERM.ordersDiscount)
@@ -1022,19 +1021,20 @@ export function SessionDetailPage() {
             {needsGuestPhone || needsGuestName ? (
               <div className="mb-3 rounded-control bg-brand-soft/60 p-3">
                 <p className="mb-2 text-sm">
-                  This table was opened without the guest&apos;s{" "}
-                  {needsGuestName && needsGuestPhone ? "name and mobile" : needsGuestName ? "name" : "mobile"}.
-                  An order needs both — write {needsGuestName && needsGuestPhone ? "them" : "it"} here
-                  and it will be used for food you add.
+                  This table has no guest{" "}
+                  {needsGuestName && needsGuestPhone ? "name or mobile" : needsGuestName ? "name" : "mobile"}.
+                  You can add food without {needsGuestName && needsGuestPhone ? "them" : "it"} —
+                  or write {needsGuestName && needsGuestPhone ? "them" : "it"} here and
+                  it will be used for food you add.
                 </p>
                 {needsGuestName ? (
-                  <Field label="Guest name" htmlFor="guestName">
+                  <Field label="Guest name" htmlFor="guestName" optional>
                     <Input id="guestName" value={guestName} maxLength={160} onChange={(e) => setGuestName(e.target.value)} />
                   </Field>
                 ) : null}
                 {needsGuestPhone ? (
                   <Field
-                    label="Guest mobile"
+                    label="Guest mobile" optional
                     htmlFor="guestPhone"
                     helper={guestPhone.trim() && !isPakistaniMobile(guestPhone) ? "Write a Pakistani mobile number, like 0300 1234567." : "For example: 0300 1234567"}
                   >
@@ -1112,7 +1112,7 @@ export function SessionDetailPage() {
                 </ul>
                 {!guestPhoneOk ? (
                   <p className="mt-2 text-sm font-medium text-warning">
-                    Write the guest {needsGuestName && needsGuestPhone ? "name and mobile" : needsGuestName ? "name" : "mobile"} above to add food.
+                    That mobile number does not look right — fix it above, or clear it and add food without a number.
                   </p>
                 ) : null}
                 {menuItems.length === 0 ? (

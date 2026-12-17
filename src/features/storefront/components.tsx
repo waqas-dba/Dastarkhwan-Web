@@ -685,6 +685,7 @@ export function CartDrawer({
   totalNote,
   identityLabel,
   identityDetail,
+  note,
 }: {
   open: boolean;
   onClose: () => void;
@@ -704,6 +705,8 @@ export function CartDrawer({
    *  table the food is for before sending. */
   identityLabel?: string;
   identityDetail?: string | null;
+  /** Plain in-drawer note (E-14: why a line cannot be changed). */
+  note?: string | null;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
@@ -715,6 +718,11 @@ export function CartDrawer({
           {identityDetail ? (
             <span className="block text-sm font-semibold">{identityDetail}</span>
           ) : null}
+        </p>
+      ) : null}
+      {note ? (
+        <p role="alert" className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-semibold text-ink">
+          {note}
         </p>
       ) : null}
       {lines.length === 0 ? (
@@ -735,14 +743,16 @@ export function CartDrawer({
             onEdit={onEdit}
           />
           <div className="flex items-center justify-between border-t-2 border-dashed border-line pt-3">
-            <span className="text-base font-bold text-ink">Total</span>
+            {/* E-13: lines only — never a grand total the checkout
+                will contradict with tax/service/delivery. */}
+            <span className="text-base font-bold text-ink">Food total</span>
             <span className="text-2xl font-extrabold tracking-tight text-brand-deep">
               {money(total, currency)}
             </span>
           </div>
           <p className="text-sm text-muted">
             {totalNote ??
-              "The shop checks the prices and confirms your final total. You place the order here on this page — after that you can send it to the shop on WhatsApp. Nothing is sent automatically."}
+              "Tax, service charge and the delivery fee (for delivery) are added at checkout, where you see the full total before you place the order. The shop checks the prices and confirms your final total."}
           </p>
           {checkoutBlockedReason ? (
             <p role="alert" className="text-sm font-medium text-danger">

@@ -1,6 +1,7 @@
 import {
   createContext,
   createElement,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -340,6 +341,31 @@ export function saveTableLines(token: string, lines: CartLine[]): void {
   }
 }
 
+/** Menu item a cart line can still be edited against (E-14): the exact
+ *  item + variant + modifier combination must still exist and not be
+ *  sold out. Null = Change cannot honestly reopen it (the line is
+ *  flagged unavailable for the customer to remove — never silently
+ *  edited into a different configuration). */
+export function menuItemForCartLine(
+  menu: PublicMenu | null | undefined,
+  line: CartLine,
+): PublicMenuItem | null {
+  if (!menu) return null;
+  for (const section of menu.sections) {
+    const item = section.items.find((i) => i.orderCode === line.orderCode);
+    if (!item) continue;
+    if (item.isAvailable === false) return null;
+    if (line.variantOrderCode && !item.variants.some((v) => v.orderCode === line.variantOrderCode))
+      return null;
+    const modifierCodes = new Set(
+      item.modifierGroups.flatMap((g) => g.modifiers.map((m) => m.orderCode)),
+    );
+    if (line.modifiers.some((m) => !modifierCodes.has(m.orderCode))) return null;
+    return item;
+  }
+  return null;
+}
+
 export interface CartContextValue {
   lines: CartLine[];
   count: number;
@@ -366,19 +392,39 @@ export function CartProvider({
   branchCode?: string | null;
   children: ReactNode;
 }) {
-  const [lines, setLines] = useState<CartLine[]>(() => loadLines(slug, branchCode));
-
-  useEffect(() => {
-    setLines(loadLines(slug, branchCode));
-  }, [slug, branchCode]);
+  // E-06 write race (L9-25): lines are bound to the storage key they
+  // were loaded for. A branch switch swaps the whole state during
+  // render (React's derived-state pattern), so the old branch's lines
+  // can never render — or be written — under the new branch's key,
+  // and each branch's cart survives a switch away and back intact.
+  const key = storageKey(slug, branchCode);
+  const [state, setState] = useState<{ key: string; lines: CartLine[] }>(() => ({
+    key,
+    lines: loadLines(slug, branchCode),
+  }));
+  if (state.key !== key) {
+    setState({ key, lines: loadLines(slug, branchCode) });
+  }
+  const lines = state.key === key ? state.lines : loadLines(slug, branchCode);
+  const setLines = useCallback(
+    (update: CartLine[] | ((prev: CartLine[]) => CartLine[])) =>
+      setState((prev) => {
+        const base = prev.key === key ? prev.lines : loadLines(slug, branchCode);
+        return {
+          key,
+          lines: typeof update === "function" ? update(base) : update,
+        };
+      }),
+    [key, slug, branchCode],
+  );
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(storageKey(slug, branchCode), JSON.stringify(lines));
+      sessionStorage.setItem(state.key, JSON.stringify(state.lines));
     } catch {
       /* storage full/blocked — the cart still works in memory */
     }
-  }, [lines, slug, branchCode]);
+  }, [state]);
 
   const value = useMemo<CartContextValue>(
     () => ({
@@ -391,7 +437,7 @@ export function CartProvider({
       clear: () => setLines([]),
       replace: (next) => setLines(next),
     }),
-    [lines],
+    [lines, setLines],
   );
 
   return createElement(CartContext.Provider, { value }, children);
@@ -478,7 +524,10 @@ export function repriceLines(lines: CartLine[], menu: PublicMenu): RepriceResult
     missing,
     changed,
     oldTotal: cartDisplayTotal(lines),
-    newTotal: cartDisplayTotal(next.filter((l) => !missing.includes(l))),
+    // Same lines the cart total includes (missing lines keep their
+    // old price in `next` until the customer removes them) — the
+    // reprice note must never quote a smaller total than the cart.
+    newTotal: cartDisplayTotal(next),
   };
 }
 
@@ -495,20 +544,20 @@ export function distanceKm(
 }
 
 /** B9 checkout validate-first: ray-casting point-in-polygon over the
- *  branch's published delivery ring ({latitude, longitude} points, no
- *  closing duplicate). Display-side only — the server re-checks at
- *  placement and its verdict wins. */
+ *  branch's published delivery ring ([lat, lng] pairs — the one wire
+ *  shape, E-05 — no closing duplicate). Display-side only — the
+ *  server re-checks at placement and its verdict wins. */
 export function pointInPolygon(
   lat: number,
   lng: number,
-  polygon: { latitude: number; longitude: number }[] | null | undefined,
+  polygon: readonly (readonly [number, number])[] | null | undefined,
 ): boolean {
   if (!polygon || polygon.length < 3) return false;
   // On an edge or corner counts as inside — the server's boundary rule,
   // so the hint never warns a customer the server would serve.
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const ax = polygon[j]!.longitude, ay = polygon[j]!.latitude;
-    const bx = polygon[i]!.longitude, by = polygon[i]!.latitude;
+    const ay = polygon[j]![0], ax = polygon[j]![1];
+    const by = polygon[i]![0], bx = polygon[i]![1];
     const cross = (lng - ax) * (by - ay) - (lat - ay) * (bx - ax);
     if (
       Math.abs(cross) <= 1e-9 &&
@@ -519,10 +568,10 @@ export function pointInPolygon(
   }
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i]!.longitude;
-    const yi = polygon[i]!.latitude;
-    const xj = polygon[j]!.longitude;
-    const yj = polygon[j]!.latitude;
+    const yi = polygon[i]![0];
+    const xi = polygon[i]![1];
+    const yj = polygon[j]![0];
+    const xj = polygon[j]![1];
     if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -532,6 +581,22 @@ export function pointInPolygon(
  *  provider (Hours/Contact/Branches) — same storage the provider uses. */
 export function storedCartCount(slug: string, branchCode?: string | null): number {
   return loadLines(slug, branchCode).reduce((sum, line) => sum + (line.quantity || 0), 0);
+}
+
+/** Stored lines for one slug+branch (E-06 branch-switch warning on
+ *  pages outside the cart provider). */
+export function storedCartLines(slug: string, branchCode?: string | null): CartLine[] {
+  return loadLines(slug, branchCode);
+}
+
+/** Explicit "start fresh" only (E-06): clears ONE branch's saved cart
+ *  after the customer chose it in plain words. Never called silently. */
+export function clearStoredCart(slug: string, branchCode?: string | null): void {
+  try {
+    sessionStorage.removeItem(storageKey(slug, branchCode));
+  } catch {
+    /* storage blocked — nothing saved to clear */
+  }
 }
 
 /** Active delivery areas (zones) from the public profile. */
@@ -555,11 +620,7 @@ export function insideAnyDeliveryZone(
   if (!zones || zones.length === 0) return false;
   return zones.some((zone) =>
     zone.shapeType === "polygon"
-      ? pointInPolygon(
-          lat,
-          lng,
-          (zone.polygon ?? []).map(([latitude, longitude]) => ({ latitude, longitude })),
-        )
+      ? pointInPolygon(lat, lng, zone.polygon ?? [])
       : zone.radiusKm != null &&
         branchLat != null &&
         branchLng != null &&

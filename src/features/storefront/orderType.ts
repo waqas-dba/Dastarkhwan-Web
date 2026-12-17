@@ -21,6 +21,31 @@ export function choiceLabel(choice: OrderChoice): string {
   return choice === "delivery" ? "Delivery" : "Pickup";
 }
 
+/** E-07: ONE plain name for an order's type on confirmation, status
+ *  and receipt (backend ORDER_TYPE: Takeaway=0, WalkIn=1, Delivery=2,
+ *  DineIn=3; enum names accepted defensively). "Pickup" is the name
+ *  the whole customer journey already uses; dine-in is "Table". */
+export function orderTypeLabel(
+  value: number | string | null | undefined,
+  tableName?: string | null,
+): string | null {
+  const name =
+    typeof value === "number"
+      ? ["Takeaway", "WalkIn", "Delivery", "DineIn"][value]
+      : value;
+  switch (name) {
+    case "Delivery":
+      return "Delivery";
+    case "Takeaway":
+    case "WalkIn":
+      return "Pickup";
+    case "DineIn":
+      return tableName ? `Table · ${tableName}` : "Table";
+    default:
+      return null;
+  }
+}
+
 /* ---- Remembered choice (per store + branch, on this device) ------------ */
 
 function storageKey(slug: string, branchCode?: string | null): string {
@@ -89,6 +114,49 @@ export function isBranchClosed(branch: PublicBranch | undefined): boolean {
   return branch?.availability != null && branch.availability.isOpen === false;
 }
 
+/** E-03/E-04 composed delivery verdict for customer surfaces. The
+ *  backend channels.delivery flag now composes cash-on-delivery-on
+ *  and an active delivery area itself, so this is defence in depth
+ *  for older/partial payloads that still advertise delivery while
+ *  cash on delivery (the only delivery payment) is off or no
+ *  delivery area is live — both make placement always refuse, so
+ *  delivery must not be advertised into that refusal. Returns the
+ *  plain reason, or null when delivery may be offered. Absent fields
+ *  (older/partial payload) are unknown and never inferred; the server
+ *  quote/placement verdict remains the authority. */
+export function deliveryUnavailableReason(
+  branch: PublicBranch | undefined,
+): string | null {
+  if (!branch?.channels?.delivery) return null;
+  if (branch.paymentMethods && !branch.paymentMethods.cashOnDelivery)
+    return "This shop does not take cash on delivery, so it cannot deliver your order. Choose pickup or call the shop.";
+  if (branch.deliveryZones !== undefined) {
+    if (branch.deliveryZones !== null && branch.deliveryZones.length === 0)
+      return "This shop is not delivering right now — no delivery area is turned on. Choose pickup or call the shop.";
+    if (branch.deliveryZones === null) {
+      // Judged by its own mode: a malformed polygon ring (< 3
+      // points) is no area and never falls through to a stale radius.
+      const hasLegacyArea =
+        branch.deliveryAreaType === "polygon"
+          ? (branch.deliveryPolygon?.length ?? 0) >= 3
+          : branch.deliveryRadiusKm != null;
+      if (!hasLegacyArea)
+        return "This shop is not delivering right now — no delivery area is set up. Choose pickup or call the shop.";
+    }
+  }
+  return null;
+}
+
+/** Pickup twin (E-03): cash at the counter is the only pickup payment. */
+export function pickupUnavailableReason(
+  branch: PublicBranch | undefined,
+): string | null {
+  if (!branch?.channels?.takeaway) return null;
+  if (branch.paymentMethods && !branch.paymentMethods.cashAtCounter)
+    return "This shop does not take cash at the counter, so pickup orders cannot be placed. Choose delivery or call the shop.";
+  return null;
+}
+
 export function orderOptions(branch: PublicBranch | undefined): OrderOption[] {
   if (!branch) return [];
   if (isBranchClosed(branch)) {
@@ -101,8 +169,22 @@ export function orderOptions(branch: PublicBranch | undefined): OrderOption[] {
   const channels = branch.channels;
   if (!channels) return [];
   const options: OrderOption[] = [];
-  if (channels.delivery) options.push({ choice: "delivery", available: true });
-  if (channels.takeaway) options.push({ choice: "pickup", available: true });
+  if (channels.delivery) {
+    const reason = deliveryUnavailableReason(branch);
+    options.push(
+      reason
+        ? { choice: "delivery", available: false, reason }
+        : { choice: "delivery", available: true },
+    );
+  }
+  if (channels.takeaway) {
+    const reason = pickupUnavailableReason(branch);
+    options.push(
+      reason
+        ? { choice: "pickup", available: false, reason }
+        : { choice: "pickup", available: true },
+    );
+  }
   return options;
 }
 

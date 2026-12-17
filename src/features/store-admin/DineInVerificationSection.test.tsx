@@ -136,8 +136,22 @@ describe("dine-in verification config", () => {
     expect((screen.getByLabelText("Verification area") as HTMLSelectElement).value).toBe(
       "disabled",
     );
-    expect(screen.getByRole("button", { name: "Save location check" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  });
+
+  it("table ordering starts scan-and-order by default; waiter mode saves", async () => {
+    renderSection();
+    const mode = await screen.findByLabelText(/How table ordering starts/);
+    expect((mode as HTMLSelectElement).value).toBe("scan_and_order");
+    expect(screen.getByText(/can order straight away/)).toBeTruthy();
+    fireEvent.change(mode, { target: { value: "waiter_activation" } });
+    expect(await screen.findByText(/waiter must open the table first/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
+    expect(fx.puts).toEqual([
+      expect.objectContaining({ activationMode: "waiter_activation" }),
+    ]);
   });
 
   it("strict warning shows; strict with no area is refused in plain words", async () => {
@@ -146,7 +160,7 @@ describe("dine-in verification config", () => {
       target: { value: "strict" },
     });
     expect(await screen.findByText(/some real guests will not be able to order/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Save location check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(
       await screen.findByText(/Choose a verification area \(Radius or Polygon\)/),
     ).toBeTruthy();
@@ -166,11 +180,12 @@ describe("dine-in verification config", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select circle on map" }));
     fireEvent.click(await screen.findByRole("button", { name: "Fake circle result" }));
     expect((screen.getByLabelText(/Circle width/) as HTMLInputElement).value).toBe("200");
-    fireEvent.click(screen.getByRole("button", { name: "Save location check" }));
-    expect(await screen.findByText("Dine-in location check saved.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts).toEqual([
       {
         branchId: "b1",
+        activationMode: "scan_and_order",
         areaMode: "radius",
         policy: "check",
         centerLatitude: 33.71,
@@ -180,7 +195,7 @@ describe("dine-in verification config", () => {
         maxAccuracyMeters: 100,
       },
     ]);
-    expect(screen.getByRole("button", { name: "Save location check" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
   });
 
   it("polygon: must draw first, then saves points as latitude/longitude", async () => {
@@ -188,14 +203,14 @@ describe("dine-in verification config", () => {
     fireEvent.change(await screen.findByLabelText("Verification area"), {
       target: { value: "polygon" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save location check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(await screen.findByText(/Draw your verification area on the map first/)).toBeTruthy();
     expect(fx.puts).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Draw area on map" }));
     fireEvent.click(await screen.findByRole("button", { name: "Fake polygon result" }));
     expect(await screen.findByText(/Verification area has 3 corners/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Save location check" }));
-    expect(await screen.findByText("Dine-in location check saved.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
+    expect(await screen.findByText("Table ordering saved.")).toBeTruthy();
     expect(fx.puts[0]).toMatchObject({
       areaMode: "polygon",
       policy: "qr_only",
@@ -213,25 +228,27 @@ describe("dine-in verification config", () => {
     renderSection();
     const accuracy = await screen.findByLabelText(/Location must be exact within/);
     fireEvent.change(accuracy, { target: { value: "5" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save location check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save table ordering" }));
     expect(await screen.findByText(/whole metres from 10 to 1000/)).toBeTruthy();
     expect(fx.puts).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(
       (screen.getByLabelText(/Location must be exact within/) as HTMLInputElement).value,
     ).toBe("100");
-    expect(screen.getByRole("button", { name: "Save location check" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save table ordering" })).toBeDisabled();
   });
 
   it("read-only when the job cannot manage tables or the shop", async () => {
     renderSection(false);
     expect(await screen.findByText(/changing it needs table or shop managing/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Save location check" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save table ordering" })).toBeNull();
     expect(screen.getByLabelText(/When a guest sends/)).toBeDisabled();
+    expect(screen.getByLabelText(/How table ordering starts/)).toBeDisabled();
   });
 
   it("pure validation mirrors the form rules", () => {
     const base: DineInVerificationForm = {
+      activationMode: "scan_and_order",
       areaMode: "disabled",
       policy: "qr_only",
       centerLatitude: null,

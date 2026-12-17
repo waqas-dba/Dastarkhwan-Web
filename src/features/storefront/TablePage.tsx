@@ -20,7 +20,7 @@ import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
-import { money } from "@/lib/format";
+import { formatDateTime, money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import {
@@ -47,8 +47,11 @@ import {
   cartCount,
   cartDisplayTotal,
   estimateTotals,
+  lineDisplayPrice,
   loadTableLines,
+  menuItemForCartLine,
   removeLine,
+  replaceCartLine,
   repriceLines,
   saveTableLines,
   setQty,
@@ -56,7 +59,9 @@ import {
   type CartLine,
 } from "./cart";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { loadGuestDetails, saveGuestDetails } from "./guestDetails";
 import { CartDrawer, ItemCard, ItemSheet } from "./components";
+import { dealComponentsLine } from "./cart";
 import { isValidPkMobile, unavailableLines } from "./orderType";
 import type { PublicMenuItem, TableBill } from "./types";
 
@@ -65,6 +70,55 @@ import type { PublicMenuItem, TableBill } from "./types";
    restaurant experience as the storefront customer. */
 const CARD = "rounded-card border border-line bg-surface p-5 shadow-card";
 
+/** E-11: a failure the guest can retry — no connection, timeout,
+ *  rate limit or server error — as opposed to the oracle-free 404
+ *  that means this code cannot be used. Transient must never be
+ *  shown as a dead QR. */
+function isTransientError(err: unknown): boolean {
+  if (err instanceof ApiProblem)
+    return err.status === 0 || err.status === 429 || err.status >= 500;
+  return true;
+}
+
+
+/** Shop contact remembered on THIS device after a successful scan,
+ *  so a later dead-code screen for that SAME table code can still
+ *  offer the shop's number. The record is bound to the shop slug and
+ *  the table token it was learned from: an invalid code knows no shop
+ *  (oracle-free), so the contact is shown only when the stored token
+ *  is exactly the code just scanned. A different shop's code, a
+ *  different table, or an older unbound record shows no contact at
+ *  all — never another shop's number. The token already lives in
+ *  this tab's sessionStorage (dk.tableToken); binding to it adds no
+ *  new exposure. */
+interface TableShopContact {
+  slug: string;
+  token: string;
+  name: string;
+  phone: string | null;
+  whatsApp: string | null;
+}
+function loadTableShopContact(token: string): TableShopContact | null {
+  try {
+    if (!token) return null;
+    const raw = sessionStorage.getItem("dk.tableShopContact");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<TableShopContact>;
+    return typeof parsed.name === "string" && parsed.name
+      && typeof parsed.slug === "string" && parsed.slug
+      && parsed.token === token
+      ? {
+          slug: parsed.slug,
+          token: parsed.token,
+          name: parsed.name,
+          phone: parsed.phone ?? null,
+          whatsApp: parsed.whatsApp ?? null,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function billOrderStatusText(name: string): string {
   switch (name) {
@@ -79,11 +133,80 @@ function billOrderStatusText(name: string): string {
   }
 }
 
+/** E-07 table confirmation snapshot: what the backend accepted
+ *  (number, status, lines, total the expectedTotal guard validated),
+ *  kept in sessionStorage bound to this table's token — token as a
+ *  value, never in the key name (table-cart posture) — so a reload
+ *  still shows the complete confirmation. The guest bill itself is
+ *  E-08, not this snapshot.
+ *  Round-4 P1-3 (shared-device safe): expires after 2 hours, is
+ *  cleared when the sitting ends / a new cart starts, and a restore
+ *  is labelled "your last order" with "status when sent" — never a
+ *  frozen "Waiting" presented as current. Validate carries no
+ *  sitting id, so sitting-binding is lifecycle-based (clear on
+ *  session None/closed, below) plus the expiry. Legacy snapshots
+ *  without sentAt are discarded, not trusted. */
+interface SentSnapshot {
+  number: string;
+  status: number | string;
+  lines: CartLine[];
+  total: number;
+  currency: string | null;
+  sentAt: number;
+}
+const SENT_SNAPSHOT_KEY = "dk.tableSentOrder";
+const SENT_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
+function clearSentSnapshot(): void {
+  try {
+    sessionStorage.removeItem(SENT_SNAPSHOT_KEY);
+  } catch {
+    /* storage blocked — nothing saved to clear */
+  }
+}
+function loadSentSnapshot(token: string): SentSnapshot | null {
+  try {
+    if (!token) return null;
+    const raw = sessionStorage.getItem(SENT_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { token?: unknown; snapshot?: SentSnapshot };
+    const snap = parsed.snapshot;
+    const fresh =
+      typeof snap?.sentAt === "number" &&
+      Number.isFinite(snap.sentAt) &&
+      Date.now() - snap.sentAt >= -5 * 60 * 1000 &&
+      Date.now() - snap.sentAt <= SENT_SNAPSHOT_TTL_MS;
+    if (parsed.token !== token || !snap?.number || !Array.isArray(snap.lines) || !fresh) {
+      if (parsed.token === token) clearSentSnapshot();
+      return null;
+    }
+    return snap;
+  } catch {
+    return null;
+  }
+}
+function saveSentSnapshot(token: string, snapshot: SentSnapshot): void {
+  try {
+    sessionStorage.setItem(SENT_SNAPSHOT_KEY, JSON.stringify({ token, snapshot }));
+  } catch {
+    /* storage blocked — confirmation still shows for this visit */
+  }
+}
+
+/** E-08 guest bill: every round itemized (lines as sold, quantities,
+ *  unit/line prices, modifiers, deal composition), each round's
+ *  tax/discount/service/paid/still-to-pay, and the backend's
+ *  authoritative totals — never recomputed here. A final bill (staff
+ *  closed/cancelled the sitting) is read-only: it names that state and
+ *  the paid position, and offers no settle/close action. */
 function BillView({ bill }: { bill: TableBill }) {
-  const grand =
-    bill.total ??
-    bill.grandTotal ??
-    bill.orders.reduce((sum, o) => sum + (o.total ?? 0), 0);
+  const grand = bill.total ?? bill.grandTotal ?? 0;
+  const sessionStatus = enumName(bill.status ?? "", SESSION_STATUS);
+  const isFinal = bill.isFinal === true || sessionStatus === "Closed" || sessionStatus === "Cancelled";
+  const outstanding = bill.outstandingAmount ?? 0;
+  // "Paid in full" is a money claim: only when something was owed
+  // and something was actually paid. A cancelled sitting (total 0,
+  // paid 0, nothing outstanding) must never claim it.
+  const paidInFull = grand > 0 && (bill.amountPaid ?? 0) > 0 && outstanding <= 0;
   const rows: { label: string; value: number; strong?: boolean }[] = [];
   if (bill.subtotal != null) rows.push({ label: "Items total", value: bill.subtotal });
   if (bill.discountAmount) rows.push({ label: "Discount", value: -bill.discountAmount });
@@ -93,8 +216,8 @@ function BillView({ bill }: { bill: TableBill }) {
   rows.push({ label: "Total", value: grand, strong: true });
   if (bill.amountPaid) rows.push({ label: "Paid", value: bill.amountPaid });
   if (bill.amountRefunded) rows.push({ label: "Refunded", value: -bill.amountRefunded });
-  if (bill.outstandingAmount != null && bill.outstandingAmount > 0)
-    rows.push({ label: "Still to pay", value: bill.outstandingAmount, strong: true });
+  if (outstanding > 0)
+    rows.push({ label: "Still to pay", value: outstanding, strong: true });
   return (
     <section className={`${CARD} overflow-hidden p-0`} aria-label="My bill">
       <div className="flex items-center justify-between gap-3 border-b-2 border-dashed border-line bg-warm px-5 py-4">
@@ -102,7 +225,7 @@ function BillView({ bill }: { bill: TableBill }) {
           <span aria-hidden className="grid h-10 w-10 place-items-center rounded-full bg-brand-soft text-brand-deep">
             <ReceiptText className="h-5 w-5" />
           </span>
-          My bill
+          {isFinal ? "Final bill" : "My bill"}
         </h2>
         {bill.orders.length > 0 ? (
           <span className="rounded-badge bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
@@ -111,28 +234,110 @@ function BillView({ bill }: { bill: TableBill }) {
         ) : null}
       </div>
       <div className="px-5 py-4">
+        {isFinal ? (
+          <p role="status" className="mb-3 rounded-card bg-warm px-3 py-2 text-center text-sm font-semibold text-muted">
+            {sessionStatus === "Cancelled"
+              ? "This sitting was cancelled by our staff. This is your final bill."
+              : "This table is closed. This is your final bill."}
+            {outstanding > 0
+              ? " Please pay your waiter or at the counter."
+              : paidInFull
+                ? " Paid in full — thank you."
+                : ""}
+          </p>
+        ) : null}
         {bill.orders.length === 0 ? (
           <p className="text-base text-muted">You have not ordered anything yet.</p>
         ) : (
           <>
             <ul className="divide-y divide-line">
-              {bill.orders.map((o) => {
+              {bill.orders.map((o, roundIndex) => {
                 const oStatus = enumName(o.status, ORDER_STATUS);
                 const excluded = oStatus === "Cancelled" || oStatus === "Rejected";
+                const roundRows: { label: string; value: number }[] = [];
+                if (o.discountAmount) roundRows.push({ label: "Discount", value: -o.discountAmount });
+                if (o.taxAmount) roundRows.push({ label: "Tax", value: o.taxAmount });
+                if (o.serviceChargeAmount)
+                  roundRows.push({ label: "Service charge", value: o.serviceChargeAmount });
+                if (o.amountPaid) roundRows.push({ label: "Paid", value: o.amountPaid });
+                if (o.amountRefunded) roundRows.push({ label: "Refunded", value: -o.amountRefunded });
+                if (!excluded && (o.outstandingAmount ?? 0) > 0)
+                  roundRows.push({ label: "Still to pay on this order", value: o.outstandingAmount ?? 0 });
                 return (
-                  <li key={o.orderNumber} className="flex items-center justify-between gap-3 py-3 first:pt-0">
-                    <span className="min-w-0 text-base">
-                      <bdi className="font-bold text-ink">{o.orderNumber}</bdi>
-                      <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
-                        {billOrderStatusText(oStatus)}
+                  <li key={o.orderNumber} className="py-3 first:pt-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 text-base">
+                        <span className="font-extrabold text-ink">
+                          Order {roundIndex + 1}
+                        </span>{" "}
+                        <bdi className="font-bold text-muted">{o.orderNumber}</bdi>
+                        <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                          {billOrderStatusText(oStatus)}
+                        </span>
+                        {o.createdAtUtc ? (
+                          <span className="block text-sm text-muted">
+                            Sent {formatDateTime(o.createdAtUtc)}
+                          </span>
+                        ) : null}
+                        {excluded ? (
+                          <span className="block text-sm text-muted">not counted in the total</span>
+                        ) : null}
                       </span>
-                      {excluded ? (
-                        <span className="block text-sm text-muted">not counted in the total</span>
-                      ) : null}
-                    </span>
-                    <span className={`shrink-0 font-extrabold ${excluded ? "text-muted line-through" : "text-ink"}`}>
-                      {money(o.total, bill.currency)}
-                    </span>
+                      <span className={`shrink-0 font-extrabold ${excluded ? "text-muted line-through" : "text-ink"}`}>
+                        {money(o.total, bill.currency)}
+                      </span>
+                    </div>
+                    {o.items && o.items.length > 0 ? (
+                      <ul className="mt-2 space-y-1.5">
+                        {o.items.map((item, i) => (
+                          <li key={`${item.productName}-${i}`} className="text-base">
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="min-w-0">
+                                <span className="font-semibold text-ink">{item.productName}</span>
+                                {item.variantName ? (
+                                  <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                                    {item.variantName}
+                                  </span>
+                                ) : null}
+                                {item.isDeal && dealComponentsLine(item.components) ? (
+                                  <span className="block text-sm font-semibold text-brand-deep">
+                                    {dealComponentsLine(item.components)}
+                                  </span>
+                                ) : null}
+                                <span className="block text-sm text-muted">
+                                  {money(item.unitPrice, bill.currency)} × {item.quantity}
+                                </span>
+                                {item.modifiers && item.modifiers.length > 0 ? (
+                                  <span className="block text-sm text-muted">
+                                    {item.modifiers
+                                      .map((m) => `+ ${m.modifierName}${m.priceDelta ? ` · ${money(m.priceDelta, bill.currency)}` : " · Free"}`)
+                                      .join(", ")}
+                                  </span>
+                                ) : null}
+                                {item.notes ? (
+                                  <span className="block text-sm text-muted">“{item.notes}”</span>
+                                ) : null}
+                              </span>
+                              <span className={`shrink-0 font-semibold ${excluded ? "text-muted line-through" : "text-ink"}`}>
+                                {money(item.lineTotal, bill.currency)}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {roundRows.length > 0 ? (
+                      <dl className="mt-2 space-y-0.5 text-sm">
+                        {roundRows.map((row) => (
+                          <div key={row.label} className="flex justify-between">
+                            <dt className="text-muted">{row.label}</dt>
+                            <dd className="font-semibold text-ink">
+                              {row.value < 0 ? `−${money(-row.value, bill.currency)}` : money(row.value, bill.currency)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : null}
                   </li>
                 );
               })}
@@ -162,9 +367,15 @@ function BillView({ bill }: { bill: TableBill }) {
                 </div>
               ))}
             </dl>
-            <p className="mt-3 rounded-card bg-warm px-3 py-2 text-center text-sm font-medium text-muted">
-              Please pay your waiter or at the counter when you are ready.
-            </p>
+            {!isFinal ? (
+              <p className="mt-3 rounded-card bg-warm px-3 py-2 text-center text-sm font-medium text-muted">
+                {outstanding > 0
+                  ? "Please pay your waiter or at the counter when you are ready."
+                  : paidInFull
+                    ? "Paid in full — thank you. You can order more any time."
+                    : "You can order more any time."}
+              </p>
+            ) : null}
           </>
         )}
       </div>
@@ -174,12 +385,30 @@ function BillView({ bill }: { bill: TableBill }) {
 
 /**
  * Dine-in table page (QR on the table). Dine-in and the table are locked by
- * the QR code — no order-type choice, no account. The guest can browse the
- * menu straight away; ordering joins the table session staff opened
- * (backend rule: a guest can never open a session, call a waiter, ask for
- * the bill, or pay from here — those have no backend endpoint, so this page
- * does not pretend otherwise). Name + mobile are asked once, at the first
- * send, because the order contract requires them.
+ * the QR code — no order-type choice, no account. E-01: in scan-and-order
+ * mode (the branch default) resolving the QR auto-opens the table session
+ * server-side and the guest orders with no staff action; in waiter mode
+ * the page shows the waiting-for-staff state until staff open the table.
+ * E-02: name + mobile are OPTIONAL — the first send succeeds with
+ * neither; details are remembered on this device ONLY with the
+ * guest's explicit "Remember my details on this phone" tick
+ * (unticked by default, checkout posture; already-saved details
+ * prefill, unticking or Clear removes them, never re-demanded).
+ * E-11: invalid code,
+ * connection problem and waiting-for-staff are three plain, distinct
+ * states; a transient failure never looks like a dead QR and never
+ * loses the cart. S-03: only the first validate after arriving via
+ * the QR link is a fresh scan that may auto-open (an explicit
+ * pre-live Check again re-arms it once); polls are join-only, even
+ * before any sitting was live, and stop once a live sitting
+ * closes, so this page can never reopen a table staff closed —
+ * a new scan starts again.
+ * A location-verification branch opens at send, after the check.
+ * S-04: a send that loses the close/bill race gets plain
+ * table-closed words, cart saved. E-08: the guest bill section is
+ * itemized per round and polls live while open/visible, stopping on
+ * the read-only final bill after staff close/cancel. No guest
+ * settle/close or ask-for-bill exists here.
  */
 export default function TablePage() {
   useEffect(() => { document.title = "Order at your table — Dastarkhwan"; }, []);
@@ -195,14 +424,52 @@ export default function TablePage() {
       return "";
     }
   });
+  // E-11/S-03: scrub the token from the address bar/history as soon
+  // as it is safely in sessionStorage — before validate answers, so
+  // even a dead or unreachable code does not leave the secret in the
+  // URL, history or screenshots. Storage blocked = keep the URL
+  // token so reload still works.
+  useEffect(() => {
+    if (!tokenParam) return;
+    try {
+      sessionStorage.setItem("dk.tableToken", tokenParam);
+    } catch {
+      return;
+    }
+    if (window.location.pathname !== "/t") {
+      window.history.replaceState(null, "", "/t");
+    }
+    // Mount only: the token for this page instance never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<CartLine[]>(() => loadTableLines(token));
   useEffect(() => {
     saveTableLines(token, lines);
   }, [token, lines]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
+  // E-14: cart "Change" reopens the item sheet prefilled from the line.
+  const [editingLine, setEditingLine] = useState<CartLine | null>(null);
+  const [editNote, setEditNote] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sentNote, setSentNote] = useState<string | null>(null);
+  const [sentSnapshot, setSentSnapshot] = useState<SentSnapshot | null>(() =>
+    loadSentSnapshot(token),
+  );
+  // P1-3: restored (not just-sent) snapshots are labelled as the
+  // last order; a fresh send clears the flag.
+  const [snapshotRestored, setSnapshotRestored] = useState(sentSnapshot !== null);
+  // P1-3: starting a new cart (next round) clears the old
+  // confirmation so it cannot resurrect or pose as current.
+  const tableLineCount = lines.length;
+  useEffect(() => {
+    if (tableLineCount > 0) {
+      clearSentSnapshot();
+      setSentSnapshot(null);
+      setSnapshotRestored(false);
+      setSentNote(null);
+    }
+  }, [tableLineCount]);
   // S-01: accessToken is the per-order credential from the placement
   // response, needed (with the phone) for the WhatsApp-link fetch.
   const [sentOrder, setSentOrder] = useState<{
@@ -210,7 +477,7 @@ export default function TablePage() {
     phone: string;
     accessToken: string | null;
   } | null>(null);
-  const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
+  const [waState, setWaState] = useState<WhatsAppHandoffState | "idle" | "no-phone">("idle");
   const sendingRef = useRef(false);
   // L1: retry double-tap guard must be a ref — state flips only after a
   // render, so two fast taps could open two windows / fetch two links.
@@ -220,11 +487,19 @@ export default function TablePage() {
     win: null,
   });
   const [sendError, setSendError] = useState<string | null>(null);
-  const [bill, setBill] = useState<TableBill | null>(null);
-  const [billError, setBillError] = useState<string | null>(null);
-  const [guestOpen, setGuestOpen] = useState(false);
+  // E-08: the guest bill section opens on tap (and after every send)
+  // and then stays live by polling — see billQuery below.
+  const [billOpen, setBillOpen] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  // E-02: details remembered on this device (per shop, shared with
+  // checkout remembering) prefill once the shop is known. Saving is
+  // explicit opt-in only (checkout posture): unticked by default,
+  // ticked on load only when details are already saved on this
+  // phone, so unticking visibly removes them.
+  const [guestSaved, setGuestSaved] = useState(false);
+  const [rememberDetails, setRememberDetails] = useState(false);
+  const guestLoadedFor = useRef<string | null>(null);
   const [guestNameError, setGuestNameError] = useState<string | null>(null);
   const [guestPhoneError, setGuestPhoneError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
@@ -272,13 +547,53 @@ export default function TablePage() {
     return idem.current.key;
   }
 
+  // S-03 fresh-scan vs join-only: arriving via the printed QR link
+  // (token in the URL) is a fresh scan and may auto-open. The flag
+  // is captured by that validate and cleared once it settles —
+  // success OR failure — so every later validate from this page
+  // instance is join-only: pre-live polls included. A page opened
+  // while the branch was closed (or the open-table cap was full)
+  // must not auto-open by itself when the branch opens or the cap
+  // slides, and a first response lost after the server opened the
+  // sitting must not let a poll reopen it after staff closed it.
+  // Reloading from sessionStorage (no token in the URL) is not a
+  // new scan either. Check again before any sitting was live is
+  // the guest's explicit tap and re-arms the fresh scan once
+  // (branch was closed, now serving); that validate consumes it
+  // the same way, so the polls after it are join-only again.
+  const freshScanRef = useRef(!!tokenParam);
+  const liveSeenRef = useRef(false);
+  const [liveSeen, setLiveSeen] = useState(false);
   const tableQuery = useQuery({
     queryKey: ["public", "table", token],
-    queryFn: () => validateTable(token),
+    queryFn: async () => {
+      const freshScan = freshScanRef.current;
+      try {
+        return await validateTable(token, freshScan);
+      } finally {
+        // Consumed on settle, not on dispatch: a validate React
+        // Query cancels and restarts still carries the fresh scan,
+        // but no validate after this one settles ever does. Only
+        // the validate that captured the flag clears it, so a
+        // join-only validate settling late cannot eat a re-arm.
+        if (freshScan) freshScanRef.current = false;
+      }
+    },
     retry: 0,
     // B9: validate carries live session state — poll it (the /qr/table
     // partition now allows 120/min/IP) instead of probing the bill.
-    refetchInterval: visibleRefetchInterval(30_000),
+    // E-11: while the table is not open yet (waiting for staff, or
+    // scan mode refused by a closed branch) poll every 10s so the
+    // guest is not stranded on a stale waiting screen.
+    // S-03: once a sitting was live and is now gone (staff closed
+    // it), polling stops entirely — no auto-open poll can reopen
+    // the table; Check again (join-only) or a new scan is next.
+    refetchInterval: (query) => {
+      if (typeof document !== "undefined" && document.hidden) return false;
+      const data = query.state.data;
+      if (liveSeenRef.current && data?.sessionStatus === "None") return false;
+      return data && data.sessionStatus !== "Open" ? 10_000 : 30_000;
+    },
   });
   const ctx = tableQuery.data;
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
@@ -309,10 +624,38 @@ export default function TablePage() {
     ? ctx?.hasOpenSession === true || ctx?.sessionStatus === "Open"
     : sessionProbe.isSuccess;
 
-  const probeBill = sessionProbe.data;
-  useEffect(() => {
-    if (probeBill) setBill((prev) => (prev ? probeBill : prev));
-  }, [probeBill]);
+  // E-08 live guest bill: fetched only while the bill section is open
+  // (tap, or auto-opened after a send), polled every 15s while the
+  // page is visible, and stopped for good once the FINAL bill arrives
+  // (staff closed/cancelled — the read-only final state must not be
+  // replaced by a newer sitting's bill on this guest's phone) or when
+  // the guest hides the section. TanStack dedupes in-flight fetches
+  // and refetches on return to the tab; a failed refresh keeps the
+  // last bill on screen with a plain note, never a blank section.
+  const billQuery = useQuery({
+    queryKey: ["public", "table", token, "bill"],
+    queryFn: () => getTableBill(token),
+    enabled: !!ctx && billOpen,
+    retry: 0,
+    refetchInterval: (query) => {
+      if (typeof document !== "undefined" && document.hidden) return false;
+      const data = query.state.data;
+      const status = data ? enumName(data.status ?? "", SESSION_STATUS) : "";
+      if (data?.isFinal === true || status === "Closed" || status === "Cancelled")
+        return false;
+      return 15_000;
+    },
+  });
+  const bill = billQuery.data ?? null;
+  const billError =
+    billOpen && billQuery.isError && !billQuery.data
+      ? isTransientError(billQuery.error)
+        ? "Connection problem — your bill could not be loaded. Please check your connection and tap See my bill again."
+        : (ctx?.activationMode ?? "waiter_activation") === "waiter_activation"
+          ? "There is no open bill for this table yet. Please ask our staff to open your table."
+          : "There is no open bill for this table yet. Send your first order, or ask our staff for help."
+      : null;
+  const billStale = billOpen && billQuery.isError && !!billQuery.data;
 
   // Tax/service rates for the guest's expected total: B9 validate carries
   // them; the public profile is only the old-backend fallback.
@@ -350,10 +693,140 @@ export default function TablePage() {
     !profileQuery.data || !ctx?.branchCode || !profileBranch
       ? true
       : hasOrderWhatsApp(profileBranch.whatsAppNumber, profileQuery.data.whatsAppNumber);
+  useEffect(() => {
+    if (!ctx?.storeName || !profileQuery.data || !slug || !token) return;
+    try {
+      sessionStorage.setItem(
+        "dk.tableShopContact",
+        JSON.stringify({
+          // Bound to this shop + this table code: a later invalid
+          // scan shows this contact only for the same token.
+          slug,
+          token,
+          name: ctx.storeName,
+          phone: profileBranch?.phone ?? profileQuery.data.phone ?? null,
+          whatsApp: profileBranch?.whatsAppNumber ?? profileQuery.data.whatsAppNumber ?? null,
+        } satisfies TableShopContact),
+      );
+    } catch {
+      /* storage blocked — the ask-staff state still stands */
+    }
+  }, [ctx?.storeName, profileQuery.data, profileBranch, slug, token]);
   const billAsked = hasValidateSession
     ? ctx?.sessionStatus === "BillRequested"
     : sessionProbe.data != null &&
       enumName(sessionProbe.data.status, SESSION_STATUS) === "BillRequested";
+  // E-01: absent mode = older backend = waiter activation (truthful
+  // fallback — those backends really do gate on staff opening).
+  const waiterMode = (ctx?.activationMode ?? "waiter_activation") === "waiter_activation";
+  const verificationPolicy = ctx?.verification?.policy ?? "qr_only";
+  // S-03: remember a live sitting was seen; after that this page
+  // never fresh-scans again and a vanished sitting reads as closed.
+  useEffect(() => {
+    if (ctx?.sessionStatus === "Open" || ctx?.sessionStatus === "BillRequested") {
+      liveSeenRef.current = true;
+      freshScanRef.current = false;
+      setLiveSeen(true);
+    }
+  }, [ctx?.sessionStatus]);
+  const closedAfterLive = liveSeen && ctx?.sessionStatus === "None";
+  // P1-3 sitting-binding: the sitting ended (closed after live), or
+  // a restored snapshot meets a table with no live sitting (a new
+  // party / not-yet-opened table) — the old confirmation goes.
+  // A just-sent snapshot in deferred-open mode is NOT cleared by
+  // session None alone: its sitting opens at send.
+  useEffect(() => {
+    if (closedAfterLive || (snapshotRestored && ctx?.sessionStatus === "None")) {
+      clearSentSnapshot();
+      setSentSnapshot(null);
+      setSnapshotRestored(false);
+      setSentNote(null);
+    }
+  }, [closedAfterLive, snapshotRestored, ctx?.sessionStatus]);
+  // S-03 verification-aware open: a check/strict branch does not
+  // auto-open on validate — the sitting opens at send, after the
+  // location verdict — so no session yet is READY, not blocked.
+  const deferredOpen =
+    !waiterMode && verificationPolicy !== "qr_only" &&
+    ctx?.sessionStatus === "None" && !closedAfterLive;
+  const checkAgain = () => {
+    // Explicit guest tap before any sitting was live may fresh-scan
+    // (branch opened since); after a live sitting it stays
+    // join-only — staff reopening shows, this page never reopens.
+    if (!liveSeenRef.current) freshScanRef.current = true;
+    void tableQuery.refetch();
+    if (!hasValidateSession) void sessionProbe.refetch();
+  };
+
+  // E-02: prefill remembered details once the shop is known; never
+  // re-demand them. Already-saved details tick the remember box
+  // (checkout posture) so unticking removes them in one tap.
+  useEffect(() => {
+    if (!slug || guestLoadedFor.current === slug) return;
+    guestLoadedFor.current = slug;
+    const saved = loadGuestDetails(slug);
+    if (saved && (saved.name || saved.phone)) {
+      setGuestName(saved.name);
+      setGuestPhone(saved.phone);
+      setGuestSaved(true);
+      setRememberDetails(true);
+    }
+  }, [slug]);
+
+  // Remove the remembered name/phone only; any checkout delivery
+  // address saved under the same shop key is untouched.
+  const forgetGuestNamePhone = () => {
+    setGuestSaved(false);
+    if (!slug) return;
+    const existing = loadGuestDetails(slug);
+    saveGuestDetails(slug, { name: "", phone: "", address: existing?.address ?? "" });
+  };
+
+  const rememberGuestDetails = () => {
+    if (!slug) return;
+    // Explicit opt-in only: unticked saves nothing, and anything
+    // remembered before is removed (unticking already removed it;
+    // this keeps the send path honest too).
+    if (!rememberDetails) {
+      forgetGuestNamePhone();
+      return;
+    }
+    const existing = loadGuestDetails(slug);
+    saveGuestDetails(slug, {
+      name: guestName.trim(),
+      phone: guestPhone.trim(),
+      address: existing?.address ?? "",
+    });
+    setGuestSaved(!!(guestName.trim() || guestPhone.trim()));
+  };
+
+  const clearGuestDetailsOnDevice = () => {
+    setGuestName("");
+    setGuestPhone("");
+    setGuestNameError(null);
+    setGuestPhoneError(null);
+    setRememberDetails(false);
+    forgetGuestNamePhone();
+  };
+
+  /** Optional details, but what IS typed must be usable — a mistyped
+   *  mobile is named here so the guest can fix or clear it, never
+   *  silently dropped. Empty name + empty mobile always pass. */
+  const guestDetailsProblem = (): boolean => {
+    if (guestName.trim().length > 160) {
+      setGuestNameError("Please write a shorter name.");
+      return true;
+    }
+    setGuestNameError(null);
+    if (guestPhone.trim() && !isValidPkMobile(guestPhone)) {
+      setGuestPhoneError(
+        "This mobile number does not look right. Please fix it, or clear it and send without a number.",
+      );
+      return true;
+    }
+    setGuestPhoneError(null);
+    return false;
+  };
 
   const orderMutation = useMutation({
     mutationFn: () => {
@@ -370,8 +843,8 @@ export default function TablePage() {
         serviceRate ?? 0,
       ).total;
       return placeTableOrder(token, toPublicOrderLines(lines), {
-        customerName: guestName.trim(),
-        customerPhone: guestPhone.trim(),
+        customerName: guestName.trim() || undefined,
+        customerPhone: guestPhone.trim() || undefined,
         idempotencyKey: idemKey(),
         notes: orderNotes,
         expectedTotal,
@@ -384,13 +857,31 @@ export default function TablePage() {
     onSuccess: async (res) => {
       sendingRef.current = false;
       idem.current = null;
+      // E-07: capture the accepted order BEFORE the cart clears —
+      // confirmation shows type/items/total/payment/status, and the
+      // snapshot survives a reload of this tab.
+      const snapshot: SentSnapshot = {
+        number: res.orderNumber,
+        status: res.status,
+        lines,
+        total: estimateTotals(
+          cartDisplayTotal(lines),
+          0,
+          ctx?.taxRatePercent ?? profileQuery.data?.taxRatePercent ?? 0,
+          ctx?.serviceChargeRatePercent ?? profileQuery.data?.serviceChargeRatePercent ?? 0,
+        ).total,
+        currency: lines.find((l) => l.currency)?.currency ?? null,
+        sentAt: Date.now(),
+      };
+      setSnapshotRestored(false);
+      setSentSnapshot(snapshot);
+      saveSentSnapshot(token, snapshot);
       // The fix was for this send only — the next round asks again
       // (a remembered denial still spares the guest the prompt).
       pendingLocation.current = {};
       setLines([]);
       setOrderNotes("");
       setDrawerOpen(false);
-      setGuestOpen(false);
       setSendError(null);
       setSentOrder({
         number: res.orderNumber,
@@ -401,19 +892,26 @@ export default function TablePage() {
         `Sent! Your order number is ${res.orderNumber}. The shop will confirm it. You can order more any time — it all goes on your table's bill.`,
       );
       void tableQuery.refetch();
-      // Running bill auto-refreshes after every send (silently — a bill
-      // hiccup must not look like the order failed).
-      void getTableBill(token)
-        .then((fresh) => {
-          setBill(fresh);
-          setBillError(null);
-        })
-        .catch(() => undefined);
+      // E-08: the running bill opens and auto-refreshes after every
+      // send, then keeps polling live (silently — a bill hiccup must
+      // not look like the order failed).
+      setBillOpen(true);
+      void queryClient.invalidateQueries({
+        queryKey: ["public", "table", token, "bill"],
+      });
       // WhatsApp handoff for the order just saved (§5.6): same mechanics
       // as checkout — pre-opened in the tap, navigated only now, the
       // guest presses Send. Retry never sends a second order.
       const win = waWindowRef.current.win;
       waWindowRef.current = { attempted: false, win: null };
+      if (!isValidPkMobile(guestPhone)) {
+        // E-02 anonymous send: no mobile was given, so no WhatsApp
+        // message can be prepared — the order itself is with the
+        // kitchen and on the table bill.
+        closeWhatsAppWindow(win);
+        setWaState("no-phone");
+        return;
+      }
       if (!slug || !usableWhatsApp) {
         closeWhatsAppWindow(win);
         setWaState("no-number");
@@ -435,7 +933,6 @@ export default function TablePage() {
       // Order not sent: never navigate the pre-opened window.
       closeWhatsAppWindow(waWindowRef.current.win);
       waWindowRef.current = { attempted: false, win: null };
-      setGuestOpen(false);
       // S-5: only the collapsed not-found means "table not open / bill
       // asked"; validation, price and selection errors say what they are.
       if (err instanceof ApiProblem && err.code === "orders.price_changed") {
@@ -489,6 +986,14 @@ export default function TablePage() {
               ? "Your phone's location is not exact enough yet, so the order was not sent. Please move near a window, wait a moment, and send again — or ask our staff for help. Your food list is saved."
               : "This restaurant needs your location to accept a table order from your phone, and it was not shared, so the order was not sent. Please send again and allow location — or ask our staff for help. Your food list is saved.",
         );
+      } else if (err instanceof ApiProblem && err.code === "orders.table_not_open") {
+        // S-04: placement lost the close/request-bill race (or the
+        // table was never opened) — plain table-closed words, cart
+        // exactly as left, idempotency key kept for a staff-reopened
+        // retry. The validate refetch below shows the closed state.
+        setSendError(
+          "This table is closed, or its bill has been asked for, so your order was not sent. Please ask our staff for help. Your food list is saved.",
+        );
       } else if (err instanceof ApiProblem && err.code === "orders.too_many_orders") {
         // S-02 anti-spam refusal: plain slow-down guidance, never a
         // silent failure. The idempotency key is KEPT — retrying the
@@ -498,26 +1003,26 @@ export default function TablePage() {
         );
       } else if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
         idem.current = null;
-        setSendError("This order was already sent once with different details. Please press Send once more.");
+        // P2: a conflict means an earlier send may already be with
+        // the kitchen — route to staff checking, not another press.
+        setSendError("This order may already have been sent once with different details. Please do not send it again yet — ask our staff to check first, so you do not order twice. Your food list is saved.");
+      } else if (isTransientError(err)) {
+        // E-11: connection problem is not a dead table code. The
+        // idempotency key is KEPT so Send again is the same attempt.
+        setSendError(
+          "Connection problem — we could not confirm your order. It may already be with the kitchen. Press Send again without changing your food: the same order will not be sent twice. Your food list is saved.",
+        );
       } else if (err instanceof ApiProblem && err.code !== "orders.not_found") {
         setSendError(problemMessage(err));
       } else {
         setSendError(
-          "We could not send your order. Please ask our staff to open your table, then try again.",
+          waiterMode
+            ? "We could not send your order. Please ask our staff to open your table, then try again."
+            : "We could not send your order right now. The shop may be closed — please ask our staff for help. Your food list is saved.",
         );
       }
       void tableQuery.refetch();
     },
-  });
-
-  const billMutation = useMutation({
-    mutationFn: () => getTableBill(token),
-    onSuccess: (res) => {
-      setBill(res);
-      setBillError(null);
-    },
-    onError: () =>
-      setBillError("There is no open bill for this table yet. Please ask our staff to open your table."),
   });
 
   const count = cartCount(lines);
@@ -558,33 +1063,47 @@ export default function TablePage() {
         : `Please remove ${unavailable.map((l) => l.name).join(", ")} — not on the menu now.`
       : null;
 
-  const verificationPolicy = ctx?.verification?.policy ?? "qr_only";
-  const guestKnown = () => !!guestName.trim() && isValidPkMobile(guestPhone);
+  // E-14: Change actually edits, over the drawer (scroll/category
+  // preserved, focus returns to Change). Saving replaces that one
+  // line; a different configuration stays its own line.
+  const editCartLine = (line: CartLine) => {
+    const item = menuItemForCartLine(menuQuery.data, line);
+    if (!item) {
+      setEditNote(
+        `${line.name} cannot be changed now — it is finished or no longer on this menu. Please remove it, or add it again from the menu. Nothing was changed.`,
+      );
+      return;
+    }
+    setEditNote(null);
+    setEditingLine(line);
+    setSelectedItem(item);
+  };
+
+  // WhatsApp handoff needs the guest's mobile (phone+token gated
+  // link); an anonymous send simply skips it.
+  const guestPhoneGiven = () => isValidPkMobile(guestPhone);
 
   const preOpenWhatsAppOnly = () => {
-    if (usableWhatsApp && !waWindowRef.current.attempted) {
+    if (usableWhatsApp && guestPhoneGiven() && !waWindowRef.current.attempted) {
       waWindowRef.current = { attempted: true, win: preOpenWhatsAppWindow() };
     }
   };
 
   const mutateNow = () => {
     sendingRef.current = true;
+    // E-02: name/phone are remembered on this device at send ONLY
+    // when the guest ticked "Remember my details on this phone";
+    // unticked saves nothing and removes anything saved before.
+    rememberGuestDetails();
     preOpenWhatsAppOnly();
     orderMutation.mutate();
   };
 
-  /** Verification is settled (or not required): send now, or ask the
-   *  guest's name/mobile first when we do not have them yet. */
+  /** Verification is settled (or not required): send now. Guest
+   *  name/mobile are optional (E-02) — never a gate here. */
   const proceedAfterVerification = () => {
     setVerifyOpen(false);
-    if (guestKnown()) {
-      mutateNow();
-    } else {
-      setDrawerOpen(false);
-      setGuestNameError(null);
-      setGuestPhoneError(null);
-      setGuestOpen(true);
-    }
+    mutateNow();
   };
 
   /**
@@ -641,7 +1160,7 @@ export default function TablePage() {
     setVerifyFailure(null);
     // Pre-open WhatsApp inside this tap when the order will send
     // straight after the fix (guest details already known).
-    if (guestKnown()) preOpenWhatsAppOnly();
+    preOpenWhatsAppOnly();
     void (async () => {
       const result = isGeolocationSupported()
         ? await requestCurrentPosition({ highAccuracy: true, timeout: 15_000 })
@@ -694,7 +1213,7 @@ export default function TablePage() {
     // for this session so later rounds do not nag.
     rememberDenial(true);
     pendingLocation.current = { locationStatus: "denied" };
-    if (guestKnown()) preOpenWhatsAppOnly();
+    preOpenWhatsAppOnly();
     proceedAfterVerification();
   };
 
@@ -704,30 +1223,17 @@ export default function TablePage() {
       setSendError(sendBlockedReason);
       return;
     }
+    if (guestDetailsProblem()) {
+      // Show the field problem where the guest can fix or clear it.
+      setDrawerOpen(false);
+      setSendError(
+        "Your mobile number does not look right. Please fix it below, or clear it and send without a number.",
+      );
+      window.setTimeout(() => document.getElementById("guestPhone")?.focus(), 50);
+      return;
+    }
     setSendError(null);
     beginSend();
-  };
-
-  const confirmGuestAndSend = () => {
-    if (orderMutation.isPending || sendingRef.current) return;
-    if (sendBlockedReason) {
-      setGuestOpen(false);
-      setSendError(sendBlockedReason);
-      return;
-    }
-    if (!guestName.trim() || guestName.trim().length > 160) {
-      setGuestNameError("Please write your name.");
-      document.getElementById("guestName")?.focus();
-      return;
-    }
-    setGuestNameError(null);
-    if (!isValidPkMobile(guestPhone)) {
-      setGuestPhoneError("Please write a Pakistani mobile number, for example 0300 1234567.");
-      document.getElementById("guestPhone")?.focus();
-      return;
-    }
-    setGuestPhoneError(null);
-    mutateNow();
   };
 
   // Retry WhatsApp only — never sends a second table order.
@@ -749,24 +1255,67 @@ export default function TablePage() {
       });
   };
 
-  if (tableQuery.isLoading) return <SkeletonPage />;
-  if (tableQuery.isError || !ctx) {
-    // No valid table token → no dine-in surface at all. The resolver is
-    // oracle-free (every failure looks the same), so the page says only
-    // "ask staff" — never why the code failed.
+  if (tableQuery.isLoading && !ctx) return <SkeletonPage />;
+  if (!ctx) {
+    // E-11 three plain states, first two here (waiting-for-staff is
+    // in-page below): a transient failure is a connection problem
+    // with a working Retry — never a dead QR; the oracle-free 404
+    // is the invalid-code state — ask staff, scan again, and the
+    // shop contact only when the stored contact is bound to this
+    // exact table code from an earlier successful scan of it. Any
+    // other binding (another shop/table, or none) shows the generic
+    // ask-staff state only — never another shop's contact.
+    const transient = isTransientError(tableQuery.error);
+    const contact = transient ? null : loadTableShopContact(token);
+    const contactNumber = contact?.phone ?? contact?.whatsApp ?? null;
     return (
       <main className="sf-root sf-journey grid min-h-[70dvh] place-items-center p-4">
         <div className={`${CARD} w-full max-w-md py-10 text-center`}>
           <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
             <UtensilsCrossed className="h-8 w-8" aria-hidden />
           </span>
-          <h1 className="mb-2 text-2xl font-extrabold tracking-tight text-ink">
-            Please ask our staff for help
-          </h1>
-          <p className="text-base text-muted">
-            This table code is not working right now. Please ask our staff — they
-            will open your table and help you order.
-          </p>
+          {transient ? (
+            <>
+              <h1 className="mb-2 text-2xl font-extrabold tracking-tight text-ink">
+                Connection problem
+              </h1>
+              <p className="text-base text-muted">
+                We could not reach the shop just now. This does not mean your
+                table code is wrong. Please check your connection and try again.
+                {count > 0
+                  ? ` Your food list (${count} ${count === 1 ? "item" : "items"}) is saved on this phone.`
+                  : ""}
+              </p>
+              <Button
+                className="mt-5 min-h-[56px] w-full rounded-control text-lg font-extrabold"
+                disabled={tableQuery.isFetching}
+                onClick={() => void tableQuery.refetch()}
+              >
+                {tableQuery.isFetching ? "Trying again…" : "Try again"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <h1 className="mb-2 text-2xl font-extrabold tracking-tight text-ink">
+                Please ask our staff for help
+              </h1>
+              <p className="text-base text-muted">
+                This table code is not working. Please scan the code on your
+                table again, or ask our staff — they will help you order.
+                {count > 0
+                  ? ` Your food list (${count} ${count === 1 ? "item" : "items"}) is saved on this phone.`
+                  : ""}
+              </p>
+              {contact && contactNumber ? (
+                <p className="mt-4 text-base text-ink">
+                  {contact.name}:{" "}
+                  <a className="font-extrabold text-brand-deep underline" href={`tel:${contactNumber}`}>
+                    Call {contactNumber}
+                  </a>
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
       </main>
     );
@@ -869,6 +1418,25 @@ export default function TablePage() {
       </header>
 
       <div className="mx-auto w-full max-w-5xl px-4 pt-5 sm:px-7">
+        {tableQuery.isError ? (
+          // E-11: a background poll failure keeps the loaded page and
+          // cart — connection problem with a working Retry, never a
+          // dead-QR replacement screen.
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-card bg-danger/10 px-4 py-3" role="alert">
+            <p className="flex min-w-0 flex-1 items-start gap-2.5 text-base font-semibold text-danger">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+              <span>Connection problem — we could not refresh your table just now. Your food list is saved.</span>
+            </p>
+            <Button
+              variant="outline"
+              className="min-h-[48px] rounded-control px-5 font-extrabold"
+              disabled={tableQuery.isFetching}
+              onClick={() => void tableQuery.refetch()}
+            >
+              {tableQuery.isFetching ? "Trying again…" : "Try again"}
+            </Button>
+          </div>
+        ) : null}
         {sessionOpen && !billAsked ? (
           <p
             role="status"
@@ -878,24 +1446,52 @@ export default function TablePage() {
             Your table is open — send your order and it goes on your table&apos;s bill.
           </p>
         ) : null}
-        {!tableQuery.isLoading && !sessionOpen && !billAsked ? (
+        {deferredOpen && !billAsked ? (
+          <p
+            role="status"
+            className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
+          >
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
+            Pick your food and send your order — we will check you are here when you send.
+          </p>
+        ) : null}
+        {!sessionOpen && !billAsked && !deferredOpen ? (
           <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
-              Please ask our staff to open your table.
+              {closedAfterLive
+                ? "This table is closed."
+                : waiterMode
+                  ? "Please ask our staff to open your table."
+                  : "Ordering is not open right now."}
             </p>
             <p className="mt-1.5 text-base text-muted">
-              You can look at the menu now. Once our staff open{" "}
-              {ctx.tableName ?? "your table"}, you can send your order from here and
-              it will go on your table&apos;s bill.
+              {closedAfterLive ? (
+                <>
+                  Please ask our staff for help. To order again, scan the QR
+                  code on your table again. Your food list is saved.
+                </>
+              ) : waiterMode ? (
+                <>
+                  You can look at the menu now. Once our staff open{" "}
+                  {ctx.tableName ?? "your table"}, you can send your order from here and
+                  it will go on your table&apos;s bill.
+                </>
+              ) : (
+                <>
+                  You can look at the menu now. The shop may be closed — please
+                  ask our staff, or check again in a little while. Your food
+                  list is saved.
+                </>
+              )}
             </p>
             <Button
               variant="outline"
               className="mt-3 min-h-[52px] rounded-control px-6 font-extrabold"
-              onClick={() => void sessionProbe.refetch()}
-              disabled={tableQuery.isFetching}
+              onClick={checkAgain}
+              disabled={tableQuery.isFetching || sessionProbe.isFetching}
             >
-              {sessionProbe.isFetching ? "Checking…" : "Check again"}
+              {tableQuery.isFetching || sessionProbe.isFetching ? "Checking…" : "Check again"}
             </Button>
           </div>
         ) : null}
@@ -912,15 +1508,92 @@ export default function TablePage() {
           </div>
         ) : null}
 
-        {sentNote ? (
+        {sentNote || sentSnapshot ? (
           <div className="mb-4 overflow-hidden rounded-card border border-line bg-surface shadow-card">
             <p role="status" className="flex items-start gap-3 bg-brand-soft px-5 py-4 text-base font-semibold text-brand-deep">
               <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
-              <span>{sentNote}</span>
+              <span>
+                {sentNote ??
+                  (snapshotRestored
+                    ? `Your last order ${sentSnapshot?.number ?? ""} was sent from this phone. Ask our staff for its latest status. You can order more any time — it all goes on your table's bill.`
+                    : `Your order ${sentSnapshot?.number ?? ""} was sent to the kitchen. You can order more any time — it all goes on your table's bill.`)}
+              </span>
             </p>
+            {sentSnapshot ? (
+              <div className="px-5 py-4" aria-label="Order confirmation">
+                <p className="text-base font-bold text-ink">
+                  Table{ctx.tableName ? ` · ${ctx.tableName}` : ""}
+                  {ctx.branchName ? ` · ${ctx.branchName}` : ""}
+                </p>
+                <ul className="mt-2 divide-y divide-line">
+                  {sentSnapshot.lines.map((line) => (
+                    <li key={line.key} className="flex items-start justify-between gap-3 py-2 text-base">
+                      <span className="min-w-0">
+                        <span className="font-bold text-ink">{line.name}</span>
+                        {line.variantName ? (
+                          <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                            {line.variantName}
+                          </span>
+                        ) : null}
+                        {line.isDeal && dealComponentsLine(line.components) ? (
+                          <span className="block text-sm font-semibold text-brand-deep">
+                            {dealComponentsLine(line.components)}
+                          </span>
+                        ) : null}
+                        {line.modifiers.length > 0 ? (
+                          <span className="block text-sm text-muted">
+                            {line.modifiers.map((m) => m.name).join(", ")}
+                          </span>
+                        ) : null}
+                        {line.notes ? (
+                          <span className="block text-sm text-muted">“{line.notes}”</span>
+                        ) : null}
+                        <span className="block text-sm text-muted">× {line.quantity}</span>
+                      </span>
+                      <span className="shrink-0 font-extrabold text-ink">
+                        {money(lineDisplayPrice(line), sentSnapshot.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
+                  <div className="flex items-baseline justify-between">
+                    <dt className="font-extrabold text-ink">Total for this order</dt>
+                    <dd className="text-xl font-extrabold text-brand-deep">
+                      {money(sentSnapshot.total, sentSnapshot.currency)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Payment</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      On your table bill — pay your waiter or at the counter
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">
+                      {snapshotRestored ? "Status when sent" : "Status"}
+                    </dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {billOrderStatusText(enumName(sentSnapshot.status, ORDER_STATUS))}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-2 text-sm text-muted">
+                  {snapshotRestored
+                    ? "This is the last order sent from this phone — its status may have moved on since. Ask our staff if you need anything."
+                    : "What happens next: the shop confirms your order, then the kitchen makes it. Ask our staff if you need anything."}
+                </p>
+              </div>
+            ) : null}
             {sentOrder && waState !== "idle" ? (
               <div className="px-5 py-4">
-                {waState === "no-number" ? (
+                {waState === "no-phone" ? (
+                  <p role="status" className="text-base text-ink">
+                    No mobile number was given, so no WhatsApp message could be
+                    prepared. Your order is with the kitchen and on your table
+                    bill — nothing more to do.
+                  </p>
+                ) : waState === "no-number" ? (
                   <p role="status" className="text-base text-ink">
                     This shop has not set up WhatsApp ordering messages, so no
                     WhatsApp message could be prepared. Your order is with the
@@ -942,7 +1615,7 @@ export default function TablePage() {
                     to try WhatsApp again.
                   </p>
                 )}
-                {waState !== "no-number" ? (
+                {waState !== "no-number" && waState !== "no-phone" ? (
                 <Button
                   variant="accent"
                   className="mt-3 min-h-[56px] w-full rounded-control text-lg font-extrabold"
@@ -977,18 +1650,28 @@ export default function TablePage() {
         <Button
           variant="outline"
           className="mb-5 min-h-[52px] w-full rounded-control text-base font-extrabold"
-          onClick={() => billMutation.mutate()}
-          disabled={billMutation.isPending}
+          onClick={() => setBillOpen((open) => !open)}
+          aria-expanded={billOpen}
+          aria-controls="table-bill"
         >
           <ReceiptText className="h-5 w-5" aria-hidden />{" "}
-          {billMutation.isPending ? "Loading your bill…" : "See my bill"}
+          {billOpen && billQuery.isFetching && !bill
+            ? "Loading your bill…"
+            : billOpen
+              ? "Hide my bill"
+              : "See my bill"}
         </Button>
         {billError ? (
           <p role="alert" className="mb-4 rounded-card bg-danger/10 px-3 py-2 text-center text-sm font-semibold text-danger">
             {billError}
           </p>
         ) : null}
-        {bill ? (
+        {billStale ? (
+          <p role="alert" className="mb-4 rounded-card bg-danger/10 px-3 py-2 text-center text-sm font-semibold text-danger">
+            Connection problem — this bill may not be up to date. We will keep trying.
+          </p>
+        ) : null}
+        {billOpen && bill ? (
           <div className="mb-5" id="table-bill">
             <BillView bill={bill} />
           </div>
@@ -1041,9 +1724,13 @@ export default function TablePage() {
               />
             ))}
           </div>
-        ) : menuQuery.isError ? (
+        ) : menuQuery.isError && !menuQuery.data ? (
           <ErrorState
-            message="The menu is not ready yet. Please ask our staff."
+            message={
+              isTransientError(menuQuery.error)
+                ? "Connection problem — the menu could not be loaded. Your food list is saved. Please check your connection and try again."
+                : "The menu is not ready yet. Please ask our staff."
+            }
             onRetry={() => void menuQuery.refetch()}
           />
         ) : sections.length === 0 ? (
@@ -1067,8 +1754,32 @@ export default function TablePage() {
             ) : null}
           </div>
         ) : (
-          sections.map((section, idx) => (
-            <section key={`${section.name ?? "menu"}-${idx}`} className="pt-6 first:pt-2">
+          <>
+            {/* L3-18 category jump tabs (E-14 ride-along): one tap to a
+                menu section; search/edit keep the guest's place. */}
+            {sections.length > 1 ? (
+              <nav
+                aria-label="Menu categories"
+                className="sticky top-0 z-30 -mx-1 flex gap-1 overflow-x-auto border-b border-line bg-surface px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {sections.map((section, idx) => (
+                  <button
+                    key={`${section.name ?? "menu"}-${idx}`}
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById(`table-section-${idx}`)
+                        ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+                    }
+                    className="flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold text-brand-deep transition hover:bg-brand-soft"
+                  >
+                    {section.name ?? "Menu"}
+                  </button>
+                ))}
+              </nav>
+            ) : null}
+            {sections.map((section, idx) => (
+            <section key={`${section.name ?? "menu"}-${idx}`} id={`table-section-${idx}`} className="scroll-mt-16 pt-6 first:pt-2">
               <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2">
                 <h2 className="text-2xl font-extrabold tracking-tight text-ink">
                   {section.name ?? "Menu"}
@@ -1097,7 +1808,8 @@ export default function TablePage() {
                 ))}
               </div>
             </section>
-          ))
+            ))}
+          </>
         )}
 
         {lines.length > 0 && !billAsked ? (
@@ -1116,6 +1828,85 @@ export default function TablePage() {
                 onChange={(e) => setOrderNotes(e.target.value)}
               />
             </Field>
+            {/* E-02: name/mobile optional — send without them. They are
+                remembered on this phone ONLY with the explicit tick
+                below (unticked by default; already-saved details
+                prefill, unticking or Clear removes them). */}
+            <div className="mt-2 border-t border-line pt-4">
+              <h2 className="text-base font-extrabold text-ink">
+                Your name and mobile <span className="font-semibold text-muted">(optional)</span>
+              </h2>
+              <p className="mb-3 mt-1 text-sm text-muted">
+                You can send your order without these — your table is enough.
+                No account, no password.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Your name" htmlFor="guestName" optional error={guestNameError ?? undefined}>
+                  <Input
+                    id="guestName"
+                    autoComplete="name"
+                    enterKeyHint="next"
+                    maxLength={160}
+                    placeholder="Your name"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                  />
+                </Field>
+                <Field label="Your mobile number" htmlFor="guestPhone" optional error={guestPhoneError ?? undefined}>
+                  <Input
+                    id="guestPhone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    enterKeyHint="done"
+                    placeholder="0300 1234567"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                  />
+                </Field>
+              </div>
+              {/* Explicit opt-in only: nothing is saved on this phone
+                  unless the guest ticks this. Unticking removes saved
+                  name/phone straight away; the typed fields stay for
+                  this order. */}
+              <label htmlFor="guestRemember" className="mt-3 flex min-h-touch cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3 sm:min-h-10">
+                <input
+                  id="guestRemember"
+                  type="checkbox"
+                  className="mt-0.5 h-6 w-6 shrink-0 accent-[var(--sf-primary,#145A46)]"
+                  checked={rememberDetails}
+                  onChange={(e) => {
+                    setRememberDetails(e.target.checked);
+                    if (!e.target.checked) forgetGuestNamePhone();
+                  }}
+                />
+                <span className="text-base font-bold text-ink">
+                  Remember my details on this phone
+                  <span className="mt-0.5 block text-sm font-normal text-muted">
+                    Only on this phone, so you do not type your name and
+                    mobile again. Anyone who uses this phone can see them.
+                    Leave this unticked and nothing is saved.
+                  </span>
+                </span>
+              </label>
+              {guestSaved || guestName.trim() || guestPhone.trim() ? (
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  {guestSaved ? (
+                    <p className="text-sm font-medium text-muted" role="status">
+                      Saved on this phone.
+                    </p>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-[48px] rounded-control px-4 font-bold"
+                    onClick={clearGuestDetailsOnDevice}
+                  >
+                    Clear my details
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           </section>
         ) : null}
       </div>
@@ -1123,9 +1914,17 @@ export default function TablePage() {
       <ItemSheet
         item={selectedItem}
         open={selectedItem !== null}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => {
+          setSelectedItem(null);
+          setEditingLine(null);
+        }}
         disabledReason={billAsked ? "Your bill has been asked for — please tell our staff to order more" : null}
-        onAdd={(line) => setLines((prev) => addLine(prev, line))}
+        initialLine={editingLine}
+        onAdd={(line) =>
+          setLines((prev) =>
+            editingLine ? replaceCartLine(prev, editingLine.key, line) : addLine(prev, line),
+          )
+        }
       />
       <CartDrawer
         open={drawerOpen}
@@ -1133,81 +1932,27 @@ export default function TablePage() {
         lines={lines}
         unavailableKeys={new Set(unavailable.map((l) => l.key))}
         unavailableReasons={unavailableReasons}
+        note={editNote}
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
-        checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : usableWhatsApp ? "Send order & continue to WhatsApp" : "Send order"}
+        onEdit={editCartLine}
+        checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : usableWhatsApp && guestPhoneGiven() ? "Send order & continue to WhatsApp" : "Send order"}
         identityLabel={`Dine-in · ${ctx.tableName ?? "Your table"}`}
         identityDetail={[ctx.storeName, ctx.branchName, ctx.sectionName].filter(Boolean).join(" · ") || null}
         totalNote="Food total — tax and service charge are added on your bill."
         checkoutBlockedReason={
           billAsked
             ? "Your bill has been asked for. Please tell our staff if you want to order more."
-            : !tableQuery.isLoading && !sessionOpen
-              ? "Please ask our staff to open your table first, then you can send your order."
+            : !sessionOpen && !deferredOpen
+              ? closedAfterLive
+                ? "This table is closed. Please ask our staff, or scan the QR code on your table again."
+                : waiterMode
+                  ? "Please ask our staff to open your table first, then you can send your order."
+                  : "Ordering is not open right now. Please ask our staff, or check again in a little while."
               : sendBlockedReason
         }
         onCheckout={startSend}
       />
-
-      <Dialog open={guestOpen} onClose={() => setGuestOpen(false)} title="Your name and mobile">
-        <p className="mb-3 flex items-center gap-2 rounded-card bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep">
-          <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden />
-          <span>
-            {count} {count === 1 ? "item" : "items"} · {money(total, cartCurrency)} for{" "}
-            {ctx.tableName ?? "your table"}
-            {tableLabel && ctx.sectionName ? ` (${ctx.sectionName})` : ""}
-          </span>
-        </p>
-        <p className="mb-4 text-sm text-muted">
-          We need these once so the kitchen knows whose order this is. No account,
-          no password.
-        </p>
-        {/* A real form: Enter in either field sends, like the button. */}
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            confirmGuestAndSend();
-          }}
-        >
-        <Field label="Your name" htmlFor="guestName" error={guestNameError ?? undefined}>
-          <Input
-            id="guestName"
-            data-dialog-initial={guestName.trim() ? undefined : ""}
-            autoComplete="name"
-            enterKeyHint="next"
-            maxLength={160}
-            placeholder="Your full name"
-            value={guestName}
-            onChange={(e) => setGuestName(e.target.value)}
-          />
-        </Field>
-        <Field label="Your mobile number" htmlFor="guestPhone" error={guestPhoneError ?? undefined}>
-          <Input
-            id="guestPhone"
-            data-dialog-initial={guestName.trim() ? "" : undefined}
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            enterKeyHint="go"
-            placeholder="0300 1234567"
-            value={guestPhone}
-            onChange={(e) => setGuestPhone(e.target.value)}
-          />
-        </Field>
-        <Button
-          type="submit"
-          className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
-          disabled={orderMutation.isPending}
-        >
-          {orderMutation.isPending
-            ? "Sending…"
-            : usableWhatsApp
-              ? "Send order & continue to WhatsApp"
-              : "Send order"}
-        </Button>
-        </form>
-      </Dialog>
 
       {/* Dine-in location verification: explain first, ask only from
           the guest's tap. Menu and cart behind this dialog are

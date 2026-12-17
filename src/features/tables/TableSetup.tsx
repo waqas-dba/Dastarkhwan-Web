@@ -247,8 +247,17 @@ export function TableSetup({
       <p className="mb-4 text-sm text-muted">
         {readOnly
           ? "Your tables and areas. They cannot be changed here."
-          : "Add your tables once, print a QR code for each one, and put it on the table. Guests scan it to see the menu and order after you open their table."}
+          : "Add your tables once, print a QR code for each one, and put it on the table. Guests scan it to see the menu and order for that table."}
       </p>
+      {!readOnly ? (
+        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm text-ink">
+          A photo of a table QR code works like the printed code. If a code
+          is shared or you see orders from a table with no guests, press{" "}
+          <strong>New QR</strong> for that table — the old code stops working
+          right away — and print the new one. <strong>Stop QR</strong> turns
+          a table code off at once.
+        </p>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 

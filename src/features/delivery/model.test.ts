@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canReadDeliverySettings,
   deliveryActions,
+  deliveryAreaUnavailable,
   deliveryPinRequired,
   deliverySettingsBody,
   deliverySettingsProblem,
@@ -27,13 +28,35 @@ describe("canReadDeliverySettings (M2)", () => {
 
 describe("deliveryPinRequired", () => {
   it("mirrors the backend geo-validation opt-in", () => {
-    // Type defaults to "radius" with no radius = no restriction, no pin.
-    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: null })).toBe(false);
-    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: 5 })).toBe(true);
-    expect(deliveryPinRequired({ deliveryAreaType: "polygon", deliveryRadiusKm: null })).toBe(true);
+    // Type defaults to "radius" with no radius = no area, no pin.
+    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: null, deliveryPolygon: null })).toBe(false);
+    expect(deliveryPinRequired({ deliveryAreaType: "radius", deliveryRadiusKm: 5, deliveryPolygon: null })).toBe(true);
+    const ring: [number, number][] = [[31.5, 74.34], [31.5, 74.38], [31.54, 74.38]];
+    expect(deliveryPinRequired({ deliveryAreaType: "polygon", deliveryRadiusKm: null, deliveryPolygon: ring })).toBe(true);
+    // Malformed legacy ring (< 3 points) is no area: no pin could
+    // match, and a stale saved distance behind it revives nothing.
+    expect(deliveryPinRequired({ deliveryAreaType: "polygon", deliveryRadiusKm: 5, deliveryPolygon: ring.slice(0, 2) })).toBe(false);
+    expect(deliveryPinRequired({ deliveryAreaType: "polygon", deliveryRadiusKm: 5, deliveryPolygon: null })).toBe(false);
     // Unknown settings never force a pin; the server still checks.
     expect(deliveryPinRequired(null)).toBe(false);
     expect(deliveryPinRequired(undefined)).toBe(false);
+  });
+});
+
+describe("deliveryAreaUnavailable (E-04)", () => {
+  const base = { enabled: true, deliveryAreaType: "radius" as const, deliveryRadiusKm: null, deliveryPolygon: null };
+  it("no zone and no legacy area, or all zones off, is unavailable", () => {
+    expect(deliveryAreaUnavailable({ ...base, zones: [] })).toBe(true);
+    expect(deliveryAreaUnavailable({ ...base, deliveryRadiusKm: 5, zones: [{ isActive: false }] })).toBe(true);
+    expect(deliveryAreaUnavailable({ ...base, zones: [{ isActive: true }] })).toBe(false);
+    expect(deliveryAreaUnavailable({ ...base, deliveryRadiusKm: 5, zones: [] })).toBe(false);
+    // Malformed legacy polygon + stale distance: still unavailable.
+    expect(deliveryAreaUnavailable({
+      ...base, deliveryAreaType: "polygon" as const, deliveryRadiusKm: 5,
+      deliveryPolygon: [[31.5, 74.34], [31.54, 74.38]] as [number, number][], zones: [],
+    })).toBe(true);
+    expect(deliveryAreaUnavailable({ ...base, enabled: false, zones: [] })).toBe(false);
+    expect(deliveryAreaUnavailable(null)).toBe(false);
   });
 });
 

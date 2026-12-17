@@ -57,6 +57,20 @@ describe("guest table order payload", () => {
     });
   });
 
+  it("E-02: omits name/mobile entirely when the guest gave neither", async () => {
+    calls.requests.length = 0;
+    await placeTableOrder("tok-123", [], {
+      idempotencyKey: "idem-anon",
+      expectedTotal: 500,
+    });
+    expect(calls.requests[0]!.body).toEqual({
+      token: "tok-123",
+      lines: [],
+      idempotencyKey: "idem-anon",
+      expectedTotal: 500,
+    });
+  });
+
   it("carries the verification location and status when the guest shared it", async () => {
     calls.requests.length = 0;
     await placeTableOrder("tok-123", [], {

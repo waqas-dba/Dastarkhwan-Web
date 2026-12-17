@@ -120,8 +120,15 @@ export function branchChecklist(
     },
     {
       id: "payment",
-      label: "At least one way for customers to pay",
-      done: b.cashAtCounterEnabled || b.cashOnDeliveryEnabled,
+      // E-03: delivery on requires cash on delivery (its only payment).
+      label:
+        delivery?.enabled && !b.cashOnDeliveryEnabled
+          ? "Cash on delivery turned on (delivery orders are paid when they arrive)"
+          : "At least one way for customers to pay",
+      done:
+        (b.cashAtCounterEnabled || b.cashOnDeliveryEnabled) &&
+        (!delivery?.enabled || b.cashOnDeliveryEnabled),
+      unknown: deliveryUnknown && !b.cashOnDeliveryEnabled,
       fixHref: `/app/store/branches/${b.id}/orders-payments`,
       fixLabel: "Set payment ways",
     },

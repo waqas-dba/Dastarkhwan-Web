@@ -10,6 +10,8 @@ Pakistan and AJK. One React SPA serving four experiences from a single build:
 | Tenant workspace | `/app/*`, `/onboarding` | Restaurant owners and their staff |
 | Platform portal | `/platform/*` | Dastarkhwan staff only (separate login + MFA) |
 
+Agent/governance rules: see `AGENTS.md`. Binding decisions live in the backend repo (`decisions.md` + `docs/decisions/`).
+
 The backend is the separate **Dastarkhwan** API (.NET 10). This app only ever
 talks to it over HTTP — it contains no business rules of its own; the server
 recalculates every price and total.

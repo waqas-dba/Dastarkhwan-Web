@@ -38,7 +38,7 @@ import {
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
-import { isValidPkMobile } from "./orderType";
+import { isValidPkMobile, orderTypeLabel } from "./orderType";
 import { dealComponentsLine } from "./cart";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -181,6 +181,11 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
       <div className="border-b-2 border-dashed border-line bg-warm px-5 py-4 text-center">
         <h2 className="text-xl font-extrabold tracking-tight text-ink">{receipt.storeName ?? ""}</h2>
         {receipt.branchName ? <p className="text-sm font-medium text-muted">{receipt.branchName}</p> : null}
+        {orderTypeLabel(receipt.orderType, receipt.tableName) ? (
+          <p className="mt-1 text-sm font-extrabold text-brand-deep">
+            {orderTypeLabel(receipt.orderType, receipt.tableName)}
+          </p>
+        ) : null}
         <p className="mt-1 text-sm text-muted">
           Your order number:{" "}
           <bdi className="font-extrabold text-brand-deep">{receipt.orderNumber}</bdi>
@@ -273,6 +278,12 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             <div className="flex justify-between gap-3">
               <dt className="text-muted">Order status</dt>
               <dd className="text-right font-semibold text-ink">{orderStatusText(enumName(receipt.status, ORDER_STATUS))}</dd>
+            </div>
+          ) : null}
+          {receipt.statusReason ? (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Reason</dt>
+              <dd className="text-right font-semibold text-ink">{receipt.statusReason}</dd>
             </div>
           ) : null}
           {receipt.paymentStatus != null ? (
@@ -392,10 +403,16 @@ export default function OrderStatusPage() {
   const learnOrderBranch = (lookupPhone: string) => {
     if (orderBranchRef.current !== null) return;
     orderBranchRef.current = "unknown"; // one attempt; replaced below
+    // E-07: the verified lookup loads the complete receipt by itself
+    // (type, items, total to pay, branch, payment, status, reason) —
+    // refresh-safe via the S-01 token link, no extra "See my bill"
+    // tap needed to answer what/where/how much/next.
     void getReceipt(slug, orderNumber, lookupPhone, accessToken)
-      .then((r) =>
-        setOrderBranch({ code: r.branchCode ?? null, name: r.branchName ?? null }),
-      )
+      .then((r) => {
+        setReceipt(r);
+        setReceiptError(null);
+        setOrderBranch({ code: r.branchCode ?? null, name: r.branchName ?? null });
+      })
       .catch(() => setOrderBranch("unknown"));
   };
   const statusMutation = useMutation({
@@ -532,6 +549,28 @@ export default function OrderStatusPage() {
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusName, status !== null]);
+  // E-07 truth + Round-4 P2: whenever the polled status (or payment)
+  // CHANGES — not only at a terminal state — refresh the receipt
+  // once for that state, so its status/reason/payment rows never
+  // contradict the status above it (e.g. receipt stuck on
+  // "Waiting / Not paid yet" after acceptance or collection).
+  const receiptRefreshedForRef = useRef<string | null>(null);
+  const refreshReceipt = receiptMutation.mutate;
+  const paymentName = status ? enumName(status.paymentStatus, PAYMENT_STATUS) : "";
+  useEffect(() => {
+    if (!statusName || !receipt || !verifiedPhone) return;
+    const stateKey = `${statusName}|${paymentName}`;
+    if (receiptRefreshedForRef.current === stateKey) return;
+    if (
+      enumName(receipt.status, ORDER_STATUS) === statusName &&
+      enumName(receipt.paymentStatus, PAYMENT_STATUS) === paymentName
+    )
+      return;
+    receiptRefreshedForRef.current = stateKey;
+    refreshReceipt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusName, paymentName, receipt !== null, verifiedPhone]);
+
   const canCancel = status !== null && statusName === "PendingConfirmation" && !cancelDone;
   const lookupPending =
     statusMutation.isPending &&
@@ -795,11 +834,28 @@ export default function OrderStatusPage() {
               </h2>
               <dl className="space-y-2.5 text-base">
                 <div className="flex items-baseline justify-between gap-3">
-                  <dt className="text-muted">Total</dt>
+                  <dt className="text-muted">Total to pay</dt>
                   <dd className="text-xl font-extrabold text-brand-deep">
                     {money(status.total, status.currency)}
                   </dd>
                 </div>
+                {orderTypeLabel(status.orderType ?? receipt?.orderType, receipt?.tableName) ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted">Order type</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {orderTypeLabel(status.orderType ?? receipt?.orderType, receipt?.tableName)}
+                      {receipt?.branchName ? ` · ${receipt.branchName}` : ""}
+                    </dd>
+                  </div>
+                ) : null}
+                {(status.statusReason ?? receipt?.statusReason) ? (
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-muted">Reason</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      {status.statusReason ?? receipt?.statusReason}
+                    </dd>
+                  </div>
+                ) : null}
                 <div className="flex items-center justify-between gap-3">
                   <dt className="flex items-center gap-1.5 text-muted">
                     <Banknote className="h-4 w-4" aria-hidden /> Payment

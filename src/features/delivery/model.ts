@@ -77,17 +77,50 @@ export function mapsLink(latitude: number | null, longitude: number | null): str
   return `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
 }
 
+/** The legacy single area, judged by its OWN mode (backend quote
+ *  parity): polygon mode needs a drawn ring of at least 3 points — a
+ *  malformed ring is no area and never falls through to a stale saved
+ *  distance; radius mode needs a distance. */
+function hasActiveLegacyArea(
+  settings: Pick<DeliverySettings, "deliveryAreaType" | "deliveryRadiusKm" | "deliveryPolygon">,
+): boolean {
+  return settings.deliveryAreaType === "polygon"
+    ? (settings.deliveryPolygon?.length ?? 0) >= 3
+    : settings.deliveryRadiusKm != null;
+}
+
+/** E-04: delivery is on but no area is live (zones saved all off, or
+ *  no zone and no legacy geometry) - delivery orders will always be
+ *  refused, so staff must see that before composing one. Unknown
+ *  settings never claim unavailable; the server verdict wins. */
+export function deliveryAreaUnavailable(
+  settings:
+    | (Pick<DeliverySettings, "enabled" | "deliveryAreaType" | "deliveryRadiusKm" | "deliveryPolygon"> & {
+        zones?: { isActive: boolean }[] | null;
+      })
+    | null
+    | undefined,
+): boolean {
+  if (!settings?.enabled) return false;
+  if (settings.zones && settings.zones.length > 0)
+    return !settings.zones.some((z) => z.isActive);
+  if (settings.zones && settings.zones.length === 0) {
+    // No zones saved: the legacy geometry echo decides.
+    return !hasActiveLegacyArea(settings);
+  }
+  return false;
+}
+
 /**
- * Is a customer map pin required for delivery at this branch? Mirrors the
- * backend geo-validation opt-in: a drawn area, or a set distance. The
- * area type defaults to "radius" even with no distance (null = no
- * restriction), so the type alone must never force a pin. Unknown
- * settings (could not be read) never force one either — the server
- * still checks at save and its refusal is shown plainly.
+ * Is a customer map pin required for delivery at this branch? True only
+ * when an ACTIVE area exists for a pin to match (active zone, drawn
+ * legacy area, or set distance). No area live = delivery unavailable
+ * (deliveryAreaUnavailable), never "pin optional, order anyway".
+ * Unknown settings never force one; the server still checks at save.
  */
 export function deliveryPinRequired(
   settings:
-    | (Pick<DeliverySettings, "deliveryAreaType" | "deliveryRadiusKm"> & {
+    | (Pick<DeliverySettings, "deliveryAreaType" | "deliveryRadiusKm" | "deliveryPolygon"> & {
         zones?: { isActive: boolean }[] | null;
       })
     | null
@@ -96,7 +129,10 @@ export function deliveryPinRequired(
   if (!settings) return false;
   if (settings.zones && settings.zones.length > 0)
     return settings.zones.some((z) => z.isActive);
-  return settings.deliveryAreaType === "polygon" || settings.deliveryRadiusKm != null;
+  // Polygon mode alone is not an area: the ring needs >= 3 points,
+  // else no pin could ever match (and a stale distance behind a
+  // malformed ring does not revive one).
+  return hasActiveLegacyArea(settings);
 }
 
 export interface DeliverySettingsForm {

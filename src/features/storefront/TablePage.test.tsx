@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import TablePage from "./TablePage";
@@ -17,11 +17,23 @@ const fx = vi.hoisted(() => ({
   orderErrorCodes: [] as string[],
   orderAttempts: 0,
   menuPaths: [] as string[],
+  activationMode: "scan_and_order" as string,
+  validateErrors: [] as { status: number; code: string }[],
+  validateCalls: 0,
+  validateBodies: [] as Record<string, unknown>[] ,
+  billPayloads: [] as unknown[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, opts?: { body?: unknown }) => {
     if (path === "/qr/table/validate") {
+      fx.validateCalls += 1;
+      fx.validateBodies.push((opts?.body ?? {}) as Record<string, unknown>);
+      const vErr = fx.validateErrors.shift();
+      if (vErr) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(vErr.status, vErr.code, "nope");
+      }
       return {
         storeSlug: "shop",
         storeName: fx.storeName,
@@ -38,6 +50,7 @@ vi.mock("@/lib/api/client", () => ({
           areaMode: fx.policy === "qr_only" ? "disabled" : "radius",
           maxAccuracyMeters: 100,
         },
+        activationMode: fx.activationMode,
       };
     }
     if (path === "/s/shop") {
@@ -84,6 +97,8 @@ vi.mock("@/lib/api/client", () => ({
     }
     if (path === "/qr/table/bill") {
       fx.billCalls += 1;
+      // E-08 tests queue exact bill payloads (itemized / final).
+      if (fx.billPayloads.length > 0) return fx.billPayloads.shift();
       return {
         status: fx.sessionStatus,
         orders: fx.orderPosts.length ? [{ orderNumber: "DK-T-1", status: 0, total: 500 }] : [],
@@ -134,6 +149,19 @@ async function addBurgerAndOpenDrawer() {
   fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
 }
 
+/** E-02: optional details live on the page once food is chosen —
+ *  fill them BEFORE opening the cart, like a guest who wants to. */
+async function addBurgerFillGuestAndOpenDrawer() {
+  fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+  fireEvent.change(document.querySelector("#guestName") as Element, {
+    target: { value: "Guest One" },
+  });
+  fireEvent.change(document.querySelector("#guestPhone") as Element, {
+    target: { value: "03217778888" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+}
+
 beforeEach(() => {
   fx.orderPosts = [];
   fx.billCalls = 0;
@@ -147,6 +175,12 @@ beforeEach(() => {
   fx.orderErrorCodes = [];
   fx.orderAttempts = 0;
   fx.menuPaths = [];
+  fx.activationMode = "scan_and_order";
+  fx.validateErrors = [];
+  fx.validateCalls = 0;
+  fx.validateBodies = [];
+  fx.billPayloads = [];
+  localStorage.clear();
   // No geolocation unless a test installs it.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   delete (navigator as any).geolocation;
@@ -192,16 +226,7 @@ describe("table QR dine-in", () => {
     expect(sessionStorage.getItem("dk.tableToken")).toBe("secret-token");
     expect(window.location.pathname).toBe("/t");
 
-    await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    fireEvent.change(document.querySelector("#guestName") as Element, {
-      target: { value: "Guest One" },
-    });
-    fireEvent.change(document.querySelector("#guestPhone") as Element, {
-      target: { value: "03217778888" },
-    });
+    await addBurgerFillGuestAndOpenDrawer();
     const billBefore = fx.billCalls;
     fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
@@ -224,16 +249,7 @@ describe("table QR dine-in", () => {
   it("WhatsApp retry after link failure creates no second order", async () => {
     fx.waErrors = ["http.500"];
     renderTable();
-    await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    fireEvent.change(document.querySelector("#guestName") as Element, {
-      target: { value: "Guest One" },
-    });
-    fireEvent.change(document.querySelector("#guestPhone") as Element, {
-      target: { value: "03217778888" },
-    });
+    await addBurgerFillGuestAndOpenDrawer();
     fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
     await screen.findByText(/WhatsApp did not open/i);
     fireEvent.click(screen.getByRole("button", { name: /Try WhatsApp again/i }));
@@ -245,16 +261,7 @@ describe("table QR dine-in", () => {
   it("profile unknown (unpublic store): handoff still attempted, server link opens", async () => {
     fx.profileFails = true;
     renderTable();
-    await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    fireEvent.change(document.querySelector("#guestName") as Element, {
-      target: { value: "Guest One" },
-    });
-    fireEvent.change(document.querySelector("#guestPhone") as Element, {
-      target: { value: "03217778888" },
-    });
+    await addBurgerFillGuestAndOpenDrawer();
     fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
     expect(fx.orderPosts).toHaveLength(1);
@@ -268,16 +275,7 @@ describe("table QR dine-in", () => {
     fx.profileFails = true;
     fx.waErrors = ["orders.not_found"];
     renderTable();
-    await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    fireEvent.change(document.querySelector("#guestName") as Element, {
-      target: { value: "Guest One" },
-    });
-    fireEvent.change(document.querySelector("#guestPhone") as Element, {
-      target: { value: "03217778888" },
-    });
+    await addBurgerFillGuestAndOpenDrawer();
     fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
     expect(fx.orderPosts).toHaveLength(1);
@@ -365,30 +363,131 @@ describe("table identity + guest details (design lane)", () => {
     expect(screen.getByText(/Bill asked for — please tell our staff/i)).toBeTruthy();
   });
 
-  it("guest name/mobile errors are tied to their fields and focused", async () => {
+  it("E-02: first send succeeds with no name and no mobile; no dialog demands them", async () => {
     renderTable();
     await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    // Dialog summarises the table order before asking for details.
-    // Section count + dialog summary both name the single item.
-    expect(screen.getAllByText(/1 item/i).length).toBeGreaterThan(1);
-    fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
-    expect(await screen.findByText("Please write your name.")).toBeTruthy();
-    expect(document.activeElement?.id).toBe("guestName");
+    // Plain Send (no WhatsApp promise without a mobile).
+    fireEvent.click(await screen.findByRole("button", { name: /^Send order$/i }));
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts).toHaveLength(1);
+    expect(fx.orderPosts[0]).not.toHaveProperty("customerName");
+    expect(fx.orderPosts[0]).not.toHaveProperty("customerPhone");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByText(/No mobile number was given/)).toBeTruthy();
+    expect(fx.waCalls).toBe(0);
+    // Nothing was remembered.
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
+  });
+
+  it("E-02: a mistyped mobile is named and blocks; clearing it sends without a number", async () => {
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.change(document.querySelector("#guestPhone") as Element, {
+      target: { value: "123" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send order$/i }));
+    expect(
+      (await screen.findAllByText(/mobile number does not look right.*clear it and send without a number/is)).length,
+    ).toBeGreaterThan(0);
+    expect(fx.orderPosts).toHaveLength(0);
+    // Clear control wipes the typed detail; send then succeeds.
+    fireEvent.click(screen.getByRole("button", { name: "Clear my details" }));
+    expect((document.querySelector("#guestPhone") as HTMLInputElement).value).toBe("");
+    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send order$/i }));
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).not.toHaveProperty("customerPhone");
+  });
+
+  it("E-02: provided details are remembered only with the tick, prefilled on return, untick/Clear remove them", async () => {
+    const first = renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
     fireEvent.change(document.querySelector("#guestName") as Element, {
       target: { value: "Guest One" },
     });
     fireEvent.change(document.querySelector("#guestPhone") as Element, {
-      target: { value: "123" },
+      target: { value: "03217778888" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }));
+    // Unticked by default — saving needs the guest's explicit tick.
+    const remember = screen.getByRole("checkbox", {
+      name: /Remember my details on this phone/i,
+    }) as HTMLInputElement;
+    expect(remember.checked).toBe(false);
+    fireEvent.click(remember);
+    expect(remember.checked).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(JSON.parse(localStorage.getItem("dk.guest.shop") ?? "{}")).toMatchObject({
+      name: "Guest One",
+      phone: "03217778888",
+    });
+    first.unmount();
+    // A checkout delivery address saved under the same shop key must
+    // survive table untick/Clear — only name/phone are the table's.
+    localStorage.setItem(
+      "dk.guest.shop",
+      JSON.stringify({ name: "Guest One", phone: "03217778888", address: "House 1" }),
+    );
+    // Return visit: prefilled, saved note + clear control, box ticked
+    // (checkout posture) so unticking removes them, no re-ask.
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    expect((document.querySelector("#guestName") as HTMLInputElement).value).toBe("Guest One");
+    expect((document.querySelector("#guestPhone") as HTMLInputElement).value).toBe("03217778888");
+    expect(screen.getByText("Saved on this phone.")).toBeTruthy();
+    const rememberAgain = screen.getByRole("checkbox", {
+      name: /Remember my details on this phone/i,
+    }) as HTMLInputElement;
+    expect(rememberAgain.checked).toBe(true);
+    // Unticking removes the remembered name/phone straight away; the
+    // typed fields stay for this order, the checkout address stays.
+    fireEvent.click(rememberAgain);
+    expect(rememberAgain.checked).toBe(false);
+    expect(JSON.parse(localStorage.getItem("dk.guest.shop") ?? "{}")).toEqual({
+      name: "",
+      phone: "",
+      address: "House 1",
+    });
+    expect((document.querySelector("#guestName") as HTMLInputElement).value).toBe("Guest One");
+    // Clear wipes the fields too.
+    fireEvent.click(screen.getByRole("button", { name: "Clear my details" }));
+    expect((document.querySelector("#guestName") as HTMLInputElement).value).toBe("");
+    expect((document.querySelector("#guestPhone") as HTMLInputElement).value).toBe("");
+    expect(JSON.parse(localStorage.getItem("dk.guest.shop") ?? "{}")).toEqual({
+      name: "",
+      phone: "",
+      address: "House 1",
+    });
+  });
+
+  it("E-02: unticked send uses the details for the order but saves nothing", async () => {
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.change(document.querySelector("#guestName") as Element, {
+      target: { value: "Guest One" },
+    });
+    fireEvent.change(document.querySelector("#guestPhone") as Element, {
+      target: { value: "03217778888" },
+    });
     expect(
-      await screen.findByText(/Pakistani mobile number, for example 0300 1234567/i),
-    ).toBeTruthy();
-    expect(document.activeElement?.id).toBe("guestPhone");
-    expect(fx.orderPosts).toHaveLength(0);
+      (screen.getByRole("checkbox", {
+        name: /Remember my details on this phone/i,
+      }) as HTMLInputElement).checked,
+    ).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      customerName: "Guest One",
+      customerPhone: "03217778888",
+    });
+    expect(localStorage.getItem("dk.guest.shop")).toBeNull();
   });
 });
 
@@ -407,31 +506,6 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     // Back to zero: Add returns, header Cart back to 0.
     expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
-  });
-
-  it("guest dialog is a form: Enter (submit) sends; initial focus marked, no textarea", async () => {
-    renderTable();
-    await addBurgerAndOpenDrawer();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
-    );
-    const name = document.querySelector("#guestName") as HTMLInputElement;
-    const phone = document.querySelector("#guestPhone") as HTMLInputElement;
-    // PS-08: sensible initial control marked; nothing textarea-autofocused.
-    expect(name.hasAttribute("data-dialog-initial")).toBe(true);
-    expect(document.querySelector("[role='dialog'] textarea")).toBeNull();
-    const form = name.closest("form");
-    expect(form).toBeTruthy();
-    expect(form!.contains(phone)).toBe(true);
-    const submit = screen.getByRole("button", { name: /Send order & continue to WhatsApp/i });
-    expect((submit as HTMLButtonElement).type).toBe("submit");
-    expect(form!.contains(submit)).toBe(true);
-    fireEvent.change(name, { target: { value: "Guest One" } });
-    fireEvent.change(phone, { target: { value: "03217778888" } });
-    // Enter in a field submits the form — same path as the button.
-    fireEvent.submit(form!);
-    await screen.findByText(/Sent! Your order number is DK-T-1/i);
-    expect(fx.orderPosts).toHaveLength(1);
   });
 
   it("R-01: persisted line for a now-finished dish is flagged and cannot be sent", async () => {
@@ -481,20 +555,12 @@ const geoError = (code: number) =>
   mockGeolocation((_ok, err) => err({ code, message: "x" }));
 
 async function fillGuestAndSend() {
-  await screen.findByRole("heading", { name: "Your name and mobile" });
-  fireEvent.change(document.querySelector("#guestName") as Element, {
-    target: { value: "Guest One" },
-  });
-  fireEvent.change(document.querySelector("#guestPhone") as Element, {
-    target: { value: "03217778888" },
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }),
-  );
+  // E-02: details were filled before the cart opened; after the
+  // location step the order sends by itself — nothing to fill here.
 }
 
 async function openCartAndSend() {
-  await addBurgerAndOpenDrawer();
+  await addBurgerFillGuestAndOpenDrawer();
   fireEvent.click(
     await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
   );
@@ -684,5 +750,518 @@ describe("dine-in location verification", () => {
       await screen.findByText(/Allow location access to verify/),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
+  });
+});
+
+describe("E-01 activation modes + E-11 plain states", () => {
+  it("waiter mode: waiting-for-staff, Check again really rechecks and opens", async () => {
+    fx.activationMode = "waiter_activation";
+    fx.sessionStatus = "None";
+    renderTable();
+    expect(await screen.findByText(/ask our staff to open your table/i)).toBeTruthy();
+    expect(await screen.findByText("Burger")).toBeTruthy(); // menu browsable
+    const callsBefore = fx.validateCalls;
+    fx.sessionStatus = "Open"; // staff opened it
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Your table is open/i)).toBeTruthy();
+    expect(fx.validateCalls).toBeGreaterThan(callsBefore);
+  });
+
+  it("scan mode refused (closed branch): not-open state, Check again opens when serving", async () => {
+    fx.activationMode = "scan_and_order";
+    fx.sessionStatus = "None";
+    renderTable();
+    expect(await screen.findByText(/Ordering is not open right now/i)).toBeTruthy();
+    expect(screen.queryByText(/ask our staff to open your table/i)).toBeNull();
+    fx.sessionStatus = "Open";
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Your table is open/i)).toBeTruthy();
+  });
+
+  it("airplane-mode scan: connection problem with working Retry, cart kept, token scrubbed", async () => {
+    sessionStorage.setItem(
+      "dk.tableCart",
+      JSON.stringify({
+        token: "secret-token",
+        lines: [
+          { key: "B1||", orderCode: "B1", name: "Burger", unitPrice: 500, quantity: 1, modifiers: [] },
+        ],
+      }),
+    );
+    fx.validateErrors = [{ status: 0, code: "network.offline" }];
+    renderTable();
+    expect(await screen.findByRole("heading", { name: "Connection problem" })).toBeTruthy();
+    expect(screen.getByText(/does not mean your table code is wrong/i)).toBeTruthy();
+    expect(screen.getByText(/food list \(1 item\) is saved/i)).toBeTruthy();
+    // Token scrubbed even though validate never succeeded (S-03).
+    expect(window.location.pathname).toBe("/t");
+    expect(sessionStorage.getItem("dk.tableToken")).toBe("secret-token");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+  });
+
+  it("revoked code: invalid state asks staff, no retry-as-connection, token scrubbed", async () => {
+    fx.validateErrors = [
+      { status: 404, code: "store.not_found" },
+      { status: 404, code: "store.not_found" },
+    ];
+    renderTable();
+    expect(
+      await screen.findByRole("heading", { name: /ask our staff for help/i }),
+    ).toBeTruthy();
+    expect(screen.getByText(/scan the code on your table again/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(window.location.pathname).toBe("/t");
+  });
+
+  it("invalid code never shows another shop's stored contact (bound to slug/token)", async () => {
+    // Contact learned from a different shop's table code earlier in
+    // this tab session.
+    sessionStorage.setItem(
+      "dk.tableShopContact",
+      JSON.stringify({
+        slug: "other-shop",
+        token: "other-table-token",
+        name: "Other Shop",
+        phone: "03009998888",
+        whatsApp: null,
+      }),
+    );
+    fx.validateErrors = [
+      { status: 404, code: "store.not_found" },
+      { status: 404, code: "store.not_found" },
+    ];
+    renderTable();
+    expect(
+      await screen.findByRole("heading", { name: /ask our staff for help/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Other Shop/)).toBeNull();
+    expect(screen.queryByText(/03009998888/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Call/i })).toBeNull();
+  });
+
+  it("invalid code with an unbound stored contact shows generic ask-staff only", async () => {
+    // Older record with no slug/token binding — binding unknown.
+    sessionStorage.setItem(
+      "dk.tableShopContact",
+      JSON.stringify({ name: "Some Shop", phone: "03001112222", whatsApp: null }),
+    );
+    fx.validateErrors = [
+      { status: 404, code: "store.not_found" },
+      { status: 404, code: "store.not_found" },
+    ];
+    renderTable();
+    expect(
+      await screen.findByRole("heading", { name: /ask our staff for help/i }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Some Shop/)).toBeNull();
+    expect(screen.queryByText(/03001112222/)).toBeNull();
+  });
+
+  it("invalid code for the same table token still offers that shop's contact", async () => {
+    sessionStorage.setItem(
+      "dk.tableShopContact",
+      JSON.stringify({
+        slug: "shop",
+        token: "secret-token",
+        name: "Shop",
+        phone: "03001234567",
+        whatsApp: null,
+      }),
+    );
+    fx.validateErrors = [
+      { status: 404, code: "store.not_found" },
+      { status: 404, code: "store.not_found" },
+    ];
+    renderTable();
+    expect(
+      await screen.findByRole("heading", { name: /ask our staff for help/i }),
+    ).toBeTruthy();
+    const call = screen.getByRole("link", { name: /Call 03001234567/i });
+    expect(call.getAttribute("href")).toBe("tel:03001234567");
+  });
+
+  it("a successful scan stores the shop contact bound to slug and token", async () => {
+    renderTable();
+    await screen.findByText("Burger");
+    await vi.waitFor(() => {
+      const raw = sessionStorage.getItem("dk.tableShopContact");
+      expect(raw).toBeTruthy();
+      expect(JSON.parse(raw ?? "{}")).toMatchObject({
+        slug: "shop",
+        token: "secret-token",
+        name: "Shop",
+      });
+    });
+  });
+
+  it("transient poll failure keeps the loaded page and cart, with Retry banner", async () => {
+    fx.activationMode = "waiter_activation";
+    fx.sessionStatus = "None";
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    expect(await screen.findByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    fx.validateErrors = [{ status: 503, code: "http.503" }];
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Connection problem — we could not refresh/i)).toBeTruthy();
+    // Page and cart survive; waiting state still truthful.
+    expect(screen.getByText("Burger")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByText(/ask our staff to open your table/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/ask our staff to open your table/i)).toBeTruthy();
+  });
+
+  it("S-03: first validate is a fresh scan, later rechecks are join-only", async () => {
+    renderTable();
+    expect(await screen.findByText(/Your table is open/i)).toBeTruthy();
+    expect(fx.validateBodies[0]).toMatchObject({ freshScan: true });
+    // Staff close the table; a recheck must not fresh-scan (which
+    // would reopen it) — it reports the closed state plainly.
+    fx.sessionStatus = "None";
+    fx.validateBodies = [];
+  fx.billPayloads = [];
+    // Trigger a recheck through a send refusal's validate refresh.
+    fx.orderErrorCodes = ["orders.table_not_open"];
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(screen.getByRole("button", { name: /Send order/i }));
+    expect(await screen.findByText(/This table is closed/i)).toBeTruthy();
+    expect(fx.validateBodies.length).toBeGreaterThan(0);
+    expect(fx.validateBodies.every((b) => b.freshScan === false)).toBe(true);
+    // Cart preserved through the closed refusal.
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getAllByText(/scan the QR code on your table again/i).length).toBeGreaterThan(0);
+  });
+
+  it("S-03: pre-live polls are join-only — opened while closed, the page never auto-opens itself; Check again re-arms once", async () => {
+    // Scan mode, but the fresh scan did not open a sitting (branch
+    // closed / open-table cap full): sessionStatus stays None.
+    fx.sessionStatus = "None";
+    // Fake timers BEFORE render so the 10s pre-live poll is fake
+    // too; shouldAdvanceTime lets findBy* settle the first lookup.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      expect(
+        await screen.findByText(/Ordering is not open right now/i),
+      ).toBeTruthy();
+      expect(fx.validateBodies[0]).toMatchObject({ freshScan: true });
+      // The branch opening (or the cap sliding) must not let this
+      // already-open page auto-open the table: every poll after
+      // the first validate settled is join-only.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fx.validateBodies.length).toBeGreaterThan(1);
+      expect(
+        fx.validateBodies.slice(1).every((b) => b.freshScan === false),
+      ).toBe(true);
+      expect(screen.getByText(/Ordering is not open right now/i)).toBeTruthy();
+      // The guest's explicit Check again re-arms the fresh scan —
+      // once: that validate carries it, the poll after it does not.
+      const beforeCheckAgain = fx.validateBodies.length;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fx.validateBodies[beforeCheckAgain]).toMatchObject({
+        freshScan: true,
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(fx.validateBodies.length).toBeGreaterThan(beforeCheckAgain + 1);
+      expect(
+        fx.validateBodies
+          .slice(beforeCheckAgain + 1)
+          .every((b) => b.freshScan === false),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("S-03: a lost first response still consumes the fresh scan — the poll cannot reopen after staff close", async () => {
+    // The server may have opened the sitting and staff closed it,
+    // but the guest never saw the first response (transient error).
+    fx.sessionStatus = "None";
+    fx.validateErrors = [{ status: 503, code: "http.503" }];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      expect(
+        await screen.findByRole("heading", { name: /Connection problem/i }),
+      ).toBeTruthy();
+      expect(fx.validateBodies[0]).toMatchObject({ freshScan: true });
+      // No data yet, so the poll runs on the 30s interval — and it
+      // is join-only, so it reports the closed table instead of
+      // fresh-scanning it back open.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(fx.validateBodies.length).toBeGreaterThan(1);
+      expect(
+        fx.validateBodies.slice(1).every((b) => b.freshScan === false),
+      ).toBe(true);
+      expect(
+        await screen.findByText(/Ordering is not open right now/i),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("S-03: strict branch with no session yet is ready — opens at send after the check", async () => {
+    fx.policy = "strict";
+    fx.sessionStatus = "None"; // validate does not auto-open here
+    geoOk();
+    renderTable();
+    expect(
+      await screen.findByText(/we will check you are here when you send/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Ordering is not open right now/i)).toBeNull();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts).toHaveLength(1);
+  });
+
+  it("S-04: table_not_open send refusal says table closed, cart saved", async () => {
+    fx.orderErrorCodes = ["orders.table_not_open"];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(screen.getByRole("button", { name: /Send order/i }));
+    expect(
+      await screen.findByText(/This table is closed, or its bill has been asked for/i),
+    ).toBeTruthy();
+    expect(screen.getByText(/Your food list is saved/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(0);
+  });
+});
+
+describe("E-14 table cart Change + E-07 table confirmation", () => {
+  it("Change edits quantity/note in place; sent confirmation is complete and survives reload", async () => {
+    const first = renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(await screen.findByRole("button", { name: "Change Burger" }));
+    expect(await screen.findByRole("button", { name: /Update order/ })).toBeTruthy();
+    const moreButtons = screen.getAllByRole("button", { name: "More Burger" });
+    fireEvent.click(moreButtons[1]!); // menu card, then sheet, then drawer in DOM order
+    fireEvent.change(document.querySelector("#line-note") as Element, {
+      target: { value: "less spicy" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Update order/ }));
+    // Drawer place preserved with the edited line: 2 × Rs 500.
+    expect(await screen.findByText("Food total")).toBeTruthy();
+    expect(screen.getAllByText(/1,000/).length).toBeGreaterThan(0);
+    const storedTableCart = JSON.parse(sessionStorage.getItem("dk.tableCart") ?? "{}");
+    expect(storedTableCart.lines).toHaveLength(1);
+    expect(storedTableCart.lines[0]).toMatchObject({ quantity: 2, notes: "less spicy" });
+    expect(screen.getByText(/less spicy/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Send order/ }));
+    expect(await screen.findByText(/Sent! Your order number is DK-T-1/)).toBeTruthy();
+    expect(screen.getByText(/Table · Table 4 · Main/)).toBeTruthy();
+    expect(screen.getByText("Total for this order")).toBeTruthy();
+    expect(screen.getByText(/On your table bill/)).toBeTruthy();
+    expect(screen.getAllByText(/Waiting for staff to accept/).length).toBeGreaterThan(0);
+    expect(fx.orderPosts).toHaveLength(1);
+    // Reload same tab/table: confirmation snapshot restores,
+    // labelled as the last order with status-when-sent (P1-3).
+    first.unmount();
+    renderTable();
+    expect(await screen.findByText(/Your last order DK-T-1 was sent/)).toBeTruthy();
+    expect(screen.getByText("Status when sent")).toBeTruthy();
+    expect(screen.getByText("Total for this order")).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(1);
+  });
+
+  it("P1-3 expired snapshot and no-live-sitting snapshot do not restore", async () => {
+    const seed = (sentAt: number) =>
+      sessionStorage.setItem("dk.tableSentOrder", JSON.stringify({
+        token: "secret-token",
+        snapshot: {
+          number: "DK-T-9", status: 0,
+          lines: [{ key: "B1|||", orderCode: "B1", name: "Burger", unitPrice: 500, quantity: 1, modifiers: [] }],
+          total: 500, currency: null, sentAt,
+        },
+      }));
+    seed(Date.now() - 3 * 60 * 60 * 1000);
+    const a = renderTable();
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    expect(screen.queryByText(/DK-T-9/)).toBeNull();
+    expect(sessionStorage.getItem("dk.tableSentOrder")).toBeNull();
+    a.unmount();
+    // Fresh but the sitting is gone (None): previous party's
+    // confirmation is cleared, not shown to the next party.
+    fx.sessionStatus = "None";
+    seed(Date.now());
+    renderTable();
+    expect(await screen.findByText("Burger")).toBeTruthy();
+    await vi.waitFor(() => expect(sessionStorage.getItem("dk.tableSentOrder")).toBeNull());
+    expect(screen.queryByText(/DK-T-9/)).toBeNull();
+  });
+
+  it("P2 idempotency_conflict routes to staff checking, not pressing Send again", async () => {
+    fx.orderErrorCodes = ["orders.idempotency_conflict"];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(screen.getByRole("button", { name: /Send order/ }));
+    expect(await screen.findByText(/do not send it again yet/)).toBeTruthy();
+    expect(screen.getByText(/ask our staff to check first/)).toBeTruthy();
+    expect(screen.queryByText(/press Send once more/)).toBeNull();
+  });
+});
+
+describe("E-08 guest running bill", () => {
+  const itemizedBill = {
+    status: "Open",
+    isFinal: false,
+    currency: "PKR",
+    orders: [
+      {
+        orderNumber: "DK-T-1", status: "Preparing", paymentStatus: "PartiallyPaid",
+        subtotal: 1000, discountAmount: 100, taxAmount: 90, serviceChargeAmount: 45,
+        total: 1035, amountPaid: 535, amountRefunded: 0, outstandingAmount: 500,
+        createdAtUtc: "2026-12-17T12:00:00Z",
+        items: [{
+          productName: "Zinger Burger", variantName: "Large", quantity: 2,
+          unitPrice: 500, lineTotal: 1000, isDeal: false, components: null,
+          modifiers: [{ modifierName: "Extra cheese", priceDelta: 0 }], notes: null,
+        }],
+      },
+      {
+        orderNumber: "DK-T-2", status: "PendingConfirmation", paymentStatus: "Unpaid",
+        subtotal: 810, discountAmount: 0, taxAmount: 81, serviceChargeAmount: 40.5,
+        total: 931.5, amountPaid: 0, amountRefunded: 0, outstandingAmount: 931.5,
+        createdAtUtc: "2026-12-17T12:20:00Z",
+        items: [{
+          productName: "Family Deal", variantName: null, quantity: 1,
+          unitPrice: 810, lineTotal: 810, isDeal: true,
+          components: [
+            { name: "Family Burger", quantity: 2 },
+            { name: "Family Drink", quantity: 2 },
+          ],
+          modifiers: [], notes: null,
+        }],
+      },
+    ],
+    subtotal: 1810, discountAmount: 100, taxAmount: 171, serviceChargeAmount: 85.5,
+    deliveryCharge: 0, total: 1966.5, amountPaid: 535, amountRefunded: 0,
+    outstandingAmount: 1431.5,
+  };
+
+  it("itemized rounds: lines, deal contents, tax/discount/service, paid and still to pay", async () => {
+    fx.billPayloads = [itemizedBill];
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+    expect(await screen.findByText("My bill")).toBeTruthy();
+    // Both rounds with plain statuses.
+    expect(screen.getByText("Order 1")).toBeTruthy();
+    expect(screen.getByText("Order 2")).toBeTruthy();
+    expect(screen.getByText("Being made")).toBeTruthy();
+    expect(screen.getByText("Waiting for staff to accept")).toBeTruthy();
+    // Lines as sold: name, variant, unit price × qty, line total, extras.
+    expect(screen.getByText("Zinger Burger")).toBeTruthy();
+    expect(screen.getByText("Large")).toBeTruthy();
+    expect(screen.getByText(/500.*× 2/)).toBeTruthy();
+    expect(screen.getByText(/Extra cheese/)).toBeTruthy();
+    // Deal composition.
+    expect(screen.getByText("Family Deal")).toBeTruthy();
+    expect(screen.getByText(/Family Burger ×2 · Family Drink ×2/)).toBeTruthy();
+    // Per-round and whole-bill money from the backend, not recomputed.
+    expect(screen.getAllByText("Discount").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Tax").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Service charge").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Still to pay on this order")).toHaveLength(2);
+    expect(screen.getByText("Still to pay")).toBeTruthy();
+    expect(screen.getAllByText(/1,966\.50/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1,431\.50/).length).toBeGreaterThan(0);
+    // No guest settle/close action exists.
+    expect(screen.queryByRole("button", { name: /pay now|settle|close/i })).toBeNull();
+  });
+
+  it("polls live while open, shows the final bill after close, then stops polling", async () => {
+    const finalBill = {
+      ...itemizedBill,
+      status: "Closed",
+      isFinal: true,
+      closedAtUtc: "2026-12-17T13:00:00Z",
+      amountPaid: 1966.5,
+      outstandingAmount: 0,
+      orders: itemizedBill.orders.map((o) => ({
+        ...o, status: "Completed", amountPaid: o.total, outstandingAmount: 0,
+      })),
+    };
+    fx.billPayloads = [itemizedBill, finalBill, finalBill];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+      expect(await screen.findByText("My bill")).toBeTruthy();
+      const callsAfterOpen = fx.billCalls;
+      // One 15s poll later the staff-closed final bill replaces it.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(await screen.findByText("Final bill")).toBeTruthy();
+      expect(screen.getByText(/This table is closed\. This is your final bill\./)).toBeTruthy();
+      expect(screen.getByText(/Paid in full/)).toBeTruthy();
+      expect(fx.billCalls).toBeGreaterThan(callsAfterOpen);
+      // Final = polling stops; the final bill stays on this phone and
+      // is never replaced by a newer sitting's bill.
+      const callsAtFinal = fx.billCalls;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(fx.billCalls).toBe(callsAtFinal);
+      expect(screen.getByText("Final bill")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancelled final bill with nothing paid never claims paid in full", async () => {
+    // Total 0 / paid 0 / outstanding 0 (every round cancelled) is
+    // not a payment — the wording must not claim one.
+    fx.billPayloads = [{
+      ...itemizedBill,
+      status: "Cancelled",
+      isFinal: true,
+      closedAtUtc: "2026-12-17T13:00:00Z",
+      subtotal: 0, discountAmount: 0, taxAmount: 0, serviceChargeAmount: 0,
+      total: 0, amountPaid: 0, amountRefunded: 0, outstandingAmount: 0,
+      orders: itemizedBill.orders.map((o) => ({
+        ...o, status: "Cancelled", amountPaid: 0, outstandingAmount: 0,
+      })),
+    }];
+    renderTable();
+    fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+    expect(await screen.findByText("Final bill")).toBeTruthy();
+    expect(screen.getByText(/This sitting was cancelled by our staff/)).toBeTruthy();
+    expect(screen.queryByText(/Paid in full/)).toBeNull();
+  });
+
+  it("hiding the bill stops its polling", async () => {
+    fx.billPayloads = [itemizedBill, itemizedBill, itemizedBill];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+      expect(await screen.findByText("My bill")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Hide my bill/i }));
+      expect(screen.queryByText("My bill")).toBeNull();
+      const calls = fx.billCalls;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(45_000);
+      });
+      expect(fx.billCalls).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

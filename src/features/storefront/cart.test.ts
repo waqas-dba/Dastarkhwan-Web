@@ -184,11 +184,12 @@ describe("estimateTotals (backend decimal parity)", () => {
 });
 
 describe("pointInPolygon (B9 checkout validate-first)", () => {
-  const square = [
-    { latitude: 33.7, longitude: 73.0 },
-    { latitude: 33.7, longitude: 73.1 },
-    { latitude: 33.8, longitude: 73.1 },
-    { latitude: 33.8, longitude: 73.0 },
+  // E-05: the one wire shape is [lat, lng] pairs.
+  const square: [number, number][] = [
+    [33.7, 73.0],
+    [33.7, 73.1],
+    [33.8, 73.1],
+    [33.8, 73.0],
   ];
   it("inside point is in, outside point is out", () => {
     expect(pointInPolygon(33.75, 73.05, square)).toBe(true);
@@ -272,5 +273,87 @@ describe("insideAnyDeliveryZone (checkout coverage)", () => {
     // Edge/corner pin counts as inside, matching the server rule.
     expect(insideAnyDeliveryZone(31.5, 74.36, zones, 31.62, 74.46)).toBe(true);
     expect(insideAnyDeliveryZone(31.54, 74.38, zones, 31.62, 74.46)).toBe(true);
+  });
+});
+
+describe("E-14 cart line edit + E-06 branch carts", () => {
+  it("replaceCartLine: different configuration stays separate, identical merges", async () => {
+    const { replaceCartLine } = await import("./cart");
+    const half = buildCartLine(item, { variant: item.variants[0], quantity: 1 });
+    const full = buildCartLine(item, { variant: item.variants[1], quantity: 1 });
+    const edited = buildCartLine(item, {
+      variant: item.variants[1],
+      modifiers: [extraRaita],
+      quantity: 2,
+      notes: "less spicy",
+    });
+    const separate = replaceCartLine([half, full], half.key, edited);
+    expect(separate).toHaveLength(2);
+    expect(separate.find((l) => l.key === edited.key)?.quantity).toBe(2);
+    expect(cartDisplayTotal(separate)).toBe(900 + (900 + 50) * 2);
+    const merged = replaceCartLine(
+      [half, full],
+      half.key,
+      buildCartLine(item, { variant: item.variants[1], quantity: 3 }),
+    );
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.quantity).toBe(4);
+  });
+
+  it("menuItemForCartLine only returns an honestly editable item", async () => {
+    const { menuItemForCartLine } = await import("./cart");
+    const menu = { sections: [{ name: "Food", items: [item] }] };
+    const line = buildCartLine(item, { variant: item.variants[0], quantity: 1 });
+    expect(menuItemForCartLine(menu, line)?.orderCode).toBe("KARAHI");
+    expect(menuItemForCartLine(menu, { ...line, variantOrderCode: "GONE" })).toBeNull();
+    expect(
+      menuItemForCartLine(menu, {
+        ...line,
+        modifiers: [{ orderCode: "GONE", name: "Gone", priceDelta: 1 }],
+      }),
+    ).toBeNull();
+    expect(
+      menuItemForCartLine(
+        { sections: [{ name: "Food", items: [{ ...item, isAvailable: false }] }] },
+        line,
+      ),
+    ).toBeNull();
+    expect(menuItemForCartLine(null, line)).toBeNull();
+  });
+
+  it("CartProvider branch switch: each branch cart survives, never cross-written", async () => {
+    const { CartProvider, useCart, storedCartLines } = await import("./cart");
+    const { createElement } = await import("react");
+    const { render, act } = await import("@testing-library/react");
+    sessionStorage.clear();
+    const mainLine = buildCartLine(item, { variant: item.variants[0], quantity: 2 });
+    const otherLine = buildCartLine(item, { variant: item.variants[1], quantity: 1 });
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([mainLine]));
+    sessionStorage.setItem("dk.cart.shop.other", JSON.stringify([otherLine]));
+    let seen: string[] = [];
+    function Probe() {
+      const cart = useCart();
+      seen = cart.lines.map((l) => `${l.key}:${l.quantity}`);
+      return null;
+    }
+    const view = render(
+      createElement(CartProvider, { slug: "shop", branchCode: "main", children: createElement(Probe) }),
+    );
+    expect(seen).toEqual([`${mainLine.key}:2`]);
+    act(() => {
+      view.rerender(
+        createElement(CartProvider, { slug: "shop", branchCode: "other", children: createElement(Probe) }),
+      );
+    });
+    expect(seen).toEqual([`${otherLine.key}:1`]);
+    // The write race: main's lines must not land under other's key.
+    expect(storedCartLines("shop", "other").map((l) => l.key)).toEqual([otherLine.key]);
+    expect(storedCartLines("shop", "main").map((l) => l.key)).toEqual([mainLine.key]);
+    act(() => {
+      view.rerender(
+        createElement(CartProvider, { slug: "shop", branchCode: "main", children: createElement(Probe) }),
+      );
+    });
+    expect(seen).toEqual([`${mainLine.key}:2`]);
   });
 });

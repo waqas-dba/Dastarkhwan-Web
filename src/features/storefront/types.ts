@@ -80,12 +80,17 @@ export interface PublicBranch {
   /** Accepted payment methods (D-146B); absent on older backends. */
   paymentMethods?: PublicPaymentMethods | null;
   /** B9 delivery service-area shape: "radius" | "polygon"; the ring is
-   *  projected only in polygon mode, as {latitude, longitude} points. */
+   *  projected only in polygon mode. ONE polygon wire shape everywhere
+   *  (E-05): [lat, lng] pairs — the backend GeoPointDto converter pins
+   *  it; there is no {latitude, longitude} object form on the wire. */
   deliveryAreaType?: string | null;
-  deliveryPolygon?: { latitude: number; longitude: number }[] | null;
+  deliveryPolygon?: [number, number][] | null;
   /** Active delivery areas (zones): inside ANY one = served. Polygon
-   *  rings arrive as [lat, lng] pairs. Absent/null = no areas saved
-   *  (legacy fields decide); empty = areas saved but all off. */
+   *  rings arrive as [lat, lng] pairs. Null = no areas saved (legacy
+   *  fields decide; no legacy area = delivery unavailable, fail
+   *  closed); empty = areas saved but all off (fail closed — never
+   *  resurrect the legacy fields). Absent = older/partial payload:
+   *  unknown, do not infer. */
   deliveryZones?: {
     name: string;
     shapeType: string;
@@ -247,6 +252,9 @@ export interface PublicOrderStatus {
   total: number;
   currency?: string | null;
   createdAtUtc?: string | null;
+  /** E-07 additive: order type + cancellation/rejection reason. */
+  orderType?: number | string | null;
+  statusReason?: string | null;
 }
 
 export interface PublicReceiptModifier {
@@ -299,6 +307,9 @@ export interface PublicReceipt {
   outstandingAmount?: number | null;
   amountRefunded?: number | null;
   paymentIntent?: number | string | null;
+  /** E-07 additive: dine-in table name + cancellation/rejection reason. */
+  tableName?: string | null;
+  statusReason?: string | null;
 }
 
 /** Dine-in location verification for this branch, appended to the QR
@@ -315,6 +326,11 @@ export interface TableVerification {
   areaMode: DineInVerificationAreaMode;
   maxAccuracyMeters: number;
 }
+
+/** How table ordering starts at this branch (E-01): scan_and_order
+ *  (default — the QR scan opens the table, order straight away) or
+ *  waiter_activation (staff open the table first). */
+export type DineInActivationMode = "scan_and_order" | "waiter_activation";
 
 /** Table QR context — read defensively; the resolver is oracle-free and any
  *  failure means "ask the waiter". */
@@ -334,6 +350,9 @@ export interface TableContext {
   deliveryFeeAmount?: number | null;
   /** Absent on older backends = QR only, never ask for location. */
   verification?: TableVerification | null;
+  /** E-01. Absent on older backends = waiter activation (the old
+   *  staff-first behaviour those backends actually enforce). */
+  activationMode?: DineInActivationMode | null;
 }
 
 export interface TableBillOrder {
@@ -347,11 +366,22 @@ export interface TableBillOrder {
   total: number;
   amountPaid?: number | null;
   amountRefunded?: number | null;
+  /** E-08: this round's lines as sold (id-free receipt projection —
+   *  names, variant, quantity, unit/line price, modifiers, deal
+   *  composition). Absent on older backends = totals-only round. */
+  items?: PublicReceiptItem[] | null;
+  /** E-08: this round's still-to-pay (0 on a cancelled/rejected round). */
+  outstandingAmount?: number | null;
+  /** E-08: when this round was submitted. */
+  createdAtUtc?: string | null;
 }
 
-/** Public running bill for the table's live session
+/** Public running bill for the table's session
  *  (PublicTableSessionBillDto). Money breakouts mirror the staff bill so
- *  the guest total foots, service charge included. */
+ *  the guest total foots, service charge included; every figure is the
+ *  backend's frozen-snapshot sum — the UI never recomputes a total.
+ *  E-08: after staff close/cancel the sitting, the same read returns
+ *  the read-only FINAL bill (isFinal) for a bounded window. */
 export interface TableBill {
   status?: number | string | null;
   orders: TableBillOrder[];
@@ -366,4 +396,6 @@ export interface TableBill {
   amountRefunded?: number | null;
   outstandingAmount?: number | null;
   currency?: string | null;
+  isFinal?: boolean | null;
+  closedAtUtc?: string | null;
 }

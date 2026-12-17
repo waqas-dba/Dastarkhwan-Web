@@ -10,6 +10,7 @@ import {
   type SavedLocation,
 } from "./location";
 import { shopLookRootProps } from "./shopLook";
+import { clearStoredCart, storedCartCount } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
 
 /**
@@ -164,6 +165,18 @@ export function LocationGate({
         current={verdict.valid ? saved : null}
         preselectBranchCode={requiredBranchCode ?? null}
         notice={notice}
+        cartGuard={
+          saved && storedCartCount(slug, saved.branchCode) > 0
+            ? {
+                branchCode: saved.branchCode,
+                branchName:
+                  branches.find((b) => b.code === saved.branchCode)?.name ??
+                  saved.branchCode,
+                itemCount: storedCartCount(slug, saved.branchCode),
+                onStartFresh: () => clearStoredCart(slug, saved.branchCode),
+              }
+            : null
+        }
         loading={branchesLoading}
         loadError={branchesError && branches.length === 0}
         onRetryLoad={onRetryBranches}

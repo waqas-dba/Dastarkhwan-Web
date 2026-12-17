@@ -315,3 +315,72 @@ describe("optional location permission (tap only, never on open)", () => {
     expect(locateButton()).toBeTruthy();
   });
 });
+
+describe("E-06 branch-switch cart protection", () => {
+  const current = {
+    method: "delivery",
+    branchCode: "l1",
+    city: "Lahore",
+    area: "Gulberg",
+  } as never;
+  function renderGuarded(onConfirm = vi.fn(), onStartFresh = vi.fn(), itemCount = 3) {
+    render(
+      <LocationSheet
+        open
+        shopName="Shop"
+        branches={branches}
+        current={current}
+        cartGuard={{ branchCode: "l1", branchName: "Lahore Main", itemCount, onStartFresh }}
+        onConfirm={onConfirm}
+        onJustBrowse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    return { onConfirm, onStartFresh };
+  }
+  function pickMirpurMain() {
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur Main/ }));
+  }
+
+  it("same branch: no warning, one tap", () => {
+    renderGuarded();
+    expect(screen.queryByText(/stay saved for/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
+  });
+
+  it("different branch with items warns plainly; Keep & switch preserves the old order", () => {
+    const { onConfirm, onStartFresh } = renderGuarded();
+    pickMirpurMain();
+    expect(screen.getByText(/3 items in your order for Lahore Main/)).toBeInTheDocument();
+    expect(screen.getByText(/will not\s+remove or change them/)).toBeInTheDocument();
+    expect(screen.getByText(/never removed for you/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep my order & switch" }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ branchCode: "m1" }));
+    expect(onStartFresh).not.toHaveBeenCalled();
+  });
+
+  it("start fresh clears only on an explicit second tap", () => {
+    const { onConfirm, onStartFresh } = renderGuarded();
+    pickMirpurMain();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Clear my Lahore Main order and start fresh/ }),
+    );
+    expect(onStartFresh).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Tap again to clear my Lahore Main order/ }),
+    );
+    expect(onStartFresh).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ branchCode: "m1" }));
+  });
+
+  it("empty cart switch stays one tap with no warning", () => {
+    renderGuarded(vi.fn(), vi.fn(), 0);
+    pickMirpurMain();
+    expect(screen.queryByText(/stay saved for/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Open Store" })).not.toBeDisabled();
+  });
+});

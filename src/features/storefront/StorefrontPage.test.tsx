@@ -516,3 +516,111 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
   });
 
 });
+
+describe("E-14 shop cart Change + E-06 branch switch warning", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    fixture.twoBranches = false;
+    fixture.sizedItem = true;
+    fixture.soldOut = false;
+    fixture.isOpen = true;
+    fixture.menuFails = false;
+    fixture.manyItems = false;
+    fixture.twoSections = false;
+    localStorage.setItem(
+      "dk.location.shop",
+      JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }),
+    );
+  });
+
+  it("Change in the cart drawer edits size/extras in place; totals update", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.click(await screen.findByRole("button", { name: /Choose options for Zinger Burger/ }));
+    fireEvent.click(await screen.findByText(/Large/));
+    fireEvent.click(screen.getByText(/Garlic sauce/));
+    fireEvent.click(screen.getByRole("button", { name: /^Add ·/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart, 1 item/ }));
+    expect(await screen.findByText("Pickup · Main")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change Zinger Burger" }));
+    // Prefilled: Large + Garlic sauce, button says Update.
+    expect(await screen.findByRole("button", { name: /Update order/ })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Small/));
+    fireEvent.click(screen.getByText(/Extra cheese/));
+    fireEvent.click(screen.getByRole("button", { name: /Update order/ }));
+    // Back in the drawer (place preserved): Small + cheese = Rs 400.
+    expect(await screen.findByText("Food total")).toBeTruthy();
+    expect(screen.getAllByText(/Rs 400/).length).toBeGreaterThan(0);
+    const stored = JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ variantName: "Small", quantity: 1 });
+    expect(stored[0].modifiers.map((m: { name: string }) => m.name).sort()).toEqual([
+      "Extra cheese",
+      "Garlic sauce",
+    ]);
+  });
+
+  it("switching branch with items warns; old cart stays saved for its branch", async () => {
+    fixture.twoBranches = true;
+    sessionStorage.setItem(
+      "dk.cart.shop.main",
+      JSON.stringify([
+        { key: "1-0.0|||", orderCode: "1-0.0", name: "Zinger Burger", unitPrice: 350, quantity: 2, modifiers: [] },
+      ]),
+    );
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ })[0]!);
+    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /West/ }));
+    expect(await screen.findByText(/2 items in your order for Main/)).toBeTruthy();
+    expect(screen.getByText(/stay saved for Main/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep my order & switch" }));
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("west"),
+    );
+    // Main's cart untouched; West starts with its own (empty) cart.
+    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(1);
+    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.west") ?? "[]")).toHaveLength(0);
+  });
+
+  it("P1-2 start fresh clears stored cart synchronously; switch back stays empty", async () => {
+    fixture.twoBranches = true;
+    sessionStorage.setItem(
+      "dk.cart.shop.main",
+      JSON.stringify([
+        { key: "1-0.0|||", orderCode: "1-0.0", name: "Zinger Burger", unitPrice: 350, quantity: 2, modifiers: [] },
+      ]),
+    );
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ })[0]!);
+    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /West/ }));
+    expect(await screen.findByText(/2 items in your order for Main/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Clear my Main order and start fresh/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Tap again to clear my Main order and switch/ }),
+    );
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("west"),
+    );
+    // The stored Main cart is gone NOW — not resurrected by the
+    // provider re-keying to West in the same tap.
+    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    // Switch back to Main: still empty, no resurrection.
+    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · West/ })[0]!);
+    expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Main/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("main"),
+    );
+    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /Cart, 2 items/ })).toBeNull();
+  });
+});

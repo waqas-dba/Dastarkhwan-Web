@@ -100,11 +100,15 @@ export interface StoreBoundaryBody {
  *  the default and never asks guests for location. */
 export type DineInVerificationAreaMode = "disabled" | "radius" | "polygon";
 export type DineInVerificationPolicy = "qr_only" | "check" | "strict";
+/** E-01: scan_and_order (default, guests order straight away) or
+ *  waiter_activation (a waiter opens the table first). */
+export type DineInActivationMode = "scan_and_order" | "waiter_activation";
 
 export interface DineInVerificationDto {
   branchId: string;
   areaMode: DineInVerificationAreaMode;
   policy: DineInVerificationPolicy;
+  activationMode?: DineInActivationMode;
   centerLatitude: number | null;
   centerLongitude: number | null;
   radiusMeters: number | null;

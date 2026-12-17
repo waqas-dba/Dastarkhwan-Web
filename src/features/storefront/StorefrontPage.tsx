@@ -17,7 +17,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
-import { buildCartLine, CartProvider, useCart } from "./cart";
+import { buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, replaceCartLine, useCart, type CartLine } from "./cart";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
@@ -140,6 +140,9 @@ function StorefrontInner({
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
+  // E-14: cart "Change" reopens the item sheet prefilled from the line.
+  const [editingLine, setEditingLine] = useState<CartLine | null>(null);
+  const [editNote, setEditNote] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
   const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
   // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
@@ -270,7 +273,7 @@ function StorefrontInner({
     document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
 
-  const noOnlineOrdering = !closed && options.length === 0;
+  const noOnlineOrdering = !closed && !options.some((o) => o.available);
   const phone = branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
@@ -295,13 +298,31 @@ function StorefrontInner({
 
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
+  // E-14: Change actually edits. The sheet opens over the cart drawer
+  // (nested dialog: scroll, category and drawer place are preserved,
+  // focus returns to Change on close) prefilled with the line's size,
+  // extras and note; saving replaces that one line — a different
+  // configuration stays its own line, an identical one merges.
+  const editCartLine = (line: CartLine) => {
+    const item = menuItemForCartLine(menu, line);
+    if (!item) {
+      setEditNote(
+        `${line.name} cannot be changed now — it is finished or no longer on this menu. Please remove it, or add it again from the menu. Nothing was changed.`,
+      );
+      return;
+    }
+    setEditNote(null);
+    setEditingLine(line);
+    setSelectedItem(item);
+  };
+
   // The Add button is ALWAYS on an available food's card (owner report
   // 2026-12-16: it was missing). Ordering stays gated exactly as before —
   // only the button's behaviour changes: before a location is confirmed
   // tapping Add opens the location popup instead of the button silently
   // not existing; when ordering is off (closed / call-to-order / menu
   // updating) the button stays, disabled, with the plain reason on it.
-  const addNeedsLocation = !closed && !locationConfirmed && options.length > 0;
+  const addNeedsLocation = !closed && !locationConfirmed && options.some((o) => o.available);
   const addBlockedReason = addNeedsLocation ? null : addDisabledReason;
   const handleCardAdd = (item: PublicMenuItem) => {
     if (addNeedsLocation) {
@@ -817,23 +838,55 @@ function StorefrontInner({
         current={savedLocation}
         notice={locationNotice}
         onConfirm={confirmLocation}
+        cartGuard={
+          branch && cart.count > 0
+            ? {
+                branchCode: branch.code,
+                branchName: branch.name,
+                itemCount: cart.count,
+                // Round-4 P1-2: clear storage SYNCHRONOUSLY too.
+                // cart.clear() alone only schedules state; the branch
+                // switch in the same tap re-keys the provider before
+                // its write effect runs, so the old branch's stored
+                // cart survived and resurrected on switch-back.
+                onStartFresh: () => {
+                  clearStoredCart(slug, branch.code);
+                  cart.clear();
+                },
+              }
+            : null
+        }
         onJustBrowse={() => setSheetOpen(false)}
         onClose={() => setSheetOpen(false)}
       />
       <ItemSheet
         item={selectedItem}
         open={selectedItem !== null}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => {
+          setSelectedItem(null);
+          setEditingLine(null);
+        }}
         disabledReason={addDisabledReason}
-        onAdd={(line) => cart.add(line)}
+        initialLine={editingLine}
+        onAdd={(line) => {
+          if (editingLine) cart.replace(replaceCartLine(cart.lines, editingLine.key, line));
+          else cart.add(line);
+        }}
       />
       <CartDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         lines={cart.lines}
         unavailableKeys={unavailableKeys}
+        note={editNote}
+        identityLabel={
+          branch
+            ? `${choice ? `${choiceLabel(choice)} · ` : ""}${branch.name}`
+            : undefined
+        }
         onSetQty={cart.setQty}
         onRemove={cart.remove}
+        onEdit={editCartLine}
         checkoutBlockedReason={checkoutBlockedReason}
         onCheckout={goCheckout}
         checkoutLabel="Continue"

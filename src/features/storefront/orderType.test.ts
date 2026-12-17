@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   choiceStillValid,
+  deliveryUnavailableReason,
   orderOptions,
   unavailableLines,
   weeklyHoursOf,
@@ -53,6 +54,38 @@ describe("orderOptions — channels{} is the authority", () => {
       channels: { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false },
     });
     expect(orderOptions(b)).toEqual([]);
+  });
+
+  it("COD off / no live area: delivery unavailable with plain reason (E-03/E-04)", () => {
+    const channels = { dineIn: false, takeaway: true, whatsAppOrdering: false, delivery: true };
+    const codOff = branch({
+      availability: open, channels,
+      paymentMethods: { cashAtCounter: true, cashOnDelivery: false },
+      deliveryZones: [{ name: "Main", shapeType: "circle", polygon: null, radiusKm: 5 }],
+    });
+    expect(deliveryUnavailableReason(codOff)).toMatch(/cash on delivery/);
+    expect(orderOptions(codOff)[0]).toMatchObject({ choice: "delivery", available: false });
+    const allOff = branch({
+      availability: open, channels,
+      paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
+      deliveryZones: [],
+    });
+    expect(orderOptions(allOff)[0]?.available).toBe(false);
+    const configured = branch({
+      availability: open, channels,
+      paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
+      deliveryZones: [{ name: "Main", shapeType: "polygon", polygon: [[31.5, 74.3], [31.5, 74.4], [31.6, 74.4]], radiusKm: null }],
+    });
+    expect(orderOptions(configured)[0]).toEqual({ choice: "delivery", available: true });
+    // Malformed legacy polygon (< 3 points) + stale radius: no area.
+    const malformed = branch({
+      availability: open, channels,
+      paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
+      deliveryZones: null, deliveryAreaType: "polygon",
+      deliveryPolygon: [[31.5, 74.34], [31.54, 74.38]], deliveryRadiusKm: 5,
+    });
+    expect(deliveryUnavailableReason(malformed)).toMatch(/no delivery area is set up/);
+    expect(orderOptions(malformed)[0]?.available).toBe(false);
   });
 
   it("remembered choice is invalid only when open and no longer offered", () => {

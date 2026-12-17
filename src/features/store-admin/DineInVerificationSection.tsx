@@ -14,6 +14,7 @@ import { isValidLatLng } from "@/lib/geolocation";
 import { qk } from "@/lib/api/queryKeys";
 import {
   storeApi,
+  type DineInActivationMode,
   type DineInVerificationAreaMode,
   type DineInVerificationDto,
   type DineInVerificationPolicy,
@@ -26,14 +27,17 @@ const MapEditorDialog = lazy(() =>
 );
 
 /**
- * Dine-in location verification for ONE branch, set from Tables & QR
- * (the branch is already chosen there and table setup lives there).
+ * Table ordering for ONE branch, set from Tables & QR (the branch is
+ * already chosen there and table setup lives there): how ordering
+ * starts (E-01 — guests order straight away by default, or a waiter
+ * opens the table first) plus the optional dine-in location check.
  * Four different map places are kept apart in plain words (GeoConcepts):
  * branch pin, building boundary, delivery areas, this check.
- * QR-only is the default and never asks a guest for location.
+ * QR-only is the location default and never asks a guest for location.
  */
 
 export interface DineInVerificationForm {
+  activationMode: DineInActivationMode;
   areaMode: DineInVerificationAreaMode;
   policy: DineInVerificationPolicy;
   centerLatitude: number | null;
@@ -45,6 +49,8 @@ export interface DineInVerificationForm {
 
 export function formFromDto(dto: DineInVerificationDto): DineInVerificationForm {
   return {
+    // Absent on older backends = the scan-and-order default.
+    activationMode: dto.activationMode ?? "scan_and_order",
     areaMode: dto.areaMode ?? "disabled",
     policy: dto.policy ?? "qr_only",
     centerLatitude: dto.centerLatitude ?? null,
@@ -96,6 +102,7 @@ export function dineInVerificationBody(
 ): DineInVerificationDto {
   return {
     branchId,
+    activationMode: form.activationMode,
     areaMode: form.areaMode,
     policy: form.policy,
     centerLatitude: form.areaMode === "radius" ? form.centerLatitude : null,
@@ -109,6 +116,13 @@ export function dineInVerificationBody(
     maxAccuracyMeters: Number(form.maxAccuracyMeters),
   };
 }
+
+const ACTIVATION_WORDS: Record<DineInActivationMode, string> = {
+  scan_and_order:
+    "A guest scans the table QR code and can order straight away. No staff action is needed to start. This is the normal setting.",
+  waiter_activation:
+    "A waiter must open the table first (Tables screen). Until then, guests can see the menu but cannot send an order.",
+};
 
 const POLICY_WORDS: Record<DineInVerificationPolicy, string> = {
   qr_only:
@@ -174,15 +188,15 @@ export function DineInVerificationSection({
 
   if (query.isLoading || (query.isSuccess && !form))
     return (
-      <SectionCard title="Dine-in location check">
-        <p className="text-sm text-muted" role="status">Loading the location check…</p>
+      <SectionCard title="Table ordering">
+        <p className="text-sm text-muted" role="status">Loading table ordering…</p>
       </SectionCard>
     );
   if (query.isError || !form || !baseline)
     return (
-      <SectionCard title="Dine-in location check">
+      <SectionCard title="Table ordering">
         <ErrorState
-          message={`The location check could not be loaded. ${problemMessage(query.error)}`}
+          message={`Table ordering could not be loaded. ${problemMessage(query.error)}`}
           onRetry={() => void query.refetch()}
         />
       </SectionCard>
@@ -228,7 +242,7 @@ export function DineInVerificationSection({
       const loaded = formFromDto(saved);
       setForm(loaded);
       setBaseline(loaded);
-      setMsg("Dine-in location check saved.");
+      setMsg("Table ordering saved.");
       await queryClient.invalidateQueries({ queryKey: qk.dineInVerification(branchId) });
     } catch (e) {
       setErr(problemMessage(e));
@@ -252,11 +266,29 @@ export function DineInVerificationSection({
         : null;
 
   return (
-    <SectionCard title="Dine-in location check">
+    <SectionCard title="Table ordering">
       <p className="mb-3 text-sm text-muted">
-        Only for {branchName}. When this check is on, a guest who scans a table
-        QR code is asked to share location once, when they send their order.
+        Only for {branchName}. Choose how table ordering starts, and whether a
+        guest who scans a table QR code is asked to share location once, when
+        they send their order. Changing this never changes your printed QR
+        codes or tables that are already open.
       </p>
+
+      <Field
+        label="How table ordering starts"
+        htmlFor="dineInActivationMode"
+        helper={ACTIVATION_WORDS[form.activationMode]}
+      >
+        <Select
+          id="dineInActivationMode"
+          value={form.activationMode}
+          disabled={!canManage || busy}
+          onChange={(e) => set({ activationMode: e.target.value as DineInActivationMode })}
+        >
+          <option value="scan_and_order">Guests order straight away</option>
+          <option value="waiter_activation">Waiter opens the table first</option>
+        </Select>
+      </Field>
 
       {/* Four different map places, kept apart so nobody edits the wrong one. */}
       <GeoConcepts
@@ -430,7 +462,7 @@ export function DineInVerificationSection({
       {canManage ? (
         <div className="mt-2 flex flex-wrap gap-2">
           <Button disabled={busy || !dirty} onClick={() => void save()}>
-            {busy ? "Saving…" : "Save location check"}
+            {busy ? "Saving…" : "Save table ordering"}
           </Button>
           <Button variant="outline" disabled={busy || !dirty} onClick={cancel}>
             Cancel

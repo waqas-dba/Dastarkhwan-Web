@@ -22,6 +22,8 @@ const fx = vi.hoisted(() => ({
   receiptBranchCode: "main" as string | null,
   receiptAddress: "House 4, Main Road" as string | null,
   statusErrors: [] as string[],
+  receiptCalls: 0,
+  receiptStatusCode: null as number | null,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -59,6 +61,7 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path.endsWith("/receipt")) {
+      fx.receiptCalls += 1;
       if (opts?.body?.phone !== fx.orderPhone || opts?.body?.accessToken !== ACCESS_TOKEN) {
         const { ApiProblem } = await import("@/lib/api/problem");
         throw new ApiProblem(404, "orders.not_found", "nope");
@@ -68,6 +71,7 @@ vi.mock("@/lib/api/client", () => ({
         storeName: "Shop", items: [], subtotal: 250, total: 250, currency: "PKR",
         customerName: "Ali Raza", deliveryAddress: fx.receiptAddress,
         deliveryInstructions: "Ring twice", notes: "Less spicy",
+        status: fx.receiptStatusCode, paymentStatus: fx.receiptStatusCode == null ? null : 0,
       };
     }
     if (path.endsWith("/whatsapp-link")) {
@@ -122,6 +126,8 @@ beforeEach(() => {
   fx.receiptBranchCode = "main";
   fx.receiptAddress = "House 4, Main Road";
   fx.statusErrors = [];
+  fx.receiptCalls = 0;
+  fx.receiptStatusCode = null;
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
   fakeWindow = {
@@ -396,5 +402,41 @@ describe("S-01 order access token", () => {
     renderPage(`/s/shop/order/DK-main-1#t=${wrong}`);
     await screen.findByText(/could not find this order/i);
     expect(screen.queryByText(/Waiting — the shop has your order/i)).toBeNull();
+  });
+});
+
+describe("P2 receipt refresh on status change", () => {
+  it("non-terminal change (Pending -> Confirmed) refreshes the receipt once", async () => {
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
+    fx.receiptStatusCode = 0;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
+      expect((await screen.findAllByText(/Waiting — the shop has your order/i)).length).toBeGreaterThan(0);
+      await screen.findByText("Ali Raza");
+      expect(fx.receiptCalls).toBe(1);
+      fx.statusCode = 1; // Confirmed — not terminal
+      fx.receiptStatusCode = 1;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(screen.getAllByText(/Accepted — the shop said yes/i).length).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(fx.receiptCalls).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("E-07 receipt completeness on the status page", () => {
+  it("verified lookup auto-loads the receipt: type, branch, items, total, payment", async () => {
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
+    renderPage();
+    // No "See my bill" tap: the receipt is already complete.
+    expect(await screen.findByText("Ali Raza")).toBeInTheDocument();
+    expect(screen.getByText("Total to pay")).toBeInTheDocument();
+    expect(screen.getByText(/Waiting — the shop has your order/i)).toBeInTheDocument();
   });
 });

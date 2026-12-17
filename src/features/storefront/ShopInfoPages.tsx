@@ -21,7 +21,7 @@ import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, saveLocation } from "./location";
-import { storedCartCount } from "./cart";
+import { clearStoredCart, storedCartCount } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 
@@ -140,6 +140,16 @@ function ShopInfoShell({
         shopName={profile.name}
         branches={branches}
         current={saved}
+        cartGuard={
+          saved && storedCartCount(slug, saved.branchCode) > 0
+            ? {
+                branchCode: saved.branchCode,
+                branchName: savedBranch?.name ?? saved.branchCode,
+                itemCount: storedCartCount(slug, saved.branchCode),
+                onStartFresh: () => clearStoredCart(slug, saved.branchCode),
+              }
+            : null
+        }
         onConfirm={(location) => {
           saveLocation(slug, location);
           setSaved(location);

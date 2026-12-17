@@ -18,7 +18,7 @@ import { ordersApi } from "./api";
 import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
 import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
 import { deliveryApi } from "@/features/delivery/api";
-import { canReadDeliverySettings, deliveryPinRequired } from "@/features/delivery/model";
+import { canReadDeliverySettings, deliveryAreaUnavailable, deliveryPinRequired } from "@/features/delivery/model";
 import { qk } from "@/lib/api/queryKeys";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
@@ -129,6 +129,11 @@ export default function NewOrderPage() {
   const totalPreview = discountedPreview(subtotalPreview, discountType, discountValue);
   const isDelivery = orderType === "2";
   const deliveryOff = deliverySettings.data != null && !deliverySettings.data.enabled;
+  // E-03/E-04: COD off or no live area = delivery cannot be taken,
+  // said before staff compose an order the server will refuse.
+  const deliveryNoArea = deliveryAreaUnavailable(deliverySettings.data);
+  const deliveryCodOff = !!branch && !branch.cashOnDeliveryEnabled;
+  const deliveryUnavailable = deliveryOff || deliveryNoArea || deliveryCodOff;
   const branchHasDeliveryArea = deliveryPinRequired(deliverySettings.data);
   const pinMissing = isDelivery && branchHasDeliveryArea && (pin.latitude == null || pin.longitude == null);
   const discProblem = can(PERM.ordersDiscount)
@@ -175,7 +180,7 @@ export default function NewOrderPage() {
   const channelOffAtBranch =
     !!branch &&
     ((channel === "2" && !branch.whatsAppOrderingEnabled) ||
-      (orderType === "2" && deliveryOff) ||
+      (orderType === "2" && deliveryUnavailable) ||
       (orderType !== "2" && !branch.takeawayEnabled));
   const canSave =
     !busy &&
@@ -326,8 +331,8 @@ export default function NewOrderPage() {
               <Select id="noType" value={orderType} onChange={(e) => changeChannelOrType(channel, e.target.value)}>
                 <option value="0" disabled={branch ? !branch.takeawayEnabled : false}>Takeaway (collect)</option>
                 <option value="1" disabled={branch ? !branch.takeawayEnabled : false}>Walk-in</option>
-                <option value="2" disabled={deliveryOff}>
-                  Delivery{deliveryOff ? " (off at this branch)" : ""}
+                <option value="2" disabled={deliveryUnavailable}>
+                  Delivery{deliveryOff ? " (off at this branch)" : deliveryCodOff ? " (cash on delivery is off)" : deliveryNoArea ? " (no delivery area is on)" : ""}
                 </option>
               </Select>
             </Field>
@@ -346,7 +351,17 @@ export default function NewOrderPage() {
               <Field label="Delivery instructions" htmlFor="noInstr" optional helper="For example: ring the bell twice, leave at the gate.">
                 <Input id="noInstr" value={deliveryInstructions} maxLength={1000} onChange={(e) => setDeliveryInstructions(e.target.value)} />
               </Field>
-              {deliverySettings.data ? (
+              {deliveryCodOff ? (
+                <p className="mb-3 text-sm font-medium text-warning" role="alert">
+                  Cash on delivery is off at this branch, so delivery orders cannot be taken.
+                  Turn it on in branch payment settings, or choose takeaway.
+                </p>
+              ) : deliveryNoArea ? (
+                <p className="mb-3 text-sm font-medium text-warning" role="alert">
+                  No delivery area is turned on at this branch, so delivery orders cannot be
+                  taken. Add or turn on a delivery area first.
+                </p>
+              ) : deliverySettings.data ? (
                 <p className="mb-3 text-sm text-muted">
                   Delivery fee {pkr(deliverySettings.data.deliveryFeeAmount)} will be added when
                   you save.

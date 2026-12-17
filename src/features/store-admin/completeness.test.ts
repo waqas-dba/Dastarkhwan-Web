@@ -36,7 +36,7 @@ const branch = {
   whatsAppOrderingEnabled: false,
   status: 0,
   cashAtCounterEnabled: true,
-  cashOnDeliveryEnabled: false,
+  cashOnDeliveryEnabled: true,
   manualTransferEnabled: false,
   tableSessionLifetimeHours: 12,
 } as BranchDto;
@@ -78,6 +78,14 @@ describe("branchChecklist mirrors the backend gate", () => {
     // Delivery stays enabled, so "channel" is done but its area is
     // missing; the shop's phone does not cover the branch contact.
     expect(missing).toEqual(["address", "pin", "contact", "hours", "delivery-area"]);
+  });
+  it("delivery on with cash on delivery off is incomplete (E-03)", () => {
+    const codOff = { ...branch, cashOnDeliveryEnabled: false } as BranchDto;
+    const item = branchChecklist(store, codOff, hours, delivery).find((i) => i.id === "payment");
+    expect(item?.done).toBe(false);
+    expect(item?.label).toMatch(/Cash on delivery/);
+    const off = branchChecklist(store, codOff, hours, { ...delivery, enabled: false });
+    expect(off.find((i) => i.id === "payment")?.done).toBe(true);
   });
   it("polygon mode needs the drawn ring, not a radius", () => {
     const poly = { ...delivery, deliveryAreaType: "polygon" as const, deliveryPolygon: null };

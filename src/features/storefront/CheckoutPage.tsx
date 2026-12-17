@@ -28,8 +28,8 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getBranches, getMenu, getProfile, placeOrder } from "./api";
-import { orderStatusPath, stashOrderAccess } from "./orderAccess";
+import { getBranches, getMenu, getOrderStatus, getProfile, placeOrder } from "./api";
+import { orderStatusPath, stashOrderAccess, stashedAccessToken, stashedOrderPhone } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, mergeBranches } from "./location";
 import {
@@ -40,15 +40,21 @@ import {
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
-import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, insideAnyDeliveryZone, pointInPolygon, repriceLines, toPublicOrderLines } from "./cart";
+import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, insideAnyDeliveryZone, menuItemForCartLine, pointInPolygon, replaceCartLine, repriceLines, toPublicOrderLines, type CartLine } from "./cart";
+import { ItemSheet } from "./components";
+import { ORDER_STATUS } from "@/lib/enums";
+import { enumName } from "@/lib/utils";
 import { requestCurrentPosition } from "@/lib/geolocation";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   channelName,
   closedReason,
+  deliveryUnavailableReason,
+  pickupUnavailableReason,
   isBranchClosed,
   isValidPkMobile,
   loadChoice,
+  orderTypeLabel,
   orderTypeNumber,
   resolveBranch,
   saveChoice,
@@ -75,6 +81,89 @@ const ORDER_TYPE_DELIVERY = 2;
  *  storefront): nothing is preselected, so "please choose" is true. */
 const ORDER_TYPE_UNCHOSEN = -1;
 
+/** E-07 confirmation snapshot: exactly what the backend accepted
+ *  (order number + status from its response; type, lines, payment
+ *  and the total its expectedTotal guard validated). Kept in
+ *  sessionStorage (this tab only, no address) so refreshing the
+ *  confirmation still shows the complete order; the durable
+ *  refresh-safe carrier is the S-01 token link to the status page,
+ *  whose receipt is the server's own record.
+ *  Round-4 P1-3 (shared-device safe): bound to the branch it was
+ *  placed at, expires after 2 hours, cleared when a new cart/order
+ *  starts, and a restore is labelled "your last order" with its
+ *  LIVE status re-fetched — never a frozen "Waiting" presented as
+ *  current after the order finished. Legacy snapshots without
+ *  branch/placedAt are discarded, not trusted. */
+interface PlacedSnapshot {
+  orderNumber: string;
+  status: number | string;
+  orderType: number;
+  lines: CartLine[];
+  total: number;
+  currency: string | null;
+  paymentIntent: number | null;
+  branchName: string | null;
+  branchCode: string | null;
+  placedAt: number;
+}
+const PLACED_SNAPSHOT_TTL_MS = 2 * 60 * 60 * 1000;
+const placedSnapshotKey = (slug: string) => `dk.placedOrder.${slug}`;
+function clearPlacedSnapshot(slug: string): void {
+  try {
+    sessionStorage.removeItem(placedSnapshotKey(slug));
+  } catch {
+    /* storage blocked — nothing saved to clear */
+  }
+}
+function loadPlacedSnapshot(slug: string, branchCode: string | null): PlacedSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(placedSnapshotKey(slug));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PlacedSnapshot>;
+    const fresh =
+      typeof parsed.placedAt === "number" &&
+      Number.isFinite(parsed.placedAt) &&
+      Date.now() - parsed.placedAt >= -5 * 60 * 1000 &&
+      Date.now() - parsed.placedAt <= PLACED_SNAPSHOT_TTL_MS;
+    if (
+      typeof parsed.orderNumber !== "string" ||
+      !Array.isArray(parsed.lines) ||
+      !fresh ||
+      (parsed.branchCode ?? null) !== branchCode
+    ) {
+      // Expired / legacy / another branch's snapshot: expired and
+      // legacy records are removed so they can never resurrect;
+      // another branch's fresh record stays for that branch only.
+      if (!fresh || typeof parsed.orderNumber !== "string" || !Array.isArray(parsed.lines))
+        clearPlacedSnapshot(slug);
+      return null;
+    }
+    return parsed as PlacedSnapshot;
+  } catch {
+    return null;
+  }
+}
+/** Plain status words for the confirmation (never a raw enum name). */
+function placedStatusText(status: number | string): string {
+  switch (enumName(status, ORDER_STATUS)) {
+    case "PendingConfirmation": return "Waiting — the shop has your order";
+    case "Confirmed": return "Accepted — the shop said yes";
+    case "Preparing": return "Your food is being made";
+    case "Ready": return "Ready";
+    case "Completed": return "Done — order finished";
+    case "Rejected": return "The shop could not take this order";
+    case "Cancelled": return "This order was cancelled";
+    default: return enumName(status, ORDER_STATUS);
+  }
+}
+function savePlacedSnapshot(slug: string, snapshot: PlacedSnapshot): void {
+  try {
+    sessionStorage.setItem(placedSnapshotKey(slug), JSON.stringify(snapshot));
+  } catch {
+    /* storage blocked — confirmation still shows for this visit */
+  }
+}
+
 interface FormValues {
   customerName: string;
   customerPhone: string;
@@ -97,13 +186,61 @@ function CheckoutForm({
 }) {
   const cart = useCart();
   const queryClient = useQueryClient();
-  const [placedNumber, setPlacedNumber] = useState<string | null>(null);
-  const [placedPhone, setPlacedPhone] = useState("");
+  // Refresh-safe confirmation (E-07): a same-tab reload after placing
+  // restores the snapshot instead of an empty-cart dead end. A cart
+  // with new items means a new order is being built — the old
+  // confirmation never hijacks it.
+  const [restoredSnapshot] = useState<PlacedSnapshot | null>(() =>
+    cart.lines.length === 0 ? loadPlacedSnapshot(slug, branch?.code ?? null) : null,
+  );
+  // P1-3: a restored snapshot's status is re-fetched live (phone +
+  // S-01 token stash); until/unless that answers it is labelled
+  // "status when placed", never presented as current.
+  const [liveStatusKnown, setLiveStatusKnown] = useState(false);
+  const liveFetchRef = useRef(false);
+  useEffect(() => {
+    if (!restoredSnapshot || liveFetchRef.current) return;
+    liveFetchRef.current = true;
+    const phone = stashedOrderPhone(slug, restoredSnapshot.orderNumber);
+    const token = stashedAccessToken(slug, restoredSnapshot.orderNumber);
+    if (!phone || !token) return;
+    void getOrderStatus(slug, restoredSnapshot.orderNumber, phone, token)
+      .then((res) => {
+        setLiveStatusKnown(true);
+        setPlacedSnapshot((prev) => {
+          if (!prev || prev.orderNumber !== restoredSnapshot.orderNumber) return prev;
+          const next = { ...prev, status: res.status };
+          // Persist the live status WITHOUT extending the expiry.
+          savePlacedSnapshot(slug, next);
+          return next;
+        });
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // P1-3: building a new cart clears the old confirmation, so it
+  // cannot resurrect when that cart is later emptied. (Placement
+  // saves its own snapshot after the cart clears.)
+  const cartLineCount = cart.lines.length;
+  useEffect(() => {
+    if (cartLineCount > 0) clearPlacedSnapshot(slug);
+  }, [cartLineCount, slug]);
+  const [placedSnapshot, setPlacedSnapshot] = useState<PlacedSnapshot | null>(restoredSnapshot);
+  const [placedNumber, setPlacedNumber] = useState<string | null>(
+    restoredSnapshot?.orderNumber ?? null,
+  );
+  const [placedPhone, setPlacedPhone] = useState(() =>
+    restoredSnapshot ? stashedOrderPhone(slug, restoredSnapshot.orderNumber) : "",
+  );
   // S-01: the per-order access token from the placement response —
   // the credential (with the phone) for status/receipt/cancel and the
   // WhatsApp link. Carried in the order link's fragment, never a URL
   // path/query.
-  const [placedAccessToken, setPlacedAccessToken] = useState<string | null>(null);
+  const [placedAccessToken, setPlacedAccessToken] = useState<string | null>(() =>
+    restoredSnapshot ? stashedAccessToken(slug, restoredSnapshot.orderNumber) : null,
+  );
+  // E-14: cart "Change" at checkout reopens the item sheet prefilled.
+  const [editingLine, setEditingLine] = useState<CartLine | null>(null);
   const [waState, setWaState] = useState<WhatsAppHandoffState>("idle");
   // Pre-opened WhatsApp window for the in-flight placement (§5.3): opened
   // synchronously in the tap handler, navigated only after the order is
@@ -136,8 +273,13 @@ function CheckoutForm({
   const lastPriceChangedTotal = useRef<number | null>(null);
 
   const channels = branch?.channels;
-  const canTakeaway = channels?.takeaway ?? false;
-  const canDelivery = channels?.delivery ?? false;
+  // E-03/E-04: never advertise a type placement will always refuse —
+  // COD off / no live delivery area / counter cash off compose into
+  // the verdict here, with the plain reason shown below.
+  const deliveryReason = deliveryUnavailableReason(branch);
+  const pickupReason = pickupUnavailableReason(branch);
+  const canTakeaway = (channels?.takeaway ?? false) && !pickupReason;
+  const canDelivery = (channels?.delivery ?? false) && !deliveryReason;
   const closed = isBranchClosed(branch);
   // The type chosen on the storefront (popup/pill) carries through; the
   // customer can still change it here, and the change is remembered.
@@ -155,7 +297,9 @@ function CheckoutForm({
           ? ORDER_TYPE_UNCHOSEN
           : canTakeaway
             ? ORDER_TYPE_TAKEAWAY
-            : ORDER_TYPE_DELIVERY;
+            : canDelivery
+              ? ORDER_TYPE_DELIVERY
+              : ORDER_TYPE_UNCHOSEN;
 
   const schema = useMemo(
     () =>
@@ -247,9 +391,10 @@ function CheckoutForm({
   // methods, so checkout offers only those and sends the chosen intent
   // (CashAtCounter=0, CashOnDelivery=1). No online payment exists. Cash-at-counter
   // only makes sense for pickup, cash-on-delivery only for delivery. When
-  // the profile carries no toggles (older backend) or none is enabled for
-  // this fulfilment type, no choice is offered and the intent stays null —
-  // an absent intent is never refused.
+  // the profile carries no toggles (older backend), no choice is offered
+  // and the intent stays null. When toggles ARE known and none is enabled
+  // for this type, that type is not offered at all (canDelivery/
+  // canTakeaway above) — never promise pay-on-arrival into a refusal.
   const paymentMethods = branch?.paymentMethods ?? null;
   const paymentOptions: { value: number; label: string; hint?: string }[] = [];
   if (paymentMethods && hasChoice) {
@@ -321,6 +466,14 @@ function CheckoutForm({
     cart.lines.find((l) => l.currency)?.currency ??
     channelMenuQuery.data?.sections.flatMap((sec) => sec.items).find((i) => i.currency)?.currency ??
     null;
+  // E-13 money honesty: an unknown fee/rate is never Rs. 0. The figure
+  // below is then a labelled partial estimate ("+ ... to confirm") and
+  // placement is blocked plainly below - expectedTotal (the backend
+  // price_changed guard, D-09) must never assert a guessed total.
+  const feeUnknown = isDelivery && branch?.deliveryFeeAmount == null;
+  const taxUnknown = profile.taxRatePercent == null;
+  const serviceUnknown = profile.serviceChargeRatePercent == null;
+  const moneyUnknown = feeUnknown || taxUnknown || serviceUnknown;
   const deliveryFee = isDelivery ? (branch?.deliveryFeeAmount ?? 0) : 0;
   const taxRate = profile.taxRatePercent ?? 0;
   // Service charge applies to every order type server-side; omitting it
@@ -346,7 +499,10 @@ function CheckoutForm({
   // the server does — never fall back to the legacy geometry.
   const hasZones = branch?.deliveryZones != null;
   const locationRequired =
-    isDelivery && (hasZones || branch?.deliveryRadiusKm != null || polygonArea);
+    isDelivery &&
+    ((hasZones && deliveryZones.length > 0) ||
+      branch?.deliveryRadiusKm != null ||
+      polygonArea);
   const locationMissing = locationRequired && !coords;
   // Inside ANY active area = served (drawn shape, or distance circle
   // around the branch pin). Display-side only; server verdict wins.
@@ -355,7 +511,7 @@ function CheckoutForm({
     insideAnyDeliveryZone(coords.lat, coords.lng, deliveryZones, branch?.latitude, branch?.longitude);
   const outsidePolygon =
     isDelivery && !!coords &&
-    (hasZones
+    (hasZones && deliveryZones.length > 0
       ? !insideAnyZone
       : polygonArea && !pointInPolygon(coords.lat, coords.lng, branch?.deliveryPolygon));
   // Radius hint, same discipline: warn before placement using the branch
@@ -377,7 +533,7 @@ function CheckoutForm({
           ? branch.deliveryFeeAmount === 0
             ? "Free delivery"
             : `Delivery fee ${money(branch.deliveryFeeAmount, shopCurrency)}`
-          : "Delivery fee shown at checkout",
+          : "The shop will confirm the delivery fee",
     });
   if (canTakeaway)
     fulfilmentOptions.push({
@@ -393,9 +549,17 @@ function CheckoutForm({
   const disabledReason = closed
     ? `${closedReason(branch)}. You cannot place an order yet — please come back when we open, or call the shop.`
     : fulfilmentOptions.length === 0
-      ? "This shop does not take online orders for delivery or pickup. Please call the shop."
-      : !hasChoice
+      ? (deliveryReason ??
+        pickupReason ??
+        "This shop does not take online orders for delivery or pickup. Please call the shop.")
+      : isDelivery && deliveryReason
+        ? deliveryReason
+        : hasChoice && !isDelivery && pickupReason
+          ? pickupReason
+          : !hasChoice
         ? "Please choose delivery or pickup above to place your order."
+      : moneyUnknown
+        ? "The shop has not shown the full price here, so we cannot show your final total. Please call the shop to order."
       : unavailable.length > 0
         ? soldOutUnavailable.length > 0
           ? `Finished: ${soldOutUnavailable.map((l) => l.name).join(", ")}. Please remove ${soldOutUnavailable.length === 1 ? "it" : "them"} below to place your order — nothing was removed for you.`
@@ -420,6 +584,21 @@ function CheckoutForm({
       // page opens without asking again. The confirmation link's
       // fragment is the durable carrier.
       stashOrderAccess(slug, res.orderNumber, body.customerPhone, res.accessToken);
+      // E-07: capture the accepted order BEFORE the cart clears.
+      const snapshot: PlacedSnapshot = {
+        orderNumber: res.orderNumber,
+        status: res.status,
+        orderType: body.orderType,
+        lines: cart.lines,
+        total: body.expectedTotal,
+        currency: shopCurrency,
+        paymentIntent: body.paymentIntent,
+        branchName: branch?.name ?? null,
+        branchCode: branch?.code ?? null,
+        placedAt: Date.now(),
+      };
+      setPlacedSnapshot(snapshot);
+      savePlacedSnapshot(slug, snapshot);
       cart.clear();
       // Remember for next time on this phone ONLY with the customer's
       // explicit tick (never payment — none exists; COD/cash only).
@@ -492,7 +671,10 @@ function CheckoutForm({
           }
           case "orders.idempotency_conflict":
             idemRef.current = null;
-            setServerError("This order was already sent once with different details. Please press Place order once more.");
+            // P2: a conflict means an earlier attempt may already be
+            // with the shop — pressing again could duplicate it.
+            // Route to checking with the shop, not to another press.
+            setServerError("This order may already have been sent once with different details. Please do not place it again yet — call the shop to check first, so you do not order twice.");
             return;
           case "orders.validation":
             // Location-required validation the form could not pre-check
@@ -509,10 +691,15 @@ function CheckoutForm({
             return;
           case "orders.payment_method_not_eligible":
             // The method was switched off after the page loaded; refetch
-            // the profile so the offered set is current, then retry.
+            // the profile so the offered set is current. Never "press
+            // again" - retrying the same type cannot succeed (E-03).
             void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
             idemRef.current = null;
-            setServerError("The shop could not accept that payment choice. Please press Place order once more — you pay the shop directly.");
+            setServerError(
+              isDelivery
+                ? "This shop does not take cash on delivery, so this delivery order was not placed. Please choose pickup above, or call the shop."
+                : "This shop does not take cash at the counter, so this pickup order was not placed. Please choose delivery above, or call the shop.",
+            );
             return;
           case "orders.channel_not_eligible":
             setServerError(
@@ -530,6 +717,20 @@ function CheckoutForm({
           default:
             break;
         }
+      }
+      // Duplicate/network honesty (E-07): a lost connection or server
+      // error after sending is AMBIGUOUS — the shop may already have
+      // the order. The idempotency key is kept, so pressing Place
+      // order again with the same details is the same attempt and
+      // cannot place it twice; changing details first could.
+      if (
+        err instanceof ApiProblem &&
+        (err.code.startsWith("network.") || err.status >= 500)
+      ) {
+        setServerError(
+          "Connection problem — we could not confirm your order. It may already be with the shop. Press Place order again without changing anything: the same order will not be placed twice. If it still does not work, call the shop before ordering again.",
+        );
+        return;
       }
       setServerError(problemMessage(err));
     },
@@ -681,9 +882,13 @@ function CheckoutForm({
           <span className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full bg-white/15">
             <CheckCircle2 className="h-9 w-9" aria-hidden />
           </span>
-          <h1 className="text-3xl font-extrabold tracking-tight">Order placed</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight">
+            {restoredSnapshot ? "Your last order" : "Order placed"}
+          </h1>
           <p className="mt-1 text-[15px] font-medium text-white/85">
-            Thank you — {profile.name} has your order.
+            {restoredSnapshot
+              ? `The last order placed on this phone with ${profile.name}.`
+              : `Thank you — ${profile.name} has your order.`}
           </p>
         </div>
         <div className="p-6">
@@ -698,7 +903,93 @@ function CheckoutForm({
               Keep this number — with your mobile number it opens your order page.
             </p>
           </div>
-          {waState === "opened" ? (
+          {placedSnapshot ? (
+            <div className="mt-4" aria-label="Order confirmation">
+              <p className="text-base font-bold text-ink">
+                {orderTypeLabel(placedSnapshot.orderType) ?? "Order"}
+                {placedSnapshot.branchName
+                  ? ` · ${profile.name} (${placedSnapshot.branchName})`
+                  : ` · ${profile.name}`}
+              </p>
+              <ul className="mt-2 divide-y divide-line">
+                {placedSnapshot.lines.map((line) => (
+                  <li key={line.key} className="flex items-start justify-between gap-3 py-2 text-base">
+                    <span className="min-w-0">
+                      <span className="font-bold text-ink">{line.name}</span>
+                      {line.variantName ? (
+                        <span className="ms-2 rounded-badge bg-brand-soft px-2 py-0.5 align-middle text-xs font-extrabold text-brand-deep">
+                          {line.variantName}
+                        </span>
+                      ) : null}
+                      {line.isDeal && dealComponentsLine(line.components) ? (
+                        <span className="block text-sm font-semibold text-brand-deep">
+                          {dealComponentsLine(line.components)}
+                        </span>
+                      ) : null}
+                      {line.modifiers.length > 0 ? (
+                        <span className="block text-sm text-muted">
+                          {line.modifiers.map((m) => m.name).join(", ")}
+                        </span>
+                      ) : null}
+                      {line.notes ? (
+                        <span className="block text-sm text-muted">“{line.notes}”</span>
+                      ) : null}
+                      <span className="block text-sm text-muted">
+                        {money(lineUnitDisplayPrice(line), placedSnapshot.currency)} × {line.quantity}
+                      </span>
+                    </span>
+                    <span className="shrink-0 font-extrabold text-ink">
+                      {money(lineDisplayPrice(line), placedSnapshot.currency)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <dl className="mt-2 space-y-1.5 border-t border-line pt-3 text-base">
+                <div className="flex items-baseline justify-between">
+                  <dt className="font-extrabold text-ink">Total to pay</dt>
+                  <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
+                    {money(placedSnapshot.total, placedSnapshot.currency)}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Payment</dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {placedSnapshot.paymentIntent === 1
+                      ? "Cash on delivery — pay the rider when your order arrives"
+                      : placedSnapshot.paymentIntent === 0
+                        ? "Cash at the counter — pay when you collect your order"
+                        : placedSnapshot.orderType === ORDER_TYPE_DELIVERY
+                          ? "Pay the shop when your order arrives"
+                          : "Pay the shop at the counter"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">
+                    {restoredSnapshot && !liveStatusKnown ? "Status when placed" : "Status"}
+                  </dt>
+                  <dd className="text-right font-semibold text-ink">
+                    {placedStatusText(placedSnapshot.status)}
+                  </dd>
+                </div>
+                {shopPhone ? (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted">Shop phone</dt>
+                    <dd className="text-right font-semibold text-ink">
+                      <a href={`tel:${shopPhone}`} className="font-extrabold text-brand-deep underline">
+                        Call {shopPhone}
+                      </a>
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+          ) : null}
+          {waState === "idle" && restoredSnapshot ? (
+            <p role="status" className="mt-4 rounded-card bg-brand-soft px-4 py-3 text-base text-ink">
+              Your order is saved with {profile.name}. Use Check my order below
+              to see its latest status — do not place it again.
+            </p>
+          ) : waState === "opened" ? (
             <p role="status" className="mt-4 rounded-card bg-brand-soft px-4 py-3 text-base text-ink">
               Your order is saved with {profile.name}. WhatsApp has opened with your
               order message — press <strong>Send</strong> there so the shop also gets
@@ -820,8 +1111,12 @@ function CheckoutForm({
     (!hasChoice
       ? "Cash — pay the shop when you get your order"
       : isDelivery
-        ? "Pay the shop when your order arrives"
-        : "Pay the shop at the counter");
+        ? deliveryReason
+          ? "Delivery is not available from this shop right now"
+          : "Pay the shop when your order arrives"
+        : pickupReason
+          ? "Pickup is not available from this shop right now"
+          : "Pay the shop at the counter");
 
   return (
     <form
@@ -846,6 +1141,7 @@ function CheckoutForm({
           </span>
           <span className="text-base font-extrabold text-brand-deep">
             {money(estimatedTotal, shopCurrency)}
+            {moneyUnknown ? " + fee to confirm" : ""}
           </span>
         </a>
 
@@ -859,6 +1155,11 @@ function CheckoutForm({
               Please choose delivery or pickup.
             </p>
           ) : null}
+          {!closed && (deliveryReason || pickupReason) ? (
+            <p className="clear-both mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink" role="note">
+              {deliveryReason ?? pickupReason}
+            </p>
+          ) : null}
           {closed ? (
             // The full "cannot place an order" sentence is the alert right
             // above the button (disabledReason); saying it here too made
@@ -866,8 +1167,9 @@ function CheckoutForm({
             <p className="clear-both text-base font-semibold text-danger">{closedReason(branch)}</p>
           ) : fulfilmentOptions.length === 0 ? (
             <p className="clear-both text-base text-muted">
-              This shop does not take online orders for delivery or pickup. Please call
-              the shop to order.
+              {deliveryReason ??
+                pickupReason ??
+                "This shop does not take online orders for delivery or pickup. Please call the shop to order."}
             </p>
           ) : (
             <div className="clear-both grid gap-2 sm:grid-cols-2">
@@ -1051,7 +1353,7 @@ function CheckoutForm({
               <p className="mb-3 text-sm text-muted">
                 {locationRequired
                   ? "This shop delivers in a fixed area, so we need your pin to check your address is inside it."
-                  : "A pin helps the rider find you. You can order with your address only."}
+                  : "A pin helps the rider find you."}
               </p>
               {coords ? (
                 <p role="status" className="mb-3 flex items-center gap-1.5 text-base font-bold text-success">
@@ -1123,7 +1425,7 @@ function CheckoutForm({
                           : null
                       }
                       overlayZones={
-                        hasZones
+                        hasZones && deliveryZones.length > 0
                           ? deliveryZones.map((zone) => ({
                               polygon: zone.polygon ?? null,
                               radiusKm: zone.radiusKm ?? null,
@@ -1133,9 +1435,7 @@ function CheckoutForm({
                       overlayRadiusKm={hasZones || polygonArea ? null : (branch?.deliveryRadiusKm ?? null)}
                       overlayPolygon={
                         !hasZones && polygonArea
-                          ? (branch?.deliveryPolygon?.map(
-                              (pt) => [pt.latitude, pt.longitude] as [number, number],
-                            ) ?? null)
+                          ? (branch?.deliveryPolygon ?? null)
                           : null
                       }
                       hint="Tap the map to drop your pin where the food should come. Drag the pin to fix it. The shaded part is where the shop delivers."
@@ -1182,8 +1482,12 @@ function CheckoutForm({
             <p className="clear-both rounded-card bg-warm px-4 py-3 text-base text-ink">
               {!hasChoice
                 ? "Pay the shop in cash when you get your order. Choose delivery or pickup above and we will show how to pay."
-                : <>Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
-                    will confirm how to pay.</>}
+                : isDelivery && deliveryReason
+                  ? deliveryReason
+                  : !isDelivery && pickupReason
+                    ? pickupReason
+                    : <>Pay the shop directly — {isDelivery ? "when your order arrives" : "at the counter"}. The shop
+                        will confirm how to pay.</>}
             </p>
           ) : (
             <div className="clear-both space-y-2">
@@ -1340,15 +1644,31 @@ function CheckoutForm({
                   </span>
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={`Change ${line.name}`}
+                    className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-brand-deep underline disabled:cursor-not-allowed disabled:text-muted disabled:opacity-60"
+                    disabled={
+                      lineUnavailable ||
+                      mutation.isPending ||
+                      waState === "preparing" ||
+                      !menuItemForCartLine(channelMenuQuery.data, line)
+                    }
+                    onClick={() => setEditingLine(line)}
+                  >
+                    Change
+                  </button>
                   <button
                     type="button"
                     aria-label={`Remove ${line.name}`}
                     className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-danger underline"
                     disabled={mutation.isPending || waState === "preparing"}
-                    onClick={() => cart.remove(line.key)}
+                    onClick={() => { setPriceNote(null); cart.remove(line.key); }}
                   >
                     Remove
                   </button>
+                  </span>
                   <div
                     role="group"
                     aria-label={line.name}
@@ -1359,7 +1679,7 @@ function CheckoutForm({
                       aria-label={`One less ${line.name}`}
                       className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
-                      onClick={() => cart.setQty(line.key, line.quantity - 1)}
+                      onClick={() => { setPriceNote(null); cart.setQty(line.key, line.quantity - 1); }}
                     >
                       <Minus className="h-5 w-5" aria-hidden />
                     </button>
@@ -1371,7 +1691,7 @@ function CheckoutForm({
                       aria-label={`One more ${line.name}`}
                       className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
-                      onClick={() => cart.setQty(line.key, line.quantity + 1)}
+                      onClick={() => { setPriceNote(null); cart.setQty(line.key, line.quantity + 1); }}
                     >
                       <Plus className="h-5 w-5" aria-hidden />
                     </button>
@@ -1399,6 +1719,18 @@ function CheckoutForm({
               </dd>
             </div>
           ) : null}
+          {serviceUnknown ? (
+            <div className="flex justify-between">
+              <dt className="text-muted">Service charge</dt>
+              <dd className="font-semibold text-ink">The shop will confirm</dd>
+            </div>
+          ) : null}
+          {taxUnknown ? (
+            <div className="flex justify-between">
+              <dt className="text-muted">Tax</dt>
+              <dd className="font-semibold text-ink">The shop will confirm</dd>
+            </div>
+          ) : null}
           {serviceRate > 0 ? (
             <div className="flex justify-between">
               <dt className="text-muted">Service charge ({serviceRate}%)</dt>
@@ -1412,9 +1744,16 @@ function CheckoutForm({
             </div>
           ) : null}
           <div className="flex items-baseline justify-between border-t-2 border-dashed border-line pt-3">
-            <dt className="text-lg font-extrabold text-ink">Total</dt>
+            <dt className="text-lg font-extrabold text-ink">
+              {moneyUnknown ? "Total so far" : "Total"}
+            </dt>
             <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
               {money(estimatedTotal, shopCurrency)}
+              {moneyUnknown ? (
+                <span className="block text-sm font-bold">
+                  + {feeUnknown ? "delivery fee" : "tax/service"} to confirm
+                </span>
+              ) : null}
             </dd>
           </div>
         </dl>
@@ -1423,11 +1762,28 @@ function CheckoutForm({
           You will pay: {payLine}
         </p>
         <p className="mt-1 text-sm text-muted">
-          This is an estimate. The shop confirms your final total.
+          {moneyUnknown
+            ? "This total does not include the amount the shop will confirm above. The shop confirms your final total."
+            : "This is an estimate. The shop confirms your final total."}
         </p>
       </section>
 
       </div>
+
+      {/* E-14: Change reopens the item sheet prefilled over checkout —
+          scroll and form place are preserved; saving replaces the one
+          line and every total below recomputes from the new line. */}
+      <ItemSheet
+        item={editingLine ? menuItemForCartLine(channelMenuQuery.data, editingLine) : null}
+        open={editingLine !== null}
+        onClose={() => setEditingLine(null)}
+        initialLine={editingLine}
+        onAdd={(line) => {
+          if (!editingLine) return;
+          cart.replace(replaceCartLine(cart.lines, editingLine.key, line));
+          setPriceNote(`Updated ${line.name}. Please check your new total below before you place your order.`);
+        }}
+      />
 
       {/* Place-order dock (PS-01): FIXED to the viewport bottom like the
           storefront CartBar — as the last grid row it had zero travel
@@ -1486,6 +1842,7 @@ function CheckoutForm({
             </span>
             <span className="shrink-0 rounded-control bg-white/15 px-4 py-2 text-base font-extrabold">
               {money(estimatedTotal, shopCurrency)}
+              {moneyUnknown ? " + fee to confirm" : ""}
             </span>
           </Button>
           {!disabledReason ? (

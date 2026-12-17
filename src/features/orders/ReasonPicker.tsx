@@ -9,6 +9,9 @@ import { cn } from "@/lib/utils";
  * The backend takes one free-text reason (required, ≤500 chars —
  * OrderStatusTransitions.RequiresReason); the tapped words are sent
  * exactly as written here, with the note after them when given.
+ * Round-4 P1-1: the customer sees ONLY the tapped plain reason —
+ * the note / "Other" free text stays with staff (the backend
+ * projects the tapped prefix, or a general line for "Other").
  */
 export const REFUSE_REASONS = [
   "Kitchen is too busy right now",
@@ -84,6 +87,10 @@ export function ReasonPicker({
           </button>
         ))}
       </div>
+      <p className="mt-2 text-sm font-medium text-muted">
+        The customer sees the reason you tap above. Anything you write
+        below stays with staff only{other ? " — with \u201cOther\u201d the customer sees a general message" : ""}.
+      </p>
       <div className="mt-3">
         <label htmlFor={noteId} className="mb-1 block text-base font-medium">
           {other ? "Write the reason" : "Add a note (optional)"}

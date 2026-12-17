@@ -107,8 +107,15 @@ export function cancelOrder(
   });
 }
 
-export function validateTable(token: string): Promise<TableContext> {
-  return apiRequest<TableContext>(`/qr/table/validate`, { auth: "none", body: { token } });
+export function validateTable(token: string, freshScan = true): Promise<TableContext> {
+  // S-03: freshScan=true only for the first validate after arriving
+  // via the printed QR link (may auto-open the sitting in scan
+  // mode); polls/rechecks send false — join-only, so a page left
+  // open after staff close the table never reopens it.
+  return apiRequest<TableContext>(`/qr/table/validate`, {
+    auth: "none",
+    body: { token, freshScan },
+  });
 }
 
 /** POST /qr/table/menu { token } — the dine-in menu for this table's
@@ -133,8 +140,10 @@ export interface TableOrderLocation {
 export type TableLocationStatus = "granted" | "denied" | "unavailable" | "unsupported";
 
 export interface TableGuestDetails {
-  customerName: string;
-  customerPhone: string;
+  /** E-02: both optional — the table is the identity. Send only
+   *  what the guest chose to give (either may be given alone). */
+  customerName?: string;
+  customerPhone?: string;
   /** One key per attempt content; edited retries mint a new key (S-6). */
   idempotencyKey: string;
   notes?: string | null;
@@ -150,10 +159,10 @@ export interface TableGuestDetails {
   locationStatus?: TableLocationStatus;
 }
 
-/** POST /qr/table/orders — adds an order to the table session staff already
- *  opened. The backend contract (PublicDineInOrderRequest) REQUIRES
- *  customerName, customerPhone and idempotencyKey; omitting any of them
- *  fails the order (audit D gap 1). */
+/** POST /qr/table/orders — sends an order for this table. In
+ *  scan-and-order mode (default) the scan opened the session; in
+ *  waiter mode staff opened it. Guest name/mobile are optional
+ *  (E-02) and omitted from the body when not given. */
 export function placeTableOrder(
   token: string,
   lines: PublicOrderRequest["lines"],
@@ -164,8 +173,8 @@ export function placeTableOrder(
     body: {
       token,
       lines,
-      customerName: guest.customerName,
-      customerPhone: guest.customerPhone,
+      ...(guest.customerName?.trim() ? { customerName: guest.customerName.trim() } : {}),
+      ...(guest.customerPhone?.trim() ? { customerPhone: guest.customerPhone.trim() } : {}),
       idempotencyKey: guest.idempotencyKey,
       expectedTotal: guest.expectedTotal,
       ...(guest.notes?.trim() ? { notes: guest.notes.trim() } : {}),

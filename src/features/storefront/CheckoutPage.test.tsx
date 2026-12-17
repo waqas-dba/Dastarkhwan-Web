@@ -11,7 +11,10 @@ const fx = vi.hoisted(() => ({
   attempts: [] as Record<string, unknown>[],
   deliveryRadiusKm: null as number | null,
   deliveryAreaType: null as string | null,
-  deliveryPolygon: null as { latitude: number; longitude: number }[] | null,
+  deliveryPolygon: null as [number, number][] | null,
+  deliveryZones: undefined as unknown,
+  cashOnDelivery: true,
+  cashAtCounter: true,
   placed: [] as Record<string, unknown>[],
   waCalls: [] as { path: string; body?: unknown }[],
   orderErrors: [] as string[],
@@ -22,6 +25,7 @@ const fx = vi.hoisted(() => ({
   itemPrice: 100,
   deliveryFeeAmount: 150 as number | null,
   menuFails: false,
+  liveStatus: 0,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -38,7 +42,8 @@ vi.mock("@/lib/api/client", () => ({
           channels: { dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true },
           deliveryFeeAmount: fx.deliveryFeeAmount, deliveryRadiusKm: fx.deliveryRadiusKm,
           deliveryAreaType: fx.deliveryAreaType, deliveryPolygon: fx.deliveryPolygon,
-          paymentMethods: { cashAtCounter: true, cashOnDelivery: true },
+          ...(fx.deliveryZones !== undefined ? { deliveryZones: fx.deliveryZones } : {}),
+          paymentMethods: { cashAtCounter: fx.cashAtCounter, cashOnDelivery: fx.cashOnDelivery },
         }],
         theme: null,
       };
@@ -53,6 +58,9 @@ vi.mock("@/lib/api/client", () => ({
           variants: [{ name: "Large", price: 400, orderCode: "V1" }],
           modifierGroups: [{ name: "Extras", isRequired: false, minSelections: 0, maxSelections: 2,
             modifiers: [{ name: "Cheese", priceDelta: 50, orderCode: "M1" }] }] }] }] };
+    }
+    if (path.endsWith("/status")) {
+      return { orderNumber: "DK-main-1", status: fx.liveStatus, paymentStatus: 0, fulfillmentStatus: 0, total: 100 };
     }
     if (path.includes("/whatsapp-link")) {
       fx.waCalls.push({ path, body: opts?.body });
@@ -139,6 +147,9 @@ beforeEach(() => {
   fx.deliveryRadiusKm = null;
   fx.deliveryAreaType = null;
   fx.deliveryPolygon = null;
+  fx.deliveryZones = undefined;
+  fx.cashOnDelivery = true;
+  fx.cashAtCounter = true;
   fx.placed = [];
   fx.waCalls = [];
   fx.orderErrors = [];
@@ -149,6 +160,7 @@ beforeEach(() => {
   fx.itemPrice = 100;
   fx.deliveryFeeAmount = 150;
   fx.menuFails = false;
+  fx.liveStatus = 0;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -455,8 +467,7 @@ describe("delivery location pin", () => {
   it("required in polygon mode; pin outside area warns and blocks with reason", async () => {
     fx.deliveryAreaType = "polygon";
     fx.deliveryPolygon = [
-      { latitude: 33.69, longitude: 72.99 }, { latitude: 33.69, longitude: 73.01 },
-      { latitude: 33.71, longitude: 73.01 }, { latitude: 33.71, longitude: 72.99 },
+      [33.69, 72.99], [33.69, 73.01], [33.71, 73.01], [33.71, 72.99],
     ];
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
@@ -733,13 +744,52 @@ describe("guest details opt-in (privacy, shared phones)", () => {
 });
 
 describe("unknown delivery fee", () => {
-  it("null fee never renders Free at checkout", async () => {
+  it("null fee never renders Free; total is partial and placement blocks plainly (E-13)", async () => {
     fx.deliveryFeeAmount = null;
     renderCheckout("/s/shop/checkout?branch=main&type=delivery");
     const summary = await screen.findByLabelText("Your order");
     expect(summary.textContent).toContain("Delivery fee");
     expect(summary.textContent).toContain("The shop will confirm the fee");
     expect(summary.textContent).not.toContain("Free");
+    expect(summary.textContent).toContain("Total so far");
+    expect(summary.textContent).toContain("delivery fee to confirm");
+    // Placement blocks plainly rather than asserting a guessed
+    // expectedTotal the server would contradict.
+    await fillContact();
+    expect(await screen.findByText(/cannot show your final total/i)).toBeTruthy();
+    expect(placeButton()).toBeDisabled();
+    expect(fx.placed).toHaveLength(0);
+  });
+});
+
+describe("COD-off and no-area honesty (E-03/E-04)", () => {
+  it("COD off: delivery not offered, plain reason, no pay-on-arrival promise", async () => {
+    fx.cashOnDelivery = false;
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(
+      (await screen.findAllByText(/does not take cash on delivery/i)).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelector('input[name="orderType"][value="2"]')).toBeNull();
+    expect(screen.queryByText(/when your order arrives/i)).toBeNull();
+    expect(screen.queryByText("Cash on delivery")).toBeNull();
+  });
+
+  it("all delivery areas off: delivery not offered with plain reason", async () => {
+    fx.deliveryZones = [];
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(
+      (await screen.findAllByText(/not delivering right now/i)).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelector('input[name="orderType"][value="2"]')).toBeNull();
+  });
+
+  it("no area set up (null zones, no legacy geometry): delivery not offered", async () => {
+    fx.deliveryZones = null;
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    expect(
+      (await screen.findAllByText(/no delivery area is set up/i)).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelector('input[name="orderType"][value="2"]')).toBeNull();
   });
 });
 
@@ -787,5 +837,128 @@ describe("mandatory location gate on checkout deep links", () => {
     renderCheckout("/s/shop/checkout?branch=main&type=delivery");
     expect(await screen.findByText(/no longer available/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Place order/i })).toBeNull();
+  });
+});
+
+describe("E-07 confirmation completeness + E-14 checkout Change", () => {
+  it("Change reopens the line prefilled; saving updates line and totals in place", async () => {
+    renderCheckout();
+    await fillContact();
+    await placeReady();
+    fireEvent.click(await screen.findByRole("button", { name: "Change Item" }));
+    // Sheet prefilled from the line (plain, Rs 100); pick Large + Cheese.
+    expect(await screen.findByRole("button", { name: /Update order/ })).toBeTruthy();
+    fireEvent.click(screen.getByText("Large"));
+    fireEvent.click(screen.getByText("Cheese"));
+    fireEvent.click(screen.getByRole("button", { name: /Update order/ }));
+    expect(await screen.findByText(/Updated Item\. Please check your new total/)).toBeTruthy();
+    expect(screen.getByText("Large")).toBeTruthy();
+    expect(screen.getAllByText(/Rs 450/).length).toBeGreaterThan(0);
+    // Placed body carries the edited configuration, not the old line.
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    expect(fx.placed[0]).toMatchObject({ expectedTotal: 450 });
+    expect((fx.placed[0]!.lines as Record<string, unknown>[])[0]).toMatchObject({
+      variantOrderCode: "V1",
+      modifierOrderCodes: ["M1"],
+    });
+  });
+
+  it("confirmation shows type/shop/items/total/payment/status and survives a reload", async () => {
+    const first = renderCheckout();
+    await fillContact();
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    expect(screen.getByText(/Pickup · Shop \(Main\)/)).toBeTruthy();
+    expect(screen.getByText("Total to pay")).toBeTruthy();
+    expect(screen.getByText(/Cash at the counter — pay when you collect/)).toBeTruthy();
+    expect(screen.getByText(/Waiting — the shop has your order/)).toBeTruthy();
+    expect(screen.getAllByText(/Call \+923001234567/).length).toBeGreaterThan(0);
+    // Reload same tab: cart is empty, confirmation restores complete
+    // with the S-01 token link — no empty-cart dead end, no re-place.
+    first.unmount();
+    renderCheckout();
+    // P1-3: a restore is labelled as the last order, not a fresh place.
+    expect(await screen.findByText(/Your last order/i)).toBeTruthy();
+    expect(screen.getByText(/Pickup · Shop \(Main\)/)).toBeTruthy();
+    expect(screen.getByText("Total to pay")).toBeTruthy();
+    expect(screen.getByText(/do not place it again/)).toBeTruthy();
+    const checkLink = screen.getByRole("link", { name: /Check my order/i });
+    expect(checkLink.getAttribute("href")).toContain("#t=");
+    expect(fx.placed).toHaveLength(1);
+  });
+
+  it("P1-3 restored snapshot shows LIVE terminal status, never frozen Waiting", async () => {
+    const first = renderCheckout();
+    await fillContact();
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    first.unmount();
+    fx.liveStatus = 5; // Rejected since placement
+    renderCheckout();
+    expect(await screen.findByText(/Your last order/i)).toBeTruthy();
+    expect(await screen.findByText(/The shop could not take this order/)).toBeTruthy();
+    expect(screen.queryByText(/Waiting — the shop has your order/)).toBeNull();
+  });
+
+  it("P1-3 expired / other-branch snapshot does not restore; new cart clears it", async () => {
+    const seed = (over: Record<string, unknown>) =>
+      sessionStorage.setItem("dk.placedOrder.shop", JSON.stringify({
+        orderNumber: "DK-main-9", status: 0, orderType: 0,
+        lines: [{ key: "X||", orderCode: "1-0.0", name: "Item", unitPrice: 100, quantity: 1, modifiers: [] }],
+        total: 100, currency: null, paymentIntent: 0, branchName: "Main",
+        branchCode: "main", placedAt: Date.now(), ...over,
+      }));
+    sessionStorage.removeItem("dk.cart.shop.main");
+    seed({ placedAt: Date.now() - 3 * 60 * 60 * 1000 });
+    const a = renderCheckout();
+    expect(await screen.findByText(/Your order is empty/)).toBeTruthy();
+    expect(sessionStorage.getItem("dk.placedOrder.shop")).toBeNull();
+    a.unmount();
+    seed({ branchCode: "west", branchName: "West" });
+    const b = renderCheckout();
+    expect(await screen.findByText(/Your order is empty/)).toBeTruthy();
+    expect(screen.queryByText(/DK-main-9/)).toBeNull();
+    b.unmount();
+    seed({});
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([
+      { key: "X||", orderCode: "1-0.0", name: "Item", unitPrice: 100, quantity: 1, modifiers: [] },
+    ]));
+    renderCheckout();
+    await screen.findByRole("button", { name: /Place order/i });
+    await waitFor(() => expect(sessionStorage.getItem("dk.placedOrder.shop")).toBeNull());
+  });
+
+  it("P2 idempotency_conflict routes to checking with the shop, not pressing again", async () => {
+    fx.orderErrors = ["orders.idempotency_conflict"];
+    renderCheckout();
+    await fillContact();
+    await placeReady();
+    fireEvent.click(placeButton());
+    expect(await screen.findByText(/do not place it again yet/)).toBeTruthy();
+    expect(screen.getByText(/call the shop to check first/)).toBeTruthy();
+    expect(screen.queryByText(/press Place order once more/)).toBeNull();
+  });
+
+  it("network failure is ambiguous and honest; retry reuses the same attempt", async () => {
+    fx.orderErrors = ["network.offline"];
+    renderCheckout();
+    await fillContact();
+    await placeReady();
+    fireEvent.click(placeButton());
+    expect(
+      await screen.findByText(/may already be with the shop/),
+    ).toBeTruthy();
+    expect(screen.getByText(/same order will not be placed twice/)).toBeTruthy();
+    expect(fx.placed).toHaveLength(0);
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    expect(fx.attempts).toHaveLength(2);
+    expect(fx.attempts[0]!.idempotencyKey).toBe(fx.attempts[1]!.idempotencyKey);
+    expect(fx.placed).toHaveLength(1);
   });
 });

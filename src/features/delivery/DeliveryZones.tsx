@@ -269,7 +269,9 @@ export function DeliveryZones({
         title="Delete this delivery area?"
         body={
           deleting
-            ? `“${deleting.name}” will be deleted. Customers there will no longer be able to order delivery unless another area covers them. Old orders keep the area name they were placed with.`
+            ? zones.length === 1
+              ? `“${deleting.name}” is your only delivery area. Deleting it stops delivery orders until you add another area - it does not make delivery available everywhere. Old orders keep the area name they were placed with.`
+              : `“${deleting.name}” will be deleted. Customers there will no longer be able to order delivery unless another area covers them. Old orders keep the area name they were placed with.`
             : ""
         }
         confirmLabel="Delete area"

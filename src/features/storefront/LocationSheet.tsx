@@ -69,6 +69,7 @@ export function LocationSheet({
   onConfirm,
   onJustBrowse,
   onClose,
+  cartGuard,
 }: {
   open: boolean;
   shopName: string;
@@ -88,6 +89,18 @@ export function LocationSheet({
   onConfirm: (location: SavedLocation) => void;
   onJustBrowse?: () => void;
   onClose: () => void;
+  /** E-06 branch-switch cart protection: the customer's saved order
+   *  at the branch they are leaving. Switching to a different branch
+   *  with items warns in plain words BEFORE confirming — the order
+   *  stays saved for its own branch (never silently removed,
+   *  repriced or merged), the new branch has its own order, and
+   *  "start fresh" clears the old one only on an explicit tap. */
+  cartGuard?: {
+    branchCode: string;
+    branchName: string;
+    itemCount: number;
+    onStartFresh?: () => void;
+  } | null;
 }) {
   const [method, setMethod] = useState<OrderChoice>(current?.method ?? "delivery");
   const [city, setCity] = useState<string>("");
@@ -103,6 +116,9 @@ export function LocationSheet({
   // manual city+branch flow is the whole flow then.
   const [geoSupported] = useState(isGeolocationSupported);
   const [locateNote, setLocateNote] = useState<string | null>(null);
+  // E-06: "start fresh" is destructive, so it arms first and only a
+  // second explicit tap clears the old branch's saved order.
+  const [freshArmed, setFreshArmed] = useState(false);
   // A manual city/branch pick always wins over a late locate result.
   const userTouchedRef = useRef(false);
   // Bumped on every open/close: a locate started in a previous open
@@ -235,6 +251,7 @@ export function LocationSheet({
     // Fresh open, fresh locate state: distances from a previous open
     // are not carried over (the customer may have moved).
     userTouchedRef.current = false;
+    setFreshArmed(false);
     setDistances(null);
     setNearestCode(null);
     setLocating(false);
@@ -292,12 +309,28 @@ export function LocationSheet({
   };
   const pickBranch = (code: string) => {
     userTouchedRef.current = true;
+    setFreshArmed(false);
     setBranchCode(code);
     const branch = eligible.find((b) => b.code === code);
     if (branch && !branchOffers(branch, method)) {
       if (branchOffers(branch, "delivery")) setMethod("delivery");
       else if (branchOffers(branch, "pickup")) setMethod("pickup");
     }
+  };
+
+  const switchWarning =
+    cartGuard && cartGuard.itemCount > 0 && selected && selected.code !== cartGuard.branchCode
+      ? cartGuard
+      : null;
+  const confirmSelected = (startFresh: boolean) => {
+    if (!selected || !canConfirm) return;
+    if (startFresh) switchWarning?.onStartFresh?.();
+    onConfirm({
+      method,
+      branchCode: selected.code,
+      city: selected.address?.city ?? null,
+      area: selected.address?.locality ?? null,
+    });
   };
 
   return (
@@ -318,18 +351,17 @@ export function LocationSheet({
           <Button
             className="flex-1"
             disabled={!canConfirm}
-            onClick={() =>
-              selected &&
-              canConfirm &&
-              onConfirm({
-                method,
-                branchCode: selected.code,
-                city: selected.address?.city ?? null,
-                area: selected.address?.locality ?? null,
-              })
-            }
+            onClick={() => confirmSelected(false)}
           >
-            {loading ? "Loading…" : mandatory ? "Continue" : "Open Store"}
+            {loading
+              ? "Loading…"
+              : switchWarning
+                ? mandatory
+                  ? "Keep my order & continue"
+                  : "Keep my order & switch"
+                : mandatory
+                  ? "Continue"
+                  : "Open Store"}
           </Button>
         </div>
       }
@@ -396,6 +428,38 @@ export function LocationSheet({
             Pick another branch, or choose{" "}
             {method === "delivery" ? "Pickup" : "Delivery"} above.
           </p>
+        ) : null}
+        {switchWarning && selected ? (
+          <div role="alert" className="rounded-card bg-warm px-3 py-2.5">
+            <p className="text-sm font-semibold text-ink">
+              You have {switchWarning.itemCount}{" "}
+              {switchWarning.itemCount === 1 ? "item" : "items"} in your order for{" "}
+              {switchWarning.branchName}. Switching to {selected.name} will not
+              remove or change them — they stay saved for {switchWarning.branchName},
+              and {selected.name} has its own order. Switch back to{" "}
+              {switchWarning.branchName} any time to use them. Prices and
+              availability are checked again at {selected.name}; anything not
+              available there will be shown to you, never removed for you.
+            </p>
+            {switchWarning.onStartFresh ? (
+              <button
+                type="button"
+                disabled={!canConfirm}
+                onClick={() => {
+                  if (!freshArmed) {
+                    setFreshArmed(true);
+                    return;
+                  }
+                  confirmSelected(true);
+                }}
+                className="mt-1 min-h-touch px-1 text-sm font-bold text-danger underline disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10"
+              >
+                {freshArmed
+                  ? `Tap again to clear my ${switchWarning.branchName} order and switch`
+                  : `Clear my ${switchWarning.branchName} order and start fresh`}
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {branches.length === 0 && !loading && !loadError ? (
           <p className="text-sm font-semibold text-muted">
