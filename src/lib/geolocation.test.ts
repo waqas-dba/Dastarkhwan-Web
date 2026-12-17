@@ -78,21 +78,40 @@ describe("isValidLatLng", () => {
 });
 
 describe("requestCurrentPosition", () => {
-  it("no geolocation API is unavailable, never a throw", async () => {
+  it("no geolocation API is unsupported, never a throw", async () => {
     await expect(requestCurrentPosition()).resolves.toEqual({
-      status: "unavailable",
+      status: "unsupported",
     });
   });
 
-  it("success returns both coordinates", async () => {
+  it("success returns both coordinates with accuracy and timestamp", async () => {
     mockGeolocation({
       getCurrentPosition: (ok: (p: unknown) => void) =>
-        ok({ coords: { latitude: 33.71, longitude: 73.01 } }),
+        ok({
+          coords: { latitude: 33.71, longitude: 73.01, accuracy: 18 },
+          timestamp: 1_700_000_000_000,
+        }),
     });
     await expect(requestCurrentPosition()).resolves.toEqual({
       status: "ok",
       coords: { lat: 33.71, lng: 73.01 },
+      accuracyMeters: 18,
+      timestamp: 1_700_000_000_000,
     });
+  });
+
+  it("missing or unusable accuracy is null, never invented", async () => {
+    for (const accuracy of [undefined, null, Number.NaN, -5]) {
+      mockGeolocation({
+        getCurrentPosition: (ok: (p: unknown) => void) =>
+          ok({ coords: { latitude: 33.71, longitude: 73.01, accuracy } }),
+      });
+      await expect(requestCurrentPosition()).resolves.toMatchObject({
+        status: "ok",
+        accuracyMeters: null,
+        timestamp: null,
+      });
+    }
   });
 
   it("maps browser error codes: denied / unavailable / timeout", async () => {
@@ -130,6 +149,26 @@ describe("requestCurrentPosition", () => {
       expect.any(Function),
       expect.any(Function),
       expect.objectContaining({ timeout: 4000, enableHighAccuracy: false }),
+    );
+  });
+
+  it("highAccuracy/timeout spellings work for verification callers", async () => {
+    const getCurrentPosition = vi.fn(
+      (_ok: unknown, err: (e: unknown) => void) => err({ code: 3 }),
+    );
+    mockGeolocation({ getCurrentPosition });
+    await requestCurrentPosition({ highAccuracy: true, timeout: 15_000 });
+    expect(getCurrentPosition).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      expect.objectContaining({ timeout: 15_000, enableHighAccuracy: true }),
+    );
+    // Legacy enableHighAccuracy spelling still honoured.
+    await requestCurrentPosition({ enableHighAccuracy: true });
+    expect(getCurrentPosition).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      expect.objectContaining({ enableHighAccuracy: true }),
     );
   });
 });

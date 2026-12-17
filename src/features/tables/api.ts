@@ -16,6 +16,8 @@ export interface TableSession {
   id: string;
   branchId: string;
   tableId: string;
+  /** Table name (e.g. "Table 4") so staff surfaces need no join. */
+  tableName?: string | null;
   status: string | number;
   waiterUserId?: string | null;
   openedByUserId?: string | null;

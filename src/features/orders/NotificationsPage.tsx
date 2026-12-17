@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { formatDateTime, pkr } from "@/lib/format";
-import { orderChannelLabel, orderTypeLabel } from "./model";
+import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
 
 const PAGE_SIZE = 50;
@@ -91,7 +91,9 @@ export default function NotificationsPage() {
                   )}
                   <span className="flex-1">
                     <span className="block text-base font-semibold">
-                      {isCancel ? `Order ${n.orderNumber} was cancelled` : `New order ${n.orderNumber} — ${pkr(n.total)}`}
+                      {isCancel
+                        ? `Order ${n.orderNumber} was cancelled`
+                        : `New order ${n.orderNumber}${dineInTableLabel(n) ? ` — ${dineInTableLabel(n)}` : ""} — ${pkr(n.total)}`}
                     </span>
                     {n.isPossibleDuplicate ? (
                       <span className="block text-base font-medium text-warning">Maybe a repeat order — please check</span>
@@ -99,7 +101,11 @@ export default function NotificationsPage() {
                     <span className="text-base text-muted">
                       {formatDateTime(n.createdAtUtc)}
                       {n.channel != null ? ` · ${orderChannelLabel(n.channel)}` : ""}
-                      {n.orderType != null ? ` · ${orderTypeLabel(n.orderType)}` : ""}
+                      {dineInTableLabel(n)
+                        ? ` · ${dineInTableLabel(n)}`
+                        : n.orderType != null
+                          ? ` · ${orderTypeLabel(n.orderType)}`
+                          : ""}
                       {n.isRead ? "" : " · Not seen yet"}
                     </span>
                   </span>

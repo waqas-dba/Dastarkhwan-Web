@@ -10,7 +10,7 @@ describe("networkFailureProblem — offline device vs unreachable server", () =>
   it("device online but fetch failed: server message, not internet blame", () => {
     const p = networkFailureProblem(true);
     expect(p.code).toBe("network.server_unreachable");
-    expect(p.detail).toBe("We could not reach the server. Please try again in a moment.");
+    expect(p.detail).toBe("We could not reach the server. Please make sure the backend is running, then try again.");
     expect(p.detail).not.toMatch(/internet/i);
   });
 });
@@ -21,7 +21,54 @@ describe("parseProblem — bare 5xx means server unreachable", () => {
   it("bare text/plain 500 (dev proxy, API down) maps to server message", async () => {
     const res = new Response("", { status: 500, headers: { "Content-Type": "text/plain" } });
     const p = await parseProblem(res);
-    expect(p.detail).toBe("We could not reach the server. Please try again in a moment.");
+    expect(p.detail).toBe("We could not reach the server. Please make sure the backend is running, then try again.");
+  });
+  it("HTML 500 error page (proxy/gateway, API down) maps to server message", async () => {
+    const res = new Response("<html><body><h1>500 Internal Server Error</h1></body></html>", {
+      status: 500,
+      headers: { "Content-Type": "text/html" },
+    });
+    const p = await parseProblem(res);
+    expect(p.code).toBe("network.server_unreachable");
+    expect(p.detail).toMatch(/make sure the backend is running/);
+  });
+  it("gateway JSON 502 with only a title maps to server message", async () => {
+    const res = new Response(
+      JSON.stringify({ title: "Bad Gateway", status: 502 }),
+      { status: 502, headers: { "Content-Type": "application/json" } },
+    );
+    const p = await parseProblem(res);
+    expect(p.code).toBe("network.server_unreachable");
+    expect(p.detail).toMatch(/backend is running/);
+    expect(p.detail).not.toMatch(/Something went wrong/);
+  });
+  it("generic-detail 500 with only an http.500 code maps to server message", async () => {
+    const res = new Response(
+      JSON.stringify({
+        type: "https://dastarkhwan.example/problems/http.500",
+        title: "http.500",
+        status: 500,
+        detail: "Something went wrong. Please try again.",
+      }),
+      { status: 500, headers: { "Content-Type": "application/problem+json" } },
+    );
+    const p = await parseProblem(res);
+    expect(p.code).toBe("network.server_unreachable");
+    expect(p.detail).toMatch(/backend is running/);
+  });
+  it("API 500 with a real backend code keeps its detail", async () => {
+    const res = new Response(
+      JSON.stringify({
+        type: "https://dastarkhwan.example/problems/store.boundary_failed",
+        title: "store.boundary_failed",
+        status: 500,
+        detail: "The boundary could not be saved because the shop is closed.",
+      }),
+      { status: 500, headers: { "Content-Type": "application/problem+json" } },
+    );
+    const p = await parseProblem(res);
+    expect(p.code).toBe("store.boundary_failed");
+    expect(p.detail).toMatch(/shop is closed/);
   });
   it("API 500 with problem body keeps its detail", async () => {
     const res = new Response(

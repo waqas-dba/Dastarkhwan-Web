@@ -21,6 +21,8 @@ export interface OrderSummary {
   assignedRiderUserId?: string | null;
   updatedAtUtc?: string | null;
   concurrencyStamp?: string | null;
+  /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
+  tableName?: string | null;
 }
 
 export interface OrderChanges {
@@ -86,6 +88,10 @@ export interface OrderDetail extends OrderSummary {
   assignedRiderAtUtc?: string | null;
   tableSessionId?: string | null;
   tableId?: string | null;
+  /** What the dine-in location check found, and the policy in force
+   *  when the order was placed (detail only). */
+  dineInVerificationOutcome?: string | null;
+  dineInVerificationPolicy?: string | null;
   paymentIntent?: string | number | null;
   customerWhatsAppUrl?: string | null;
   /** Detail-only soft duplicate flag (not on the list DTO). */
@@ -107,6 +113,8 @@ export interface KitchenOrder {
   orderType: string | number;
   status: string | number;
   customerName: string;
+  /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
+  tableName?: string | null;
   notes?: string | null;
   createdAtUtc: string;
   items: OrderItem[];
@@ -132,6 +140,8 @@ export interface OrderNotification {
   isRead: boolean;
   readAtUtc?: string | null;
   isPossibleDuplicate?: boolean;
+  /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
+  tableName?: string | null;
 }
 export interface ReceiptDto {
   orderId: string;

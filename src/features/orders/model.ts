@@ -37,6 +37,83 @@ export function orderTypeLabel(value: unknown): string {
   const name = enumName(value, ORDER_TYPE);
   return TYPE_LABELS[name] ?? name;
 }
+
+/** Table identity for a dine-in order — "Dine-in · Table 4" — or null
+ *  when the order has no table. Staff surfaces show this instead of
+ *  the bare "Dine-in" so food goes to the right table. */
+export function dineInTableLabel(order: {
+  tableName?: string | null;
+}): string | null {
+  const name = order.tableName?.trim();
+  return name ? `Dine-in · ${name}` : null;
+}
+
+/** Plain words for the dine-in verification policy on an order. */
+export function dineInVerificationPolicyLabel(
+  policy: string | null | undefined,
+): string | null {
+  switch ((policy ?? "").trim().toLowerCase()) {
+    case "qr_only":
+      return "QR only";
+    case "check":
+      return "QR + location check";
+    case "strict":
+      return "QR + strict location check";
+    case "":
+      return null;
+    default:
+      return null;
+  }
+}
+
+/** Plain words for what the dine-in location check found on an order.
+ *  Unknown outcomes are humanised, never shown as raw backend words. */
+export function dineInVerificationOutcomeLabel(
+  outcome: string | null | undefined,
+): string | null {
+  const key = (outcome ?? "")
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase();
+  switch (key) {
+    case "":
+    case "none":
+      return null;
+    case "verified":
+    case "inside":
+    case "inside_area":
+    case "passed":
+    case "granted_inside":
+      return "Location checked — guest was inside the restaurant area";
+    case "qr_only":
+    case "not_required":
+    case "disabled":
+      return "QR code only — no location check";
+    case "denied":
+    case "location_denied":
+    case "declined":
+    case "not_shared":
+      return "Location not shared — order accepted without a location check";
+    case "unavailable":
+    case "unsupported":
+    case "timeout":
+    case "not_checked":
+      return "Location could not be checked — order accepted without a location check";
+    case "accuracy_too_low":
+    case "low_accuracy":
+    case "uncertain":
+      return "Location was not exact enough — order accepted without a full check";
+    case "outside":
+    case "outside_area":
+      return "Location looked outside the restaurant area — order was still accepted";
+    default: {
+      const words = key.replace(/[_-]+/g, " ").trim();
+      return words
+        ? `Location check: ${words.charAt(0).toUpperCase()}${words.slice(1)}`
+        : null;
+    }
+  }
+}
 export function orderChannelLabel(value: unknown): string {
   const name = enumName(value, ORDER_CHANNEL);
   return CHANNEL_LABELS[name] ?? name;

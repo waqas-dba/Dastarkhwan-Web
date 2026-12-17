@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   dateRangeWindow,
+  dineInTableLabel,
+  dineInVerificationOutcomeLabel,
+  dineInVerificationPolicyLabel,
   discountProblem,
   discountedPreview,
   fulfillmentLabel,
@@ -20,6 +23,31 @@ describe("plain enum labels", () => {
     expect(paymentStatusLabel(0)).toBe("Not paid yet");
     expect(fulfillmentLabel(2)).toBe("Waiting to send out");
     expect(fulfillmentLabel("DeliveryFailed")).toBe("Delivery failed");
+  });
+});
+
+describe("dine-in table identity + verification words", () => {
+  it("names the table, or nothing when there is no table", () => {
+    expect(dineInTableLabel({ tableName: "Table 4" })).toBe("Dine-in · Table 4");
+    expect(dineInTableLabel({ tableName: "  " })).toBeNull();
+    expect(dineInTableLabel({ tableName: null })).toBeNull();
+    expect(dineInTableLabel({})).toBeNull();
+  });
+
+  it("verification outcome and policy in plain words", () => {
+    expect(dineInVerificationOutcomeLabel("verified")).toMatch(/inside the restaurant/);
+    expect(dineInVerificationOutcomeLabel("denied")).toMatch(/not shared/);
+    expect(dineInVerificationOutcomeLabel("accuracy_too_low")).toMatch(/not exact enough/);
+    expect(dineInVerificationOutcomeLabel("outside_area")).toMatch(/outside/);
+    expect(dineInVerificationOutcomeLabel("qr_only")).toMatch(/no location check/);
+    expect(dineInVerificationOutcomeLabel(null)).toBeNull();
+    // Unknown backend words are humanised, never raw snake_case.
+    expect(dineInVerificationOutcomeLabel("some_new_state")).toBe(
+      "Location check: Some new state",
+    );
+    expect(dineInVerificationPolicyLabel("strict")).toBe("QR + strict location check");
+    expect(dineInVerificationPolicyLabel("check")).toBe("QR + location check");
+    expect(dineInVerificationPolicyLabel(null)).toBeNull();
   });
 });
 

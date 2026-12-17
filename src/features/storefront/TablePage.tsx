@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  MapPin,
   MessageCircle,
   ReceiptText,
   Search,
@@ -22,7 +23,16 @@ import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { newIdempotencyKey } from "@/lib/idempotency";
-import { getMenu, getProfile, getTableBill, placeTableOrder, validateTable } from "./api";
+import {
+  getProfile,
+  getTableBill,
+  getTableMenu,
+  placeTableOrder,
+  validateTable,
+  type TableLocationStatus,
+  type TableOrderLocation,
+} from "./api";
+import { isGeolocationSupported, requestCurrentPosition } from "@/lib/geolocation";
 import {
   closeWhatsAppWindow,
   hasOrderWhatsApp,
@@ -213,6 +223,36 @@ export default function TablePage() {
   const [guestPhoneError, setGuestPhoneError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
   const [search, setSearch] = useState("");
+  // Dine-in location verification (only when the branch policy is not
+  // QR-only): asked once, at send, from the guest's explicit tap —
+  // never on page load, and the menu/cart are untouched before the
+  // ask. `pendingLocation` is what the next order carries; a denial
+  // is remembered for this tab session so the guest is not nagged on
+  // every round.
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyPhase, setVerifyPhase] = useState<"explain" | "locating" | "failed">("explain");
+  const [verifyFailure, setVerifyFailure] = useState<string | null>(null);
+  const pendingLocation = useRef<{
+    location?: TableOrderLocation;
+    locationStatus?: TableLocationStatus;
+  }>({});
+  const verifyGenRef = useRef(0);
+  const locationDeniedKey = `dk.tableLocationDenied.${token}`;
+  const rememberedDenial = () => {
+    try {
+      return sessionStorage.getItem(locationDeniedKey) === "1";
+    } catch {
+      return false;
+    }
+  };
+  const rememberDenial = (remember: boolean) => {
+    try {
+      if (remember) sessionStorage.setItem(locationDeniedKey, "1");
+      else sessionStorage.removeItem(locationDeniedKey);
+    } catch {
+      /* storage blocked — the in-page flow still avoids re-prompts */
+    }
+  };
   // S-6: key per attempt content, not per page mount.
   const idem = useRef<{ key: string; fingerprint: string } | null>(null);
   function idemKey(): string {
@@ -237,14 +277,15 @@ export default function TablePage() {
   const ctx = tableQuery.data;
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
 
-  // Dine-in menu for this table's branch: validate returns branchCode
-  // (backend 5fe034e), so branch assignment, branch price/availability
-  // overrides and dine-in item legs all apply to what the guest sees.
-  // Store-menu fallback only if an older backend omits branchCode.
+  // Dine-in menu for this table's branch, addressed by the QR token
+  // alone (POST /qr/table/menu) — branch assignment, branch
+  // price/availability overrides and dine-in item legs are the
+  // backend's to apply. No slug-route fallback: a failure here is the
+  // honest "menu is not ready" state below.
   const menuQuery = useQuery({
-    queryKey: ["public", "menu", slug, ctx?.branchCode ?? null, "DineIn"],
-    queryFn: () => getMenu(slug ?? "", ctx?.branchCode ?? null, "DineIn"),
-    enabled: !!slug,
+    queryKey: ["public", "table-menu", token],
+    queryFn: () => getTableMenu(token),
+    enabled: !!ctx,
   });
 
   // B9: session state comes from validate (sessionStatus/hasOpenSession),
@@ -328,11 +369,18 @@ export default function TablePage() {
         idempotencyKey: idemKey(),
         notes: orderNotes,
         expectedTotal,
+        // Verification result gathered at send (empty under QR-only,
+        // so that payload carries no location fields at all).
+        location: pendingLocation.current.location,
+        locationStatus: pendingLocation.current.locationStatus,
       });
     },
     onSuccess: async (res) => {
       sendingRef.current = false;
       idem.current = null;
+      // The fix was for this send only — the next round asks again
+      // (a remembered denial still spares the guest the prompt).
+      pendingLocation.current = {};
       setLines([]);
       setOrderNotes("");
       setDrawerOpen(false);
@@ -388,8 +436,8 @@ export default function TablePage() {
         void (async () => {
           const [freshMenu] = await Promise.all([
             queryClient.fetchQuery({
-              queryKey: ["public", "menu", slug, ctx?.branchCode ?? null, "DineIn"],
-              queryFn: () => getMenu(slug ?? "", ctx?.branchCode ?? null, "DineIn"),
+              queryKey: ["public", "table-menu", token],
+              queryFn: () => getTableMenu(token),
             }).catch(() => null),
             queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] }),
           ]);
@@ -409,6 +457,27 @@ export default function TablePage() {
             setSendError("Prices changed. Please check your order and send again.");
           }
         })();
+      } else if (
+        err instanceof ApiProblem &&
+        (err.code === "orders.dine_in_outside_area" ||
+          err.code === "orders.dine_in_accuracy_too_low" ||
+          err.code === "orders.dine_in_location_required")
+      ) {
+        // Verification refused the order — nothing was sent and the
+        // cart is exactly as the guest left it. Each reason gets its
+        // own plain words and next step; the next Send asks for a
+        // fresh fix (and a location-required answer clears any
+        // remembered denial, because the restaurant's rule changed).
+        idem.current = null;
+        pendingLocation.current = {};
+        if (err.code === "orders.dine_in_location_required") rememberDenial(false);
+        setSendError(
+          err.code === "orders.dine_in_outside_area"
+            ? "Your phone's location looks outside this restaurant, so the order was not sent. If you are sitting here, please move near a window and send again — or ask our staff for help. Your food list is saved."
+            : err.code === "orders.dine_in_accuracy_too_low"
+              ? "Your phone's location is not exact enough yet, so the order was not sent. Please move near a window, wait a moment, and send again — or ask our staff for help. Your food list is saved."
+              : "This restaurant needs your location to accept a table order from your phone, and it was not shared, so the order was not sent. Please send again and allow location — or ask our staff for help. Your food list is saved.",
+        );
       } else if (err instanceof ApiProblem && err.code === "orders.idempotency_conflict") {
         idem.current = null;
         setSendError("This order was already sent once with different details. Please press Send once more.");
@@ -471,11 +540,144 @@ export default function TablePage() {
         : `Please remove ${unavailable.map((l) => l.name).join(", ")} — not on the menu now.`
       : null;
 
-  const preOpenForSend = () => {
-    sendingRef.current = true;
+  const verificationPolicy = ctx?.verification?.policy ?? "qr_only";
+  const guestKnown = () => !!guestName.trim() && isValidPkMobile(guestPhone);
+
+  const preOpenWhatsAppOnly = () => {
     if (usableWhatsApp && !waWindowRef.current.attempted) {
       waWindowRef.current = { attempted: true, win: preOpenWhatsAppWindow() };
     }
+  };
+
+  const mutateNow = () => {
+    sendingRef.current = true;
+    preOpenWhatsAppOnly();
+    orderMutation.mutate();
+  };
+
+  /** Verification is settled (or not required): send now, or ask the
+   *  guest's name/mobile first when we do not have them yet. */
+  const proceedAfterVerification = () => {
+    setVerifyOpen(false);
+    if (guestKnown()) {
+      mutateNow();
+    } else {
+      setDrawerOpen(false);
+      setGuestNameError(null);
+      setGuestPhoneError(null);
+      setGuestOpen(true);
+    }
+  };
+
+  /**
+   * The send gate. QR-only sends exactly as before and never asks.
+   * Check/strict explain first and ask only from the guest's tap on
+   * "Use my location" — the browser prompt never fires on load or on
+   * opening this dialog. A denial remembered this session is not
+   * re-asked: check proceeds without location, strict shows the
+   * plain message with an explicit Retry tap.
+   */
+  const beginSend = () => {
+    if (verificationPolicy === "qr_only") {
+      pendingLocation.current = {};
+      proceedAfterVerification();
+      return;
+    }
+    if (pendingLocation.current.locationStatus === "granted") {
+      // A fix from moments ago (guest backed out of the name dialog,
+      // or a retry after a non-location refusal) — do not ask twice.
+      proceedAfterVerification();
+      return;
+    }
+    if (rememberedDenial() && verificationPolicy === "check") {
+      pendingLocation.current = { locationStatus: "denied" };
+      proceedAfterVerification();
+      return;
+    }
+    setDrawerOpen(false);
+    if (rememberedDenial()) {
+      setVerifyPhase("failed");
+      setVerifyFailure(
+        "Location permission was not given earlier, so we cannot check that you are here. This restaurant needs that check to accept a table order from your phone. Please allow location and try again, or ask our staff for help — they can take your order. Your food list is saved.",
+      );
+    } else {
+      setVerifyPhase("explain");
+      setVerifyFailure(null);
+    }
+    setVerifyOpen(true);
+  };
+
+  const closeVerify = () => {
+    verifyGenRef.current += 1; // a late fix after closing changes nothing
+    setVerifyOpen(false);
+    setVerifyPhase("explain");
+    if (!sendingRef.current) {
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
+    }
+  };
+
+  const verifyUseLocation = () => {
+    const generation = ++verifyGenRef.current;
+    setVerifyPhase("locating");
+    setVerifyFailure(null);
+    // Pre-open WhatsApp inside this tap when the order will send
+    // straight after the fix (guest details already known).
+    if (guestKnown()) preOpenWhatsAppOnly();
+    void (async () => {
+      const result = isGeolocationSupported()
+        ? await requestCurrentPosition({ highAccuracy: true, timeout: 15_000 })
+        : ({ status: "unsupported" } as const);
+      if (generation !== verifyGenRef.current) return; // dialog closed meanwhile
+      if (result.status === "ok" && result.accuracyMeters != null) {
+        // The backend judges inside/outside and exactness; even a
+        // weak fix is sent honestly with its accuracy.
+        pendingLocation.current = {
+          location: {
+            latitude: result.coords.lat,
+            longitude: result.coords.lng,
+            accuracyMeters: result.accuracyMeters,
+          },
+          locationStatus: "granted",
+        };
+        rememberDenial(false);
+        proceedAfterVerification();
+        return;
+      }
+      const status =
+        result.status === "ok" ? "unavailable" : result.status;
+      if (status === "denied") rememberDenial(true);
+      const locationStatus: TableLocationStatus =
+        status === "timeout" ? "unavailable" : status;
+      if (verificationPolicy === "check") {
+        // Check policy: no location is not a dead end — the order
+        // goes through and staff can see it was not checked.
+        pendingLocation.current = { locationStatus };
+        proceedAfterVerification();
+        return;
+      }
+      // Strict: no order without the check. Cart stays exactly as
+      // left; Retry is the guest's explicit tap, never a loop.
+      closeWhatsAppWindow(waWindowRef.current.win);
+      waWindowRef.current = { attempted: false, win: null };
+      setVerifyPhase("failed");
+      setVerifyFailure(
+        status === "denied"
+          ? "Location permission was not given, so we cannot check that you are here. This restaurant needs that check to accept a table order from your phone. Please allow location and try again, or ask our staff for help — they can take your order. Your food list is saved."
+          : status === "unsupported"
+            ? "This phone or browser cannot share location, so we cannot check that you are here. Please ask our staff for help — they can take your order. Your food list is saved."
+            : "Your phone could not find your location just now, so we cannot check that you are here. Please move near a window and try again, or ask our staff for help — they can take your order. Your food list is saved.",
+      );
+    })();
+  };
+
+  const verifyNotNow = () => {
+    // Check policy only: the guest chose not to share. Remember it
+    // for this session so later rounds do not nag.
+    rememberDenial(true);
+    pendingLocation.current = { locationStatus: "denied" };
+    if (guestKnown()) preOpenWhatsAppOnly();
+    proceedAfterVerification();
   };
 
   const startSend = () => {
@@ -485,15 +687,7 @@ export default function TablePage() {
       return;
     }
     setSendError(null);
-    if (guestName.trim() && isValidPkMobile(guestPhone)) {
-      preOpenForSend();
-      orderMutation.mutate();
-    } else {
-      setDrawerOpen(false);
-      setGuestNameError(null);
-      setGuestPhoneError(null);
-      setGuestOpen(true);
-    }
+    beginSend();
   };
 
   const confirmGuestAndSend = () => {
@@ -515,8 +709,7 @@ export default function TablePage() {
       return;
     }
     setGuestPhoneError(null);
-    preOpenForSend();
-    orderMutation.mutate();
+    mutateNow();
   };
 
   // Retry WhatsApp only — never sends a second table order.
@@ -613,7 +806,7 @@ export default function TablePage() {
               )}
               <div className="min-w-0">
                 <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-white/75">
-                  Dining here
+                  {ctx.branchName ?? "Dining here"}
                 </p>
                 <h1 className="line-clamp-2 break-words text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">
                   {ctx.storeName ?? ""}
@@ -641,14 +834,12 @@ export default function TablePage() {
             ) : null}
           </div>
           <p className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-control bg-white px-4 py-2 text-base font-extrabold text-brand-deep shadow-card">
-              <UtensilsCrossed className="h-5 w-5" aria-hidden />
-              {ctx.tableName ?? "Your table"}
+            <span className="inline-flex items-center gap-2 rounded-control bg-white px-4 py-2.5 text-lg font-extrabold text-brand-deep shadow-card">
+              <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden />
+              Dine-in · {ctx.tableName ?? "Your table"}
             </span>
-            {[ctx.branchName, ctx.sectionName].filter(Boolean).length > 0 ? (
-              <span className="text-[15px] font-medium text-white/85">
-                {[ctx.branchName, ctx.sectionName].filter(Boolean).join(" · ")}
-              </span>
+            {ctx.sectionName ? (
+              <span className="text-[15px] font-medium text-white/85">{ctx.sectionName}</span>
             ) : null}
           </p>
           <p className="mt-2.5 text-[15px] font-medium text-white/85">
@@ -926,6 +1117,8 @@ export default function TablePage() {
         onSetQty={(key, qty) => setLines((prev) => setQty(prev, key, qty))}
         onRemove={(key) => setLines((prev) => removeLine(prev, key))}
         checkoutLabel={billAsked ? "Bill asked for" : orderMutation.isPending ? "Sending…" : usableWhatsApp ? "Send order & continue to WhatsApp" : "Send order"}
+        identityLabel={`Dine-in · ${ctx.tableName ?? "Your table"}`}
+        identityDetail={[ctx.storeName, ctx.branchName, ctx.sectionName].filter(Boolean).join(" · ") || null}
         totalNote="Food total — tax and service charge are added on your bill."
         checkoutBlockedReason={
           billAsked
@@ -995,6 +1188,83 @@ export default function TablePage() {
               : "Send order"}
         </Button>
         </form>
+      </Dialog>
+
+      {/* Dine-in location verification: explain first, ask only from
+          the guest's tap. Menu and cart behind this dialog are
+          untouched, and closing it sends nothing. */}
+      <Dialog open={verifyOpen} onClose={closeVerify} title="Check you are here">
+        <p className="mb-3 flex items-center gap-2 rounded-card bg-brand-soft px-4 py-3 text-base font-extrabold text-brand-deep">
+          <UtensilsCrossed className="h-5 w-5 shrink-0" aria-hidden />
+          Dine-in · {ctx.tableName ?? "Your table"}
+          {ctx.branchName ? <span className="font-semibold">· {ctx.branchName}</span> : null}
+        </p>
+        {verifyPhase === "failed" && verifyFailure ? (
+          <>
+            <p role="alert" className="mb-4 flex items-start gap-2.5 rounded-card bg-danger/10 px-4 py-3 text-base font-semibold text-danger">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+              <span>{verifyFailure}</span>
+            </p>
+            <Button
+              className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
+              onClick={verifyUseLocation}
+            >
+              <MapPin className="h-5 w-5" aria-hidden /> Try location again
+            </Button>
+            <Button
+              variant="outline"
+              className="mt-2 min-h-[52px] w-full rounded-control text-base font-extrabold"
+              onClick={closeVerify}
+            >
+              Go back to my food
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="mb-2 text-base text-ink">
+              Allow location access to verify that you are ordering from this
+              restaurant.
+            </p>
+            <p className="mb-4 text-sm text-muted">
+              {verificationPolicy === "strict"
+                ? "This restaurant needs that check before it can accept a table order from your phone. Your location is used only for this check."
+                : "You can still send your order if you do not want to share it. Your location is used only for this check."}
+            </p>
+            {verifyPhase === "locating" ? (
+              <p role="status" className="mb-3 rounded-card bg-warm px-4 py-3 text-center text-base font-semibold text-ink">
+                Finding your location…
+              </p>
+            ) : null}
+            <Button
+              data-dialog-initial
+              className="min-h-[56px] w-full rounded-control text-lg font-extrabold"
+              disabled={verifyPhase === "locating"}
+              onClick={verifyUseLocation}
+            >
+              <MapPin className="h-5 w-5" aria-hidden />
+              {verifyPhase === "locating" ? "Finding your location…" : "Use my location"}
+            </Button>
+            {verificationPolicy === "check" ? (
+              <Button
+                variant="outline"
+                className="mt-2 min-h-[52px] w-full rounded-control text-base font-extrabold"
+                disabled={verifyPhase === "locating"}
+                onClick={verifyNotNow}
+              >
+                Not now
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                className="mt-2 min-h-[52px] w-full rounded-control text-base font-extrabold"
+                disabled={verifyPhase === "locating"}
+                onClick={closeVerify}
+              >
+                Go back to my food
+              </Button>
+            )}
+          </>
+        )}
       </Dialog>
       <ShopJourneyFooter profile={profile} branch={profileBranch} />
     </main>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, BellOff, X } from "lucide-react";
 import { ordersApi, type OrderSummary } from "@/features/orders/api";
+import { dineInTableLabel } from "@/features/orders/model";
 import { enumName } from "@/lib/utils";
 import { ApiProblem } from "@/lib/api/problem";
 import { ORDER_STATUS } from "@/lib/enums";
@@ -117,18 +118,19 @@ export function useOrderAlerts(enabled: boolean) {
               const oldest = seenRef.current.values().next().value;
               if (oldest) seenRef.current.delete(oldest);
             }
+            const tableLabel = dineInTableLabel(item);
             if (status === "PendingConfirmation") {
               fresh.push({
                 id: key,
                 orderId: item.id,
-                title: `New order ${item.orderNumber}`,
+                title: `New order ${item.orderNumber}${tableLabel ? ` — ${tableLabel}` : ""}`,
                 body: `${item.customerName} — tap to open and accept.`,
               });
             } else if (status === "Cancelled") {
               fresh.push({
                 id: key,
                 orderId: item.id,
-                title: `Order ${item.orderNumber} cancelled`,
+                title: `Order ${item.orderNumber} cancelled${tableLabel ? ` — ${tableLabel}` : ""}`,
                 body: "It will not be prepared.",
               });
             }

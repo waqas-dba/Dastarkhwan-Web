@@ -20,10 +20,23 @@ export interface LatLng {
 }
 
 export type GeolocationResult =
-  | { status: "ok"; coords: LatLng }
+  | {
+      status: "ok";
+      coords: LatLng;
+      /** Browser-reported accuracy radius in metres, or null when the
+       *  browser did not report a usable one. Dine-in verification
+       *  sends this to the backend, which judges exactness — the
+       *  frontend never decides inside/outside itself. */
+      accuracyMeters: number | null;
+      /** When the fix was taken (epoch ms), when reported. */
+      timestamp: number | null;
+    }
   | { status: "denied" }
   | { status: "unavailable" }
-  | { status: "timeout" };
+  | { status: "timeout" }
+  /** This browser has no geolocation API at all (distinct from a
+   *  device that has one but cannot get a fix right now). */
+  | { status: "unsupported" };
 
 /** A coordinate pair we may do maths with: finite, in range, and not
  *  the (0, 0) "never set" sentinel some payloads carry. */
@@ -62,21 +75,41 @@ export function isGeolocationSupported(): boolean {
 }
 
 export function requestCurrentPosition(options?: {
+  /** Milliseconds to wait for a fix (default 10s). */
+  timeout?: number;
+  /** Ask for the most exact fix the device can give. Off by default
+   *  (city-level display); dine-in verification turns it on. */
+  highAccuracy?: boolean;
+  /** Legacy spellings kept working for existing callers. */
   timeoutMs?: number;
   enableHighAccuracy?: boolean;
 }): Promise<GeolocationResult> {
   if (!isGeolocationSupported()) {
-    return Promise.resolve({ status: "unavailable" });
+    return Promise.resolve({ status: "unsupported" });
   }
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         // Both coordinates or neither — a half/invalid location is
         // never handed to callers as if it were real.
         resolve(
           isValidLatLng(lat, lng)
-            ? { status: "ok", coords: { lat, lng } }
+            ? {
+                status: "ok",
+                coords: { lat, lng },
+                accuracyMeters:
+                  typeof accuracy === "number" &&
+                  Number.isFinite(accuracy) &&
+                  accuracy >= 0
+                    ? accuracy
+                    : null,
+                timestamp:
+                  typeof pos.timestamp === "number" &&
+                  Number.isFinite(pos.timestamp)
+                    ? pos.timestamp
+                    : null,
+              }
             : { status: "unavailable" },
         );
       },
@@ -89,8 +122,9 @@ export function requestCurrentPosition(options?: {
         });
       },
       {
-        timeout: options?.timeoutMs ?? 10_000,
-        enableHighAccuracy: options?.enableHighAccuracy ?? false,
+        timeout: options?.timeout ?? options?.timeoutMs ?? 10_000,
+        enableHighAccuracy:
+          options?.highAccuracy ?? options?.enableHighAccuracy ?? false,
         maximumAge: 0,
       },
     );

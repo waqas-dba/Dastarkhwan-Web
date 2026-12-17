@@ -564,7 +564,13 @@ export function SessionDetailPage() {
         ← All tables
       </Link>
       <PageHeader
-        title={table ? `${table.name} — bill` : "Table bill"}
+        title={
+          session.tableName
+            ? `Dine-in · ${session.tableName} — bill`
+            : table
+              ? `${table.name} — bill`
+              : "Table bill"
+        }
         subtitle={`${status === "BillRequested" ? "Bill asked" : status === "Open" ? "Eating" : status} · opened ${formatDateTime(session.openedAtUtc)}${session.expiresAtUtc && isLive ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}${session.customerName ? ` · ${session.customerName}` : ""}`}
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}

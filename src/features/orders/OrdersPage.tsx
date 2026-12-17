@@ -19,7 +19,7 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { dateRangeWindow, orderChannelLabel, orderTypeLabel } from "./model";
+import { dateRangeWindow, dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 
 const TABS = [
   { label: "All", status: "" },
@@ -301,7 +301,11 @@ export default function OrdersPage() {
           selectedOrder ? (
             <DetailPane title={`Order ${selectedOrder.orderNumber}`} onClose={() => selectOrder(null)}>
               <p className="text-sm text-muted">
-                {selectedOrder.customerName} · {orderTypeLabel(selectedOrder.orderType)} ·{" "}
+                {selectedOrder.customerName} ·{" "}
+                <span className="font-bold text-ink">
+                  {dineInTableLabel(selectedOrder) ?? orderTypeLabel(selectedOrder.orderType)}
+                </span>{" "}
+                ·{" "}
                 {orderChannelLabel(selectedOrder.channel)} · {formatDateTime(selectedOrder.createdAtUtc)}
               </p>
               <p className="mt-2 text-lg font-extrabold text-price">{pkr(selectedOrder.total)}</p>
@@ -355,7 +359,11 @@ export default function OrdersPage() {
                 <span className="ms-auto font-extrabold text-price">{pkr(o.total)}</span>
               </div>
               <p className="mt-1 text-base text-muted">
-                {o.customerName} · {orderTypeLabel(o.orderType)} · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
+                {o.customerName} ·{" "}
+                <span className="font-bold text-ink">
+                  {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                </span>{" "}
+                · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={o.status} />

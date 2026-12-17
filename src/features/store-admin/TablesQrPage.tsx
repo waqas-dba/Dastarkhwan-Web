@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,7 @@ import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { storeApi } from "./api";
 import { BranchTablesTab, QrTab } from "./BranchDetailPage";
+import { DineInVerificationSection } from "./DineInVerificationSection";
 
 /**
  * Tables & QR (redesign P4): the single setup home for sections, tables,
@@ -60,7 +61,13 @@ export default function TablesQrPage() {
   const branch = branchItems.find((b) => b.id === branchId);
   const lifetimeDirty =
     !!branch && lifetime !== "" && lifetime !== String(branch.tableSessionLifetimeHours ?? 12);
-  const unsavedLifetimeDialog = useUnsavedGuard(lifetimeDirty && !busy);
+  // One unsaved-changes guard for the whole page (dialog standard):
+  // the table-lifetime form and the dine-in location check share it.
+  const [verificationDirty, setVerificationDirty] = useState(false);
+  const onVerificationDirty = useCallback((dirty: boolean) => {
+    setVerificationDirty(dirty);
+  }, []);
+  const unsavedLifetimeDialog = useUnsavedGuard((lifetimeDirty || verificationDirty) && !busy);
 
   const lifetimeBranchRef = useRef<string | null>(null);
   useEffect(() => {
@@ -153,6 +160,17 @@ export default function TablesQrPage() {
             storeName={store.data?.name ?? "Our shop"}
             readOnly={!canManageTables}
           />
+          {canManageTables ? (
+            <DineInVerificationSection
+              key={branchId}
+              branchId={branchId}
+              branchName={options.find((b) => b.id === branchId)?.name ?? "this branch"}
+              branchLatitude={branch?.latitude ?? null}
+              branchLongitude={branch?.longitude ?? null}
+              canManage={canManageTables}
+              onDirtyChange={onVerificationDirty}
+            />
+          ) : null}
           {branch && canManageStore ? (
             <SectionCard title="Table setting">
               <Field

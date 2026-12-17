@@ -10,6 +10,8 @@ const notifications = vi.fn(async (..._args: unknown[]) => ({
       orderId: "o1",
       orderNumber: "DK-1",
       kind: 0,
+      orderType: 3,
+      tableName: "Table 4",
       total: 500,
       createdAtUtc: "2026-12-13T00:00:00Z",
       isRead: false,
@@ -47,6 +49,8 @@ describe("order alerts mark-all", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    // Dine-in alert names the table, not just "Dine-in".
+    expect(await screen.findByText(/New order DK-1 — Dine-in · Table 4/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /Mark all as seen/ }));
     await waitFor(() => expect(markAllRead).toHaveBeenCalledTimes(1));
     expect(markRead).not.toHaveBeenCalled();

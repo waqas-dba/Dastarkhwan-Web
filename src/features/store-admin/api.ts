@@ -92,6 +92,26 @@ export interface StoreBoundaryBody {
   expectedConcurrencyStamp?: string | null;
 }
 
+/** Per-branch dine-in location verification (GET/PUT
+ *  /store/branches/{id}/dine-in-verification). Separate from the
+ *  branch pin (where the branch is) and from delivery areas (where
+ *  the branch delivers): this is the area a table guest's phone must
+ *  be inside when the policy checks location at send. `qr_only` is
+ *  the default and never asks guests for location. */
+export type DineInVerificationAreaMode = "disabled" | "radius" | "polygon";
+export type DineInVerificationPolicy = "qr_only" | "check" | "strict";
+
+export interface DineInVerificationDto {
+  branchId: string;
+  areaMode: DineInVerificationAreaMode;
+  policy: DineInVerificationPolicy;
+  centerLatitude: number | null;
+  centerLongitude: number | null;
+  radiusMeters: number | null;
+  polygon: { latitude: number; longitude: number }[] | null;
+  maxAccuracyMeters: number;
+}
+
 export interface BranchSummaryDto {
   id: string;
   name: string;
@@ -188,7 +208,12 @@ export const storeApi = {
     apiRequest<BranchDto>(`${base}/branches/${id}/address`, { method: "PUT", body: { address } }),
   updateLocation: (id: string, latitude: number | null, longitude: number | null) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/location`, { method: "PUT", body: { latitude, longitude } }),
-  getBoundary: () => apiRequest<StoreBoundary | null>(`${base}/boundary`),
+  // "No boundary saved yet" is a successful null, never undefined: an
+  // empty 200 body maps to undefined in apiRequest, and React Query v5
+  // throws on undefined query data — that broke the editor on every
+  // branch without a saved boundary (owner live bug, 2026-12-17).
+  getBoundary: async (): Promise<StoreBoundary | null> =>
+    (await apiRequest<StoreBoundary | null>(`${base}/boundary`)) ?? null,
   saveBoundary: (body: StoreBoundaryBody) =>
     apiRequest<StoreBoundary>(`${base}/boundary`, { method: "PUT", body }),
   deleteBoundary: () => apiRequest<boolean>(`${base}/boundary`, { method: "DELETE" }),
@@ -217,6 +242,13 @@ export const storeApi = {
     apiRequest<BranchDto>(`${base}/branches/${id}/session-settings`, {
       method: "PUT",
       body: { tableSessionLifetimeHours },
+    }),
+  getDineInVerification: (branchId: string) =>
+    apiRequest<DineInVerificationDto>(`${base}/branches/${branchId}/dine-in-verification`),
+  saveDineInVerification: (branchId: string, body: DineInVerificationDto) =>
+    apiRequest<DineInVerificationDto>(`${base}/branches/${branchId}/dine-in-verification`, {
+      method: "PUT",
+      body,
     }),
 
   // Table/area CRUD lives in features/tables/api.ts only (audit M10/minor:

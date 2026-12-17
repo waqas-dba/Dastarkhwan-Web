@@ -295,6 +295,21 @@ export interface PublicReceipt {
   paymentIntent?: number | string | null;
 }
 
+/** Dine-in location verification for this branch, appended to the QR
+ *  validate response. `qr_only` (the default) never asks the guest for
+ *  location; `check` asks once at send but the order still goes
+ *  through without it; `strict` refuses the order without a location
+ *  inside the verification area. The area itself (centre/polygon) is
+ *  never projected to guests — only what the send flow needs. */
+export type DineInVerificationPolicy = "qr_only" | "check" | "strict";
+export type DineInVerificationAreaMode = "disabled" | "radius" | "polygon";
+
+export interface TableVerification {
+  policy: DineInVerificationPolicy;
+  areaMode: DineInVerificationAreaMode;
+  maxAccuracyMeters: number;
+}
+
 /** Table QR context — read defensively; the resolver is oracle-free and any
  *  failure means "ask the waiter". */
 export interface TableContext {
@@ -311,6 +326,8 @@ export interface TableContext {
   taxRatePercent?: number | null;
   serviceChargeRatePercent?: number | null;
   deliveryFeeAmount?: number | null;
+  /** Absent on older backends = QR only, never ask for location. */
+  verification?: TableVerification | null;
 }
 
 export interface TableBillOrder {

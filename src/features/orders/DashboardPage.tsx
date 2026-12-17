@@ -34,7 +34,7 @@ import { catalogApi } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
-import { orderTypeLabel, zonedDayWindow } from "./model";
+import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -396,7 +396,10 @@ export default function DashboardPage() {
                               </span>
                             </span>
                             <span className="mt-1 block text-base text-muted">
-                              {o.customerName} · {orderTypeLabel(o.orderType)}
+                              {o.customerName} ·{" "}
+                              <span className="font-bold text-ink">
+                                {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                              </span>
                               {itemCount !== undefined
                                 ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`
                                 : detail?.isError

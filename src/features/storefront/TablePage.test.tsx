@@ -13,6 +13,10 @@ const fx = vi.hoisted(() => ({
   profileFails: false,
   storeName: "Shop",
   menuFinished: false,
+  policy: "qr_only" as string,
+  orderErrorCodes: [] as string[],
+  orderAttempts: 0,
+  menuPaths: [] as string[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -29,6 +33,11 @@ vi.mock("@/lib/api/client", () => ({
         hasOpenSession: fx.sessionStatus === "Open",
         taxRatePercent: 0,
         serviceChargeRatePercent: 0,
+        verification: {
+          policy: fx.policy,
+          areaMode: fx.policy === "qr_only" ? "disabled" : "radius",
+          maxAccuracyMeters: 100,
+        },
       };
     }
     if (path === "/s/shop") {
@@ -49,6 +58,7 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path.includes("/menu")) {
+      fx.menuPaths.push(path);
       return {
         storeName: fx.storeName,
         branchCode: "main",
@@ -63,6 +73,12 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path === "/qr/table/orders") {
+      fx.orderAttempts += 1;
+      const code = fx.orderErrorCodes.shift();
+      if (code) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(422, code, "nope");
+      }
       fx.orderPosts.push(opts?.body as Record<string, unknown>);
       return { orderNumber: "DK-T-1", status: 0 };
     }
@@ -127,6 +143,13 @@ beforeEach(() => {
   fx.profileFails = false;
   fx.storeName = "Shop";
   fx.menuFinished = false;
+  fx.policy = "qr_only";
+  fx.orderErrorCodes = [];
+  fx.orderAttempts = 0;
+  fx.menuPaths = [];
+  // No geolocation unless a test installs it.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  delete (navigator as any).geolocation;
   fakeWindows = [];
   sessionStorage.clear();
   vi.stubGlobal(
@@ -435,5 +458,231 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     // Removing the finished line unblocks the (now empty) order.
     fireEvent.click(screen.getByRole("button", { name: "Remove Burger" }));
     expect(screen.queryByText("Finished — please remove this item")).toBeNull();
+  });
+});
+
+/* ---- dine-in location verification ---- */
+
+function mockGeolocation(
+  impl: (ok: (p: unknown) => void, err: (e: unknown) => void) => void,
+) {
+  const getCurrentPosition = vi.fn(impl);
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: { getCurrentPosition },
+  });
+  return getCurrentPosition;
+}
+const geoOk = (accuracy = 24) =>
+  mockGeolocation((ok) =>
+    ok({ coords: { latitude: 33.7, longitude: 73.0, accuracy }, timestamp: 1 }),
+  );
+const geoError = (code: number) =>
+  mockGeolocation((_ok, err) => err({ code, message: "x" }));
+
+async function fillGuestAndSend() {
+  await screen.findByRole("heading", { name: "Your name and mobile" });
+  fireEvent.change(document.querySelector("#guestName") as Element, {
+    target: { value: "Guest One" },
+  });
+  fireEvent.change(document.querySelector("#guestPhone") as Element, {
+    target: { value: "03217778888" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: /Send order & continue to WhatsApp/i }),
+  );
+}
+
+async function openCartAndSend() {
+  await addBurgerAndOpenDrawer();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+  );
+}
+
+describe("dine-in location verification", () => {
+  it("header and cart name the table; menu comes by QR token; no location ask on load", async () => {
+    fx.policy = "strict";
+    const geo = geoOk();
+    renderTable();
+    expect(await screen.findByText(/Dine-in · Table 4/)).toBeTruthy();
+    expect(screen.getByText("Main")).toBeTruthy(); // branch in header
+    expect(fx.menuPaths).toContain("/qr/table/menu");
+    expect(geo).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    expect(geo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(drawer.textContent).toContain("Dine-in · Table 4");
+    expect(drawer.textContent).toContain("Shop · Main");
+  });
+
+  it("check policy: guest shares location, order carries the fix and accuracy", async () => {
+    fx.policy = "check";
+    const geo = geoOk(24);
+    renderTable();
+    await openCartAndSend();
+    // Explain first — browser prompt only after the tap.
+    expect(
+      await screen.findByText(
+        /Allow location access to verify that you are ordering from this restaurant\./,
+      ),
+    ).toBeTruthy();
+    expect(geo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    expect(geo).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.any(Function),
+      expect.objectContaining({ enableHighAccuracy: true, timeout: 15_000 }),
+    );
+    await fillGuestAndSend();
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({
+      location: { latitude: 33.7, longitude: 73.0, accuracyMeters: 24 },
+      locationStatus: "granted",
+    });
+  });
+
+  it("check policy: denied location still sends, with denied status and no location", async () => {
+    fx.policy = "check";
+    geoError(1);
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await fillGuestAndSend();
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({ locationStatus: "denied" });
+    expect(fx.orderPosts[0]).not.toHaveProperty("location");
+  });
+
+  it("check policy: Not now sends without asking the browser", async () => {
+    fx.policy = "check";
+    const geo = geoOk();
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(geo).not.toHaveBeenCalled();
+    await fillGuestAndSend();
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({ locationStatus: "denied" });
+  });
+
+  it("check policy: unavailable location still sends with unavailable status", async () => {
+    fx.policy = "check";
+    geoError(2);
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await fillGuestAndSend();
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({ locationStatus: "unavailable" });
+  });
+
+  it("strict policy: denied blocks with retry + ask staff, cart preserved, denial remembered", async () => {
+    fx.policy = "strict";
+    let calls = 0;
+    const geo = mockGeolocation((ok, err) => {
+      calls += 1;
+      if (calls === 1) err({ code: 1, message: "x" });
+      else ok({ coords: { latitude: 33.7, longitude: 73.0, accuracy: 20 }, timestamp: 1 });
+    });
+    renderTable();
+    await openCartAndSend();
+    // Strict has no Not now.
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    expect(await screen.findByText(/ask our staff for help/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try location again" })).toBeTruthy();
+    expect(fx.orderAttempts).toBe(0);
+    // Cart untouched behind the dialog.
+    fireEvent.click(screen.getByRole("button", { name: "Go back to my food" }));
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    // Next send does not re-prompt the browser: remembered denial
+    // shows the message, Retry is the guest's explicit tap.
+    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    expect(await screen.findByText(/not given earlier/i)).toBeTruthy();
+    expect(geo).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try location again" }));
+    await fillGuestAndSend();
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderPosts[0]).toMatchObject({ locationStatus: "granted" });
+  });
+
+  it("strict policy: unsupported browser gets ask-staff message, no order", async () => {
+    fx.policy = "strict";
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    expect(
+      await screen.findByText(/cannot share location.*ask our staff/is),
+    ).toBeTruthy();
+    expect(fx.orderAttempts).toBe(0);
+    expect(screen.getByRole("button", { name: "Try location again" })).toBeTruthy();
+  });
+
+  it("outside-area refusal: distinct message, cart preserved, retry asks fresh", async () => {
+    fx.policy = "strict";
+    fx.orderErrorCodes = ["orders.dine_in_outside_area"];
+    geoOk();
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await fillGuestAndSend();
+    expect(
+      await screen.findByText(/location looks outside this restaurant.*move near a window/is),
+    ).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    // Retry: fresh verification ask, then sends (guest already known).
+    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await screen.findByText(/Sent! Your order number is DK-T-1/i);
+    expect(fx.orderAttempts).toBe(2);
+    expect(fx.orderPosts).toHaveLength(1);
+  });
+
+  it("accuracy-too-low (uncertain) refusal: move-near-window message, cart preserved", async () => {
+    fx.policy = "strict";
+    fx.orderErrorCodes = ["orders.dine_in_accuracy_too_low"];
+    geoOk(800);
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    await fillGuestAndSend();
+    expect(
+      await screen.findByText(/not exact enough yet.*move near a window/is),
+    ).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+  });
+
+  it("location-required refusal clears remembered denial so next send asks again", async () => {
+    fx.policy = "check";
+    fx.orderErrorCodes = ["orders.dine_in_location_required"];
+    geoOk();
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await fillGuestAndSend();
+    expect(
+      await screen.findByText(/needs your location to accept a table order/is),
+    ).toBeTruthy();
+    expect(fx.orderPosts).toHaveLength(0);
+    // Not-now is no longer remembered: the explain dialog returns.
+    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
+    );
+    expect(
+      await screen.findByText(/Allow location access to verify/),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
   });
 });

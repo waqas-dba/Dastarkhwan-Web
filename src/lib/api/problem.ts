@@ -50,7 +50,8 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   let hasProblemBody = false;
   let problems: ApiProblemEntry[] = [];
   try {
-    const body = (await res.clone().json()) as Record<string, unknown>;
+    const raw = (await res.clone().json()) as unknown;
+    const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
     const type = typeof body.type === "string" ? body.type : "";
     const ext = (body.errorCode ?? body.code) as string | undefined;
     code = ext ?? (type.includes("/") ? (type.split("/").pop() ?? code) : type || code);
@@ -81,12 +82,20 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   } catch {
     /* non-JSON error body */
   }
-  // A 5xx with NO problem body never came from the API: it is the dev
-  // proxy (or a gateway) answering while the server is down — verified
-  // live 2026-12-10, Vite proxy returns a bare text/plain 500. That is
-  // "server unreachable", not a generic failure and not the user's
-  // internet. A real API 500 carries a problem body and keeps its detail.
-  if (res.status >= 500 && !hasProblemBody) return networkFailureProblem();
+  // A 5xx with no REAL backend error code never came from the API
+  // logic: it is the dev proxy or a gateway answering while the
+  // backend is down (owner live bug 2026-12-16: backend not running,
+  // owner saw a bare "Something went wrong"). Shapes seen in the
+  // wild: Vite proxy bare text/plain 500 (verified 2026-12-10), an
+  // HTML error page, gateway JSON with only a title ("Bad Gateway"),
+  // and a generic-detail body whose code is just http.500. All of
+  // these are "server unreachable — start the backend", never a
+  // generic failure and never the user's internet. A real API 5xx
+  // carries a dotted backend code (orders.*, store.*, …) and keeps
+  // its detail.
+  const hasRealCode = code !== "" && !code.startsWith("http.");
+  if (res.status >= 500 && (!hasProblemBody || !hasRealCode))
+    return networkFailureProblem();
   return new ApiProblem(res.status, code, detail, problems);
 }
 
@@ -121,7 +130,7 @@ export function networkFailureProblem(
     ? new ApiProblem(
         0,
         "network.server_unreachable",
-        "We could not reach the server. Please try again in a moment.",
+        "We could not reach the server. Please make sure the backend is running, then try again.",
       )
     : new ApiProblem(
         0,

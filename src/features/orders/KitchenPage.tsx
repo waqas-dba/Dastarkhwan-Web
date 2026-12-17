@@ -10,7 +10,7 @@ import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { ORDER_STATUS } from "@/lib/enums";
-import { orderTypeLabel } from "./model";
+import { dineInTableLabel, orderTypeLabel } from "./model";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
@@ -215,7 +215,10 @@ export default function KitchenPage() {
               </div>
               <p className="mb-2 flex flex-wrap items-center gap-2 text-base text-muted">
                 <span>
-                  {o.customerName} · {orderTypeLabel(o.orderType)}
+                  {o.customerName} ·{" "}
+                  <span className="text-lg font-extrabold text-ink">
+                    {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
+                  </span>
                 </span>
                 <OrderStatusBadge status={o.status} />
                 <span>{status === "Confirmed" ? "Not started yet" : "Cooking now"}</span>

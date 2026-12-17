@@ -9,7 +9,15 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge, orderStatusName } from "@/components/shared/StatusBadge";
-import { fulfillmentLabel, orderChannelLabel, orderTypeLabel, paymentStatusLabel } from "./model";
+import {
+  dineInTableLabel,
+  dineInVerificationOutcomeLabel,
+  dineInVerificationPolicyLabel,
+  fulfillmentLabel,
+  orderChannelLabel,
+  orderTypeLabel,
+  paymentStatusLabel,
+} from "./model";
 import { formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT } from "@/lib/enums";
@@ -199,7 +207,7 @@ export default function OrderDetailPage() {
       </Link>
       <PageHeader
         title={`Order ${o.orderNumber}`}
-        subtitle={`${o.customerName} · ${o.customerPhone} · ${orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}`}
+        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}`}
         action={
           <Link to={`/app/orders/${o.id}/receipt`}>
             <Button variant="outline">
@@ -213,6 +221,25 @@ export default function OrderDetailPage() {
         <PaymentStatusBadge status={o.paymentStatus} />
         <FulfillmentBadge status={o.fulfillmentStatus} />
       </div>
+      {dineInTableLabel(o) || dineInVerificationOutcomeLabel(o.dineInVerificationOutcome) ? (
+        <div
+          className="mb-4 rounded-card border border-line bg-brand-soft px-4 py-3"
+          role="note"
+          aria-label="Dine-in table"
+        >
+          {dineInTableLabel(o) ? (
+            <p className="text-lg font-extrabold text-brand-deep">{dineInTableLabel(o)}</p>
+          ) : null}
+          {dineInVerificationOutcomeLabel(o.dineInVerificationOutcome) ? (
+            <p className="text-base font-medium text-ink">
+              {dineInVerificationOutcomeLabel(o.dineInVerificationOutcome)}
+              {dineInVerificationPolicyLabel(o.dineInVerificationPolicy)
+                ? ` (${dineInVerificationPolicyLabel(o.dineInVerificationPolicy)})`
+                : ""}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {o.isPossibleDuplicate ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Maybe a repeat order — please check before cooking.
@@ -548,8 +575,8 @@ export default function OrderDetailPage() {
           {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
           {o.tableSessionId ? (
             <p className="mt-2 text-sm">
-              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="font-semibold text-brand">
-                Open this table&apos;s bill
+              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]">
+                Open {o.tableName ? `${o.tableName}'s` : "this table's"} bill
               </Link>
             </p>
           ) : null}

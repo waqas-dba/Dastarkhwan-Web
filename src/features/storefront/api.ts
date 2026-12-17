@@ -102,6 +102,27 @@ export function validateTable(token: string): Promise<TableContext> {
   return apiRequest<TableContext>(`/qr/table/validate`, { auth: "none", body: { token } });
 }
 
+/** POST /qr/table/menu { token } — the dine-in menu for this table's
+ *  branch, addressed by the QR token alone (same payload shape as the
+ *  public menu fetch). The table page reads the menu from here, not
+ *  from the slug/branch public route. */
+export function getTableMenu(token: string): Promise<PublicMenu> {
+  return apiRequest<PublicMenu>(`/qr/table/menu`, { auth: "none", body: { token } });
+}
+
+/** One location fix the guest chose to share at send time. The
+ *  backend judges it against the branch verification area and the
+ *  accuracy limit — the frontend never decides inside/outside. */
+export interface TableOrderLocation {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+}
+
+/** What happened when the guest was asked for location. `granted`
+ *  travels with `location`; the others explain its absence. */
+export type TableLocationStatus = "granted" | "denied" | "unavailable" | "unsupported";
+
 export interface TableGuestDetails {
   customerName: string;
   customerPhone: string;
@@ -113,6 +134,11 @@ export interface TableGuestDetails {
    *  mismatch answers orders.price_changed and creates nothing, so the
    *  guest reconfirms the corrected total. */
   expectedTotal: number;
+  /** Dine-in verification (only when the branch policy asks): the
+   *  fix the guest shared, and/or what happened when asked. Both
+   *  omitted entirely under QR-only, so that payload is unchanged. */
+  location?: TableOrderLocation;
+  locationStatus?: TableLocationStatus;
 }
 
 /** POST /qr/table/orders — adds an order to the table session staff already
@@ -134,6 +160,8 @@ export function placeTableOrder(
       idempotencyKey: guest.idempotencyKey,
       expectedTotal: guest.expectedTotal,
       ...(guest.notes?.trim() ? { notes: guest.notes.trim() } : {}),
+      ...(guest.location ? { location: guest.location } : {}),
+      ...(guest.locationStatus ? { locationStatus: guest.locationStatus } : {}),
     },
   });
 }

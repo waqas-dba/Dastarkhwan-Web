@@ -454,6 +454,15 @@ function AddressTab({ b, canManage, run }: { b: BranchDto; canManage: boolean; r
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
+      <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+        <a
+          href="#building-boundary"
+          className="inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]"
+        >
+          Draw your building boundary
+        </a>
+        <span>— one boundary for the whole shop building, set at the bottom of this page.</span>
+      </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
         <Field label="Province / Region" htmlFor="province"><Input id="province" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /></Field>

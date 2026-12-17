@@ -683,6 +683,8 @@ export function CartDrawer({
   onCheckout,
   checkoutLabel,
   totalNote,
+  identityLabel,
+  identityDetail,
 }: {
   open: boolean;
   onClose: () => void;
@@ -697,11 +699,24 @@ export function CartDrawer({
   checkoutLabel: string;
   /** e.g. table flow: tax/service are added on the bill (S-9). */
   totalNote?: string;
+  /** Where this order goes, shown at the top of the cart — the table
+   *  flow passes "Dine-in · Table 4" so the guest always sees which
+   *  table the food is for before sending. */
+  identityLabel?: string;
+  identityDetail?: string | null;
 }) {
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
     <Dialog open={open} onClose={onClose} title="Your order" wide compact>
+      {identityLabel ? (
+        <p className="mb-3 rounded-control bg-brand-soft px-3 py-2.5 text-base font-extrabold text-brand-deep">
+          {identityLabel}
+          {identityDetail ? (
+            <span className="block text-sm font-semibold">{identityDetail}</span>
+          ) : null}
+        </p>
+      ) : null}
       {lines.length === 0 ? (
         <div className="py-4">
           <p className="mb-3 text-base text-muted">Your order is empty. Tap Add on any food you like.</p>

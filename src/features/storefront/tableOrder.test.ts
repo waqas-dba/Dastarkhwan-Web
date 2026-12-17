@@ -8,7 +8,7 @@ vi.mock("@/lib/api/client", () => ({
   }),
 }));
 
-import { getMenu, placeTableOrder } from "./api";
+import { getMenu, getTableMenu, placeTableOrder } from "./api";
 
 describe("guest table order payload", () => {
   it("sends token, lines, customerName, customerPhone and idempotencyKey", async () => {
@@ -55,6 +55,41 @@ describe("guest table order payload", () => {
       idempotencyKey: "idem-abc",
       expectedTotal: 1150,
     });
+  });
+
+  it("carries the verification location and status when the guest shared it", async () => {
+    calls.requests.length = 0;
+    await placeTableOrder("tok-123", [], {
+      customerName: "Guest One",
+      customerPhone: "0300 1234567",
+      idempotencyKey: "idem-abc",
+      expectedTotal: 500,
+      location: { latitude: 33.7, longitude: 73.0, accuracyMeters: 24 },
+      locationStatus: "granted",
+    });
+    expect(calls.requests[0]!.body).toMatchObject({
+      location: { latitude: 33.7, longitude: 73.0, accuracyMeters: 24 },
+      locationStatus: "granted",
+    });
+    // Denied under a check policy: status only, no invented location.
+    calls.requests.length = 0;
+    await placeTableOrder("tok-123", [], {
+      customerName: "Guest One",
+      customerPhone: "0300 1234567",
+      idempotencyKey: "idem-def",
+      expectedTotal: 500,
+      locationStatus: "denied",
+    });
+    expect(calls.requests[0]!.body).toMatchObject({ locationStatus: "denied" });
+    expect(calls.requests[0]!.body).not.toHaveProperty("location");
+  });
+
+  it("fetches the table menu by QR token", async () => {
+    calls.requests.length = 0;
+    await getTableMenu("tok-123");
+    expect(calls.requests).toHaveLength(1);
+    expect(calls.requests[0]!.path).toBe("/qr/table/menu");
+    expect(calls.requests[0]!.body).toEqual({ token: "tok-123" });
   });
 
   it("fetches the guest menu in dine-in channel for the branch when known", async () => {
