@@ -55,6 +55,19 @@ export interface BranchStaffDto {
   roles: { id: string; name: string }[];
 }
 
+/**
+ * One existing business member a branch manager may staff at their
+ * branch (GET /access/branches/{id}/assignable-members, D-153 R-02).
+ * Name only by design: no email/mobile, and nothing about which other
+ * branches they work at — contacts and cross-branch staffing stay
+ * behind whole-business members.read.
+ */
+export interface AssignableMemberDto {
+  userId: string;
+  displayName?: string | null;
+  isTenantOwner: boolean;
+}
+
 export const teamApi = {
   /** Every page: a single pageSize=100 fetch silently hid member #101+. */
   members: async (tenantId: string): Promise<Page<MemberDto>> => {
@@ -111,6 +124,11 @@ export const teamApi = {
   branchRoles: (branchId: string) => apiRequest<RoleDto[]>(`/access/branches/${branchId}/roles`),
   branchStaff: (branchId: string) =>
     apiRequest<BranchStaffDto[]>(`/access/branches/${branchId}/staff`),
+  /** Existing members who may be given a job at this branch. Gated
+   *  server-side like the assignment write it feeds (fresh
+   *  access.assignments.manage, whole-business or this branch). */
+  assignableMembers: (branchId: string) =>
+    apiRequest<AssignableMemberDto[]>(`/access/branches/${branchId}/assignable-members`),
   branchUserRoles: (branchId: string, userId: string) =>
     apiRequest<RoleDto[]>(`/access/branches/${branchId}/users/${userId}/roles`),
   setBranchUserRoles: (branchId: string, userId: string, roleIds: string[]) =>

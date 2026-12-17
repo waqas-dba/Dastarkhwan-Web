@@ -120,17 +120,20 @@ describe("order detail busy-disable (UX-017)", () => {
   it("COD collect disables transitions and cannot double-fire", async () => {
     state.status = 3; // Ready
     state.orderType = 2; // Delivery
-    state.fulfillmentStatus = 2; // Delivered
+    state.fulfillmentStatus = 2; // AwaitingDispatch — not sent out yet
     state.holdCollect = true;
     renderPage();
     const collect = await screen.findByRole("button", { name: /Cash collected —/ });
+    // B7: no standalone Complete at Ready — the Finish checklist owns
+    // it, and it stays blocked until sent out + cash collected (COD rule).
+    expect(screen.queryByRole("button", { name: "Complete order" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Finish order/ })).toBeDisabled();
+    expect(screen.getAllByText(/Send it out from the Delivery area first/).length).toBeGreaterThan(0);
     fireEvent.click(collect);
     fireEvent.click(collect);
     await waitFor(() => expect(collect).toBeDisabled());
     expect(screen.getByRole("button", { name: "Cancel order" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cash not collected" })).toBeDisabled();
-    // Complete stays blocked while cash is still to collect (COD rule).
-    expect(screen.getByRole("button", { name: "Complete order" })).toBeDisabled();
     await act(async () => state.release?.());
     expect(await screen.findByText("Cash collected. Thank you.")).toBeInTheDocument();
     expect(state.calls.filter((c) => c.path.endsWith("/collect"))).toHaveLength(1);

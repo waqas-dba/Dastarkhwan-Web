@@ -50,9 +50,9 @@ describe("mobile bottom bar tabs", () => {
     expect(bar).toHaveLength(4);
   });
 
-  it("floor staff without orders.create get Tables in the centre slot", () => {
+  it("floor staff without orders.create get Tables now in the centre slot", () => {
     const bar = tabs(["orders.view", "tables.view", "catalog.view"]);
-    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Tables", "Menu"]);
+    expect(bar.map((i) => i.label)).toEqual(["Home", "Orders", "Tables now", "Menu"]);
     expect(bar[2]?.prominent).toBe(true);
   });
 

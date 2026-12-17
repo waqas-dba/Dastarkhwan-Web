@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breadcrumbFor, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, requirementMet, routeRequirement, searchNav, searchableNav, visibleNav } from "./nav";
+import { activeNavGroup, breadcrumbFor, groupNavItems, isNavItemActive, meetsRequirement, mobileBarTabs, mobileMoreNav, mobileMorePinned, mobileMoreRest, NAV, NAV_GROUP_ICONS, parseCollapsedNavGroups, requirementMet, routeRequirement, searchNav, searchableNav, serializeCollapsedNavGroups, visibleNav } from "./nav";
 
 /**
  * Permission fixtures are the backend role templates verbatim
@@ -34,13 +34,13 @@ describe("permission-true nav", () => {
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Home", "Alerts", "Orders", "New order", "Delivery", "Tables", "Menu builder", "All foods", "Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export",
-      "Branches", "Tables & QR", "Customers", "Reports", "Manage employees", "Settings", "Guide",
+      "Home", "Alerts", "Orders", "New order", "Delivery", "Tables now", "Menu builder", "All foods", "Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export",
+      "Branches", "Table setup", "Customers", "Reports", "Manage employees", "Settings", "Guide",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Home", "Alerts", "Orders", "New order", "Delivery", "Tables", "All foods", "Branches", "Settings", "Guide"]);
+    expect(labels(WAITER)).toEqual(["Home", "Alerts", "Orders", "New order", "Delivery", "Tables now", "All foods", "Branches", "Settings", "Guide"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
@@ -103,9 +103,9 @@ describe("route guards", () => {
     expect(labels([])).not.toContain("Delivery");
   });
 
-  it("manager reaches Tables & QR setup (tables.manage) but not other shop settings", () => {
+  it("manager reaches Table setup (tables.manage) but not other shop settings", () => {
     const can = canFor(MANAGER);
-    expect(labels(MANAGER)).toContain("Tables & QR");
+    expect(labels(MANAGER)).toContain("Table setup");
     expect(meetsRequirement(can, routeRequirement("/app/store/tables-qr") ?? undefined)).toBe(true);
     expect(meetsRequirement(can, routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can, routeRequirement("/app/store/orders-payments") ?? undefined)).toBe(false);
@@ -117,7 +117,7 @@ describe("route guards", () => {
     expect(meetsRequirement(can, routeRequirement("/app/menu/import") ?? undefined)).toBe(true);
     for (const path of ["/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview"])
       expect(meetsRequirement(can, routeRequirement(path) ?? undefined), path).toBe(true);
-    // Bare /app/store lands a tables manager on their Tables & QR tab.
+    // Bare /app/store lands a tables manager on their Table setup tab.
     expect(meetsRequirement(can, routeRequirement("/app/store") ?? undefined)).toBe(true);
     expect(meetsRequirement(can, routeRequirement("/app/store", "?tab=overview") ?? undefined)).toBe(false);
     expect(meetsRequirement(can, routeRequirement("/app/subscription") ?? undefined)).toBe(false);
@@ -208,7 +208,7 @@ describe("branch-only access (2026-12-12)", () => {
     expect(labels).not.toContain("Branch prices");
     expect(labels).not.toContain("Import / Export");
     expect(labels).not.toContain("Plan & bills");
-    expect(labels).toContain("Tables & QR"); // tables.manage tab stays reachable
+    expect(labels).toContain("Table setup"); // tables.manage tab stays reachable
     expect(labels).toContain("Alerts");
     // R-03: branch tenants.members.read opens branch Reports, never the
     // whole-business Customers book.
@@ -312,13 +312,77 @@ describe("management shell program", () => {
     expect(isNavItemActive(owner, byLabel("New order"), "/app/orders/new")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/new")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Orders"), "/app/orders/abc")).toBe(true);
-    // Shop workspace: Shop lights on its tabs, Tables & QR only on its tab.
+    // Shop workspace: Shop lights on its tabs, Table setup only on its tab.
     expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", "?tab=details")).toBe(true);
-    expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=details")).toBe(false);
-    expect(isNavItemActive(owner, byLabel("Tables & QR"), "/app/store", "?tab=tables-qr")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Table setup"), "/app/store", "?tab=details")).toBe(false);
+    expect(isNavItemActive(owner, byLabel("Table setup"), "/app/store", "?tab=tables-qr")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", "?tab=tables-qr")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Branches"), "/app/store/branches")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Home"), "/app/orders")).toBe(false);
   });
 
+});
+
+describe("B5 navigation collapse + labels/icons (UX-022, UX-051)", () => {
+  it("renames are plain and old names still find them in search", () => {
+    const owner = searchableNav(() => true);
+    expect(searchNav(owner, "tables now").map((i) => i.label)).toContain("Tables now");
+    expect(searchNav(owner, "tables & qr").map((i) => i.label)).toEqual(["Table setup"]);
+    expect(searchNav(owner, "qr").map((i) => i.label)).toEqual(["Table setup"]);
+    // Bare "tables" finds both table screens, live one first.
+    expect(searchNav(owner, "tables").map((i) => i.label)).toEqual(["Tables now", "Table setup"]);
+    expect(searchNav(owner, "table setup").map((i) => i.label)).toEqual(["Table setup"]);
+    // Renames never leak to roles without the screens.
+    const waiter = searchableNav(canFor(WAITER));
+    expect(searchNav(waiter, "qr")).toEqual([]);
+    expect(searchNav(waiter, "tables").map((i) => i.label)).toEqual(["Tables now"]);
+  });
+
+  it("no duplicate destinations, labels or icons in the visible nav", () => {
+    const owner = visibleNav(() => true);
+    expect(new Set(owner.map((i) => i.to)).size).toBe(owner.length);
+    expect(new Set(owner.map((i) => i.label)).size).toBe(owner.length);
+    // UX-051: Users x2 (Customers/Manage employees) and MapPin x2
+    // (Branch prices/Branches) are gone — every visible icon is unique.
+    expect(new Set(owner.map((i) => i.icon)).size).toBe(owner.length);
+    const searchable = searchableNav(() => true);
+    expect(new Set(searchable.map((i) => i.to)).size).toBe(searchable.length);
+    expect(new Set(searchable.map((i) => i.icon)).size).toBe(searchable.length);
+    // Group icons are distinct from each other too (rail recognition).
+    const groupIcons = Object.values(NAV_GROUP_ICONS);
+    expect(new Set(groupIcons).size).toBe(groupIcons.length);
+    expect(Object.keys(NAV_GROUP_ICONS)).toEqual([
+      "Overview", "Operations", "Menu", "Store", "Customers", "Business", "Team", "Settings",
+    ]);
+  });
+
+  it("group segments keep nav order and cover every item once", () => {
+    const owner = visibleNav(() => true);
+    const segments = groupNavItems(owner);
+    expect(segments.map((seg) => seg.group)).toEqual([
+      "Overview", "Operations", "Menu", "Store", "Customers", "Business", "Team", "Settings",
+    ]);
+    expect(segments.flatMap((seg) => seg.items.map((i) => i.to))).toEqual(owner.map((i) => i.to));
+    // Ungrouped (pinned) items form their own segment, never merged.
+    const pinned = groupNavItems([{ ...owner[0]!, group: undefined }, owner[1]!]);
+    expect(pinned.map((seg) => seg.group)).toEqual([null, "Overview"]);
+    expect(NAV.every((i) => i.group && i.group in NAV_GROUP_ICONS)).toBe(true);
+  });
+
+  it("active group follows the lit item, incl. tab deep links", () => {
+    const owner = visibleNav(() => true);
+    expect(activeNavGroup(owner, owner, "/app")).toBe("Overview");
+    expect(activeNavGroup(owner, owner, "/app/orders/abc")).toBe("Operations");
+    expect(activeNavGroup(owner, owner, "/app/store", "?tab=tables-qr")).toBe("Store");
+    expect(activeNavGroup(owner, owner, "/app/settings")).toBe("Settings");
+    expect(activeNavGroup(owner, owner, "/app/unknown")).toBeNull();
+  });
+
+  it("collapsed-group persistence parses forgivingly", () => {
+    expect(parseCollapsedNavGroups(null)).toEqual([]);
+    expect(parseCollapsedNavGroups("not json")).toEqual([]);
+    expect(parseCollapsedNavGroups('{"Menu":true}')).toEqual([]);
+    expect(parseCollapsedNavGroups('["Menu","Menu","Gone","Settings",7]')).toEqual(["Menu", "Settings"]);
+    expect(parseCollapsedNavGroups(serializeCollapsedNavGroups(["Store", "Gone"]))).toEqual(["Store"]);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DeliveryPage from "./DeliveryPage";
@@ -11,6 +11,10 @@ const state = vi.hoisted(() => ({
   codHeaders: {} as Record<string, string>,
   fee: 150,
   codCollected: false,
+  failOrderTransition: false,
+  failDeliveryTransition: false,
+  holdOrderId: null as string | null,
+  release: null as null | (() => void),
   calls: [] as { path: string; options?: { method?: string; body?: unknown } }[],
 }));
 
@@ -82,7 +86,22 @@ vi.mock("@/lib/api/client", () => ({
       state.codCollected = true;
       return { status: 1 };
     }
-    if (path.startsWith("/delivery/orders/")) return {};
+    if (path.startsWith("/delivery/orders/")) {
+      if (state.holdOrderId && path.includes(`/delivery/orders/${state.holdOrderId}/`))
+        await new Promise<void>((resolve) => { state.release = resolve; });
+      if (state.failDeliveryTransition) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(409, "delivery.invalid_transition", "This delivery step is not allowed now.");
+      }
+      return {};
+    }
+    if (/^\/orders\/o\d\/transition$/.test(path)) {
+      if (state.failOrderTransition) {
+        const { ApiProblem } = await import("@/lib/api/problem");
+        throw new ApiProblem(409, "orders.concurrency_conflict", "The order was changed by someone else.");
+      }
+      return {};
+    }
     if (path === "/delivery/branches/b1/zones") {
       return {
         branchId: "b1",
@@ -168,6 +187,10 @@ beforeEach(() => {
   state.codHeaders = {};
   state.fee = 150;
   state.codCollected = false;
+  state.failOrderTransition = false;
+  state.failDeliveryTransition = false;
+  state.holdOrderId = null;
+  state.release = null;
   state.calls = [];
 });
 
@@ -264,13 +287,13 @@ describe("delivery board", () => {
     expect(screen.getByRole("button", { name: /Collect .* & delivered/ })).toBeDisabled();
   });
 
-  it("payments.confirm collects exact COD amount first, then delivered", async () => {
+  it("B7: payments.confirm collects exact COD first, then delivered, then completed", async () => {
     state.permissions = ["orders.view", "orders.update", "payments.confirm", "store.view"];
     state.board = [item({ deliveryStatus: 3 })];
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Cash collected — delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
     await waitFor(() =>
       expect(state.calls.some((c) => c.path === "/delivery/orders/o1/transition")).toBe(true),
     );
@@ -280,6 +303,73 @@ describe("delivery board", () => {
     expect(order.indexOf("/payments/cod/orders/o1/collect")).toBeLessThan(
       order.indexOf("/delivery/orders/o1/transition"),
     );
+    // Guided finish: Complete runs last, after delivered (COD gate).
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/orders/o1/transition")).toBe(true),
+    );
+    const paths = state.calls.map((c) => c.path);
+    expect(paths.indexOf("/delivery/orders/o1/transition")).toBeLessThan(
+      paths.indexOf("/orders/o1/transition"),
+    );
+    expect(
+      state.calls.find((c) => c.path === "/orders/o1/transition")?.options?.body,
+    ).toMatchObject({ targetStatus: 4 });
+  });
+
+  it("B7 partial failure: cash + delivered landed, complete failed — named exactly", async () => {
+    state.permissions = ["orders.view", "orders.update", "payments.confirm", "store.view"];
+    state.board = [item({ deliveryStatus: 3 })];
+    state.failOrderTransition = true;
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
+    expect(
+      await screen.findByText(/Cash collected and Delivered — done\. Completing the order did not work/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/finish the remaining step from this board or the order page/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cash collected, order delivered and completed\./)).not.toBeInTheDocument();
+  });
+
+  it("B7 partial failure: cash landed, delivered failed — named exactly", async () => {
+    state.permissions = ["orders.view", "orders.update", "payments.confirm", "store.view"];
+    state.board = [item({ deliveryStatus: 3 })];
+    state.failDeliveryTransition = true;
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /On its way/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Collect .* & delivered/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cash collected — finish order/ }));
+    expect(
+      await screen.findByText(/Cash collected — done\. Marking delivered did not work/),
+    ).toBeInTheDocument();
+    // Complete was never tried after the delivered failure.
+    expect(state.calls.some((c) => c.path === "/orders/o1/transition")).toBe(false);
+  });
+
+  it("per-order busy guard: one card busy does not drop another card's tap", async () => {
+    state.board = [
+      item(),
+      item({ orderId: "o2", orderNumber: "1002" }),
+    ];
+    state.holdOrderId = "o1";
+    renderPage();
+    const sendButtons = await screen.findAllByRole("button", { name: /^Send out$/ });
+    expect(sendButtons).toHaveLength(2);
+    fireEvent.click(sendButtons[0]!);
+    fireEvent.click(sendButtons[0]!); // double-tap same order: dropped
+    await waitFor(() => expect(sendButtons[0]).toBeDisabled());
+    // Other card stays usable and its tap really fires.
+    expect(sendButtons[1]).not.toBeDisabled();
+    fireEvent.click(sendButtons[1]!);
+    await waitFor(() =>
+      expect(
+        state.calls.some((c) => c.path === "/delivery/orders/o2/transition"),
+      ).toBe(true),
+    );
+    expect(
+      state.calls.filter((c) => c.path === "/delivery/orders/o1/transition"),
+    ).toHaveLength(1);
+    await act(async () => state.release?.());
   });
 
   it("truncated board shows the oldest-X-of-Y notice (D-04)", async () => {

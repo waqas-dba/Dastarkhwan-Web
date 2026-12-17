@@ -55,7 +55,7 @@ export function closeBlockers(orders: BillOrderLike[]): string[] {
     if (status === "Cancelled" || status === "Rejected") continue;
     if (status === "Completed") {
       if (o.amountPaid - o.amountRefunded < o.total)
-        blockers.push(`Order ${o.orderNumber} is finished but not fully paid — take its payment from the order page.`);
+        blockers.push(`Order ${o.orderNumber} is finished but not fully paid — take it with “Take payment for whole table” below.`);
       continue;
     }
     const words: Record<string, string> = {
@@ -65,7 +65,7 @@ export function closeBlockers(orders: BillOrderLike[]): string[] {
       Ready: "ready but not handed over and completed",
     };
     blockers.push(
-      `Order ${o.orderNumber} is ${words[status] ?? "not finished"} — finish it from the order page (hand it over, then Complete), then close.`,
+      `Order ${o.orderNumber} is ${words[status] ?? "not finished"} — it cannot be settled yet; finish it first, then pay for the whole table.`,
     );
   }
   return blockers;

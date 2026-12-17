@@ -20,10 +20,12 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { employeeApi, teamApi, type EmployeeDto, type EmployeeUsageDto } from "./api";
 import { AddEmployeeDialog, ActivationShareStep, type AddableBranch } from "./AddEmployeeFlow";
+import { AddExistingMemberDialog } from "./AddExistingMemberDialog";
 import { ChangeBranchRolesDialog } from "./BranchStaff";
 import {
   canAddEmployee,
   canAddEmployeeAtBranch,
+  canAddExistingMemberToBranch,
   canChangeBranchJob,
   canChangeEmployeeBranchJob,
   canManageMembers,
@@ -59,6 +61,10 @@ import {
  *   to a branch manager (backend: tenant members+assignments pair only).
  * Action visibility comes from the permission matrix in model.ts
  * (employeeActionAccess); the backend enforces the same rules.
+ * In a branch's Employees tab (fixedBranchId) a branch manager also
+ * gets Add existing employee (UX-034): staff someone who already works
+ * in the business at their own branch only. Owner / store manager
+ * screens are unchanged — they reach everyone through the full list.
  */
 export function EmployeesSection({
   tenantId,
@@ -103,6 +109,7 @@ export function EmployeesSection({
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [addExistingOpen, setAddExistingOpen] = useState(false);
   const [detailFor, setDetailFor] = useState<EmployeeDto | null>(null);
 
   // A branch-only manager always looks at one of their branches; the
@@ -151,12 +158,18 @@ export function EmployeesSection({
     : undefined;
   const addBlocked = !!effectiveBranchId && !!filteredUsage && !canAddEmployee(filteredUsage);
   const canAdd = addableBranches.length > 0;
+  // Branch tab only, and only for a caller who cannot already reach
+  // every employee (branch manager / assignments delegate) — the
+  // picker is for this one branch, never a branch chooser.
+  const canAddExisting =
+    !!fixedBranchId && canAddExistingMemberToBranch(actor, fixedBranchId);
   const canSeePlan = canTenant(PERM.subscriptionView);
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "employees"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "branch-employee-usage"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "branch-staff"] });
+    await queryClient.invalidateQueries({ queryKey: ["access", "assignable-members"] });
     await queryClient.invalidateQueries({ queryKey: ["access", "my-branches"] });
     await queryClient.invalidateQueries({ queryKey: ["tenants", tenantId, "members"] });
   };
@@ -196,16 +209,33 @@ export function EmployeesSection({
           <Users className="h-5 w-5 text-brand" aria-hidden /> Employees
           {fixedBranchName ? ` at ${fixedBranchName}` : ""}
         </h2>
-        {canAdd ? (
-          <Button
-            size="sm"
-            disabled={addBlocked}
-            onClick={() => setAddOpen(true)}
-            title={addBlocked ? "The employee limit for this branch has been reached" : undefined}
-          >
-            <Plus className="h-4 w-4" aria-hidden /> Add employee
-          </Button>
-        ) : null}
+        <span className="flex flex-wrap gap-2">
+          {canAddExisting ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={addBlocked}
+              onClick={() => setAddExistingOpen(true)}
+              title={
+                addBlocked ? "The employee limit for this branch has been reached" : undefined
+              }
+            >
+              <Plus className="h-4 w-4" aria-hidden /> Add existing employee
+            </Button>
+          ) : null}
+          {canAdd ? (
+            <Button
+              size="sm"
+              disabled={addBlocked}
+              onClick={() => setAddOpen(true)}
+              title={
+                addBlocked ? "The employee limit for this branch has been reached" : undefined
+              }
+            >
+              <Plus className="h-4 w-4" aria-hidden /> Add employee
+            </Button>
+          ) : null}
+        </span>
       </div>
       {addBlocked ? (
         <p className="mb-3 text-sm font-medium text-warning" role="note">
@@ -288,9 +318,11 @@ export function EmployeesSection({
         <EmptyState
           title="No employees yet"
           body={
-            canAdd
-              ? "Add your first employee. You will get a link to share so they can set their password."
-              : "When employees are added, they will show here."
+            canAddExisting
+              ? "Add a new employee, or add someone who already works in this business to this branch."
+              : canAdd
+                ? "Add your first employee. You will get a link to share so they can set their password."
+                : "When employees are added, they will show here."
           }
         />
       ) : null}
@@ -312,6 +344,18 @@ export function EmployeesSection({
           />
         ))}
       </ul>
+
+      {addExistingOpen && fixedBranchId ? (
+        <AddExistingMemberDialog
+          branchId={fixedBranchId}
+          branchName={fixedBranchName ?? "this branch"}
+          onClose={() => setAddExistingOpen(false)}
+          onSaved={(ok) => {
+            setAddExistingOpen(false);
+            void run(async () => undefined, ok);
+          }}
+        />
+      ) : null}
 
       {addOpen ? (
         <AddEmployeeDialog
@@ -655,7 +699,7 @@ export function EmployeeTutorial() {
   const sections: [string, string][] = [
     [
       "How to change a branch or job",
-      "Open View on the employee. Use Change job to change what they do at a branch, Add to another branch to let them work at one more branch, or Remove from branch to stop them working at one branch. They keep their other branches.",
+      "Open View on the employee. Use Change job to change what they do at a branch, Add to another branch to let them work at one more branch, or Remove from branch to stop them working at one branch. They keep their other branches. A branch manager can also use Add existing employee on their branch's Employees tab to bring someone who already works in the business to their branch.",
     ],
     [
       "How to deactivate, activate or remove",

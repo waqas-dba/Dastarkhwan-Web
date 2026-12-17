@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { searchableNav, visibleNav } from "../nav";
 import { Breadcrumb } from "./Breadcrumb";
@@ -43,6 +43,20 @@ describe("NavSearch (Ctrl+K palette)", () => {
     expect(input.getAttribute("aria-activedescendant")).not.toBe(before);
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input.getAttribute("aria-activedescendant")).toBe(before);
+  });
+
+  it("old table names find the renamed screens (UX-051 synonyms)", () => {
+    render(
+      <MemoryRouter>
+        <NavSearch open onClose={() => {}} items={searchableNav(() => true)} />
+      </MemoryRouter>,
+    );
+    const input = screen.getByRole("combobox", { name: "Find a screen" });
+    fireEvent.change(input, { target: { value: "tables & qr" } });
+    expect(screen.getByRole("option", { name: /Table setup/ })).toBeTruthy();
+    fireEvent.change(input, { target: { value: "tables" } });
+    expect(screen.getByRole("option", { name: /Tables now/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Table setup/ })).toBeTruthy();
   });
 
   it("never lists screens the person is not assigned to", () => {
@@ -118,10 +132,10 @@ describe("Breadcrumb", () => {
   });
 });
 
-describe("NavList rail tooltip + density (F-2/F-5)", () => {
-  const items = visibleNav(() => true).slice(0, 3);
+describe("NavList collapsed-rail flyout (UX-022)", () => {
+  const items = visibleNav(() => true);
 
-  it("hover shows a fixed portal tooltip outside the scroll container", () => {
+  it("hover on a group icon opens a labelled flyout of its items", () => {
     render(
       <MemoryRouter>
         <div style={{ overflowY: "auto" }}>
@@ -129,68 +143,257 @@ describe("NavList rail tooltip + density (F-2/F-5)", () => {
         </div>
       </MemoryRouter>,
     );
-    const link = screen.getByRole("link", { name: "Alerts" });
-    // Native title is the fallback before hover…
-    expect(link.getAttribute("title")).toBe("Alerts");
-    link.getBoundingClientRect = () =>
+    // Rail shows one button per group, not 23 bare icons.
+    const trigger = screen.getByRole("button", { name: "Overview" });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
+    trigger.getBoundingClientRect = () =>
       ({ top: 100, bottom: 136, left: 8, right: 64, width: 56, height: 36, x: 8, y: 100, toJSON: () => {} }) as DOMRect;
-    fireEvent.mouseEnter(link);
-    const tooltip = document.querySelector("[data-rail-tooltip]") as HTMLElement;
-    expect(tooltip).toBeTruthy();
-    expect(tooltip.textContent).toBe("Alerts");
-    expect(tooltip.className).toContain("fixed");
-    // Portalled to body — not clipped by the nav scroll box.
-    expect(tooltip.parentElement).toBe(document.body);
-    expect(tooltip.style.left).toBe("72px");
-    expect(tooltip.style.top).toBe("118px");
-    // …and withdrawn while the custom tooltip is up (no double tooltip).
-    expect(link.getAttribute("title")).toBeNull();
-    fireEvent.mouseLeave(link);
-    expect(document.querySelector("[data-rail-tooltip]")).toBeNull();
+    fireEvent.mouseEnter(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const flyout = document.querySelector("[data-nav-flyout]") as HTMLElement;
+    expect(flyout).toBeTruthy();
+    expect(flyout.textContent).toContain("Overview");
+    // Portalled to body with fixed positioning — not clipped by the rail.
+    expect(flyout.parentElement).toBe(document.body);
+    expect(flyout.className).toContain("fixed");
+    expect(flyout.style.left).toBe("72px");
+    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Alerts" })).toBeTruthy();
+    // Items outside the group are not in the flyout.
+    expect(screen.queryByRole("link", { name: "Orders" })).toBeNull();
+    // The click ending the hover gesture does not close it; the
+    // next click does.
+    fireEvent.click(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
+    fireEvent.click(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("focus shows the tooltip too; expanded desktop does not need one", () => {
-    const { rerender } = render(
-      <MemoryRouter>
-        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
-      </MemoryRouter>,
-    );
-    fireEvent.focus(screen.getByRole("link", { name: "Orders" }));
-    expect(document.querySelector("[data-rail-tooltip]")?.textContent).toBe("Orders");
-    fireEvent.blur(screen.getByRole("link", { name: "Orders" }));
-    expect(document.querySelector("[data-rail-tooltip]")).toBeNull();
-
-    // Expanded desktop (labels visible): no tooltip on hover.
-    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
-    rerender(
-      <MemoryRouter>
-        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed={false} />
-      </MemoryRouter>,
-    );
-    fireEvent.mouseEnter(screen.getByRole("link", { name: "Orders" }));
-    expect(document.querySelector("[data-rail-tooltip]")).toBeNull();
-  });
-
-  it("rows are 44px touch, compact 36px only at desktop lg (F-5)", () => {
+  it("tablet tap sequence: focus/mouseEnter then click stays open, second tap closes", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
       </MemoryRouter>,
     );
-    const link = screen.getByRole("link", { name: "Home" });
-    expect(link.className).toContain("min-h-touch");
-    expect(link.className).toContain("lg:min-h-button");
+    const trigger = screen.getByRole("button", { name: "Operations" });
+    // Focus alone never opens the flyout.
+    fireEvent.focus(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    // A tap's synthetic mouseEnter + click is one gesture: open, and
+    // the click must not toggle it shut again.
+    fireEvent.mouseEnter(trigger);
+    fireEvent.click(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
+    // Second tap closes.
+    fireEvent.click(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    // A plain tap (click only, no hover) still opens on first tap.
+    fireEvent.click(trigger);
+    expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
   });
 
-  it("More-sheet rows stay 44px at every width", () => {
+  it("Settings flyout carries Settings and Guide; tap opens, outside tap closes", () => {
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app/orders" unreadCount={3} mode="rail" collapsed />
+      </MemoryRouter>,
+    );
+    // Unread badge dot rides the Operations group button.
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    // Operations flyout shows the unread count on Orders/Alerts, and
+    // the count is in the accessible names, not just the pill/dot.
+    fireEvent.click(screen.getByRole("button", { name: "Operations, 3 unread" }));
+    expect(screen.getByRole("link", { name: "Orders, 3 unread" }).textContent).toContain("3");
+    expect(screen.getByRole("link", { name: "Tables now" })).toBeTruthy();
+  });
+
+  it("keyboard: ArrowDown enters the flyout, arrows move, Escape returns focus", async () => {
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
+      </MemoryRouter>,
+    );
+    const trigger = screen.getByRole("button", { name: "Menu" });
+    fireEvent.focus(trigger);
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("link", { name: "Menu builder" })),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "All foods" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Menu builder" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("hover leaving both trigger and flyout closes it; entering the flyout keeps it", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <MemoryRouter>
+          <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
+        </MemoryRouter>,
+      );
+      const trigger = screen.getByRole("button", { name: "Store" });
+      fireEvent.mouseEnter(trigger);
+      fireEvent.mouseLeave(trigger);
+      fireEvent.mouseEnter(document.querySelector("[data-nav-flyout]")!);
+      act(() => vi.advanceTimersByTime(300));
+      expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Table setup" })).toBeTruthy();
+      fireEvent.mouseLeave(document.querySelector("[data-nav-flyout]")!);
+      act(() => vi.advanceTimersByTime(300));
+      expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("expanded desktop shows labelled groups, no flyout triggers", () => {
+    Object.defineProperty(window, "innerWidth", { value: 1280, configurable: true });
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Operations group" }).getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[data-nav-flyout]")).toBeNull();
+  });
+
+  it("rail group buttons are 44px touch, compact only at desktop lg (B6)", () => {
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
+      </MemoryRouter>,
+    );
+    const trigger = screen.getByRole("button", { name: "Overview" });
+    expect(trigger.className).toContain("min-h-touch");
+    expect(trigger.className).toContain("lg:min-h-button");
+  });
+});
+
+describe("NavList collapsible groups (UX-022)", () => {
+  const items = visibleNav(() => true);
+
+  it("Settings group header is one clickable icon+label button", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="more" />
       </MemoryRouter>,
     );
-    const link = screen.getByRole("link", { name: "Home" });
-    expect(link.className).toContain("min-h-touch");
-    expect(link.className).not.toContain("lg:min-h-button");
+    const header = screen.getByRole("button", { name: "Settings group" });
+    expect(header.textContent).toContain("Settings");
+    expect(header.querySelector("svg")).toBeTruthy(); // group icon inside the button
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(header.getAttribute("aria-controls")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+    // Collapsing one group leaves the others alone.
+    fireEvent.click(screen.getByRole("button", { name: "Menu group" }));
+    expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+  });
+
+  it("active group auto-opens; other persisted collapses stay shut", () => {
+    render(
+      <MemoryRouter>
+        <NavList
+          items={items}
+          allItems={items}
+          pathname="/app/settings"
+          unreadCount={0}
+          mode="more"
+          defaultCollapsedGroups={["Settings", "Menu"]}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Settings group" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Menu group" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
+  });
+
+  it("controlled state: header click reports the toggle, parent owns the state", () => {
+    const onToggleGroup = vi.fn();
+    render(
+      <MemoryRouter>
+        <NavList
+          items={items}
+          allItems={items}
+          pathname="/app"
+          unreadCount={0}
+          mode="more"
+          collapsedGroups={["Menu"]}
+          onToggleGroup={onToggleGroup}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu group" }));
+    expect(onToggleGroup).toHaveBeenCalledWith("Menu");
+  });
+
+  it("search results are flat: no group buttons, every match visible", () => {
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="more" collapsible={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: /group/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Guide" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Deals" })).toBeTruthy();
+  });
+
+  it("More-sheet rows and group headers stay 44px at every width", () => {
+    render(
+      <MemoryRouter>
+        <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="more" />
+      </MemoryRouter>,
+    );
+    for (const el of [
+      screen.getByRole("link", { name: "Home" }),
+      screen.getByRole("button", { name: "Settings group" }),
+    ]) {
+      expect(el.className).toContain("min-h-touch");
+      expect(el.className).not.toContain("lg:min-h-button");
+    }
+  });
+
+  it("collapsed group with unread orders still shows the count on its header", () => {
+    render(
+      <MemoryRouter>
+        <NavList
+          items={items}
+          allItems={items}
+          pathname="/app/settings"
+          unreadCount={5}
+          mode="more"
+          defaultCollapsedGroups={["Operations"]}
+        />
+      </MemoryRouter>,
+    );
+    const header = screen.getByRole("button", { name: "Operations group, 5 unread" });
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(header.textContent).toContain("5");
   });
 });
 

@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, MessageCircle, Phone, Printer } from "lucide-react";
+import { ArrowLeft, Check, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
@@ -34,6 +34,15 @@ import {
   reasonReady,
 } from "./ReasonPicker";
 import { hasUsableWhatsAppNumber, openStaffWhatsApp } from "@/lib/whatsapp";
+import { deliveryApi } from "@/features/delivery/api";
+import {
+  changeDue,
+  finishSteps,
+  outstandingOf,
+  runFinishOrder,
+  type FinishOrderLike,
+  type FinishStepResult,
+} from "./finish";
 
 interface NextAction {
   to: number;
@@ -129,6 +138,8 @@ export default function OrderDetailPage() {
   // The COD dialog owns its error: a stale page error must not appear
   // inside it, and a COD error must not linger on the page (R2-FE-06).
   const [codFailError, setCodFailError] = useState<string | null>(null);
+  const [cashGiven, setCashGiven] = useState("");
+  const [finishResults, setFinishResults] = useState<FinishStepResult[] | null>(null);
   const paymentKey = useRef<string>(newIdempotencyKey());
   const refundKey = useRef<string>(newIdempotencyKey());
 
@@ -191,7 +202,11 @@ export default function OrderDetailPage() {
   const actions = (NEXT[statusName] ?? []).filter(
     (a) => canUpdate || (canKitchen && (a.to === 2 || a.to === 3)),
   );
-  const mainActions = actions.filter((a) => !a.danger);
+  // B7: at Ready the Finish checklist below owns Complete (handed/
+  // delivered → cash → completed in one place); the danger actions stay.
+  const showFinish =
+    statusName === "Ready" || (statusName === "Completed" && outstanding > 0 && typeName !== "Delivery");
+  const mainActions = actions.filter((a) => !a.danger && !(showFinish && a.to === 4));
   const stopActions = actions.filter((a) => a.danger);
   const terminal = ["Completed", "Rejected", "Cancelled"].includes(statusName);
   const fulfillmentDone =
@@ -234,6 +249,109 @@ export default function OrderDetailPage() {
       </Button>
     );
   };
+
+  // B7 guided Finish: one checklist, steps run in the only order the
+  // server accepts, under the same single busy guard (A6). A failure
+  // stops the run and each step reports its own result — the order is
+  // never claimed finished unless every step is done on the server.
+  const finishOrder: FinishOrderLike = {
+    id: o.id,
+    orderNumber: o.orderNumber,
+    statusName,
+    typeName,
+    fulfillmentName,
+    total: o.total,
+    amountPaid: o.amountPaid,
+    amountRefunded: o.amountRefunded,
+    concurrencyStamp: o.concurrencyStamp,
+  };
+  const finishCashDue = typeName === "Delivery" ? codDue : outstandingOf(finishOrder);
+  const finishChecklist = finishSteps(finishOrder, finishCashDue, pkr);
+  const finishBlocked = finishChecklist.find((step) => !step.done && step.blockedReason);
+  const finishNeedsUpdate = finishChecklist.some(
+    (step) => !step.done && step.id !== "paid",
+  );
+  const finishChange = changeDue(cashGiven, finishCashDue);
+  const finishDisabledReason = finishBlocked
+    ? finishBlocked.blockedReason
+    : finishNeedsUpdate && !canUpdate
+      ? canPay && finishCashDue > 0
+        ? "Your job does not include finishing orders, but you can take the cash below. A team member who can update orders finishes the rest."
+        : "Your job does not include finishing orders. Ask a team member who can update orders."
+      : finishCashDue > 0 && !canPay
+        ? canUpdate
+          ? typeName === "Delivery"
+            ? "Cash still needs taking, and you do not have permission to take payments. A team member who can take payments collects the cash first — delivered and completed stay blocked until then."
+            : "Cash still needs taking, and you do not have permission to take payments. You can hand the food over below; a team member who can take payments collects the cash."
+          : "Cash still needs taking, and you do not have permission to take payments. Ask a team member who can take payments."
+        : finishChange !== null && finishChange < 0
+          ? `That is ${pkr(-finishChange)} short — the full ${pkr(finishCashDue)} must be taken before the order can finish.`
+          : null;
+  // Cashier regression guard: Finish needs BOTH permissions when cash
+  // is due, but a person holding only one must still be able to do
+  // their permitted step — it stays visible below the checklist.
+  const showHandOverStep =
+    showFinish && canUpdate && !canPay && finishCashDue > 0 &&
+    statusName === "Ready" && fulfillmentName === "AwaitingPickup" &&
+    typeName !== "Delivery";
+  const showTakePaymentStep =
+    showFinish && canPay && !canUpdate && finishNeedsUpdate && typeName !== "Delivery";
+  const showCollectCodStep =
+    showFinish && canPay && !canUpdate && typeName === "Delivery";
+  const plain = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (e) {
+      throw new Error(problemMessage(e));
+    }
+  };
+  const runFinish = () =>
+    runBusy(async () => {
+      setErr(null);
+      setMsg(null);
+      setFinishResults(null);
+      const result = await runFinishOrder(
+        {
+          handOver: () =>
+            plain(async () => (await ordersApi.fulfillment(o.id, 1)).concurrencyStamp),
+          recordPayment: (_order, amount) =>
+            plain(async () => {
+              const detail = await ordersApi.recordPayment(o.id, {
+                amount,
+                method: 0,
+                idempotencyKey: paymentKey.current,
+                reference: null,
+              });
+              paymentKey.current = newIdempotencyKey();
+              return detail.concurrencyStamp;
+            }),
+          collectCod: () =>
+            plain(async () => {
+              // Exact amount + stamp from a fresh COD read, as before;
+              // already-collected is a done step, never a second take.
+              const row = await ordersApi.getCod(o.id);
+              if (codStatusName(row.status) === "Collected") return;
+              await ordersApi.collectCod(
+                o.id,
+                codState(o, row).due,
+                paymentKey.current,
+                row.isSynthetic ? null : row.concurrencyStamp,
+              );
+              paymentKey.current = newIdempotencyKey();
+            }),
+          markDelivered: () => plain(async () => { await deliveryApi.transition(o.id, 4); }),
+          complete: (_order, stamp) =>
+            plain(async () => { await ordersApi.transition(o.id, 4, null, stamp ?? o.concurrencyStamp); }),
+        },
+        finishOrder,
+        finishCashDue,
+        pkr,
+      );
+      setFinishResults(result.steps);
+      if (result.finished) setMsg(result.summary);
+      else setErr(result.summary);
+      await refresh().catch(() => undefined);
+    });
 
   return (
     <div>
@@ -320,7 +438,7 @@ export default function OrderDetailPage() {
                     Please wait…
                   </p>
                 ) : null}
-                {statusName === "Ready" && (!fulfillmentDone || codDue > 0) && canUpdate ? (
+                {!showFinish && statusName === "Ready" && (!fulfillmentDone || codDue > 0) && canUpdate ? (
                   <p className="text-base text-muted">
                     {typeName === "Delivery" && codDue > 0
                       ? `Collect the ${pkr(codDue)} cash on delivery first — the order cannot be completed while cash is still to collect.`
@@ -346,7 +464,90 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {canUpdate &&
+
+          {showFinish ? (
+            <section className="order-first rounded-card border-2 border-brand/60 bg-surface p-4" aria-label="Finish this order">
+              <h2 className="mb-1 text-base font-semibold">Finish this order</h2>
+              <p className="mb-3 text-sm text-muted">
+                One place, in order. Nothing is finished until every step below is done.
+              </p>
+              <ol className="mb-3 space-y-2" aria-label="Finish checklist">
+                {finishChecklist.map((step) => {
+                  const result = finishResults?.find((r) => r.id === step.id);
+                  const doneNow = step.done || result?.outcome === "done" || result?.outcome === "already-done";
+                  return (
+                    <li key={step.id} className="flex items-start gap-2 text-base">
+                      <span
+                        aria-hidden
+                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${doneNow ? "border-success bg-success/10 text-success" : "border-strong text-muted"}`}
+                      >
+                        {doneNow ? <Check className="h-4 w-4" /> : null}
+                      </span>
+                      <span>
+                        <span className={doneNow ? "font-medium text-muted line-through" : "font-medium text-ink"}>
+                          {step.label}
+                        </span>
+                        {doneNow ? <span className="sr-only"> (done)</span> : null}
+                        {result?.outcome === "failed" ? (
+                          <span className="block text-sm font-medium text-danger" role="alert">
+                            Did not work{result.detail ? `: ${result.detail}` : ""}. Fix it and tap Finish again — done steps are not repeated.
+                          </span>
+                        ) : result?.outcome === "blocked" || (!step.done && step.blockedReason) ? (
+                          <span className="block text-sm text-muted">{result?.detail ?? step.blockedReason}</span>
+                        ) : result?.outcome === "not-tried" ? (
+                          <span className="block text-sm text-muted">Not tried yet.</span>
+                        ) : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+              {finishCashDue > 0 ? (
+                <Field
+                  label="Cash the customer gave (optional)"
+                  htmlFor="finishCashGiven"
+                  optional
+                  helper={
+                    finishChange === null
+                      ? `Write it to see the change. Cash to take: ${pkr(finishCashDue)}.`
+                      : finishChange >= 0
+                        ? `Change to give back: ${pkr(finishChange)}.`
+                        : `Still short by ${pkr(-finishChange)}.`
+                  }
+                >
+                  <Input
+                    id="finishCashGiven"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    value={cashGiven}
+                    disabled={busy}
+                    onChange={(e) => setCashGiven(e.target.value)}
+                    placeholder={String(finishCashDue)}
+                  />
+                </Field>
+              ) : null}
+              <Button
+                size="lg"
+                className="min-h-touchxl w-full"
+                disabled={busy || !!finishDisabledReason}
+                onClick={() => void runFinish()}
+              >
+                {busy ? "Please wait…" : finishCashDue > 0 ? `Finish order — take ${pkr(finishCashDue)} cash` : "Finish order"}
+              </Button>
+              {finishDisabledReason && !busy ? (
+                <p className="mt-2 text-sm text-muted" role="note">{finishDisabledReason}</p>
+              ) : null}
+              {typeName === "Delivery" && finishBlocked ? (
+                <Link to="/app/delivery" className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]">
+                  Open Delivery
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
+
+          {(!showFinish || showHandOverStep) &&
+          canUpdate &&
           statusName === "Ready" &&
           (typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") &&
           fulfillmentName === "AwaitingPickup" ? (
@@ -428,6 +629,7 @@ export default function OrderDetailPage() {
                     ) : cod.due > 0 ? (
                       canPay ? (
                         <>
+                        {!(showFinish && !finishBlocked && !showCollectCodStep) ? (
                         <Button
                           className="w-full"
                           disabled={busy}
@@ -451,6 +653,9 @@ export default function OrderDetailPage() {
                         >
                           Cash collected — {pkr(cod.due)}
                         </Button>
+                        ) : (
+                          <p className="mb-2 text-sm text-muted">Collect it with “Finish this order” above — cash first, then delivered, then completed.</p>
+                        )}
                         {cod.status !== "failed" ? (
                           <Button
                             variant="outline"
@@ -480,7 +685,7 @@ export default function OrderDetailPage() {
             </section>
           ) : null}
 
-          {typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
+          {(!showFinish || showTakePaymentStep) && typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
             <section className="rounded-card border border-line bg-surface p-4" aria-label="Take payment">
               <h2 className="mb-2 text-base font-semibold">Take payment</h2>
               <p className="mb-3 text-base text-muted">

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   activationShareText,
+  assignableCandidates,
   auditActionLabel,
   buildActivationLink,
   canAddEmployee,
   canAddEmployeeAtBranch,
+  canAddExistingMemberToBranch,
   canChangeBranchJob,
   canChangeEmployeeBranchJob,
   canOfferAssignmentManagingRoleOnAdd,
@@ -16,6 +18,7 @@ import {
   employeeStatusLabel,
   employeeUsageState,
   employeeUsageSummary,
+  filterAssignableMembers,
   filterEmployees,
   isAssignmentManagingRole,
   knownOwnerCount,
@@ -733,5 +736,37 @@ describe("unenforced permissions are never offered (01 §4.1)", () => {
         { name: "future.legacy", isEnforced: false },
       ]),
     ).toEqual(["billing.view", "orders.view"]);
+  });
+});
+
+describe("add existing member to own branch (UX-034, D-153 R-02)", () => {
+  it("branch manager: own branch only — another branch is hidden, not offered", () => {
+    expect(canAddExistingMemberToBranch(branchManager, "b1")).toBe(true);
+    expect(canAddExistingMemberToBranch(branchManager, "b2")).toBe(false);
+  });
+  it("owner and store manager unchanged: not offered (full list already reaches everyone)", () => {
+    expect(canAddExistingMemberToBranch(owner, "b1")).toBe(false);
+    expect(canAddExistingMemberToBranch(businessManager, "b1")).toBe(false);
+  });
+  it("assignments-only delegate passes the server gate; members-only and cashier do not", () => {
+    expect(canAddExistingMemberToBranch(assignmentsOnly, "b1")).toBe(true);
+    expect(canAddExistingMemberToBranch(membersOnly, "b1")).toBe(false);
+    expect(canAddExistingMemberToBranch(cashier, "b1")).toBe(false);
+  });
+  it("picker never offers the owner, yourself, or someone already at this branch", () => {
+    const members = [
+      { userId: "owner1", displayName: "Owner Person", isTenantOwner: true },
+      { userId: "me", displayName: "Branch Manager", isTenantOwner: false },
+      { userId: "here", displayName: "Already Here", isTenantOwner: false },
+      { userId: "away", displayName: "Works Elsewhere", isTenantOwner: false },
+      { userId: "none", displayName: null, isTenantOwner: false },
+    ];
+    const candidates = assignableCandidates(members, {
+      currentStaffIds: new Set(["here", "me"]),
+      myUserId: "me",
+    });
+    expect(candidates.map((m) => m.userId)).toEqual(["away", "none"]);
+    expect(filterAssignableMembers(candidates, "elsewhere").map((m) => m.userId)).toEqual(["away"]);
+    expect(filterAssignableMembers(candidates, "")).toHaveLength(2);
   });
 });

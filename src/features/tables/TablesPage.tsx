@@ -18,12 +18,30 @@ import {
 } from "@/components/shared";
 import { elapsedLabel, formatDateTime, pkr } from "@/lib/format";
 import { enumName } from "@/lib/utils";
-import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
+import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, SESSION_STATUS } from "@/lib/enums";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { StaffLineDialog, type StaffLine } from "@/features/orders/StaffLineDialog";
 import { discountProblem, isPakistaniMobile } from "@/features/orders/model";
+import { ordersApi } from "@/features/orders/api";
+import {
+  changeDue,
+  outstandingOf,
+  planTableOrder,
+  settleTableOrders,
+  type FinishOrderLike,
+  type TableSettleResult,
+} from "@/features/orders/finish";
+import {
+  forgetSessionGuest,
+  rememberGuestOnDevice,
+  rememberSessionGuest,
+  rememberedGuest,
+  sessionGuest,
+  type GuestScope,
+} from "./guest";
 import type { MenuItemDto } from "@/features/catalog/api";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { getSessionTenantId } from "@/lib/auth/session";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { TeamMemberPicker } from "@/components/shared/TeamMemberPicker";
 import { storeApi } from "@/features/store-admin/api";
@@ -61,6 +79,12 @@ export function TablesPage() {
   const { can, canInBranch } = usePermissions();
   const branchCtx = useBranch();
   const { user } = useTenantSession();
+  // Device remember is scoped to this person in this business; without
+  // both, nothing is prefilled or stored (shared counter device).
+  const guestScope: GuestScope | null =
+    user?.id && getSessionTenantId()
+      ? { userId: user.id, tenantId: getSessionTenantId()! }
+      : null;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -158,6 +182,10 @@ export function TablesPage() {
   const [waiterId, setWaiterId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  // UX-020: opt-in only. Remembered details prefill as a suggestion to
+  // check — never silently treated as this guest.
+  const [rememberGuest, setRememberGuest] = useState(false);
+  const [guestWasRemembered, setGuestWasRemembered] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -170,8 +198,11 @@ export function TablesPage() {
   const startOpen = (table: BranchTableDto) => {
     setOpenFor(table);
     setWaiterId(isFloorStaff && user?.id ? user.id : "");
-    setCustomerName("");
-    setCustomerPhone("");
+    const remembered = rememberedGuest(guestScope);
+    setCustomerName(remembered?.name ?? "");
+    setCustomerPhone(remembered?.phone ?? "");
+    setRememberGuest(!!remembered);
+    setGuestWasRemembered(!!remembered);
     setErr(null);
   };
 
@@ -187,6 +218,12 @@ export function TablesPage() {
         customerName: customerName.trim() || null,
         customerPhone: customerPhone.trim() || null,
       });
+      // Only what staff ticked is kept, only on this device; unticking
+      // forgets. Opening a table never requires guest details.
+      rememberGuestOnDevice(
+        guestScope,
+        rememberGuest ? { name: customerName, phone: customerPhone } : null,
+      );
       setOpenFor(null);
       await refreshFloor();
       navigate(sessionPath(session.id));
@@ -390,6 +427,16 @@ export function TablesPage() {
         <Field label="Waiter" htmlFor="openWaiter" optional helper="Who is looking after this table?">
           <TeamMemberPicker id="openWaiter" value={waiterId} onChange={setWaiterId} nobodyLabel="No waiter yet" />
         </Field>
+        <p className="mb-3 text-sm text-muted">
+          Guest name and mobile are optional. Write them once here and they are used for
+          this table&apos;s bill and for food you add — you will not be asked again for
+          this table.
+        </p>
+        {guestWasRemembered ? (
+          <p className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-ink" role="note">
+            Remembered on this device — check this is the same guest, or clear the boxes.
+          </p>
+        ) : null}
         <Field label="Guest name" htmlFor="openName" optional>
           <Input id="openName" value={customerName} maxLength={160} onChange={(e) => setCustomerName(e.target.value)} />
         </Field>
@@ -400,7 +447,7 @@ export function TablesPage() {
           helper={
             customerPhone.trim() && !isPakistaniMobile(customerPhone)
               ? "Write a Pakistani mobile number, like 0300 1234567."
-              : "Needed to add food for the guests and for the bill. You can also add it later when adding food."
+              : "Used for the bill and for food you add for the guests. You can also add it later when adding food."
           }
         >
           <Input
@@ -412,6 +459,36 @@ export function TablesPage() {
             onChange={(e) => setCustomerPhone(e.target.value)}
           />
         </Field>
+        <label className="mb-3 flex min-h-touch cursor-pointer items-start gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            className="mt-1 h-5 w-5 shrink-0"
+            checked={rememberGuest && !!guestScope}
+            disabled={busy || !guestScope}
+            onChange={(e) => setRememberGuest(e.target.checked)}
+          />
+          <span>
+            Remember this guest on this device for next time. Only for you, in this
+            business, on this device, for 30 days — untick to forget. Nothing is
+            remembered unless you tick this.
+          </span>
+        </label>
+        {guestWasRemembered ? (
+          <Button
+            variant="ghost"
+            className="mb-2 w-full"
+            disabled={busy}
+            onClick={() => {
+              rememberGuestOnDevice(guestScope, null);
+              setCustomerName("");
+              setCustomerPhone("");
+              setRememberGuest(false);
+              setGuestWasRemembered(false);
+            }}
+          >
+            Forget remembered guest
+          </Button>
+        ) : null}
         <Button
           size="lg"
           className="min-h-touchxl w-full"
@@ -461,8 +538,16 @@ export function SessionDetailPage() {
   const [search, setSearch] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
-  const [guestName, setGuestName] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
+  // UX-020 capture once: details typed for this table are kept for this
+  // table only (this tab), so rounds/reloads do not re-ask.
+  const [guestName, setGuestName] = useState(() => sessionGuest(id)?.name ?? "");
+  const [guestPhone, setGuestPhone] = useState(() => sessionGuest(id)?.phone ?? "");
+  const [payOpen, setPayOpen] = useState(false);
+  const [payCashGiven, setPayCashGiven] = useState("");
+  const [settleResult, setSettleResult] = useState<TableSettleResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const payKeys = useRef<Map<string, string>>(new Map());
   const [discountType, setDiscountType] = useState("0");
   const [discountValue, setDiscountValue] = useState("");
   const [discountReason, setDiscountReason] = useState("");
@@ -475,17 +560,33 @@ export function SessionDetailPage() {
     await queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions", "detail", id] });
     await queryClient.invalidateQueries({ queryKey: ["orders", "table-sessions"] });
   };
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    setErr(null);
-    setMsg(null);
+  // A6 busy pattern: one guard for every session action; a second tap
+  // while a request is in flight does nothing.
+  const runBusy = async (fn: () => Promise<void>): Promise<boolean> => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
+    setBusy(true);
     try {
       await fn();
-      setMsg(ok);
-      await refresh();
-    } catch (e) {
-      setErr(problemMessage(e));
+      return true;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
+  const run = (fn: () => Promise<unknown>, ok: string) =>
+    runBusy(async () => {
+      setErr(null);
+      setMsg(null);
+      try {
+        await fn();
+        setMsg(ok);
+        await refresh();
+      } catch (e) {
+        setErr(problemMessage(e));
+        await refresh().catch(() => undefined);
+      }
+    });
 
   if (detail.isLoading) return <SkeletonPage />;
   if (detail.isError || !detail.data)
@@ -508,6 +609,156 @@ export function SessionDetailPage() {
   const discProblem = can(PERM.ordersDiscount)
     ? discountProblem(discountType, discountValue, discountReason, pendingLine ? (pendingLine.unitPrice ?? 0) * pendingLine.quantity : Number.MAX_SAFE_INTEGER)
     : null;
+
+
+  const canPayHere = canInBranch(PERM.paymentsConfirm, session.branchId);
+  // Pay-whole-table plan from the bill (status + amounts). Each order is
+  // re-read fresh before money moves; unfinished orders are named, never
+  // paid early and never silently skipped.
+  const billPlans = bill.orders.map((o) => {
+    const like: FinishOrderLike = {
+      id: o.orderId,
+      orderNumber: o.orderNumber,
+      statusName: enumName(o.status, ORDER_STATUS),
+      typeName: "DineIn",
+      fulfillmentName: "",
+      total: o.total,
+      amountPaid: o.amountPaid,
+      amountRefunded: o.amountRefunded,
+    };
+    return { order: o, plan: planTableOrder(like), due: outstandingOf(like) };
+  });
+  const settleable = billPlans.filter((x) => x.plan.kind === "settle");
+  const payBlocked = billPlans.filter((x) => x.plan.kind === "blocked");
+  const cashToTake = settleable.reduce(
+    (sum, x) => sum + (x.plan.kind === "settle" ? x.plan.cashDue : 0),
+    0,
+  );
+  const payChange = changeDue(payCashGiven, cashToTake);
+  const payDisabledReason = !canUpdateHere
+    ? "Your job does not include finishing orders. Ask a team member who can update orders."
+    : cashToTake > 0 && !canPayHere
+      ? "Cash still needs taking, and you do not have permission to take payments. Ask a team member who can take payments."
+      : payChange !== null && payChange < 0
+        ? `That is ${pkr(-payChange)} short — the full ${pkr(cashToTake)} must be taken.`
+        : null;
+
+  const payWholeTable = () =>
+    runBusy(async () => {
+      setErr(null);
+      setMsg(null);
+      setSettleResult(null);
+      const plain = async <T,>(fn: () => Promise<T>): Promise<T> => {
+        try {
+          return await fn();
+        } catch (e) {
+          throw new Error(problemMessage(e));
+        }
+      };
+      // Fresh-total re-confirm: re-read every order BEFORE money moves.
+      // If the cash to take changed since the dialog was confirmed
+      // (another round, a payment elsewhere), take nothing — refresh
+      // the bill and ask staff to confirm the new amount.
+      const freshOrders = new Map<string, FinishOrderLike>();
+      let freshCash = 0;
+      let loadFailed = false;
+      for (const o of bill.orders) {
+        try {
+          const d = await ordersApi.get(o.orderId);
+          const like: FinishOrderLike = {
+            id: d.id,
+            orderNumber: d.orderNumber,
+            statusName: enumName(d.status, ORDER_STATUS),
+            typeName: enumName(d.orderType, ORDER_TYPE),
+            fulfillmentName: enumName(d.fulfillmentStatus, FULFILLMENT_STATUS),
+            total: d.total,
+            amountPaid: d.amountPaid,
+            amountRefunded: d.amountRefunded,
+            concurrencyStamp: d.concurrencyStamp,
+          };
+          freshOrders.set(o.orderId, like);
+          const plan = planTableOrder(like);
+          if (plan.kind === "settle") freshCash += plan.cashDue;
+        } catch {
+          loadFailed = true; // settle reports it per order, honestly
+        }
+      }
+      if (!loadFailed && Math.round(freshCash * 100) !== Math.round(cashToTake * 100)) {
+        await refresh().catch(() => undefined);
+        setErr(
+          `The amount changed — it is now ${pkr(freshCash)} to take, not ${pkr(cashToTake)}. No cash was taken. Check the bill and confirm again.`,
+        );
+        setPayOpen(true);
+        return;
+      }
+      const result = await settleTableOrders(
+        {
+          handOver: (order) =>
+            plain(async () => (await ordersApi.fulfillment(order.id, 1)).concurrencyStamp),
+          recordPayment: (order, amount) =>
+            plain(async () => {
+              // One key per order, kept across a retry of this table so
+              // a repeat can never take the same cash twice.
+              const key = payKeys.current.get(order.id) ?? newIdempotencyKey();
+              payKeys.current.set(order.id, key);
+              const detail = await ordersApi.recordPayment(order.id, {
+                amount,
+                method: 0,
+                idempotencyKey: key,
+                reference: "Whole table payment",
+              });
+              payKeys.current.delete(order.id);
+              return detail.concurrencyStamp;
+            }),
+          collectCod: () => Promise.reject(new Error("Table orders are not cash on delivery.")),
+          markDelivered: () => Promise.reject(new Error("Table orders are not deliveries.")),
+          complete: (order, stamp) =>
+            plain(async () => {
+              await ordersApi.transition(order.id, 4, null, stamp ?? order.concurrencyStamp ?? undefined);
+            }),
+        },
+        bill.orders.map((o) => ({ orderId: o.orderId, orderNumber: o.orderNumber })),
+        async (orderId) => {
+          const cached = freshOrders.get(orderId);
+          if (cached) return cached;
+          const d = await ordersApi.get(orderId);
+          return {
+            id: d.id,
+            orderNumber: d.orderNumber,
+            statusName: enumName(d.status, ORDER_STATUS),
+            typeName: enumName(d.orderType, ORDER_TYPE),
+            fulfillmentName: enumName(d.fulfillmentStatus, FULFILLMENT_STATUS),
+            total: d.total,
+            amountPaid: d.amountPaid,
+            amountRefunded: d.amountRefunded,
+            concurrencyStamp: d.concurrencyStamp,
+          };
+        },
+        pkr,
+      );
+      setSettleResult(result);
+      setPayOpen(false);
+      if (result.allSettled) {
+        try {
+          const fresh = await tablesApi.get(session.id);
+          await tablesApi.close(session.id, fresh.session.concurrencyStamp);
+          forgetSessionGuest(session.id);
+          setMsg(
+            `Whole table paid${result.cashTaken > 0 ? ` — ${pkr(result.cashTaken)} cash taken` : ""}. Table closed; it is free for the next guests.`,
+          );
+        } catch (e) {
+          setErr(
+            `Every order is paid and finished, but the table could not be closed: ${problemMessage(e)} Tap Close table to try again.`,
+          );
+        }
+      } else {
+        setErr(
+          `Not the whole table yet. ${result.cashTaken > 0 ? `${pkr(result.cashTaken)} cash was taken and is recorded. ` : "No cash was taken. "}` +
+            result.blocked.map((b) => `Order ${b.orderNumber}: ${b.reason}`).join(" "),
+        );
+      }
+      await refresh().catch(() => undefined);
+    });
 
   const submitLine = async (line: StaffLine) => {
     const lineTotal = (line.unitPrice ?? 0) * line.quantity;
@@ -547,6 +798,8 @@ export function SessionDetailPage() {
       }
       idem.current = newIdempotencyKey();
       failedPayload.current = null;
+      if (guestName.trim() || guestPhone.trim())
+        rememberSessionGuest(session.id, { name: guestName, phone: guestPhone });
     }, `${line.name} added to the table's bill.`);
   };
   const serviceCharge = bill.serviceChargeAmount ?? 0;
@@ -622,6 +875,53 @@ export function SessionDetailPage() {
             <div className="flex justify-between font-semibold"><dt>Still to pay</dt><dd>{pkr(bill.outstandingAmount)}</dd></div>
           </dl>
 
+
+          {isLive && settleable.length > 0 ? (
+            <div className="mt-4 rounded-control border-2 border-brand/60 p-3">
+              <p className="mb-2 text-sm text-muted">
+                Take the cash once for the whole table. Each order is paid and finished
+                on its own record — if one cannot finish, the others still settle and
+                you are told exactly which.
+              </p>
+              <Button
+                size="lg"
+                className="min-h-touchxl w-full"
+                disabled={busy || !!payDisabledReason}
+                onClick={() => { setPayCashGiven(""); setPayOpen(true); }}
+              >
+                {busy ? "Please wait…" : cashToTake > 0 ? `Take payment for whole table — ${pkr(cashToTake)}` : "Finish whole table"}
+              </Button>
+              {payDisabledReason && !busy ? (
+                <p className="mt-2 text-sm text-muted" role="note">{payDisabledReason}</p>
+              ) : null}
+              {payBlocked.length > 0 ? (
+                <p className="mt-2 text-sm text-warning" role="note">
+                  {payBlocked.map((x) => `Order ${x.order.orderNumber} ${x.plan.kind === "blocked" ? x.plan.reason : ""}`).join("; ")}.
+                  The table stays open until those are finished.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {settleResult && settleResult.perOrder.length > 0 ? (
+            <div className="mt-4 rounded-control bg-brand-soft/60 p-3" aria-label="Whole table payment result">
+              <h3 className="mb-2 text-base font-semibold">Whole table payment — what happened</h3>
+              <ul className="space-y-1 text-sm">
+                {settleResult.perOrder.map((r) => (
+                  <li key={r.orderId}>{r.summary}</li>
+                ))}
+                {settleResult.blocked
+                  .filter((b) => !settleResult.perOrder.some((r) => r.orderId === b.orderId))
+                  .map((b) => (
+                    <li key={b.orderId}>Order {b.orderNumber}: {b.reason}.</li>
+                  ))}
+              </ul>
+              <p className="mt-2 text-sm font-semibold">
+                Cash taken in this payment: {pkr(settleResult.cashTaken)}.
+                {settleResult.allSettled ? "" : " The table is still open."}
+              </p>
+            </div>
+          ) : null}
+
           {isLive && canUpdateHere ? (
             <div className="mt-4 flex flex-wrap gap-2">
               {status === "Open" ? (
@@ -629,6 +929,7 @@ export function SessionDetailPage() {
                   variant="outline"
                   size="lg"
                   className="min-h-touchxl"
+                  disabled={busy}
                   onClick={() => void run(() => tablesApi.requestBill(session.id), "Bill marked as asked for. Guests can still see their bill; new QR orders stop until the table is settled.")}
                 >
                   Guests asked for the bill
@@ -637,14 +938,14 @@ export function SessionDetailPage() {
               <Button
                 size="lg"
                 className="min-h-touchxl"
-                onClick={() => void run(() => tablesApi.close(session.id, session.concurrencyStamp), "Table closed. It is free for the next guests.")}
-                disabled={blockers.length > 0}
+                onClick={() => void run(async () => { await tablesApi.close(session.id, session.concurrencyStamp); forgetSessionGuest(session.id); }, "Table closed. It is free for the next guests.")}
+                disabled={busy || blockers.length > 0}
               >
-                Close table
+                {busy ? "Please wait…" : "Close table"}
               </Button>
               <Button
                 variant="ghost"
-                disabled={bill.orders.some((o) => {
+                disabled={busy || bill.orders.some((o) => {
                   const s = enumName(o.status, ORDER_STATUS);
                   return s !== "Cancelled" && s !== "Rejected";
                 })}
@@ -666,7 +967,7 @@ export function SessionDetailPage() {
                   <ul className="list-disc ps-5">
                     {blockers.map((b) => <li key={b}>{b}</li>)}
                   </ul>
-                  <p>Payments are taken per order in cash — with the waiter, or at the counter.</p>
+                  <p>“Take payment for whole table” above settles every ready order in one go.</p>
                 </div>
               ) : null}
             </div>
@@ -692,6 +993,7 @@ export function SessionDetailPage() {
               </Field>
               <Button
                 variant="outline"
+                disabled={busy}
                 onClick={() => void run(() => tablesApi.assignWaiter(session.id, waiterValue || null), "Waiter updated.")}
               >
                 Save waiter
@@ -704,8 +1006,8 @@ export function SessionDetailPage() {
           <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
             <h2 className="mb-2 text-base font-semibold">Bill asked</h2>
             <p className="text-sm text-muted">
-              No more food can be added to this table. Take payment for each order, then close
-              the table to finish.
+              No more food can be added to this table. Take payment for the whole table
+              on the bill, and it closes when every order is settled.
             </p>
           </section>
         ) : status === "Open" && canCreateHere && canReadCatalog ? (
@@ -841,6 +1143,76 @@ export function SessionDetailPage() {
           onAdd={(line) => void submitLine(line)}
         />
       ) : null}
+
+      <Dialog
+        open={payOpen}
+        onClose={() => { if (!busy) setPayOpen(false); }}
+        title={session.tableName ? `Pay for whole table — ${session.tableName}` : "Pay for whole table"}
+      >
+        <p className="mb-3 text-base">
+          Take <bdi className="font-bold">{pkr(cashToTake)}</bdi> cash once. Each order below
+          is paid and finished on its own record
+          {payBlocked.length > 0 ? ", and the table stays open for the orders that cannot finish yet" : ", then the table closes"}.
+        </p>
+        <ul className="mb-3 space-y-2" aria-label="Orders on this table">
+          {billPlans.map(({ order: o, plan }) => (
+            <li key={o.orderId} className="flex items-start justify-between gap-2 rounded-control border border-line px-3 py-2 text-base">
+              <span>
+                Order <bdi className="font-semibold">{o.orderNumber}</bdi>
+                <span className="block text-sm text-muted">
+                  {plan.kind === "settle"
+                    ? plan.cashDue > 0
+                      ? `Take ${pkr(plan.cashDue)} and finish it`
+                      : "Already paid — finish it"
+                    : plan.reason}
+                </span>
+              </span>
+              <bdi className="font-semibold">{pkr(o.total)}</bdi>
+            </li>
+          ))}
+        </ul>
+        {cashToTake > 0 ? (
+          <Field
+            label="Cash the guest gave (optional)"
+            htmlFor="payCashGiven"
+            optional
+            helper={
+              payChange === null
+                ? `Write it to see the change. Cash to take: ${pkr(cashToTake)}.`
+                : payChange >= 0
+                  ? `Change to give back: ${pkr(payChange)}.`
+                  : `Still short by ${pkr(-payChange)}.`
+            }
+          >
+            <Input
+              id="payCashGiven"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              value={payCashGiven}
+              disabled={busy}
+              onChange={(e) => setPayCashGiven(e.target.value)}
+              placeholder={String(cashToTake)}
+            />
+          </Field>
+        ) : null}
+        {payDisabledReason ? (
+          <p className="mb-3 text-sm font-medium text-warning" role="note">{payDisabledReason}</p>
+        ) : null}
+        <div className="flex gap-2">
+          <Button variant="outline" size="lg" className="min-h-touchxl flex-1" disabled={busy} onClick={() => setPayOpen(false)}>
+            Not yet
+          </Button>
+          <Button
+            size="lg"
+            className="min-h-touchxl flex-1"
+            disabled={busy || !!payDisabledReason}
+            onClick={() => void payWholeTable()}
+          >
+            {busy ? "Please wait…" : cashToTake > 0 ? `Cash taken — ${pkr(cashToTake)}` : "Finish table"}
+          </Button>
+        </div>
+      </Dialog>
       <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this table?">
         <p className="mb-4 text-sm text-muted">
           Use this when guests sat down but left without ordering, or the table was
@@ -867,7 +1239,7 @@ export function SessionDetailPage() {
             onClick={() => {
               setCancelOpen(false);
               void run(
-                () => tablesApi.cancel(session.id, cancelReason.trim(), session.concurrencyStamp),
+                async () => { await tablesApi.cancel(session.id, cancelReason.trim(), session.concurrencyStamp); forgetSessionGuest(session.id); },
                 "Table cancelled. It is free again.",
               );
             }}

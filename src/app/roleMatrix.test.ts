@@ -19,12 +19,12 @@ describe("role matrix", () => {
     expect(labels).toContain("Menu builder");
     expect(labels).toContain("Delivery");
     expect(labels).not.toContain("Shop");
-    expect(labels).toContain("Tables & QR"); // tables.manage tab inside Shop workspace
+    expect(labels).toContain("Table setup"); // tables.manage tab inside Shop workspace
     expect(labels).not.toContain("Plan & bills");
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=tables-qr") ?? undefined)).toBe(true);
-    expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store") ?? undefined)).toBe(true); // lands on Tables & QR tab
+    expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store") ?? undefined)).toBe(true); // lands on Table setup tab
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/menu/builder") ?? undefined)).toBe(true);
   });
   it("staff: daily work only, no menu builder/reports/team", () => {

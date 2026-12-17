@@ -81,6 +81,37 @@ describe("TenantShell mobile More menu (G1)", () => {
     expect(screen.getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("More groups collapse, persist, and never hide pinned Plan & bills (UX-022)", async () => {
+    localStorage.clear();
+    state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
+    renderShell();
+    fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    // Sidebar + More share one collapsed-group state.
+    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(2);
+    const settingsHeaders = screen.getAllByRole("button", { name: "Settings group" });
+    const moreSettings = settingsHeaders[settingsHeaders.length - 1]!;
+    expect(moreSettings.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(moreSettings);
+    expect(moreSettings.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
+    // Persisted per user+business (preference only).
+    const stored = Object.entries(localStorage).filter(([k]) => k.startsWith("dk-nav-groups:"));
+    expect(stored.some(([, v]) => v.includes("Settings"))).toBe(true);
+    // Collapsing Business does not hide the pinned Plan & bills.
+    const businessHeaders = screen.getAllByRole("button", { name: "Business group" });
+    fireEvent.click(businessHeaders[businessHeaders.length - 1]!);
+    expect(screen.getAllByRole("link", { name: /Plan & bills/ }).length).toBeGreaterThan(0);
+    // Close and reopen More: Settings is still collapsed.
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const reopened = screen.getAllByRole("button", { name: "Settings group" });
+    expect(reopened[reopened.length - 1]!.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
+    // Expand again from the header.
+    fireEvent.click(reopened[reopened.length - 1]!);
+    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(2);
+  });
+
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {
     state.permissions = ["orders.view", "orders.create", "tables.view"];
     renderShell();

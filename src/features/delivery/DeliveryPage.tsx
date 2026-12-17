@@ -121,7 +121,7 @@ function DeliveryBoard() {
   const [branchId, setBranchId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(new Set());
   const [failFor, setFailFor] = useState<DeliveryBoardItem | null>(null);
 
   const branches = useQuery({
@@ -181,8 +181,19 @@ function DeliveryBoard() {
     branchCtx.branches.find((b) => b.branchId === id)?.name ??
     null;
 
-  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
-    setBusyKey(key);
+  // Per-order busy guard: a double-tap on the SAME order does nothing,
+  // but other cards stay usable — their taps are never silently dropped.
+  const busyRef = useRef<Set<string>>(new Set());
+  const run = async (
+    key: string,
+    fn: () => Promise<unknown>,
+    ok: string,
+    describeError: (e: unknown) => string = problemMessage,
+  ) => {
+    const orderKey = key.slice(key.indexOf("-") + 1);
+    if (busyRef.current.has(orderKey)) return;
+    busyRef.current.add(orderKey);
+    setBusyKeys((prev) => new Set(prev).add(key));
     setErr(null);
     setMsg(null);
     try {
@@ -192,11 +203,54 @@ function DeliveryBoard() {
       await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] });
       await queryClient.invalidateQueries({ queryKey: ["orders", "list"] });
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(describeError(e));
+      // A step may have landed before the failure (cash taken, then a
+      // refused step) — refresh so the board tells the truth.
+      await queryClient.invalidateQueries({ queryKey: ["delivery", "board"] }).catch(() => undefined);
+      await queryClient.invalidateQueries({ queryKey: ["payments", "cod"] }).catch(() => undefined);
     } finally {
-      setBusyKey(null);
+      busyRef.current.delete(orderKey);
+      setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
+
+  /** Multi-step finish (collect → delivered → completed): each step is
+   *  named, so a failure says exactly what already landed — e.g. cash
+   *  collected and delivered, but completing failed — and where to
+   *  finish it. Never a bare error after money moved. */
+  const runSteps = (
+    item: DeliveryBoardItem,
+    steps: { doneLabel: string; failLabel: string; fn: () => Promise<unknown> }[],
+    ok: string,
+  ) =>
+    run(
+      `step-${item.orderId}`,
+      async () => {
+        const done: string[] = [];
+        for (const step of steps) {
+          try {
+            await step.fn();
+            done.push(step.doneLabel);
+          } catch (e) {
+            throw new Error(
+              `Order ${item.orderNumber}: ${done.length > 0 ? `${done.join(" and ")} — done. ` : ""}` +
+                `${step.failLabel} did not work: ${problemMessage(e)} ` +
+                (done.length > 0
+                  ? "Nothing was repeated; finish the remaining step from this board or the order page."
+                  : "Nothing was changed."),
+            );
+          }
+        }
+      },
+      ok,
+      // The composed step message is already plain words naming what
+      // landed; problemMessage would swallow a plain Error whole.
+      (e) => (e instanceof Error ? e.message : problemMessage(e)),
+    );
 
   if (board.isLoading) return <SkeletonPage />;
   if (board.isError && !board.data)
@@ -292,12 +346,29 @@ function DeliveryBoard() {
               canCollectCod={canCollectCodFor(item.branchId)}
               codRow={codByOrder.get(item.orderId) ?? null}
               onDeliverWithCod={() => setCodFor(item)}
-              busyKey={busyKey}
+              busyKeys={busyKeys}
               onAssign={(riderUserId) =>
                 void run(`assign-${item.orderId}`, () => deliveryApi.assignRider(item.orderId, riderUserId), "Rider updated.")
               }
               onTransition={(target, ok) =>
                 void run(`step-${item.orderId}`, () => deliveryApi.transition(item.orderId, target), ok)
+              }
+              onFinishDelivered={() =>
+                void runSteps(
+                  item,
+                  [
+                    { doneLabel: "Delivered", failLabel: "Marking delivered", fn: () => deliveryApi.transition(item.orderId, 4) },
+                    { doneLabel: "Completed", failLabel: "Completing the order", fn: () => ordersApi.transition(item.orderId, 4, null) },
+                  ],
+                  "Delivered and order completed.",
+                )
+              }
+              onComplete={() =>
+                void runSteps(
+                  item,
+                  [{ doneLabel: "Completed", failLabel: "Completing the order", fn: () => ordersApi.transition(item.orderId, 4, null) }],
+                  "Order completed.",
+                )
               }
               onFail={() => setFailFor(item)}
             />
@@ -315,8 +386,10 @@ function DeliveryBoard() {
           <>
             <p className="mb-3 text-base text-ink">
               Collect <bdi className="font-bold">{pkr(codState(codFor, codByOrder.get(codFor.orderId) ?? null).due)}</bdi> cash from the customer
-              {codFor.deliveryCharge > 0 ? ` (includes delivery fee ${pkr(codFor.deliveryCharge)})` : ""}, then mark
-              the order delivered. Cash on delivery only — there is no card or online payment.
+              {codFor.deliveryCharge > 0 ? ` (includes delivery fee ${pkr(codFor.deliveryCharge)})` : ""}. The order is
+              then marked delivered and completed — cash first, because the system refuses
+              delivered/completed while cash is still to collect. Cash on delivery only —
+              there is no card or online payment.
             </p>
             <div className="flex gap-2">
               <Button variant="outline" size="lg" className="min-h-touchxl flex-1" onClick={() => setCodFor(null)}>
@@ -325,36 +398,43 @@ function DeliveryBoard() {
               <Button
                 size="lg"
                 className="min-h-touchxl flex-1"
-                disabled={busyKey !== null}
+                disabled={busyKeys.has(`step-${codFor.orderId}`)}
                 onClick={() => {
                   const item = codFor;
                   setCodFor(null);
-                  void run(
-                    `step-${item.orderId}`,
-                    async () => {
-                      // Collect first, with the exact amount + stamp
-                      // from a fresh COD read — the server refuses
-                      // delivery completion before collection
-                      // (orders.cod_not_collected) and refuses any
-                      // amount that is not the exact outstanding cash.
-                      const row = await ordersApi.getCod(item.orderId);
-                      if (codStatusName(row.status) !== "Collected") {
-                        const due = codState(item, row).due;
-                        await ordersApi.collectCod(
-                          item.orderId,
-                          due,
-                          codKey.current,
-                          row.isSynthetic ? null : row.concurrencyStamp,
-                        );
-                        codKey.current = newIdempotencyKey();
-                      }
-                      await deliveryApi.transition(item.orderId, 4);
-                    },
-                    "Cash collected and order delivered.",
+                  void runSteps(
+                    item,
+                    [
+                      {
+                        doneLabel: "Cash collected",
+                        failLabel: "Collecting the cash",
+                        fn: async () => {
+                          // Collect first, with the exact amount + stamp
+                          // from a fresh COD read — the server refuses
+                          // delivery completion before collection
+                          // (orders.cod_not_collected) and refuses any
+                          // amount that is not the exact outstanding cash.
+                          const row = await ordersApi.getCod(item.orderId);
+                          if (codStatusName(row.status) !== "Collected") {
+                            const due = codState(item, row).due;
+                            await ordersApi.collectCod(
+                              item.orderId,
+                              due,
+                              codKey.current,
+                              row.isSynthetic ? null : row.concurrencyStamp,
+                            );
+                            codKey.current = newIdempotencyKey();
+                          }
+                        },
+                      },
+                      { doneLabel: "Delivered", failLabel: "Marking delivered", fn: () => deliveryApi.transition(item.orderId, 4) },
+                      { doneLabel: "Completed", failLabel: "Completing the order", fn: () => ordersApi.transition(item.orderId, 4, null) },
+                    ],
+                    "Cash collected, order delivered and completed.",
                   );
                 }}
               >
-                Cash collected — delivered
+                Cash collected — finish order
               </Button>
             </div>
           </>
@@ -363,7 +443,7 @@ function DeliveryBoard() {
 
       <FailureDialog
         item={failFor}
-        busy={busyKey === `fail-${failFor?.orderId}`}
+        busy={!!failFor && busyKeys.has(`fail-${failFor.orderId}`)}
         onClose={() => setFailFor(null)}
         onConfirm={(reason) => {
           const item = failFor;
@@ -387,9 +467,11 @@ function DeliveryCard({
   canUpdate,
   canCollectCod,
   codRow,
-  busyKey,
+  busyKeys,
   onAssign,
   onTransition,
+  onFinishDelivered,
+  onComplete,
   onDeliverWithCod,
   onFail,
 }: {
@@ -400,9 +482,11 @@ function DeliveryCard({
   canCollectCod: boolean;
   codRow: CodPaymentDto | null;
   onDeliverWithCod: () => void;
-  busyKey: string | null;
+  busyKeys: ReadonlySet<string>;
   onAssign: (riderUserId: string | null) => void;
   onTransition: (targetStatus: number, ok: string) => void;
+  onFinishDelivered: () => void;
+  onComplete: () => void;
   onFail: () => void;
 }) {
   const [riderId, setRiderId] = useState<string | null>(null);
@@ -410,7 +494,7 @@ function DeliveryCard({
   const status = Number(item.deliveryStatus);
   const actions = deliveryActions(status);
   const ready = isOrderReady(item.orderStatus);
-  const busy = busyKey !== null && busyKey.endsWith(item.orderId);
+  const busy = [...busyKeys].some((k) => k.endsWith(item.orderId));
   const map = mapsLink(item.deliveryLatitude, item.deliveryLongitude);
 
   return (
@@ -506,6 +590,22 @@ function DeliveryCard({
         </Link>
       </div>
 
+      {status === 4 && ready && canUpdate ? (
+        <div className="mt-3 border-t border-line pt-3">
+          <p className="mb-2 text-sm text-muted">
+            Delivered{codState(item, codRow).due > 0 ? ", but cash is still to collect — collect it from the order page first" : " and paid"}.
+            One last step finishes the order.
+          </p>
+          <Button
+            size="lg"
+            className="w-full sm:w-auto"
+            disabled={busy || codState(item, codRow).due > 0}
+            onClick={onComplete}
+          >
+            {busy ? "Please wait…" : "Complete order"}
+          </Button>
+        </div>
+      ) : null}
       {!canUpdate && status !== 4 ? (
         <p className="mt-3 rounded-control bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep" role="note">
           You can see this delivery, but your job does not include sending it out or finishing
@@ -535,7 +635,7 @@ function DeliveryCard({
             disabled={busy || riderValue === (item.assignedRiderUserId ?? "")}
             onClick={() => onAssign(riderValue || null)}
           >
-            {busyKey === `assign-${item.orderId}` ? "Please wait…" : "Save rider"}
+            {busyKeys.has(`assign-${item.orderId}`) ? "Please wait…" : "Save rider"}
           </Button>
 
           {actions.delivered && codState(item, codRow).due > 0 && !canCollectCod ? (
@@ -573,8 +673,8 @@ function DeliveryCard({
                     Collect {pkr(codState(item, codRow).due)} &amp; delivered
                   </Button>
                 ) : (
-                  <Button size="lg" className="flex-1" disabled={busy} onClick={() => onTransition(4, "Delivered.")}>
-                    Delivered
+                  <Button size="lg" className="flex-1" disabled={busy} onClick={onFinishDelivered}>
+                    Delivered — finish order
                   </Button>
                 )
               ) : null}

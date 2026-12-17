@@ -607,6 +607,62 @@ export function canChangeEmployeeBranchJob(
   );
 }
 
+/** Add an EXISTING business member to this branch (UX-034, D-153 R-02
+ *  assignable-members). This is the branch manager's staffing path: the
+ *  branch-filtered employee list only shows people already at the
+ *  branch, so without it an existing employee at another branch (or
+ *  with no branch yet) is unreachable to them. Whole-business employee
+ *  managers (owner / store manager — the tenant pair) already reach
+ *  everyone through the employee list and its Add-to-another-branch
+ *  flow, so their screens are unchanged and this is not offered to
+ *  them. A tenant assignments-only delegate passes the same server
+ *  gate (fresh access.assignments.manage, whole-business or this
+ *  branch) and has the same blind spot, so they are included. The
+ *  server guard is unchanged and still decides peer/limit refusals. */
+export function canAddExistingMemberToBranch(
+  actor: EmployeeActorAccess,
+  branchId: string,
+): boolean {
+  return (
+    !actor.isOwner &&
+    !isTenantEmployeeManager(actor) &&
+    canChangeBranchJob(actor, branchId)
+  );
+}
+
+export interface AssignableMemberLike {
+  userId: string;
+  displayName?: string | null;
+  isTenantOwner: boolean;
+}
+
+/** Who the add-existing picker may offer: never the owner (branch jobs
+ *  are never given to an owner here — same rule as Change job), never
+ *  yourself, and never someone who already works at this branch (the
+ *  assignment write replaces their whole job set at the branch, so
+ *  re-adding them would silently drop jobs; Change job is their
+ *  path). Server order (by name) is preserved. */
+export function assignableCandidates<T extends AssignableMemberLike>(
+  members: readonly T[],
+  opts: { currentStaffIds: ReadonlySet<string>; myUserId?: string | null },
+): T[] {
+  return members.filter(
+    (m) =>
+      !m.isTenantOwner && m.userId !== opts.myUserId && !opts.currentStaffIds.has(m.userId),
+  );
+}
+
+/** Picker search over the name the backend sends (no contacts exist
+ *  in this list to search by). */
+export function filterAssignableMembers<T extends AssignableMemberLike>(
+  members: readonly T[],
+  search: string,
+): T[] {
+  const q = search.trim().toLowerCase();
+  if (!q) return [...members];
+  return members.filter((m) => memberLabel(m).toLowerCase().includes(q));
+}
+
 /** Owner count for last-owner UI, from an UNFILTERED employee list only.
  *  Null = not known (list not loaded / caller cannot read it): the UI
  *  must not claim "last owner" then — the server refusal decides. A

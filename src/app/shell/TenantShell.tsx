@@ -1,11 +1,11 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { OrderAlertToasts, useOrderAlerts } from "@/lib/orderAlerts";
 import { PERM } from "@/lib/permissions";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, ChevronLeft, ChevronRight, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, LayoutGrid as LayoutGridFallback, LogOut, Menu, PanelLeft, Plus, Search, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -15,7 +15,12 @@ import { clearAllCachedData, resetAllCachedData } from "../providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
+  activeNavGroup,
   breadcrumbFor,
+  groupNavItems,
+  NAV_GROUP_ICONS,
+  parseCollapsedNavGroups,
+  serializeCollapsedNavGroups,
   isMobileBarTabActive,
   isNavItemActive,
   mobileBarTabs,
@@ -40,18 +45,30 @@ import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
 
 
-/** One nav list for sidebar rail/expanded, tablet drawer and phone More.
- *  Rail mode: icon + tooltip + aria-label (tablet 768–1023 always,
- *  desktop when collapsed); labels and group headings return when
- *  expanded. Active = longest route match (no double-lighting).
+/** One nav list for sidebar, tablet drawer and phone More.
  *
- *  Rail tooltip (shell review F-2): rendered through a portal with
- *  fixed positioning from the link's rect. The old absolutely
- *  positioned span sat inside the nav's overflow-y-auto scroll box,
- *  where overflow-x computes to auto — the tooltip was clipped to the
- *  72px rail and never actually showed. The native `title` stays as a
- *  fallback but is withdrawn while the custom tooltip is up, so the
- *  two never stack. */
+ *  Collapsible groups (UX-022): in the expanded sidebar, the tablet
+ *  drawer and the phone More sheet each group heading is a button —
+ *  group icon + label + chevron, the whole row clickable (Settings
+ *  included, no special case) — with aria-expanded/aria-controls.
+ *  Collapsed state is owned/persisted by the shell per user+business
+ *  and passed in; standalone use keeps it internally. Navigating into
+ *  a collapsed group auto-opens it (shell effect when controlled,
+ *  internal effect otherwise) so the lit screen is never hidden;
+ *  manually collapsing the active group afterwards still works.
+ *  Search results render with collapsible=false: a match is never
+ *  hidden behind a collapsed group.
+ *
+ *  Icon-only rail (tablet 768–1023, or desktop collapsed): one button
+ *  per group (group icon, aria-expanded) opens a labelled flyout of
+ *  that group's visible items — fine-pointer hover, tap/click, or
+ *  ArrowDown (which enters it; arrows move, Escape closes and returns
+ *  focus). Focus alone never opens it, and the click that ends the
+ *  same tap/hover gesture that opened it does not close it again —
+ *  on a tablet the first tap must leave the flyout open. The flyout is
+ *  portalled with fixed positioning because the nav's overflow-y-auto
+ *  scroll box would clip it to the 72px rail (the old tooltip bug).
+ *  Active = longest route match (no double-lighting). */
 export function NavList({
   items,
   allItems,
@@ -62,6 +79,10 @@ export function NavList({
   collapsed = false,
   onNavigate,
   dark = false,
+  collapsible = true,
+  collapsedGroups,
+  onToggleGroup,
+  defaultCollapsedGroups,
 }: {
   items: NavItem[];
   allItems: NavItem[];
@@ -73,104 +94,327 @@ export function NavList({
   collapsed?: boolean;
   onNavigate?: () => void;
   dark?: boolean;
+  /** False for search results: plain headings, every match visible. */
+  collapsible?: boolean;
+  /** Controlled collapsed groups (shell-persisted). Omit for internal. */
+  collapsedGroups?: string[];
+  onToggleGroup?: (group: string) => void;
+  /** Initial collapsed groups when uncontrolled. */
+  defaultCollapsedGroups?: string[];
 }) {
-  const labelClass =
-    mode === "rail" ? (collapsed ? "hidden" : "hidden lg:inline") : "inline";
-  const headingClass =
-    mode === "rail" ? (collapsed ? "hidden" : "hidden lg:block") : "block";
-  const [tooltip, setTooltip] = useState<{ to: string; label: string; top: number; left: number } | null>(null);
-  const showTooltip = (item: NavItem, el: HTMLElement) => {
-    // Labels are already visible on expanded desktop — no tooltip there.
-    if (mode !== "rail" || (!collapsed && window.innerWidth >= 1024)) return;
-    const rect = el.getBoundingClientRect();
-    setTooltip({ to: item.to, label: item.label, top: rect.top + rect.height / 2, left: rect.right + 8 });
-  };
-  const hideTooltip = () => setTooltip(null);
-  // A fixed tooltip must not float away from its link when the nav
-  // scrolls or the window resizes under it.
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const [width, setWidth] = useState(() => window.innerWidth);
   useEffect(() => {
-    if (!tooltip) return;
-    window.addEventListener("scroll", hideTooltip, true);
-    window.addEventListener("resize", hideTooltip);
-    return () => {
-      window.removeEventListener("scroll", hideTooltip, true);
-      window.removeEventListener("resize", hideTooltip);
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const iconOnly = mode === "rail" && (collapsed || width < 1024);
+
+  const controlled = collapsedGroups !== undefined;
+  const [internalCollapsed, setInternalCollapsed] = useState<string[]>(
+    () => defaultCollapsedGroups ?? [],
+  );
+  const effectiveCollapsed = collapsedGroups ?? internalCollapsed;
+  const toggleGroup = (group: string) => {
+    if (controlled) onToggleGroup?.(group);
+    else
+      setInternalCollapsed((prev) =>
+        prev.includes(group) ? prev.filter((g) => g !== group) : [...prev, group],
+      );
+  };
+  // Active-group auto-open for uncontrolled use (the shell does the
+  // same for the controlled, persisted state). Keyed on navigation
+  // only, so collapsing the active group by hand is not undone.
+  const latestRef = useRef({ effectiveCollapsed, items, allItems });
+  latestRef.current = { effectiveCollapsed, items, allItems };
+  useEffect(() => {
+    if (controlled || !collapsible) return;
+    const { effectiveCollapsed: groups, items: its, allItems: all } = latestRef.current;
+    const active = activeNavGroup(its, all, pathname, search);
+    if (active && groups.includes(active))
+      setInternalCollapsed((prev) => prev.filter((g) => g !== active));
+  }, [pathname, search, controlled, collapsible]);
+
+  const [flyout, setFlyout] = useState<{ group: string; top: number; left: number } | null>(null);
+  const flyoutRef = useRef<HTMLDivElement>(null);
+  const triggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const flyoutItemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const closeTimer = useRef<number | undefined>(undefined);
+  // A tap fires mouseEnter/focus before click: if hover opened the
+  // flyout, the click ending that same gesture must not toggle it
+  // shut. The suppression is consumed by that one click; the next
+  // tap/click closes as usual.
+  const suppressClickCloseRef = useRef(false);
+  const cancelClose = () => window.clearTimeout(closeTimer.current);
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setFlyout(null), 150);
+  };
+  const openFlyout = (group: string, el: HTMLElement, itemCount: number) => {
+    cancelClose();
+    const rect = el.getBoundingClientRect();
+    const estimated = itemCount * 44 + 40;
+    const top = Math.max(8, Math.min(rect.top, window.innerHeight - estimated - 8));
+    setFlyout({ group, top, left: rect.right + 8 });
+  };
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+  // A fixed flyout must not float away from its trigger on scroll,
+  // resize, or a tap/click outside it.
+  useEffect(() => {
+    if (!flyout) return;
+    const close = () => setFlyout(null);
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (flyoutRef.current?.contains(target)) return;
+      if (triggerRefs.current.get(flyout.group)?.contains(target)) return;
+      close();
     };
-  }, [tooltip]);
-  return (
-    <>
-      {items.map((item, idx) => {
-        const active = isNavItemActive(allItems, item, pathname, search);
-        const badge =
-          (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0;
-        return (
-          <Fragment key={item.to}>
-            {item.group && items[idx - 1]?.group !== item.group ? (
-              <>
-                <p className={cn("px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted lg:pb-0.5 lg:pt-2", headingClass)}>
-                  {item.group}
-                </p>
-                {mode === "rail" ? (
-                  <div aria-hidden className={cn("mx-3 my-2 border-t border-white/10", collapsed ? "block" : "block lg:hidden")} />
-                ) : null}
-              </>
-            ) : null}
-            <Link
-              to={item.to}
-              onClick={() => {
-                hideTooltip();
-                onNavigate?.();
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [flyout]);
+  useEffect(() => {
+    if (!iconOnly) setFlyout(null);
+  }, [iconOnly]);
+
+  const isActive = (item: NavItem) => isNavItemActive(allItems, item, pathname, search);
+  const hasBadge = (item: NavItem) =>
+    (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0;
+  const segments = groupNavItems(items);
+
+  const renderLink = (item: NavItem, variant: "list" | "flyout", flyoutIndex?: number) => {
+    const active = isActive(item);
+    const badge = hasBadge(item);
+    return (
+      <Link
+        key={item.to}
+        ref={
+          variant === "flyout"
+            ? (el) => {
+                flyoutItemRefs.current[flyoutIndex ?? 0] = el;
+              }
+            : undefined
+        }
+        to={item.to}
+        onClick={() => {
+          setFlyout(null);
+          onNavigate?.();
+        }}
+        onMouseEnter={variant === "flyout" ? cancelClose : undefined}
+        onMouseLeave={variant === "flyout" ? scheduleClose : undefined}
+        onKeyDown={
+          variant === "flyout"
+            ? (e) => {
+                const count = flyoutItemRefs.current.filter(Boolean).length;
+                const idx = flyoutIndex ?? 0;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const next =
+                    e.key === "ArrowDown" ? (idx + 1) % count : (idx - 1 + count) % count;
+                  flyoutItemRefs.current[next]?.focus();
+                } else if (e.key === "Home" || e.key === "End") {
+                  e.preventDefault();
+                  flyoutItemRefs.current[e.key === "Home" ? 0 : count - 1]?.focus();
+                } else if (e.key === "Escape" || e.key === "Tab") {
+                  e.preventDefault();
+                  const group = flyout?.group;
+                  setFlyout(null);
+                  if (group) triggerRefs.current.get(group)?.focus();
+                }
+              }
+            : undefined
+        }
+        aria-label={badge ? `${item.label}, ${unreadCount} unread` : item.label}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          // Density (B6): 44px touch rows at/below 1023; compact 36px
+          // rows only on desktop lg, where a pointer does the work.
+          // The phone More sheet stays 44px at every width.
+          "workspace-nav-link group relative flex min-h-touch items-center gap-2.5 rounded-control px-3 text-sm",
+          (mode === "rail" || variant === "flyout") && "lg:min-h-button",
+          active
+            ? dark || variant === "flyout"
+              ? "is-active bg-brand font-semibold text-on-brand"
+              : "is-active bg-brand-soft font-semibold text-brand-deep"
+            : dark || variant === "flyout"
+              ? "hover:bg-white/10"
+              : "hover:bg-brand-soft/60",
+        )}
+      >
+        <item.icon className="h-5 w-5 shrink-0" aria-hidden />
+        <span className={cn("min-w-0 truncate", iconOnly && variant === "list" && "sr-only")}>{item.label}</span>
+        {badge ? (
+          <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">
+            {unreadCount}
+          </span>
+        ) : null}
+      </Link>
+    );
+  };
+
+  if (iconOnly) {
+    const flyoutSegment = flyout ? segments.find((seg) => seg.group === flyout.group) : undefined;
+    return (
+      <>
+        {segments.map((segment) => {
+          if (!segment.group)
+            return <Fragment key="ungrouped">{segment.items.map((i) => renderLink(i, "list"))}</Fragment>;
+          const group = segment.group;
+          const GroupIcon = NAV_GROUP_ICONS[group] ?? LayoutGridFallback;
+          const groupActive = segment.items.some(isActive);
+          const groupBadge = segment.items.some(hasBadge);
+          const open = flyout?.group === group;
+          return (
+            <button
+              key={group}
+              ref={(el) => {
+                if (el) triggerRefs.current.set(group, el);
+                else triggerRefs.current.delete(group);
               }}
-              onMouseEnter={(e) => showTooltip(item, e.currentTarget)}
-              onMouseLeave={hideTooltip}
-              onFocus={(e) => showTooltip(item, e.currentTarget)}
-              onBlur={hideTooltip}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              title={mode === "rail" && tooltip?.to !== item.to ? item.label : undefined}
+              type="button"
+              aria-label={groupBadge ? `${group}, ${unreadCount} unread` : group}
+              aria-expanded={open}
+              aria-haspopup="true"
+              aria-controls={open ? `nav-flyout-${uid}` : undefined}
+              onMouseEnter={(e) => {
+                // Hover opens only for a fine pointer: a tablet tap
+                // also fires mouseEnter, and opening here would let
+                // the tap's own click toggle the flyout shut.
+                if (
+                  typeof window.matchMedia === "function" &&
+                  !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+                )
+                  return;
+                suppressClickCloseRef.current = true;
+                openFlyout(group, e.currentTarget, segment.items.length);
+              }}
+              onMouseLeave={scheduleClose}
+              onClick={(e) => {
+                if (open && suppressClickCloseRef.current) {
+                  // Same gesture that hover-opened it: stay open.
+                  suppressClickCloseRef.current = false;
+                  return;
+                }
+                suppressClickCloseRef.current = false;
+                if (open) setFlyout(null);
+                else openFlyout(group, e.currentTarget, segment.items.length);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  suppressClickCloseRef.current = false;
+                  openFlyout(group, e.currentTarget, segment.items.length);
+                  window.setTimeout(() => flyoutItemRefs.current[0]?.focus(), 0);
+                } else if (e.key === "Escape") {
+                  setFlyout(null);
+                }
+              }}
               className={cn(
-                // Density (shell review F-5): 44px touch rows on
-                // phone/tablet; compact 36px rows on desktop (lg),
-                // where a pointer — not a thumb — does the work.
-                "workspace-nav-link group relative flex min-h-touch items-center gap-2.5 rounded-control px-3 text-sm",
-                mode === "rail" && "justify-center lg:min-h-button lg:justify-start",
-                mode === "rail" && collapsed && "lg:justify-center",
-                active
-                  ? dark
-                    ? "is-active bg-brand font-semibold text-on-brand"
-                    : "is-active bg-brand-soft font-semibold text-brand-deep"
-                  : dark
-                    ? "hover:bg-white/10"
-                    : "hover:bg-brand-soft/60",
+                "workspace-nav-link relative flex min-h-touch w-full items-center justify-center rounded-control px-3 lg:min-h-button",
+                groupActive ? "is-active bg-brand font-semibold text-on-brand" : "hover:bg-white/10",
               )}
             >
-              <item.icon className="h-5 w-5 shrink-0" aria-hidden />
-              <span className={cn("min-w-0 truncate", labelClass)}>{item.label}</span>
-              {badge ? (
-                <span className={cn("ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger", labelClass === "inline" ? "" : collapsed ? "hidden" : "hidden lg:inline")}>
-                  {unreadCount}
-                </span>
+              <GroupIcon className="h-5 w-5 shrink-0" aria-hidden />
+              {groupBadge ? (
+                <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
               ) : null}
-              {badge && mode === "rail" ? (
-                <span aria-hidden className={cn("absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger", collapsed ? "" : "lg:hidden")} />
-              ) : null}
-            </Link>
-          </Fragment>
+            </button>
+          );
+        })}
+        {flyout && flyoutSegment
+          ? createPortal(
+              <div
+                ref={flyoutRef}
+                id={`nav-flyout-${uid}`}
+                data-nav-flyout
+                role="group"
+                aria-label={`${flyout.group} menu`}
+                style={{ top: flyout.top, left: flyout.left }}
+                onMouseEnter={cancelClose}
+                onMouseLeave={scheduleClose}
+                className="workspace-sidebar fixed z-[70] max-h-[80vh] w-56 overflow-y-auto rounded-card border border-line p-1.5 shadow-pop"
+              >
+                <p className="flex items-center gap-2 px-3 pb-1 pt-2 text-xs font-bold uppercase tracking-wide text-muted">
+                  {(() => {
+                    const GroupIcon = NAV_GROUP_ICONS[flyout.group] ?? LayoutGridFallback;
+                    return <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />;
+                  })()}
+                  {flyout.group}
+                </p>
+                {flyoutSegment.items.map((item, idx) => renderLink(item, "flyout", idx))}
+              </div>,
+              document.body,
+            )
+          : null}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {segments.map((segment, segIdx) => {
+        if (!segment.group)
+          return (
+            <div key={`ungrouped-${segIdx}`} className="space-y-0.5">
+              {segment.items.map((i) => renderLink(i, "list"))}
+            </div>
+          );
+        const group = segment.group;
+        const GroupIcon = NAV_GROUP_ICONS[group] ?? LayoutGridFallback;
+        const open = !collapsible || !effectiveCollapsed.includes(group);
+        const groupActive = segment.items.some(isActive);
+        const groupBadge = segment.items.some(hasBadge);
+        const panelId = `nav-group-${uid}-${group.replace(/[^a-zA-Z0-9]/g, "")}`;
+        return (
+          <div key={group} className="space-y-0.5">
+            {collapsible ? (
+              <button
+                type="button"
+                aria-label={!open && groupBadge ? `${group} group, ${unreadCount} unread` : `${group} group`}
+                aria-expanded={open}
+                aria-controls={panelId}
+                onClick={() => toggleGroup(group)}
+                className={cn(
+                  "flex min-h-touch w-full items-center gap-2 rounded-control px-3 text-xs font-bold uppercase tracking-wide",
+                  mode === "rail" && "lg:min-h-button",
+                  groupActive && !open
+                    ? dark
+                      ? "text-white"
+                      : "text-brand-deep"
+                    : "text-muted",
+                  dark ? "hover:bg-white/10" : "hover:bg-brand-soft/60",
+                )}
+              >
+                <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="min-w-0 truncate">{group}</span>
+                {!open && groupBadge ? (
+                  <span className="rounded-full bg-danger px-2 text-xs font-bold normal-case tracking-normal text-on-danger">
+                    {unreadCount}
+                  </span>
+                ) : null}
+                <ChevronRight
+                  className={cn("ms-auto h-4 w-4 shrink-0 transition-transform", open && "rotate-90")}
+                  aria-hidden
+                />
+              </button>
+            ) : (
+              <p className="flex items-center gap-2 px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-muted">
+                <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />
+                {group}
+              </p>
+            )}
+            <div id={panelId} hidden={!open} className="space-y-0.5">
+              {segment.items.map((i) => renderLink(i, "list"))}
+            </div>
+          </div>
         );
       })}
-      {tooltip
-        ? createPortal(
-            <span
-              aria-hidden
-              data-rail-tooltip
-              style={{ top: tooltip.top, left: tooltip.left }}
-              className="pointer-events-none fixed z-[70] -translate-y-1/2 whitespace-nowrap rounded-control bg-ink px-2 py-1 text-xs font-semibold text-surface shadow-pop"
-            >
-              {tooltip.label}
-            </span>,
-            document.body,
-          )
-        : null}
     </>
   );
 }
@@ -282,6 +526,58 @@ function TenantShellInner() {
       }
       return !c;
     });
+  // Collapsed nav groups (UX-022), persisted per user+business like
+  // the rail preference above — one state shared by the desktop
+  // sidebar, tablet drawer and phone More, so a group collapsed on
+  // one surface is collapsed on the others. Default: all open.
+  const groupKey = `dk-nav-groups:${user?.id ?? ""}:${getSessionTenantId() ?? ""}`;
+  const readGroups = (key: string): string[] => {
+    try {
+      return parseCollapsedNavGroups(window.localStorage.getItem(key));
+    } catch {
+      return [];
+    }
+  };
+  const [groupState, setGroupState] = useState<{ key: string; groups: string[] }>(() => ({
+    key: groupKey,
+    groups: readGroups(groupKey),
+  }));
+  // Key-tagged: after a user/business switch this reads the new key's
+  // stored groups at once, so toggle/auto-open can never write the
+  // previous business's groups into the new key.
+  const collapsedGroups = groupState.key === groupKey ? groupState.groups : readGroups(groupKey);
+  const persistGroups = (next: string[]) => {
+    setGroupState({ key: groupKey, groups: next });
+    try {
+      window.localStorage.setItem(groupKey, serializeCollapsedNavGroups(next));
+    } catch {
+      /* preference only */
+    }
+  };
+  const autoOpenedForRef = useRef("");
+  useEffect(() => {
+    autoOpenedForRef.current = "";
+  }, [groupKey]);
+  const toggleGroup = (group: string) =>
+    persistGroups(
+      collapsedGroups.includes(group)
+        ? collapsedGroups.filter((g) => g !== group)
+        : [...collapsedGroups, group],
+    );
+  // Active group auto-opens on navigation (UX-022): the screen the
+  // person just opened is never hidden inside a collapsed group.
+  // Keyed on the route, so manually collapsing the active group
+  // afterwards is respected until the next navigation.
+  useEffect(() => {
+    const routeKey = `${location.pathname}${location.search}`;
+    if (autoOpenedForRef.current === routeKey) return;
+    autoOpenedForRef.current = routeKey;
+    const active = activeNavGroup(visible, visible, location.pathname, location.search);
+    if (active && collapsedGroups.includes(active))
+      persistGroups(collapsedGroups.filter((g) => g !== active));
+    // persistGroups reads the current groupKey; route + state are the triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname, location.search, collapsedGroups, visible, groupKey]);
   // Drawer / More / search close on navigate (tablet drawer included).
   useEffect(() => {
     setMenuOpen(false);
@@ -453,7 +749,7 @@ function TenantShellInner() {
           {isLoading ? (
             <p className="px-3 py-2 text-sm text-muted">Loading…</p>
           ) : (
-            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark />
+            <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="rail" collapsed={collapsed} dark collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} />
           )}
         </nav>
         {/* Tablet: expand the rail into a drawer. Desktop: collapse toggle. */}
@@ -529,7 +825,7 @@ function TenantShellInner() {
             {isLoading ? (
               <p className="px-3 py-2 text-sm text-muted">Loading…</p>
             ) : (
-              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} />
+              <NavList items={visible} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="expanded" dark onNavigate={() => setDrawerOpen(false)} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} />
             )}
             <button type="button" onClick={() => void signOut()} className="mt-2 flex min-h-touch w-full items-center gap-2.5 rounded-control border-t border-white/10 px-3 text-start text-sm hover:bg-white/10">
               <LogOut className="h-5 w-5 shrink-0" aria-hidden /> Sign out
@@ -711,7 +1007,7 @@ function TenantShellInner() {
                         No screen matches “{moreQuery}”.
                       </p>
                     ) : (
-                      <NavList items={searchNav(searchable, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                      <NavList items={searchNav(searchable, moreQuery)} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" collapsible={false} onNavigate={() => setMenuOpen(false)} />
                     )
                   ) : (
                     <>
@@ -721,7 +1017,7 @@ function TenantShellInner() {
                           <NavList items={morePinned.map((i) => ({ ...i, group: undefined }))} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
                         </>
                       ) : null}
-                      <NavList items={moreItems} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} />
+                      <NavList items={moreItems} allItems={visible} pathname={location.pathname} search={location.search} unreadCount={unreadCount} mode="more" onNavigate={() => setMenuOpen(false)} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} />
                     </>
                   )}
                   <button
@@ -776,7 +1072,7 @@ function TenantShellInner() {
                       </span>
                     ) : null}
                   </span>
-                  <span className={item.prominent && isActive ? "underline underline-offset-4" : undefined}>
+                  <span className={cn("text-center leading-tight", item.prominent && isActive && "underline underline-offset-4")}>
                     {item.label}
                   </span>
                 </NavLink>

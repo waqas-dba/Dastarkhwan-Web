@@ -2,24 +2,35 @@ import {
   Bell,
   Bike,
   BookOpen,
+  Briefcase,
+  Building2,
   ChefHat,
-  Layers,
-  MapPin,
-  Percent,
-  UtensilsCrossed,
   ClipboardList,
   CreditCard,
   Eye,
+  Globe,
   Home,
+  Layers,
+  Link2,
+  LayoutDashboard,
   LayoutGrid,
+  MapPin,
   Menu as MenuIcon,
+  Palette,
+  PencilLine,
+  Percent,
   Plus,
   QrCode,
+  Receipt,
   Settings as SettingsIcon,
+  SquareDashed,
   Store as StoreIcon,
+  Tags,
   TrendingUp,
   Upload,
+  UserCog,
   Users,
+  UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
 import { PERM } from "@/lib/permissions";
@@ -161,11 +172,11 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/app/tables",
-    label: "Tables",
+    label: "Tables now",
     icon: LayoutGrid,
     group: "Operations",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
-    synonyms: ["dine in", "table sessions"],
+    synonyms: ["tables", "dine in", "table sessions", "live tables", "open tables"],
   },
   {
     to: "/app/menu/builder",
@@ -214,7 +225,7 @@ export const NAV: NavItem[] = [
   {
     to: "/app/menu/branch-prices",
     label: "Branch prices",
-    icon: MapPin,
+    icon: Tags,
     group: "Menu",
     // Deliberate narrowing (owner decision, recorded 2026-12-16 review
     // F-14a): the backend would let a branch-scoped manager with branch
@@ -235,27 +246,27 @@ export const NAV: NavItem[] = [
   },
   // B2 Store workspace: one Shop entry opens /app/store with tabs
   // (Overview, Details & pictures, Online shop, Look & colours, Own web
-  // address, Building boundary, Orders & payments, Tables & QR,
+  // address, Building boundary, Orders & payments, Table setup,
   // Business). Synonyms carry every old screen's plain words to it.
-  // Tables & QR keeps its own entry because tables.manage holders who
+  // Table setup keeps its own entry because tables.manage holders who
   // are not whole-business store managers must still reach that tab.
   { to: "/app/store", label: "Shop", icon: StoreIcon, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop overview", "shop status", "pause shop", "close shop"] },
-  { to: "/app/store?tab=details", label: "Details & pictures", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop details", "shop name", "phone", "address", "logo", "cover picture", "contact"] },
-  { to: "/app/store?tab=online", label: "Online shop", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address", "slug"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
-  { to: "/app/store?tab=domain", label: "Own web address", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
-  { to: "/app/store?tab=boundary", label: "Building boundary", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
-  { to: "/app/store?tab=orders-payments", label: "Orders & payments", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
-  { to: "/app/store?tab=business", label: "Business", icon: StoreIcon, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
+  { to: "/app/store?tab=details", label: "Details & pictures", icon: PencilLine, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop details", "shop name", "phone", "address", "logo", "cover picture", "contact"] },
+  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address", "slug"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
+  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
+  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
+  { to: "/app/store?tab=orders-payments", label: "Orders & payments", icon: Receipt, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
+  { to: "/app/store?tab=business", label: "Business", icon: Building2, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
   { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Store", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
-  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["qr code", "qr", "table qr"] },
+  { to: "/app/store?tab=tables-qr", label: "Table setup", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["tables & qr", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas"] },
   { to: "/app/customers", label: "Customers", icon: Users, group: "Customers", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
   { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Business", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
   {
     to: "/app/team",
     label: "Manage employees",
-    icon: Users,
+    icon: UserCog,
     group: "Team",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
     synonyms: ["staff", "employees", "jobs", "roles", "team"],
@@ -266,6 +277,76 @@ export const NAV: NavItem[] = [
   // staff still get their orders section).
   { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Settings", synonyms: ["help", "how to", "tutorial"] },
 ];
+
+/** One icon per nav group (UX-022/051): the group header button and the
+ *  collapsed-rail group button both carry it, so a group is recognisable
+ *  by picture as well as words. Every group icon differs from the other
+ *  groups'; most echo the group's main screen (gear = Settings). */
+export const NAV_GROUP_ICONS: Record<string, LucideIcon> = {
+  Overview: LayoutDashboard,
+  Operations: ClipboardList,
+  Menu: MenuIcon,
+  Store: StoreIcon,
+  Customers: Users,
+  Business: Briefcase,
+  Team: UserCog,
+  Settings: SettingsIcon,
+};
+
+export interface NavGroupSegment {
+  /** Group heading, or null for ungrouped items (pinned/search rows). */
+  group: string | null;
+  items: NavItem[];
+}
+
+/** Contiguous group segments in nav order — the unit the collapsible
+ *  headers and the rail flyout render. Items of one group are adjacent
+ *  in NAV by construction; a repeated group later starts a new segment
+ *  rather than merging across another group. */
+export function groupNavItems(items: NavItem[]): NavGroupSegment[] {
+  const segments: NavGroupSegment[] = [];
+  for (const item of items) {
+    const group = item.group ?? null;
+    const last = segments[segments.length - 1];
+    if (last && last.group === group) last.items.push(item);
+    else segments.push({ group, items: [item] });
+  }
+  return segments;
+}
+
+/** Group containing the currently lit item, or null. Drives the
+ *  active-group auto-open (UX-022): navigating into a collapsed group
+ *  opens it so the person can see where they are. */
+export function activeNavGroup(
+  items: NavItem[],
+  allItems: NavItem[],
+  pathname: string,
+  search = "",
+): string | null {
+  const active = items.find((item) => isNavItemActive(allItems, item, pathname, search));
+  return active?.group ?? null;
+}
+
+/** Persisted collapsed groups (UX-022): a JSON list of group names,
+ *  stored per user+business by the shell (preference only, no token).
+ *  Parsing is forgiving — corrupt or stale values (a group that no
+ *  longer exists) fall back to "everything open", never a broken nav. */
+export function parseCollapsedNavGroups(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed.filter(
+      (g): g is string => typeof g === "string" && g in NAV_GROUP_ICONS,
+    ))];
+  } catch {
+    return [];
+  }
+}
+
+export function serializeCollapsedNavGroups(groups: string[]): string {
+  return JSON.stringify(groups.filter((g) => g in NAV_GROUP_ICONS));
+}
 
 export function visibleNav(
   can: (permission: string) => boolean,
@@ -393,7 +474,7 @@ export function isNavItemActive(
 ): boolean {
   const matchLength = (candidate: NavItem): number => {
     const [path, query] = candidate.to.split("?");
-    // A tab deep link (Tables & QR inside the Shop workspace) lights
+    // A tab deep link (Table setup inside the Shop workspace) lights
     // only on its own tab, and outranks the plain workspace entry.
     if (query) {
       if (pathname !== path) return -1;
@@ -503,7 +584,7 @@ export function isMobileBarTabActive(tabs: NavItem[], item: NavItem, pathname: s
  * unknown paths — the router's NotFound handles those).
  */
 const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }[] = [
-  // Tables & QR setup is tables.manage OR store.manage (backend any-of);
+  // Table setup is tables.manage OR store.manage (backend any-of);
   // longest-prefix wins over the blanket /app/store rule below.
   { prefix: "/app/store/tables-qr", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] } },
   // Branches: read with store.view (a branch manager sees their own
@@ -549,7 +630,7 @@ export function routeRequirement(
   search = "",
 ): PermissionRequirement | null {
   // The Shop workspace guard follows the ?tab= being opened, so each tab
-  // keeps exactly the requirement its old route had (Tables & QR stays
+  // keeps exactly the requirement its old route had (Table setup stays
   // reachable for tables.manage; every other tab stays whole-business
   // store.manage). Old store paths below keep their own entries: the
   // guard answers before the redirect to the tab runs.
