@@ -701,13 +701,17 @@ function TenantShellInner() {
   // own retry, exactly like an access error. (Cached tenants data
   // does not block: access can still answer from it.)
   const myTenantsBlockingError = myTenants.isError && !myTenants.data;
+  // Home is ungated, but access pending/errored there must still read
+  // as loading/error — never a silently empty workspace (owner live
+  // report 2026-12-18: sketches over an empty Today).
+  const guardApplies = !!requirement || location.pathname === "/app";
   const guardLoading =
-    !!requirement &&
+    guardApplies &&
     !access &&
     !accessError &&
     !myTenantsBlockingError &&
     !(myTenants.data && myTenants.data.length === 0);
-  const guardError = !!requirement && !access && (accessError || myTenantsBlockingError);
+  const guardError = guardApplies && !access && (accessError || myTenantsBlockingError);
   const retryGuard = async () => {
     if (myTenantsBlockingError) await myTenants.refetch();
     else await refetchAccess();

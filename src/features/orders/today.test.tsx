@@ -48,6 +48,11 @@ vi.mock("@/lib/auth/useSession", () => ({
     access: state.accessKnown
       ? { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"], branches: [] }
       : undefined,
+    effectivePermissions: new Set(state.permissions),
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(async () => ({})),
   }),
   useHasTenantScope: () => true,
   useMyTenants: () => ({
@@ -321,6 +326,13 @@ describe("Today home", () => {
     // Give queries a chance to fire; the store read must stay gated.
     await new Promise((r) => setTimeout(r, 50));
     expect(state.storeCalls).toBe(0);
+  });
+
+  it("empty permissions say so plainly instead of a silently empty Today (owner 2026-12-18)", async () => {
+    state.permissions = [];
+    renderToday();
+    expect(await screen.findByText(/No work is assigned to your account yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("has no page-level New order button — the shell owns the one action (owner 2026-12-17)", async () => {

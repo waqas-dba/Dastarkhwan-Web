@@ -67,7 +67,16 @@ function shownCount(loading: boolean, failed: boolean, value: number | undefined
  */
 export default function DashboardPage() {
   const queryClient = useQueryClient();
-  const { can, access, canTenant } = usePermissions();
+  const {
+    can,
+    access,
+    canTenant,
+    effectivePermissions,
+    isLoading: accessLoading,
+    isError: accessError,
+    error: accessErr,
+    refetch: refetchAccess,
+  } = usePermissions();
   const hasScope = useHasTenantScope();
   const myTenants = useMyTenants();
   const branchCtx = useBranch();
@@ -347,7 +356,15 @@ export default function DashboardPage() {
   const menuNotLive =
     canSeeShopCard && !!menu.data && !menu.data.isPublished && setupStep === null;
 
-  if ((store.isLoading || (!hasScope && myTenants.isLoading)) && !access) return <SkeletonPage />;
+  // Owner live report 2026-12-18: sketches showed over a silently
+  // empty Today. Home is ungated, so access pending/errored/empty
+  // rendered header-only with no explanation. Name each state.
+  if (!access && accessError)
+    return <ErrorState message={problemMessage(accessErr)} onRetry={() => void refetchAccess()} />;
+  if ((store.isLoading || (!hasScope && myTenants.isLoading) || accessLoading) && !access)
+    return <SkeletonPage />;
+  const noWorkAssigned =
+    !!access && effectivePermissions.size === 0 && !onboardingIncomplete && !noTenantYet;
 
   const countTile = (value: number | undefined) => ({
     loading: counts.isLoading,
@@ -436,6 +453,21 @@ export default function DashboardPage() {
               </Link>
             ) : null}
           </div>
+        </section>
+      ) : null}
+
+      {noWorkAssigned ? (
+        <section aria-label="No work assigned" className="mb-3 border border-line bg-surface px-4 py-3 rounded-card">
+          <h2 className="text-base font-bold">No work is assigned to your account yet</h2>
+          <p className="mt-1 text-base text-muted">
+            Your sign-in worked, but this business has not given your account any job yet, so
+            there is nothing to show here. Ask the owner to check your role and branch on the
+            Manage employees page. If you are the owner, tap Try again — if this stays, the
+            server is not returning your permissions.
+          </p>
+          <Button variant="outline" className="mt-2 min-h-touch" onClick={() => void refetchAccess()}>
+            Try again
+          </Button>
         </section>
       ) : null}
 
@@ -743,7 +775,14 @@ export default function DashboardPage() {
                     <span className="min-w-0 truncate">{store.data?.name ?? "…"}</span>
                   </p>
                   <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
-                    {(branches.data?.items ?? []).length > 0 ? (
+                    {branches.isError ? (
+                      <span>
+                        Branches could not be loaded.{" "}
+                        <button type="button" className="font-semibold text-brand underline" onClick={() => void branches.refetch()}>
+                          Try again
+                        </button>
+                      </span>
+                    ) : (branches.data?.items ?? []).length > 0 ? (
                       <span>
                         {(branches.data?.items ?? []).length} branch
                         {(branches.data?.items ?? []).length === 1 ? "" : "es"}

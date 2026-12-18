@@ -92,10 +92,12 @@ describe("tenant auth guard", () => {
     expect(screen.queryByText("Dashboard body")).not.toBeInTheDocument();
   });
 
-  it("lets a signed-in user through", () => {
+  it("lets a signed-in user through", async () => {
     setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
     renderAt("/app");
-    expect(screen.getByText("Dashboard body")).toBeInTheDocument();
+    // Home waits for /access/me (skeleton, never a silently empty
+    // workspace — owner 2026-12-18), then renders.
+    expect(await screen.findByText("Dashboard body")).toBeInTheDocument();
   });
 
   it("O-02: myTenants error on a gated route shows error + retry, not a skeleton hang", async () => {
