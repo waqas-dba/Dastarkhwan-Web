@@ -33,7 +33,7 @@ import { storeApi } from "./api";
 import { BeforeYouOpen } from "./BeforeYouOpen";
 import { checklistComplete, storeChecklist } from "./completeness";
 import { shopPath } from "./shopAddress";
-import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
+import { shopStatusWords } from "@/lib/shopStatus";
 import type { StoreTabPageProps } from "./storeTabs";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
@@ -121,9 +121,13 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
   // is still entitled) — never badge plan-paused while entitled.
   const planKnownActive =
     mayReadPlan && plan.isSuccess ? planGateState(plan.data) === "entitled" : null;
+  // Q-11: backend verdicts, never device-clock recomputation.
   const hoursVerdicts = branchHours.map((q) =>
-    q.isSuccess ? withinOpeningHours(q.data) : null,
+    q.isSuccess && q.data.status ? q.data.status.withinHours : null,
   );
+  const statusPlanPaused = branchHours
+    .map((q) => (q.isSuccess ? q.data.status?.planPaused : null))
+    .find((v) => v !== null && v !== undefined);
   const withinHours =
     activeBranchIds.length === 0
       ? null
@@ -134,7 +138,7 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
           : null;
   const statusWords = shopStatusWords({
     status: s.status,
-    planPaused: planKnownActive === null ? undefined : !planKnownActive,
+    planPaused: statusPlanPaused ?? (planKnownActive === null ? undefined : !planKnownActive),
     withinHours,
     subject: "shop",
   });

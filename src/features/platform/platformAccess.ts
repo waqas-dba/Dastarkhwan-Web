@@ -134,6 +134,7 @@ export const PLATFORM_NAV: PlatformNavGroup[] = [
       { to: "/platform/users", label: "Users", anyOf: [P.usersRead] },
       { to: "/platform/audit", label: "Audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead] },
       { to: "/platform/operations", label: "Operations", anyOf: [P.supportRead] },
+      { to: "/platform/guide", label: "Guide", anyOf: [] },
     ],
   },
   {
@@ -187,7 +188,7 @@ export function platformRouteAllowed(pathname: string, can: Can): boolean {
 /** First screen this person can actually open (for guard redirects). */
 export function firstAllowedPath(can: Can): string {
   for (const group of visiblePlatformNav(can)) {
-    const item = group.items.find((i) => i.to !== "/platform");
+    const item = group.items.find((i) => i.to !== "/platform" && i.to !== "/platform/guide");
     if (item) return item.to;
   }
   return "/platform";

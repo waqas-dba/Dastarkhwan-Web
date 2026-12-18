@@ -28,6 +28,7 @@ import { cancelOrder, getOrderStatus, getProfile, getReceipt, whatsAppLink } fro
 import {
   accessTokenFromHash,
   stashAccessToken,
+  stashOrderAccess,
   stashedAccessToken,
   stashedOrderPhone,
 } from "./orderAccess";
@@ -39,9 +40,10 @@ import {
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
 import { isValidPkMobile, orderTypeLabel } from "./orderType";
-import { dealComponentsLine } from "./cart";
+import { dealComponentsLine, receiptPriceHistory } from "./cart";
+import { pollDelayMs, visibleRefetchInterval } from "@/lib/polling";
 import type { PublicOrderStatus, PublicReceipt } from "./types";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { ShopLogo, telHref } from "./shopInfo";
 
 /* One identical message for a wrong phone, a wrong/expired order link
  * and an unknown order — the lookup must never reveal which was wrong
@@ -72,7 +74,9 @@ function orderStatusText(name: string, fulfillmentName?: string): string {
     case "Cancelled":
       return "This order was cancelled";
     default:
-      return name;
+      // Q-04 (L2-12): an unknown/future status never renders the raw
+      // enum/number to the customer.
+      return "Ask the shop about this order";
   }
 }
 
@@ -89,7 +93,7 @@ function paymentStatusText(name: string): string {
     case "Refunded":
       return "Money was returned to you";
     default:
-      return name;
+      return "Ask the shop about payment";
   }
 }
 
@@ -98,7 +102,7 @@ function paymentIntentText(name: string): string {
     case "CashAtCounter": return "Cash at the counter";
     case "CashOnDelivery": return "Cash when the order arrives";
     case "ManualTransfer": return "Bank transfer";
-    default: return name;
+    default: return "Ask the shop how to pay";
   }
 }
 
@@ -117,7 +121,7 @@ function fulfillmentText(name: string): string {
     case "DeliveryFailed":
       return "Delivery could not be completed";
     default:
-      return name;
+      return "Ask the shop about this order";
   }
 }
 
@@ -177,9 +181,9 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
   if (receipt.deliveryCharge)
     rows.push({ label: "Delivery fee", value: receipt.deliveryCharge });
   return (
-    <section className={`${CARD} overflow-hidden p-0`} aria-label="Receipt">
+    <section id="os-receipt" className={`${CARD} scroll-mt-4 overflow-hidden p-0`} aria-label="Receipt">
       <div className="border-b-2 border-dashed border-line bg-warm px-5 py-4 text-center">
-        <h2 className="text-xl font-extrabold tracking-tight text-ink">{receipt.storeName ?? ""}</h2>
+        <h2 id="os-receipt-heading" tabIndex={-1} className="text-xl font-extrabold tracking-tight text-ink outline-none">{receipt.storeName ?? "Your bill"}</h2>
         {receipt.branchName ? <p className="text-sm font-medium text-muted">{receipt.branchName}</p> : null}
         {orderTypeLabel(receipt.orderType, receipt.tableName) ? (
           <p className="mt-1 text-sm font-extrabold text-brand-deep">
@@ -212,6 +216,15 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
                   <span className="block text-sm font-medium text-muted">
                     {money(item.unitPrice, receipt.currency)} × {item.quantity}
                   </span>
+                  {receiptPriceHistory(item) ? (
+                    <span className="mt-0.5 block">
+                      <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                        {receiptPriceHistory(item)!.kind === "save"
+                          ? `Save ${money(receiptPriceHistory(item)!.amount, receipt.currency)}`
+                          : `Was ${money(receiptPriceHistory(item)!.amount, receipt.currency)}`}
+                      </span>
+                    </span>
+                  ) : null}
                 </span>
                 <span className="shrink-0 font-extrabold text-ink">{money(item.lineTotal, receipt.currency)}</span>
               </div>
@@ -317,7 +330,7 @@ function ReceiptView({ receipt }: { receipt: PublicReceipt }) {
             </div>
           ) : null}
         </dl>
-        <Button variant="outline" className="mt-4 min-h-touch sm:min-h-10 w-full rounded-control font-bold print:hidden" onClick={() => window.print()}>
+        <Button variant="outline" className="mt-4 min-h-touch lg:min-h-10 w-full rounded-control font-bold print:hidden" onClick={() => window.print()}>
           <Printer className="h-5 w-5" aria-hidden /> Print receipt
         </Button>
       </div>
@@ -329,7 +342,15 @@ export default function OrderStatusPage() {
   useEffect(() => { document.title = "Check my order — Dastarkhwan"; }, []);
   const { slug = "", orderNumber = "" } = useParams<{ slug: string; orderNumber: string }>();
   const location = useLocation();
-  const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), enabled: !!slug });
+  const profileQuery = useQuery({
+    queryKey: ["public", "profile", slug],
+    queryFn: () => getProfile(slug),
+    enabled: !!slug,
+    // Q-01: open-state/contact truth refreshes while visible and on return.
+    staleTime: 60_000,
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+  });
   // S-10: checkout already asked for the phone — carry it over (same tab,
   // sessionStorage) instead of asking again.
   const [phone, setPhone] = useState(() => stashedOrderPhone(slug, orderNumber));
@@ -386,6 +407,10 @@ export default function OrderStatusPage() {
   const orderBranchRef = useRef(orderBranch);
   orderBranchRef.current = orderBranch;
   const statusRef = useRef<PublicOrderStatus | null>(null);
+  // Q-01: a lookup (manual, poll or refresh) already in flight —
+  // the poll loop skips instead of overlapping, so a slow earlier
+  // response can never overwrite a newer status.
+  const lookupInFlightRef = useRef(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   // M2: the phone that actually verified this order, captured at lookup
   // success. The WhatsApp handoff (and receipt/cancel/refresh) use THIS,
@@ -400,6 +425,9 @@ export default function OrderStatusPage() {
   // is the oracle-free not-found; a background POLL/refresh failure is
   // transient — the verified order stays on screen with a quiet note.
   type LookupKind = "manual" | "auto" | "poll" | "refresh";
+  // Q-01: consecutive background-refresh failures drive the poll
+  // backoff; any success resets it.
+  const pollFailuresRef = useRef(0);
   const learnOrderBranch = (lookupPhone: string) => {
     if (orderBranchRef.current !== null) return;
     orderBranchRef.current = "unknown"; // one attempt; replaced below
@@ -416,17 +444,28 @@ export default function OrderStatusPage() {
       .catch(() => setOrderBranch("unknown"));
   };
   const statusMutation = useMutation({
-    mutationFn: (vars: { phone: string; kind: LookupKind }) =>
-      getOrderStatus(slug, orderNumber, vars.phone, accessToken),
+    mutationFn: async (vars: { phone: string; kind: LookupKind }) => {
+      lookupInFlightRef.current = true;
+      try {
+        return await getOrderStatus(slug, orderNumber, vars.phone, accessToken);
+      } finally {
+        lookupInFlightRef.current = false;
+      }
+    },
     onSuccess: (res, vars) => {
+      pollFailuresRef.current = 0;
       setStatus(res);
       setLookupError(null);
       setRefreshNote(null);
       setVerifiedPhone(vars.phone);
+      // Q-13i (L9-24): remember the verified phone in this tab so a
+      // refresh reopens the order instead of asking again.
+      stashOrderAccess(slug, orderNumber, vars.phone, accessToken);
       if (vars.kind === "manual" || vars.kind === "auto") learnOrderBranch(vars.phone);
     },
     onError: (_err, vars) => {
       if ((vars.kind === "poll" || vars.kind === "refresh") && statusRef.current) {
+        pollFailuresRef.current += 1;
         setRefreshNote(
           "We could not refresh just now — this is the last update we received. This page will try again by itself.",
         );
@@ -476,6 +515,14 @@ export default function OrderStatusPage() {
   // while the branch is still being learned, wait rather than promise
   // a button that may not exist.
   const profile = profileQuery.data;
+  // Q-12h: per-shop title, restored on leave.
+  const shopNameForTitle = profile?.name;
+  useEffect(() => {
+    if (!shopNameForTitle) return;
+    const previous = document.title;
+    document.title = `Check my order — ${shopNameForTitle}`;
+    return () => { document.title = previous; };
+  }, [shopNameForTitle]);
   const orderBranchProfile =
     profile && orderBranch && orderBranch !== "unknown"
       ? orderBranch.code
@@ -488,7 +535,7 @@ export default function OrderStatusPage() {
       ? false
       : orderBranch === "unknown"
         ? true
-        : hasOrderWhatsApp(orderBranchProfile?.whatsAppNumber, profile.whatsAppNumber);
+        : hasOrderWhatsApp(orderBranchProfile?.whatsAppNumber, profile.whatsAppNumber, orderBranchProfile?.whatsAppHandoffEnabled);
   const knownNoWhatsApp =
     !!profile && !!orderBranch && orderBranch !== "unknown" && !usableWhatsApp;
 
@@ -498,6 +545,8 @@ export default function OrderStatusPage() {
     onSuccess: () => {
       setConfirmCancel(false);
       setCancelDone(true);
+      // Q-13h/Q-12e: focus lands on the status headline, not <body>.
+      window.setTimeout(() => document.getElementById("os-status-heading")?.focus(), 0);
       setCancelError(null);
       statusMutation.mutate({ phone: verifiedPhone ?? phone.trim(), kind: "refresh" });
     },
@@ -509,6 +558,7 @@ export default function OrderStatusPage() {
     e.preventDefault();
     if (!isValidPkMobile(phone)) {
       setPhoneError("Please write a Pakistani mobile number, for example 0300 1234567");
+      document.getElementById("os-phone")?.focus();
       return;
     }
     setPhoneError(null);
@@ -533,9 +583,14 @@ export default function OrderStatusPage() {
   const fulfillmentName = status
     ? enumName(status.fulfillmentStatus, FULFILLMENT_STATUS)
     : "";
-  // Tracking: refresh every 30s while the order is still moving, so the
-  // customer does not have to keep tapping. Stops at a terminal status;
-  // well inside the public rate limit.
+  // Tracking (Q-01 polling discipline): refresh every 30s while the
+  // order is still moving, so the customer does not have to keep
+  // tapping. Visible-only: a backgrounded tab makes NO status
+  // requests, and returning to it polls immediately instead of
+  // waiting out the interval. Never overlaps a lookup already in
+  // flight (manual or poll — a slow earlier response cannot regress
+  // the status), backs off with jitter on repeated failure, and
+  // stops at a terminal status. Well inside the public rate limit.
   statusRef.current = status;
   const verifiedPhoneRef = useRef(verifiedPhone);
   verifiedPhoneRef.current = verifiedPhone;
@@ -543,10 +598,32 @@ export default function OrderStatusPage() {
   useEffect(() => {
     if (!status) return;
     if (["Completed", "Rejected", "Cancelled"].includes(statusName)) return;
-    const id = setInterval(() => {
-      if (statusRef.current) refreshStatus({ phone: verifiedPhoneRef.current ?? phone.trim(), kind: "poll" });
-    }, 30_000);
-    return () => clearInterval(id);
+    let timer: number | undefined;
+    let disposed = false;
+    const pollNow = () => {
+      if (disposed || document.hidden) return;
+      if (!statusRef.current || lookupInFlightRef.current) return;
+      refreshStatus({ phone: verifiedPhoneRef.current ?? phone.trim(), kind: "poll" });
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        pollNow();
+        if (!disposed) schedule();
+      }, pollDelayMs(pollFailuresRef.current));
+    };
+    const onVisible = () => {
+      if (document.hidden) return;
+      pollNow();
+      schedule();
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusName, status !== null]);
   // E-07 truth + Round-4 P2: whenever the polled status (or payment)
@@ -579,7 +656,14 @@ export default function OrderStatusPage() {
 
   const terminal = ["Completed", "Rejected", "Cancelled"].includes(statusName);
   const stage = JOURNEY.findIndex((s) => s.status === statusName);
-  const shopPhone = profile?.phone ?? null;
+  // Q-10d (L8-10): call the FULFILLING branch first — its own number
+  // when it has one, else the shop number. Before this the status page
+  // only ever offered the store number (and none when only the branch
+  // had one).
+  const shopPhone = orderBranchProfile?.phone ?? profile?.phone ?? null;
+  const callLabel = orderBranchProfile?.phone
+    ? `Call ${orderBranchProfile.name}`
+    : "Call the shop";
   const deliveryJourney =
     fulfillmentName === "AwaitingDispatch" ||
     fulfillmentName === "Dispatched" ||
@@ -587,7 +671,7 @@ export default function OrderStatusPage() {
     fulfillmentName === "DeliveryFailed";
 
   return (
-    <main className="sf-root sf-journey w-full" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Same restaurant journey header as checkout: shop identity and the
           order number stay in view; this page is the order's home. */}
@@ -599,29 +683,18 @@ export default function OrderStatusPage() {
           <div className="flex items-center justify-between gap-3">
             <Link
               to={`/s/${slug}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
-                {profile.logoUrl ? (
-                  <img
-                    src={resolveMediaUrl(profile.logoUrl) ?? undefined}
-                    alt=""
-                    width={40}
-                    height={40}
-                    decoding="async"
-                    className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
-                   referrerPolicy="no-referrer"/>
-                ) : (
-                  <span
-                    aria-hidden
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
-                  >
-                    {profile.name.trim().charAt(0).toUpperCase() || "?"}
-                  </span>
-                )}
+                <ShopLogo
+                  logoUrl={profile.logoUrl}
+                  name={profile.name}
+                  className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
+                  fallbackClassName="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
+                />
                 <span className="truncate text-base font-extrabold">{profile.name}</span>
               </span>
             ) : null}
@@ -662,9 +735,9 @@ export default function OrderStatusPage() {
             </p>
             <div className="flex flex-col gap-2">
               {shopPhone ? (
-                <a href={`tel:${shopPhone}`} className="block">
+                <a href={telHref(shopPhone) ?? undefined} className="block">
                   <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-control font-extrabold">
-                    <Phone className="h-5 w-5" aria-hidden /> Call the shop
+                    <Phone className="h-5 w-5" aria-hidden /> {callLabel}
                   </Button>
                 </a>
               ) : null}
@@ -696,7 +769,7 @@ export default function OrderStatusPage() {
               <Field label="Your mobile number" htmlFor="os-phone" error={phoneError ?? undefined}>
                 <Input
                   id="os-phone"
-                  className="min-h-touch sm:min-h-10 rounded-card text-base"
+                  className="min-h-touch lg:min-h-10 rounded-card text-base"
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
@@ -705,6 +778,7 @@ export default function OrderStatusPage() {
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
+                    if (phoneError) setPhoneError(null);
                     if (waState !== "preparing" && waState !== "idle") setWaState("idle");
                   }}
                 />
@@ -731,7 +805,7 @@ export default function OrderStatusPage() {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(19rem,0.85fr)]">
             {/* Status journey: real backend stages, icon + plain words. */}
             <section className={CARD} aria-label="Check my order">
-              <p className="text-2xl font-extrabold leading-tight tracking-tight text-brand-deep" role="status">
+              <p id="os-status-heading" tabIndex={-1} className="text-2xl font-extrabold leading-tight tracking-tight text-brand-deep outline-none" role="status">
                 {orderStatusText(statusName, fulfillmentName)}
               </p>
               <div className="mt-3 rounded-card bg-brand-soft px-4 py-3">
@@ -919,14 +993,33 @@ export default function OrderStatusPage() {
                   </p>
                 ) : null}
                 {shopPhone ? (
-                  <a href={`tel:${shopPhone}`} className="block">
+                  <a href={telHref(shopPhone) ?? undefined} className="block">
                     <Button variant="outline" size="lg" className="min-h-[52px] w-full rounded-control font-extrabold">
-                      <Phone className="h-5 w-5" aria-hidden /> Call the shop
+                      <Phone className="h-5 w-5" aria-hidden /> {callLabel}
                     </Button>
                   </a>
                 ) : null}
-                <Button variant="outline" className="min-h-[52px] w-full rounded-control font-extrabold" onClick={() => receiptMutation.mutate()} disabled={receiptMutation.isPending}>
-                  <ReceiptText className="h-5 w-5" aria-hidden /> See my bill
+                <Button
+                  variant="outline"
+                  className="min-h-[52px] w-full rounded-control font-extrabold"
+                  aria-expanded={receipt !== null}
+                  aria-controls="os-receipt"
+                  onClick={() => {
+                    // Q-13h/Q-13c: already-loaded bill just scrolls into
+                    // view + takes focus; repeat taps never refetch.
+                    if (receipt) {
+                      document.getElementById("os-receipt")?.scrollIntoView?.({
+                        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+                        block: "start",
+                      });
+                      document.getElementById("os-receipt-heading")?.focus({ preventScroll: true });
+                    } else {
+                      receiptMutation.mutate();
+                    }
+                  }}
+                  disabled={receiptMutation.isPending}
+                >
+                  <ReceiptText className="h-5 w-5" aria-hidden /> {receiptMutation.isPending ? "Loading your bill…" : "See my bill"}
                 </Button>
                 {receiptError ? (
                   <p role="alert" className="text-center text-sm font-semibold text-danger">
@@ -950,7 +1043,7 @@ export default function OrderStatusPage() {
                       onChange={(e) => setCancelReason(e.target.value)}
                     />
                   </Field>
-                  <Button variant="destructive" className="min-h-[52px] w-full rounded-control font-extrabold" onClick={() => setConfirmCancel(true)}>
+                  <Button variant="destructive" className="min-h-[52px] w-full rounded-control font-extrabold" onClick={() => { setCancelError(null); setConfirmCancel(true); }}>
                     <XCircle className="h-5 w-5" aria-hidden /> Cancel this order
                   </Button>
                   {cancelError ? (
@@ -969,12 +1062,15 @@ export default function OrderStatusPage() {
           </div>
         ) : null}
 
+        <p role="status" aria-live="polite" className="sr-only">
+          {receipt ? "Your bill is shown below." : ""}
+        </p>
         {receipt ? <ReceiptView receipt={receipt} /> : null}
 
         <p className="pt-2 text-center">
           <Link
             to={`/s/${slug}`}
-            className="inline-flex min-h-touch sm:min-h-10 items-center px-3 text-base font-bold text-brand-deep underline"
+            className="inline-flex min-h-touch lg:min-h-10 items-center px-3 text-base font-bold text-brand-deep underline"
           >
             Back to the menu
           </Link>
@@ -990,8 +1086,16 @@ export default function OrderStatusPage() {
         busy={cancelMutation.isPending}
         onConfirm={() => cancelMutation.mutate()}
         onClose={() => setConfirmCancel(false)}
-      />
-      <ShopJourneyFooter profile={profile} />
+      >
+        {/* Q-13h (L9-23): failure shows INSIDE the still-open dialog,
+            never hidden behind it on the page. */}
+        {cancelError ? (
+          <p role="alert" className="mt-3 rounded-card bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
+            {cancelError}
+          </p>
+        ) : null}
+      </ConfirmDialog>
+      <ShopJourneyFooter profile={profile} branch={orderBranchProfile} />
     </main>
   );
 }

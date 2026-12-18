@@ -61,6 +61,7 @@ import {
 import { FeatureFormDialog } from "./FeatureFormDialog";
 import { featureKindLabel } from "./featureKeys";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const PLANS_PAGE_SIZE = 20;
 
@@ -188,6 +189,7 @@ export default function PlansPage() {
           </Button>
         }
       />
+      <ShowMeHow section="platform-plans" />
       <p className="text-sm text-muted">
         A plan includes features from the catalogue.{" "}
         <Link to="/platform/features" className="font-medium text-brand underline">

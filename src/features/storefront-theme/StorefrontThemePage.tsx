@@ -46,6 +46,7 @@ import {
 } from "./theme";
 import { ThemePreview } from "./ThemePreview";
 import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const CONFIG_KEY = ["store", "storefront-config"] as const;
 
@@ -214,6 +215,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
         }
       />
       )}
+      <ShowMeHow section="storefront-settings" />
       {embedded ? null : <ScopeBanner scope="shop" />}
       <p className="mb-4 text-sm text-muted">
         The cover picture and whether it shows are with your pictures in{" "}
@@ -295,7 +297,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               />
               <SwitchRow
                 icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
-                label="Opening hours — customers still see open or closed when ordering"
+                label="Opening hours timetable — customers still see open or closed, always"
                 checked={draft.showHours}
                 disabled={!canManage}
                 onChange={(v) => patch({ showHours: v })}

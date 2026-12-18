@@ -7,7 +7,7 @@ import {
 } from "./featureKeys";
 
 describe("known feature key catalogue", () => {
-  it("bundled fallback mirrors exactly the nine keys the backend reads, with their kinds", () => {
+  it("bundled fallback mirrors exactly the ten keys the backend reads, with their kinds", () => {
     // Backend registry: KnownEntitlementKeys.All (Subscription.Contracts).
     expect(BUNDLED_KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
       ["store.max_branches", "Numeric"],
@@ -18,7 +18,9 @@ describe("known feature key catalogue", () => {
       ["ordering.delivery", "Boolean"],
       ["storefront.customization", "Boolean"],
       ["store.custom_domain", "Boolean"],
+      ["delivery.max_zones_per_branch", "Numeric"],
       ["store.max_employees_per_branch", "Numeric"],
+      ["delivery.max_zones_per_branch", "Numeric"],
     ]);
     // Every key has a plain name a non-technical operator can pick by.
     expect(BUNDLED_KNOWN_FEATURE_KEYS.every((k) => k.name.length > 3 && k.purpose.length > 10)).toBe(true);

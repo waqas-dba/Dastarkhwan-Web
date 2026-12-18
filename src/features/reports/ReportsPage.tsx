@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import { downloadCsv, storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "@/features/orders/api";
 import {
   branchNameFor,
+  countRows,
   paymentMethodLabel,
   pktCustomRange,
   pktDaysAgo,
@@ -30,6 +31,7 @@ import {
   type SummaryDto,
   type TopProductRow,
 } from "./model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const Charts = lazy(() => import("./ReportCharts"));
 
@@ -191,6 +193,7 @@ export default function ReportsPage() {
           ) : undefined
         }
       />
+      <ShowMeHow section="reports" />
       {downloadErr ? <div className="mb-4"><ErrorState message={downloadErr} /></div> : null}
       <p className="mb-4 text-sm text-muted">
         The download holds the orders in the time period and branch chosen below, as a spreadsheet file for Excel or
@@ -258,11 +261,17 @@ export default function ReportsPage() {
             <Stat label="Orders" value={String(s.totalOrders ?? 0)} />
             <Stat label="Sales" value={pkr(Number(s.salesTotal ?? 0))} hint="Finished orders only" />
             <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} />
-            <Stat
-              label="Still to collect"
-              value={pkr(Number(s.outstandingAmount ?? 0))}
-              hint="Includes orders not finished yet"
-            />
+            <div className="min-w-0 rounded-card border border-line bg-surface p-4">
+              <p className="text-sm text-muted">Still to collect</p>
+              <p className="text-2xl font-bold">{pkr(Number(s.outstandingAmount ?? 0))}</p>
+              <p className="text-xs text-muted">
+                {pkr(Number(s.outstandingDueAmount ?? 0))} due on finished orders ·{" "}
+                {pkr(Number(s.outstandingUnfinishedAmount ?? 0))} on orders not finished yet
+              </p>
+              <Link to="/app/orders?paymentStatus=0" className="text-sm font-semibold text-brand underline">
+                See unpaid orders
+              </Link>
+            </div>
             {/* R-4: held cash on cancelled orders must never vanish. */}
             {Number(s.heldOnCancelledAmount ?? 0) !== 0 ? (
               <Stat
@@ -275,6 +284,34 @@ export default function ReportsPage() {
               <Stat label="Refunded" value={pkr(Number(s.refundedAmount))} hint="Given back to customers" />
             ) : null}
           </div>
+          <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Orders breakdown">
+            <h2 className="mb-3 text-base font-semibold">Orders in this period</h2>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {(
+                [
+                  ["By stage", countRows(s.countByStatus, "status")],
+                  ["Delivery or dine-in?", countRows(s.countByType, "type")],
+                  ["How they arrived", countRows(s.countByChannel, "channel")],
+                ] as const
+              ).map(([title, rows]) => (
+                <div key={title}>
+                  <h3 className="mb-1 text-sm font-semibold text-muted">{title}</h3>
+                  {rows.length === 0 ? (
+                    <p className="text-sm text-muted">No orders.</p>
+                  ) : (
+                    <ul className="space-y-1 text-sm">
+                      {rows.map((r) => (
+                        <li key={r.label} className="flex justify-between gap-2">
+                          <span>{r.label}</span>
+                          <bdi className="font-semibold">{r.count}</bdi>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
           {breakout.length > 0 ? (
             <p className="mb-6 text-sm text-muted">
               Sales are made of:{" "}
@@ -338,7 +375,8 @@ export default function ReportsPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-card border border-line bg-surface p-4" aria-label="Best selling items">
-          <h2 className="mb-3 text-base font-semibold">Best-selling food (top 10)</h2>
+          <h2 className="mb-1 text-base font-semibold">Best-selling food (top 10)</h2>
+          <p className="mb-3 text-sm text-muted">Finished orders only. Money is the food total before order discounts.</p>
           <SectionState
             query={topProducts}
             empty={(topProducts.data ?? []).length === 0}
@@ -361,7 +399,11 @@ export default function ReportsPage() {
         </section>
         <section className="rounded-card border border-line bg-surface p-4" aria-label="How customers paid">
           <h2 className="mb-3 text-base font-semibold">How customers paid</h2>
-          <p className="mb-3 text-sm text-muted">For counting the cash drawer at day end.</p>
+          <p className="mb-3 text-sm text-muted">
+            For counting the cash drawer at day end. This counts money on the day it was taken;
+            “Money collected” above counts orders placed in this period, so the two can differ
+            when payment came on a different day.
+          </p>
           <SectionState query={payMethods} empty={payEmpty} emptyText="No payments in this period." />
           {!payEmpty && !payMethods.isError ? (
             <ul className="space-y-2">
@@ -376,6 +418,11 @@ export default function ReportsPage() {
                       </>
                     ) : null}
                     {" · "}Net <bdi className="font-semibold">{pkr(Number(p.netAmount ?? 0))}</bdi>
+                    {Number(p.heldOnCancelledAmount ?? 0) !== 0 ? (
+                      <span className="block text-muted">
+                        Includes {pkr(Number(p.heldOnCancelledAmount))} held on cancelled orders, not yet given back
+                      </span>
+                    ) : null}
                   </span>
                 </li>
               ))}
@@ -388,14 +435,18 @@ export default function ReportsPage() {
             <SectionState
               query={branchReport}
               empty={(branchReport.data ?? []).length === 0}
-              emptyText="No sales in this period."
+              emptyText="No branches yet."
             />
             <ul className="space-y-1.5">
               {(branchReport.data ?? []).map((b) => (
                 <li key={b.branchId} className="flex flex-wrap justify-between gap-2">
                   <span>{branchNameFor(b.branchId, branches.data?.items, b.branchName)}</span>
                   <span>
-                    {b.totalOrders} orders · <bdi className="font-semibold">{pkr(Number(b.salesTotal ?? 0))}</bdi>
+                    {b.totalOrders} orders
+                    {countRows(b.countByStatus, "status").length > 0
+                      ? ` (${countRows(b.countByStatus, "status").map((r) => `${r.count} ${r.label.toLowerCase()}`).join(", ")})`
+                      : " — no orders in this period"}{" "}
+                    · <bdi className="font-semibold">{pkr(Number(b.salesTotal ?? 0))}</bdi>
                     {" · "}collected {pkr(Number(b.collectedAmount ?? 0))}
                     {Number(b.outstandingAmount ?? 0) !== 0
                       ? ` · ${pkr(Number(b.outstandingAmount))} still to collect`

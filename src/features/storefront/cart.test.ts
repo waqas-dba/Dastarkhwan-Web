@@ -13,6 +13,8 @@ import {
   publicItemBaseLeg,
   publicItemDisplayPrice,
   removeLine,
+  sanitizeCartLines,
+  storedCartLines,
   setQty,
   type CartLine,
 } from "./cart";
@@ -355,5 +357,40 @@ describe("E-14 cart line edit + E-06 branch carts", () => {
       );
     });
     expect(seen).toEqual([`${mainLine.key}:2`]);
+  });
+});
+
+describe("stored cart validation (Q-13g L9-22)", () => {
+  const good = {
+    key: "B1|||", orderCode: "B1", name: "Burger",
+    unitPrice: 500, quantity: 2, modifiers: [],
+  };
+  it("drops corrupt lines, repairs modifiers, never NaNs", () => {
+    const { lines, dropped } = sanitizeCartLines([
+      good,
+      { ...good, key: "x", quantity: Number.NaN },
+      { ...good, key: "y", quantity: -3 },
+      { ...good, key: "z", unitPrice: "500" },
+      { orderCode: "B2", quantity: 1 },
+      null,
+      { ...good, key: "m", modifiers: [{ orderCode: "M", name: "Cheese", priceDelta: 50 }, { bad: true }, "no"] },
+      { ...good, key: "big", quantity: 99999 },
+    ]);
+    expect(dropped).toBe(5);
+    expect(lines.map((l) => l.key)).toEqual(["B1|||", "m", "big"]);
+    expect(lines[1]!.modifiers).toEqual([{ orderCode: "M", name: "Cheese", priceDelta: 50 }]);
+    expect(lines[2]!.quantity).toBe(1000);
+    expect(Number.isFinite(cartDisplayTotal(lines))).toBe(true);
+  });
+  it("expired envelope and garbage storage load as an empty cart", () => {
+    sessionStorage.clear();
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify({
+      v: 2, savedAt: Date.now() - 25 * 60 * 60 * 1000, lines: [good],
+    }));
+    expect(storedCartLines("shop", "main")).toEqual([]);
+    sessionStorage.setItem("dk.cart.shop.main", "{broken");
+    expect(storedCartLines("shop", "main")).toEqual([]);
+    sessionStorage.setItem("dk.cart.shop.main", JSON.stringify([good, { x: 1 }]));
+    expect(storedCartLines("shop", "main")).toEqual([good]);
   });
 });

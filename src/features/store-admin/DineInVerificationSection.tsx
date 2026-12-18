@@ -128,9 +128,9 @@ const POLICY_WORDS: Record<DineInVerificationPolicy, string> = {
   qr_only:
     "The table QR code is enough. Guests are never asked for location. This is the normal setting.",
   check:
-    "Guests are asked to share location once when they send. If they say no, or location does not work, the order still goes through and staff can see it was not checked.",
+    "Guests are asked to share location once when they send. It only stops a guest whose phone clearly shows they are far away — if they say no, or location does not work or is not exact, the order still goes through and staff can see it was not checked. It does not prove the guest is here.",
   strict:
-    "Guests must share a location inside the verification area, or the order will not be sent from their phone.",
+    "Guests must share a phone location inside the verification area, or the order will not be sent from their phone. Phone location can be wrong or faked, so this is a strong check, not proof — staff can always take the order themselves.",
 };
 
 export function DineInVerificationSection({

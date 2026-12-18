@@ -107,6 +107,19 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     group: "Store",
   },
   {
+    // Q-02 (L1-09): the tenth key — without it the fallback picker
+    // could not create the zones feature at all. Name/unit/unlimited
+    // mirror the backend registry (KnownEntitlementKeys.All).
+    key: "delivery.max_zones_per_branch",
+    name: "Delivery areas per branch",
+    purpose:
+      "How many delivery areas each branch may have. Areas already saved keep working if a plan lowers this. If a plan has no value for this, shops on it cannot add delivery areas at all — so every plan should set it.",
+    type: "Numeric",
+    group: "Ordering",
+    unit: "delivery areas",
+    unlimitedAllowed: true,
+  },
+  {
     key: "store.max_employees_per_branch",
     name: "Employees per branch",
     purpose:
@@ -114,6 +127,16 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     type: "Numeric",
     group: "Store",
     unit: "employees",
+    unlimitedAllowed: true,
+  },
+  {
+    key: "delivery.max_zones_per_branch",
+    name: "Delivery areas per branch",
+    purpose:
+      "How many delivery areas each branch may draw. If a plan has no value for this, shops on it cannot add delivery areas at all — so every plan should set it.",
+    type: "Numeric",
+    group: "Ordering",
+    unit: "delivery areas",
     unlimitedAllowed: true,
   },
 ];

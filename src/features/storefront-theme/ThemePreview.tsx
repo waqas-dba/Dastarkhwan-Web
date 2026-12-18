@@ -39,7 +39,9 @@ export function ThemePreview({
   const muted = "#5f6f66";
   const line = "#e4e7ec";
 
-  const statusPill = config.showHours ? (
+  // Q-11 (L7-14): preview tells the same truth — status always shows;
+  // showHours only hides the timetable/View Hours entry.
+  const statusPill = (
     <span
       className="inline-flex items-center gap-1 rounded-control px-2 py-0.5 text-[10px] font-bold"
       style={
@@ -51,7 +53,7 @@ export function ThemePreview({
       <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#4cc38a" }} />
       Open now
     </span>
-  ) : null;
+  );
 
   const sections: Record<string, React.ReactNode> = {
     menu: (

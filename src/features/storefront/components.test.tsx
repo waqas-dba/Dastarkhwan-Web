@@ -129,7 +129,7 @@ describe("location sheet", () => {
     const city = screen.getByLabelText("City");
     fireEvent.focus(city);
     fireEvent.change(city, { target: { value: "zzz" } });
-    expect(screen.getByText("No city found.")).toBeTruthy();
+    expect(screen.getAllByText("No city found.").length).toBeGreaterThan(0);
     fireEvent.change(city, { target: { value: "mir" } });
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     // Only Mirpur branches offered now.
@@ -329,22 +329,27 @@ describe("WhatsApp floating button (owner: no sticky bottom cart bar)", () => {
     const link = screen.getByRole("link", { name: /Chat on WhatsApp/ });
     expect(link).toHaveAttribute("href", "https://wa.me/923001234567");
     expect(link).toHaveTextContent("WhatsApp");
+    // E-17/L9-01 contrast: dark text on brand green (8.33:1), never
+    // white on #25D366 (1.98:1).
+    expect(link.className).toContain("text-[#17211c]");
+    expect(link.className).not.toContain("text-white");
     rerender(<WhatsAppFloatingButton phone="051-1234567" />);
     expect(screen.queryByRole("link", { name: /Chat on WhatsApp/ })).toBeNull();
   });
 });
 
 describe("dialog initial focus (PS-08) + close target (PS-11)", () => {
-  it("item sheet lands on Add, never the notes textarea or a radio", () => {
+  it("item sheet lands on the first choice, never the Add button (Q-12e)", () => {
     render(<ItemSheet item={sized} open onClose={vi.fn()} onAdd={vi.fn()} />);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /Add ·/ }));
+    // First size radio — the start of the task, not its end.
+    expect(document.activeElement).toBe(screen.getAllByRole("radio")[0]);
     const close = screen.getAllByRole("button", { name: "Close" })
       .find((b) => b.hasAttribute("data-dialog-close")) as HTMLElement;
     expect(close.className).toContain("min-h-touch"); // 44px phone
     expect(close.className).toContain("min-w-touch");
   });
 
-  it("cart drawer lands on its primary checkout action", () => {
+  it("cart drawer lands on the dialog itself, title announced (Q-12e)", () => {
     render(
       <CartDrawer
         open
@@ -360,9 +365,7 @@ describe("dialog initial focus (PS-08) + close target (PS-11)", () => {
         checkoutLabel="Continue to checkout"
       />,
     );
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: /Continue to checkout/ }),
-    );
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
   });
 
   it("location sheet lands on Close, not a choice (checkout-prompt safety)", () => {
@@ -477,5 +480,29 @@ describe("review fix cycle 1 lows", () => {
     expect(change.disabled).toBe(true);
     fireEvent.click(change);
     expect(onEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Q-04 required-choice feedback", () => {
+  it("failed Add names EVERY missing group, marks them, focuses first option", () => {
+    const item: PublicMenuItem = {
+      name: "Meal", price: 800, displayPrice: 800, currency: "PKR", orderCode: "MEAL", variants: [],
+      modifierGroups: [
+        { name: "Sauce", isRequired: true, minSelections: 1, maxSelections: 1,
+          modifiers: [{ name: "Garlic", priceDelta: 0, orderCode: "G" }] },
+        { name: "Drink", isRequired: true, minSelections: 1, maxSelections: 1,
+          modifiers: [{ name: "Cola", priceDelta: 0, orderCode: "C" }] },
+      ],
+    };
+    const onAdd = vi.fn();
+    render(<ItemSheet item={item} open onClose={vi.fn()} onAdd={onAdd} />);
+    fireEvent.click(screen.getByRole("button", { name: /Add ·/ }));
+    expect(onAdd).not.toHaveBeenCalled();
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Sauce");
+    expect(alert).toHaveTextContent("Drink");
+    expect(screen.getByLabelText(/Garlic/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/Cola/)).toHaveAttribute("aria-invalid", "true");
+    expect(document.activeElement).toBe(screen.getByLabelText(/Garlic/));
   });
 });

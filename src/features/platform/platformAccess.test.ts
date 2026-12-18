@@ -44,15 +44,16 @@ describe("platform scope nav", () => {
       "Plans",
       "Features",
       "Payment instructions",
+      "Guide",
     ]);
   });
 
   it("support reader sees tenants/domains/operations, no money screens", () => {
-    expect(labels(SUPPORT)).toEqual(["Overview", "Tenants", "Domains", "Operations"]);
+    expect(labels(SUPPORT)).toEqual(["Overview", "Tenants", "Domains", "Operations", "Guide"]);
   });
 
-  it("no permissions = overview only", () => {
-    expect(labels([])).toEqual(["Overview"]);
+  it("no permissions = overview and guide only", () => {
+    expect(labels([])).toEqual(["Overview", "Guide"]);
     expect(firstAllowedPath(canFor([]))).toBe("/platform");
     expect(firstAllowedPath(canFor(BILLING))).toBe("/platform/payments");
   });

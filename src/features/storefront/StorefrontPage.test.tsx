@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StorefrontPage from "./StorefrontPage";
+import { storedCartLines } from "./cart";
 
 /* Mutable fixture the mocked API reads; each test sets it before render. */
 const fixture = vi.hoisted(() => ({
@@ -410,10 +411,11 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     );
     expect(order).toEqual(["about", "menu", "contact"]);
     expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
-    // Hours SECTION hidden as published (the navbar Opening hours link
-    // to the separate timetable page always shows — owner 2026-12-15).
+    // Hours SECTION hidden as published; no hours page/nav at all —
+    // footer View Hours popup only (owner 2026-12-17 20:03).
     expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Opening hours" }).getAttribute("href")).toBe("/s/shop/hours");
+    expect(screen.queryByRole("link", { name: /Opening hours|Hours/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "View hours" })).toBeTruthy();
     // No invented hero copy.
     expect(screen.queryByText(/Fresh food, delivered fast/)).toBeNull();
     expect(screen.queryByText(/satisfy every craving/)).toBeNull();
@@ -456,7 +458,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       expect(add.textContent).toContain("✓");
       fireEvent.click(add);
       await waitFor(() => {
-        const lines = JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]");
+        const lines = storedCartLines("shop", "main");
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatchObject({ orderCode: "1-0.0", quantity: 2, unitPrice: 450 });
       });
@@ -469,7 +471,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       // unreachable on the normal storefront: no card, no Add button.
       expect(screen.queryByText("Zinger Burger")).toBeNull();
       expect(screen.queryByRole("button", { name: /Add Zinger Burger/ })).toBeNull();
-      expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+      expect(storedCartLines("shop", "main")).toHaveLength(0);
       // Continue (single branch preselected) is the way in; then Add works.
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await pickLayout();
@@ -501,7 +503,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       await pickLayout();
       fireEvent.click(await screen.findByRole("button", { name: "Choose options for Zinger Burger" }));
       expect(await screen.findByText(/Must pick/)).toBeTruthy();
-      expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+      expect(storedCartLines("shop", "main")).toHaveLength(0);
     });
   });
 
@@ -552,10 +554,10 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     // Back in the drawer (place preserved): Small + cheese = Rs 400.
     expect(await screen.findByText("Food total")).toBeTruthy();
     expect(screen.getAllByText(/Rs 400/).length).toBeGreaterThan(0);
-    const stored = JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]");
+    const stored = storedCartLines("shop", "main");
     expect(stored).toHaveLength(1);
     expect(stored[0]).toMatchObject({ variantName: "Small", quantity: 1 });
-    expect(stored[0].modifiers.map((m: { name: string }) => m.name).sort()).toEqual([
+    expect(stored[0]!.modifiers.map((m: { name: string }) => m.name).sort()).toEqual([
       "Extra cheese",
       "Garlic sauce",
     ]);
@@ -582,8 +584,8 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
       expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("west"),
     );
     // Main's cart untouched; West starts with its own (empty) cart.
-    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(1);
-    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.west") ?? "[]")).toHaveLength(0);
+    expect(storedCartLines("shop", "main")).toHaveLength(1);
+    expect(storedCartLines("shop", "west")).toHaveLength(0);
   });
 
   it("P1-2 start fresh clears stored cart synchronously; switch back stays empty", async () => {
@@ -610,7 +612,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     );
     // The stored Main cart is gone NOW — not resurrected by the
     // provider re-keying to West in the same tap.
-    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    expect(storedCartLines("shop", "main")).toHaveLength(0);
     // Switch back to Main: still empty, no resurrection.
     fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · West/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
@@ -620,7 +622,87 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("main"),
     );
-    expect(JSON.parse(sessionStorage.getItem("dk.cart.shop.main") ?? "[]")).toHaveLength(0);
+    expect(storedCartLines("shop", "main")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /Cart, 2 items/ })).toBeNull();
+  });
+
+  it("E-17: card has single-interactive semantics — name button opens popup, Add is separate", async () => {
+    fixture.sizedItem = false;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+    renderShop();
+    const see = await screen.findByRole("button", { name: "See Zinger Burger" });
+    const add = await screen.findByRole("button", { name: "Add Zinger Burger to cart" });
+    // No nested interactives: neither button contains the other, and
+    // no ancestor is itself a button-role card.
+    expect(see.contains(add)).toBe(false);
+    expect(add.contains(see)).toBe(false);
+    expect(see.parentElement?.closest('[role="button"]')).toBeNull();
+    fireEvent.click(see);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("FA-RW-12: dine-in-only branch browses the menu, Add says order at your table", async () => {
+    fixture.sizedItem = false;
+    fixture.channels = { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: false };
+    renderShop();
+    expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Zinger Burger")).toBeTruthy();
+    expect(screen.getByText(/Dine-in only at Main/)).toBeTruthy();
+    expect(screen.getByText(/scan the QR code on your table/)).toBeTruthy();
+    const add = screen.getByRole("button", { name: "Zinger Burger: Order at your table" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    // Menu was read on the dine-in channel, not delivery/pickup.
+    expect(fixture.paths.some((path) => path.includes("channel=DineIn"))).toBe(true);
+  });
+});
+
+describe("Q-04 search/tabs/view-mode", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    fixture.twoSections = true;
+    fixture.twoBranches = false;
+    fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
+    fixture.theme = null;
+    fixture.coverUrl = null;
+    fixture.storeWhatsApp = "+923001234567";
+    fixture.branchWhatsApp = "+923001234567";
+    fixture.availabilityUnknown = false;
+    fixture.soldOut = false;
+    fixture.menuFails = false;
+    fixture.sizedItem = false;
+    fixture.manyItems = true; // search box shows above 8 foods
+    fixture.isOpen = true;
+    localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
+  });
+
+  it("category tabs compose with search: no dead tabs for unmatched categories", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.getByRole("button", { name: "Drinks" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search food…"), { target: { value: "zinger" } });
+    expect(screen.queryByRole("button", { name: "Drinks" })).toBeNull();
+    expect(screen.queryByText("Mint Cooler")).toBeNull();
+  });
+
+  it("search matches the category name", async () => {
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    fireEvent.change(screen.getByLabelText("Search food…"), { target: { value: "drinks" } });
+    expect(screen.getByText("Mint Cooler")).toBeTruthy();
+    expect(screen.queryByText("Zinger Burger")).toBeNull();
+  });
+
+  it("view mode is remembered per shop; Compact stays first-visit default", async () => {
+    const first = renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.getByRole("button", { name: "Compact view" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Picture view" }));
+    expect(localStorage.getItem("dk.viewMode.shop")).toBe("grid");
+    first.unmount();
+    renderShop();
+    await screen.findByText("Zinger Burger");
+    expect(screen.getByRole("button", { name: "Picture view" }).getAttribute("aria-pressed")).toBe("true");
   });
 });

@@ -12,6 +12,12 @@
  *  taken on later-cancelled/rejected orders not yet refunded. */
 export interface SummaryDto {
   totalOrders: number;
+  /** Enum-keyed counts from the server (keys may be names or numbers). */
+  countByStatus?: Record<string, number>;
+  countByChannel?: Record<string, number>;
+  countByType?: Record<string, number>;
+  outstandingDueAmount?: number;
+  outstandingUnfinishedAmount?: number;
   salesTotal: number;
   collectedAmount: number;
   outstandingAmount: number;
@@ -37,6 +43,7 @@ export interface BranchRow {
   branchId: string;
   branchName?: string | null;
   totalOrders: number;
+  countByStatus?: Record<string, number>;
   salesTotal: number;
   collectedAmount: number;
   outstandingAmount: number;
@@ -49,6 +56,7 @@ export interface PaymentMethodRow {
   refundedAmount: number;
   netAmount: number;
   currency: string;
+  heldOnCancelledAmount?: number;
 }
 export interface TopProductRow {
   menuItemId: string;
@@ -158,4 +166,40 @@ export function zeroFillDaily(rows: DailyRow[], from: string, to: string): Daily
     );
   }
   return out;
+}
+
+/** MVP-14 plain labels for the summary count maps. Server dictionary
+ *  keys arrive as enum names (or numbers on older payloads). */
+const STATUS_LABELS: Record<string, string> = {
+  PendingConfirmation: "Waiting to accept", "0": "Waiting to accept",
+  Confirmed: "Accepted", "1": "Accepted",
+  Preparing: "Cooking", "2": "Cooking",
+  Ready: "Ready", "3": "Ready",
+  Completed: "Finished", "4": "Finished",
+  Rejected: "Refused", "5": "Refused",
+  Cancelled: "Cancelled", "6": "Cancelled",
+};
+const TYPE_LABELS: Record<string, string> = {
+  Takeaway: "Takeaway", "0": "Takeaway",
+  WalkIn: "Walk-in", "1": "Walk-in",
+  Delivery: "Delivery", "2": "Delivery",
+  DineIn: "Dine-in (table)", "3": "Dine-in (table)",
+};
+const CHANNEL_LABELS: Record<string, string> = {
+  Website: "Shop website", "0": "Shop website",
+  Staff: "Entered by staff", "1": "Entered by staff",
+  WhatsApp: "WhatsApp (entered by staff)", "2": "WhatsApp (entered by staff)",
+};
+
+export function countRows(
+  counts: Record<string, number> | undefined,
+  kind: "status" | "type" | "channel",
+): { label: string; count: number }[] {
+  if (!counts) return [];
+  const labels = kind === "status" ? STATUS_LABELS : kind === "type" ? TYPE_LABELS : CHANNEL_LABELS;
+  const order = Object.values(labels).filter((v, i, a) => a.indexOf(v) === i);
+  return Object.entries(counts)
+    .map(([key, count]) => ({ label: labels[key] ?? key, count: Number(count) || 0 }))
+    .filter((r) => r.count > 0)
+    .sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
 }

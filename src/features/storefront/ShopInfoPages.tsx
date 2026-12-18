@@ -13,9 +13,10 @@ import {
 import { ErrorState } from "@/components/shared";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
+import { visibleRefetchInterval } from "@/lib/polling";
 import { getBranches, getProfile, whatsAppLink } from "./api";
-import { areaOf, branchLabel, CallLink, formatIntervalTime, fullAddress, OpenDot, statusLineOf } from "./shopInfo";
-import { shopLookRootProps } from "./shopLook";
+import { areaOf, branchLabel, CallLink, DirectionsLink, directionsUrl, fullAddress, OpenDot, selectedBranchFirst, statusLineOf, telHref } from "./shopInfo";
+import { ShopFooter, shopLookRootProps } from "./shopLook";
 import { mergeBranches } from "./location";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
@@ -26,8 +27,9 @@ import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
 
 /**
- * Separate public shop pages (owner directive 2026-12-15): Opening hours
- * (time table), Contact us, and Branches search with a map. All facts come
+ * Separate public shop pages: Contact us, and Branches search with a
+ * map. Opening hours have NO page (owner 2026-12-17 20:03) — they
+ * live in the shared View Hours popup on the menu and footer. All facts come
  * from the same public profile/branches payloads the shop page uses —
  * nothing is invented, and missing data is said plainly instead of showing
  * dead buttons. Plain words, big tap targets, icon + word labels.
@@ -39,12 +41,22 @@ function useShop(slug: string) {
     queryFn: () => getProfile(slug),
     enabled: !!slug,
     staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const branchesQuery = useQuery({
     queryKey: ["public", "branches", slug],
     queryFn: () => getBranches(slug),
     enabled: !!slug,
     staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const profile = profileQuery.data;
   const branches = useMemo(
@@ -61,12 +73,20 @@ function ShopInfoShell({
 }: {
   active: InfoPageKey;
   title: string;
-  children: (profile: StoreProfile, branches: PublicBranch[]) => ReactNode;
+  children: (profile: StoreProfile, branches: PublicBranch[], savedCode: string | null) => ReactNode;
 }) {
   const { slug = "" } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { profileQuery, branchesQuery, profile, branches } = useShop(slug);
   const [locationOpen, setLocationOpen] = useState(false);
+  // Q-12h (L9-12): per-shop page title, restored on leave.
+  const shopName = profile?.name;
+  useEffect(() => {
+    if (!shopName) return;
+    const previous = document.title;
+    document.title = `${title} — ${shopName}`;
+    return () => { document.title = previous; };
+  }, [shopName, title]);
   const [saved, setSaved] = useState(() => loadLocation(slug));
 
   // ONE identical header on every shop page (owner ruling 2026-12-15):
@@ -78,11 +98,15 @@ function ShopInfoShell({
       profile={profile}
       active={active}
       cartCount={storedCartCount(slug, saved?.branchCode)}
-      onCart={() => navigate(`/s/${slug}?cart=1`)}
+      // Q-04 (L2-12): keep the branch segment so the cart that opens
+      // is the saved branch's own, not a re-resolved guess.
+      onCart={() =>
+        navigate(saved ? `/s/${slug}/b/${saved.branchCode}?cart=1` : `/s/${slug}?cart=1`)
+      }
       homeHref={`/s/${slug}`}
       locationLabel={
         saved
-          ? `${saved.method === "delivery" ? "Delivery" : "Pickup"} · ${savedBranch?.name ?? saved.branchCode}${saved.area ? `, ${saved.area}` : ""}`
+          ? `${saved.method === "delivery" ? "Delivery" : saved.method === "pickup" ? "Pickup" : "Dine-in"} · ${savedBranch?.name ?? saved.branchCode}${saved.area ? `, ${saved.area}` : ""}`
           : null
       }
       method={saved?.method ?? null}
@@ -94,7 +118,7 @@ function ShopInfoShell({
 
   if (profileQuery.isLoading && !profile) {
     return (
-      <main className="sf-root w-full pb-16" aria-busy="true">
+      <main id="main-content" tabIndex={-1} className="sf-root w-full pb-16 outline-none" aria-busy="true">
         {header}
         <div className="mx-auto w-full max-w-6xl px-4 py-6" role="status" aria-label="Loading…">
           <Skeleton className="h-10 w-56" />
@@ -105,7 +129,7 @@ function ShopInfoShell({
   }
   if (profileQuery.isError || !profile) {
     return (
-      <main className="sf-root mx-auto w-full max-w-3xl px-4 py-10">
+      <main id="main-content" tabIndex={-1} className="sf-root mx-auto w-full max-w-3xl px-4 py-10 outline-none">
         <ErrorState
           message="We could not load this shop. Please check your connection and try again."
           onRetry={() => void profileQuery.refetch()}
@@ -129,12 +153,18 @@ function ShopInfoShell({
       onConfirmed={(location) => setSaved(location)}
     >
       {() => (
-    <main className="sf-root w-full pb-16" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root w-full outline-none" {...shopLookRootProps(profile)}>
       {header}
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <h1 className="pb-2 pt-6 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">{title}</h1>
-        {children(profile, branches)}
+        {children(profile, branches, saved?.branchCode ?? null)}
       </div>
+      {/* E-12: the same one shop footer as the menu page, with the
+          customer's saved branch facts (main branch before a pick). */}
+      <ShopFooter
+        profile={profile}
+        branch={savedBranch ?? branches.find((b) => b.isMain) ?? branches[0]}
+      />
       <LocationSheet
         open={locationOpen}
         shopName={profile.name}
@@ -154,7 +184,9 @@ function ShopInfoShell({
           saveLocation(slug, location);
           setSaved(location);
           setLocationOpen(false);
-          navigate(`/s/${slug}`);
+          // Q-04 (L2-12): stay on this info page — changing location
+          // updates the header/footer facts here instead of throwing
+          // the customer back to the menu mid-read.
         }}
         onJustBrowse={() => setLocationOpen(false)}
         onClose={() => setLocationOpen(false)}
@@ -174,111 +206,6 @@ function StatusLine({ branch }: { branch: PublicBranch }) {
       <Clock className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
       {status}
     </p>
-  );
-}
-
-/* ── Opening hours (time table) ─────────────────────────────────────── */
-
-const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first, Sunday last
-const DAY_NAMES: Record<number, string> = {
-  0: "Sunday",
-  1: "Monday",
-  2: "Tuesday",
-  3: "Wednesday",
-  4: "Thursday",
-  5: "Friday",
-  6: "Saturday",
-};
-
-/** Today's .NET DayOfWeek number in the branch's own timezone. */
-function todayInZone(timezone: string | undefined): number | null {
-  try {
-    const weekday = new Intl.DateTimeFormat("en-GB", {
-      weekday: "short",
-      timeZone: timezone || undefined,
-    }).format(new Date());
-    const map: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-    return map[weekday] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function BranchTimetable({ branch }: { branch: PublicBranch }) {
-  const weekly = branch.weeklyHours;
-  const today = todayInZone(weekly?.timezone);
-  const byDay = new Map((weekly?.days ?? []).map((d) => [d.day, d]));
-  return (
-    <section
-      aria-label={`Opening hours — ${branchLabel(branch)}`}
-      className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
-    >
-      <h2 className="text-xl font-extrabold tracking-tight text-ink">{branchLabel(branch)}</h2>
-      <div className="mt-2">
-        <StatusLine branch={branch} />
-      </div>
-      {weekly && weekly.days.length > 0 ? (
-        <table className="mt-3 w-full border-collapse text-base">
-          <caption className="sr-only">Weekly opening hours for {branch.name}</caption>
-          <tbody>
-            {DAY_ORDER.map((dayNum) => {
-              const day = byDay.get(dayNum);
-              const isToday = dayNum === today;
-              const closed = !day || day.isClosed || day.intervals.length === 0;
-              return (
-                <tr
-                  key={dayNum}
-                  className={cn(
-                    "border-b border-line last:border-b-0",
-                    isToday && "rounded-control bg-brand-soft font-extrabold text-ink",
-                  )}
-                >
-                  <th scope="row" className="py-2.5 pe-3 ps-2 text-start font-semibold">
-                    {DAY_NAMES[dayNum]}
-                    {isToday ? (
-                      <span className="ms-2 rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
-                        Today
-                      </span>
-                    ) : null}
-                  </th>
-                  <td className={cn("py-2.5 pe-2 text-end tabular-nums", closed && "font-semibold text-muted")}>
-                    {closed
-                      ? "Closed"
-                      : day.intervals
-                          .map((i) => `${formatIntervalTime(i.opensAt)} – ${formatIntervalTime(i.closesAt)}`)
-                          .join(", ")}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      ) : (
-        <p className="mt-3 text-base text-muted">
-          Opening hours are not published for this branch yet. Please call the shop to ask.
-        </p>
-      )}
-    </section>
-  );
-}
-
-export function ShopHoursPage() {
-  return (
-    <ShopInfoShell active="hours" title="Opening hours">
-      {(_profile, branches) =>
-        branches.length === 0 ? (
-          <p className="rounded-card border border-line bg-surface p-5 text-base text-ink shadow-card">
-            This shop has no branch to show hours for yet.
-          </p>
-        ) : (
-          <div className="grid gap-4 pb-4 lg:grid-cols-2">
-            {branches.map((branch) => (
-              <BranchTimetable key={branch.code} branch={branch} />
-            ))}
-          </div>
-        )
-      }
-    </ShopInfoShell>
   );
 }
 
@@ -302,7 +229,7 @@ function WhatsAppButton({ number, label }: { number: string | null | undefined; 
 export function ShopContactPage() {
   return (
     <ShopInfoShell active="contact" title="Contact us">
-      {(profile, branches) => {
+      {(profile, branches, savedCode) => {
         const hasShopContact = !!(profile.phone || whatsAppLink(profile.whatsAppNumber) || profile.websiteUrl);
         const hasBranchContact = branches.some(
           (b) => fullAddress(b) || b.phone || whatsAppLink(b.whatsAppNumber),
@@ -324,7 +251,7 @@ export function ShopContactPage() {
                 <h2 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h2>
                 <p className="mt-1 text-base text-muted">Call or message us — we are happy to help.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <CallLink phone={profile.phone} className="min-h-touch sm:min-h-10 px-5">
+                  <CallLink phone={profile.phone} className="min-h-touch lg:min-h-10 px-5">
                     {profile.phone ? `Call ${profile.phone}` : "Call us"}
                   </CallLink>
                   <WhatsAppButton number={profile.whatsAppNumber} label="WhatsApp us" />
@@ -345,27 +272,49 @@ export function ShopContactPage() {
 
             {branches.length > 0 ? (
               <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                {branches.map((branch) => {
+                {selectedBranchFirst(branches, savedCode).map((branch) => {
                   const address = fullAddress(branch);
+                  const isSaved = branch.code === savedCode;
+                  // Q-10c/L8-11: branch contacts are branch-own only in
+                  // the payload — fall back to the shop number here and
+                  // label it as the shop's, never as the branch's.
+                  const branchPhone = branch.phone ?? null;
+                  const callPhone = branchPhone ?? profile.phone ?? null;
+                  const waNumber = whatsAppLink(branch.whatsAppNumber)
+                    ? branch.whatsAppNumber
+                    : profile.whatsAppNumber;
                   return (
                     <section
                       key={branch.code}
                       aria-label={`Contact — ${branchLabel(branch)}`}
                       className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
                     >
-                      <h2 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-ink">
+                      <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight text-ink">
                         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
                         {branchLabel(branch)}
+                        {isSaved ? (
+                          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-sm font-extrabold text-brand-deep">
+                            Your branch
+                          </span>
+                        ) : null}
                       </h2>
                       <div className="mt-2">
                         <StatusLine branch={branch} />
                       </div>
                       {address ? <p className="mt-2 text-base leading-relaxed text-ink">{address}</p> : null}
                       <div className="mt-4 flex flex-wrap gap-2">
-                        <CallLink phone={branch.phone} className="min-h-touch sm:min-h-10 px-5">
-                          {branch.phone ? `Call ${branch.phone}` : "Call us"}
+                        <CallLink phone={callPhone} className="min-h-touch lg:min-h-10 px-5">
+                          {branchPhone
+                            ? `Call ${branchPhone}`
+                            : callPhone
+                              ? `Call the shop ${callPhone}`
+                              : "Call us"}
                         </CallLink>
-                        <WhatsAppButton number={branch.whatsAppNumber} label="WhatsApp" />
+                        <WhatsAppButton
+                          number={waNumber}
+                          label={whatsAppLink(branch.whatsAppNumber) ? "WhatsApp" : "WhatsApp the shop"}
+                        />
+                        <DirectionsLink branch={branch} className="min-h-touch lg:min-h-10 px-5" />
                         <Link
                           to={`/s/${profile.slug}/b/${branch.code}`}
                           className="flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 py-2.5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
@@ -441,9 +390,29 @@ function BranchMap({
   onSelectRef.current = onSelect;
   const pinned = useMemo(() => branches.filter(hasCoords), [branches]);
   const pinnedKey = pinned.map((b) => `${b.code}:${b.latitude},${b.longitude}`).join("|");
+  // Q-15e (L10-09): Leaflet + tiles load only when the map nears the
+  // viewport; the branch list is fully usable before that. Without
+  // IntersectionObserver (old browser/jsdom) load immediately.
+  const [nearViewport, setNearViewport] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  useEffect(() => {
+    if (nearViewport || !containerRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, [nearViewport, pinned.length]);
 
   useEffect(() => {
-    if (pinned.length === 0) return;
+    if (pinned.length === 0 || !nearViewport) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -474,8 +443,20 @@ function BranchMap({
           const area = areaOf(branch);
           const esc = (s: string) =>
             s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          // Q-10a: the popup carries the full address (landmark
+          // included) plus Directions/Call — a pin alone cannot be
+          // navigated to or phoned.
+          const address = fullAddress(branch);
+          const dir = directionsUrl(branch);
+          const tel = telHref(branch.phone);
+          const actions = [
+            dir ? `<a href="${esc(dir)}" target="_blank" rel="noreferrer">Directions</a>` : "",
+            tel ? `<a href="${esc(tel)}">Call branch</a>` : "",
+          ].filter(Boolean).join(" · ");
           marker.bindPopup(
-            `<strong>${esc(branch.name)}</strong>${area ? `<br/>${esc(area)}` : ""}`,
+            `<strong>${esc(branch.name)}</strong>${area ? `<br/>${esc(area)}` : ""}` +
+              `${address ? `<br/>${esc(address)}` : ""}` +
+              `${actions ? `<br/>${actions}` : ""}`,
           );
           marker.on("click", () => onSelectRef.current(branch.code));
           markers.set(branch.code, marker);
@@ -500,14 +481,21 @@ function BranchMap({
     };
     // Rebuild only when the set of pinned branches actually changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinnedKey]);
+  }, [pinnedKey, nearViewport]);
 
   useEffect(() => {
     if (!selectedCode) return;
     const state = stateRef.current;
     const branch = pinned.find((b) => b.code === selectedCode);
     if (!state || !branch) return;
-    state.map.flyTo([branch.latitude, branch.longitude], Math.max(state.map.getZoom(), 14));
+    // Q-13f (L9-18): no animated flight under reduced motion.
+    const target: [number, number] = [branch.latitude, branch.longitude];
+    const zoom = Math.max(state.map.getZoom(), 14);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      state.map.setView(target, zoom, { animate: false });
+    } else {
+      state.map.flyTo(target, zoom);
+    }
     state.markers.get(selectedCode)?.openPopup();
   }, [selectedCode, pinned]);
 
@@ -526,26 +514,39 @@ function BranchMap({
       ref={containerRef}
       role="application"
       aria-label="Map of branches"
-      className="z-0 h-72 w-full overflow-hidden rounded-card border border-line shadow-card lg:h-full lg:min-h-[420px]"
-    />
+      className="z-0 flex h-72 w-full items-center justify-center overflow-hidden rounded-card border border-line bg-warm shadow-card lg:h-full lg:min-h-[420px]"
+    >
+      {!nearViewport ? (
+        <p className="p-5 text-center text-base font-semibold text-ink">
+          The map will load here. The branch list below has every branch and its address.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 export function ShopBranchesPage() {
   return (
     <ShopInfoShell active="branches" title="Our branches">
-      {(profile, branches) => <BranchesSearch profile={profile} branches={branches} />}
+      {(profile, branches, savedCode) => (
+        <BranchesSearch profile={profile} branches={branches} savedCode={savedCode} />
+      )}
     </ShopInfoShell>
   );
 }
 
-function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches: PublicBranch[] }) {
+function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfile; branches: PublicBranch[]; savedCode: string | null }) {
   const [query, setQuery] = useState("");
-  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  // Q-10c: start on the customer's saved branch, not an arbitrary pin.
+  const [selectedCode, setSelectedCode] = useState<string | null>(savedCode);
   const q = query.trim().toLowerCase();
+  const ordered = useMemo(
+    () => selectedBranchFirst(branches, savedCode),
+    [branches, savedCode],
+  );
   const filtered = useMemo(
-    () => (q ? branches.filter((b) => branchSearchText(b).includes(q)) : branches),
-    [branches, q],
+    () => (q ? ordered.filter((b) => branchSearchText(b).includes(q)) : ordered),
+    [ordered, q],
   );
 
   return (
@@ -561,10 +562,12 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
         <input
           id="branch-search"
           type="search"
+          autoComplete="off"
+          enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search branch or area…"
-          className="min-h-touch sm:min-h-10 w-full rounded-control border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand/30"
+          className="min-h-touch lg:min-h-10 w-full rounded-control border border-line bg-surface py-3 pe-12 ps-12 text-base font-semibold text-ink shadow-card outline-none transition placeholder:font-medium placeholder:text-muted focus:border-brand focus:ring-2 focus:ring-brand"
         />
         {query ? (
           <button
@@ -617,7 +620,7 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
                     <div
                       className={cn(
                         "sf-info-card rounded-card border bg-surface p-4 shadow-card transition",
-                        selected ? "border-brand ring-2 ring-brand/40" : "border-line",
+                        selected ? "border-brand ring-2 ring-brand" : "border-line",
                       )}
                     >
                       <button
@@ -635,6 +638,16 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
                               · {areaOf(branch)}
                             </span>
                           ) : null}
+                          {selected ? (
+                            <span className="rounded-badge bg-brand px-2 py-0.5 text-sm font-extrabold text-on-brand">
+                              ✓ Selected
+                            </span>
+                          ) : null}
+                          {branch.code === savedCode ? (
+                            <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-sm font-extrabold text-brand-deep">
+                              Your branch
+                            </span>
+                          ) : null}
                         </span>
                         {address ? (
                           <span className="mt-1 block ps-7 text-base leading-relaxed text-ink">{address}</span>
@@ -648,13 +661,23 @@ function BranchesSearch({ profile, branches }: { profile: StoreProfile; branches
                           </span>
                         ) : null}
                       </button>
-                      <Link
-                        to={`/s/${profile.slug}/b/${branch.code}`}
-                        className="mt-3 ms-7 inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
-                      >
-                        <UtensilsCrossed className="h-5 w-5" aria-hidden />
-                        Order from here
-                      </Link>
+                      <div className="mt-3 ms-7 flex flex-wrap gap-2">
+                        <Link
+                          to={`/s/${profile.slug}/b/${branch.code}`}
+                          className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
+                        >
+                          <UtensilsCrossed className="h-5 w-5" aria-hidden />
+                          Order from here
+                        </Link>
+                        <DirectionsLink branch={branch} className="px-5" />
+                        <CallLink
+                          phone={branch.phone ?? profile.phone}
+                          className="px-5"
+                          ariaLabel={`Call ${branch.phone ? branch.name : "the shop"}`}
+                        >
+                          {branch.phone ? "Call branch" : "Call the shop"}
+                        </CallLink>
+                      </div>
                     </div>
                   </li>
                 );

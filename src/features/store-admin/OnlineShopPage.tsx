@@ -25,6 +25,7 @@ import { storeApi } from "./api";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 import { normalizeSlug, slugError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -89,6 +90,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             title="Online shop"
             subtitle="The shop page customers see — its web address, look and sharing."
           />
+      <ShowMeHow section="storefront-settings" />
           <ScopeBanner scope="shop" />
         </>
       )}

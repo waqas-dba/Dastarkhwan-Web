@@ -24,6 +24,7 @@ export interface StoreDto {
   latitude?: number | null;
   longitude?: number | null;
   discountApprovalThresholdPercent?: number | null;
+  concurrencyStamp?: string | null;
 }
 
 export interface BranchAddress {
@@ -65,6 +66,13 @@ export interface BranchDto {
   cashOnDeliveryEnabled: boolean;
   manualTransferEnabled: boolean;
   tableSessionLifetimeHours: number;
+  /** Manual pause (OB-14): pausedAtUtc set = orders paused on this
+   *  open branch; pausedUntilUtc null = until resumed by hand, an
+   *  instant = auto-resume then. Absent on older backends. */
+  pausedAtUtc?: string | null;
+  pausedUntilUtc?: string | null;
+  isPaused?: boolean;
+  concurrencyStamp?: string | null;
 }
 
 /** B6 slim branch identity (GET /store/branches/summary): id/name/code/
@@ -139,6 +147,16 @@ export interface DayHours {
 }
 export interface BranchHours {
   timezone: string;
+  /** Q-11: backend owner-status verdict (server clock + plan leg).
+   *  Absent on older backends — status then reads unknown, never
+   *  recomputed in the browser. */
+  status?: {
+    withinHours: boolean;
+    planPaused: boolean | null;
+    nextOpeningUtc: string | null;
+    nextClosingUtc: string | null;
+    evaluatedAtUtc: string;
+  } | null;
   weekly: DayHours[];
   specialDates: {
     date: string;
@@ -208,8 +226,10 @@ export const storeApi = {
     apiRequest<BranchDto>(`${base}/branches`, { method: "POST", body }),
   updateBranch: (id: string, body: Record<string, unknown>) =>
     apiRequest<BranchDto>(`${base}/branches/${id}`, { method: "PUT", body }),
-  updateAddress: (id: string, address: BranchAddress) =>
-    apiRequest<BranchDto>(`${base}/branches/${id}/address`, { method: "PUT", body: { address } }),
+  updateAddress: (id: string, address: BranchAddress, expectedConcurrencyStamp?: string | null) =>
+    apiRequest<BranchDto>(`${base}/branches/${id}/address`, {
+      method: "PUT", body: { address, expectedConcurrencyStamp: expectedConcurrencyStamp ?? null },
+    }),
   updateLocation: (id: string, latitude: number | null, longitude: number | null) =>
     apiRequest<BranchDto>(`${base}/branches/${id}/location`, { method: "PUT", body: { latitude, longitude } }),
   // "No boundary saved yet" is a successful null, never undefined: an
@@ -217,13 +237,22 @@ export const storeApi = {
   // throws on undefined query data — that broke the editor on every
   // branch without a saved boundary (owner live bug, 2026-12-17).
   getBoundary: async (): Promise<StoreBoundary | null> =>
-    (await apiRequest<StoreBoundary | null>(`${base}/boundary`)) ?? null,
+    (await apiRequest<StoreBoundary | null>(`${base}/boundary`, { allowNull: true })) ?? null,
   saveBoundary: (body: StoreBoundaryBody) =>
     apiRequest<StoreBoundary>(`${base}/boundary`, { method: "PUT", body }),
   deleteBoundary: () => apiRequest<boolean>(`${base}/boundary`, { method: "DELETE" }),
   setMain: (id: string) => apiRequest<BranchDto>(`${base}/branches/${id}/set-main`, { method: "POST", body: {} }),
   branchLifecycle: (id: string, action: "activate" | "suspend" | "reactivate" | "close") =>
     apiRequest<BranchDto>(`${base}/branches/${id}/${action}`, { method: "POST", body: {} }),
+  /** Pause orders on an open branch (OB-14). pausedUntilUtc null =
+   *  until resumed by hand; an ISO instant = auto-resume then. */
+  pauseBranch: (id: string, pausedUntilUtc: string | null) =>
+    apiRequest<BranchDto>(`${base}/branches/${id}/pause`, {
+      method: "POST",
+      body: { pausedUntilUtc },
+    }),
+  resumeBranch: (id: string) =>
+    apiRequest<BranchDto>(`${base}/branches/${id}/resume`, { method: "POST", body: {} }),
   /** GET hours exists on the backend — errors must surface. Swallowing them
    *  opened the editor blank and one Save full-replaced (wiped) real hours. */
   getHours: (id: string) => apiRequest<BranchHours>(`${base}/branches/${id}/hours`),
@@ -231,6 +260,8 @@ export const storeApi = {
     apiRequest(`${base}/branches/${id}/hours`, { method: "PUT", body: { days } }),
   addSpecialDate: (id: string, body: Record<string, unknown>) =>
     apiRequest(`${base}/branches/${id}/special-hours`, { method: "PUT", body }),
+  addSpecialRange: (id: string, body: Record<string, unknown>) =>
+    apiRequest(`${base}/branches/${id}/special-hours/range`, { method: "PUT", body }),
   /** Remove one special date (yyyy-MM-dd in the route, no body). Answers
    *  the same BranchHoursDto as the PUTs; idempotent when the date has
    *  no override. Normal weekly hours apply on that date again. */

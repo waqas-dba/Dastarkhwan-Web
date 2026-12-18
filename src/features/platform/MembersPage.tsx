@@ -32,6 +32,7 @@ import { UserPicker, userLabel } from "./pickers";
 import type { PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Backend PasswordPolicy common-password denylist, copied verbatim
  *  (CoreKit.Identity/Security/PasswordPolicy.cs) so this form refuses
@@ -310,6 +311,7 @@ export default function MembersPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Members & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
+      <ShowMeHow section="platform-members" />
       <Feedback success={success} error={error} />
 
       {staffNextSteps ? (

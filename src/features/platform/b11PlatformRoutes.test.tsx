@@ -48,6 +48,7 @@ const api = vi.hoisted(() => ({
   listTenants: vi.fn(),
   getTenant: vi.fn(),
   eraseTenantOrders: vi.fn(),
+  listErasureLog: vi.fn(),
 }));
 vi.mock("./api", () => api);
 
@@ -113,6 +114,7 @@ beforeEach(() => {
   api.userMfaEnrollmentToken.mockResolvedValue("tok-123");
   api.listTenants.mockResolvedValue(page([tenant]));
   api.getTenant.mockResolvedValue({ tenant, subscription: null, store: null });
+  api.listErasureLog.mockResolvedValue([]);
   api.eraseTenantOrders.mockResolvedValue({
     tenantId: TENANT_ID, ordersAnonymised: 3, tableSessionsAnonymised: 1,
     erasedAtUtc: "2026-12-17T10:00:00Z",
@@ -482,12 +484,13 @@ describe("platform erasure (danger zone identity gates)", () => {
     wrap(<ErasurePage />);
     const cont = screen.getByRole("button", { name: "Continue to confirmation" });
     expect((cont as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Customer request" } });
+    expect((cont as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Business whose customer details/), {
       target: { value: "Green" },
     });
     fireEvent.click(await screen.findByRole("button", { name: /Green Grocers/ }));
     expect((cont as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Customer request" } });
     fireEvent.click(cont);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Remove customer details for "Green Grocers"/)).toBeTruthy();
@@ -511,6 +514,7 @@ describe("platform erasure (danger zone identity gates)", () => {
     fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: "not-an-id" } });
     expect(screen.getByText("That is not a tenant id.")).toBeTruthy();
     expect((cont as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Customer request" } });
     fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: TENANT_ID } });
     expect(await screen.findByText("Green Grocers")).toBeTruthy();
     await waitFor(() => expect((cont as HTMLButtonElement).disabled).toBe(false));
@@ -530,6 +534,7 @@ describe("platform erasure (danger zone identity gates)", () => {
     granted = new Set([]);
     wrap(<ErasurePage />);
     expect(screen.getByText(/identity cannot be checked on this screen/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Customer request" } });
     fireEvent.change(screen.getByLabelText(/Tenant ID/), { target: { value: TENANT_ID } });
     const cont = screen.getByRole("button", { name: "Continue to confirmation" });
     expect((cont as HTMLButtonElement).disabled).toBe(false);

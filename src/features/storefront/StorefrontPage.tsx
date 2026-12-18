@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Clock,
   Plus,
@@ -17,19 +17,22 @@ import { ApiProblem } from "@/lib/api/problem";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getProfile } from "./api";
-import { buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, replaceCartLine, useCart, type CartLine } from "./cart";
+import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import {
+  branchGateEligible,
+  branchOffers,
   loadLocation,
+  locationChannelName,
+  locationMethodLabel,
   mergeBranches,
   saveLocation,
   validateLocation,
   type SavedLocation,
 } from "./location";
 import {
-  channelName,
   choiceLabel,
   choiceStillValid,
   closedReason,
@@ -38,10 +41,11 @@ import {
   resolveBranch,
   unavailableLines,
 } from "./orderType";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
+import { visibleRefetchInterval } from "@/lib/polling";
 import { ShopNavbar, ShopHero } from "./ShopHeader";
-import { areaOf } from "./shopInfo";
-import { ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
+import { areaOf, telHref } from "./shopInfo";
+import { ShopFooter, ShopSections, shopLookOf, shopLookRootProps } from "./shopLook";
 import type { PublicBranch, PublicMenuItem, StoreProfile } from "./types";
 
 /* ── Loading skeletons ──────────────────────────────────────────────── */
@@ -83,7 +87,7 @@ function MenuSkeleton() {
 
 function StorefrontSkeleton() {
   return (
-    <main className="w-full pb-8" role="status" aria-label="Loading">
+    <main id="main-content" tabIndex={-1} className="w-full pb-8 outline-none" role="status" aria-label="Loading">
       <Skeleton className="h-12 w-full rounded-none" />
       <Skeleton className="mb-4 h-16 w-48 rounded-control" />
       <Skeleton className="mb-2 h-6 w-24 rounded-control" />
@@ -139,6 +143,10 @@ function StorefrontInner({
   const theme = useMemo(() => shopLookOf(profile), [profile]);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  // Q-15c (L10-07): filtering runs on the deferred value so typing
+  // stays responsive on large menus (no virtualization — anchor
+  // scrolling / find-in-page / SR flow stay intact).
+  const deferredSearch = useDeferredValue(search);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   // E-14: cart "Change" reopens the item sheet prefilled from the line.
   const [editingLine, setEditingLine] = useState<CartLine | null>(null);
@@ -147,8 +155,11 @@ function StorefrontInner({
   const [drawerOpen, setDrawerOpen] = useState(() => searchParams.get("cart") === "1");
   // No sticky cart bar (owner 2026-12-16): the Add button itself confirms.
   const [addedCode, setAddedCode] = useState<string | null>(null);
-  const markAdded = (code: string) => {
+  // Q-13c (L9-14): quick-add + sheet-add announced politely.
+  const [cartAnnouncement, setCartAnnouncement] = useState("");
+  const markAdded = (code: string, name?: string) => {
     setAddedCode(code);
+    if (name) setCartAnnouncement(`${name} added to your order.`);
     window.setTimeout(() => setAddedCode((c) => (c === code ? null : c)), 1600);
   };
   const [activeSection, setActiveSection] = useState(0);
@@ -157,7 +168,27 @@ function StorefrontInner({
   const [sheetOpen, setSheetOpen] = useState<boolean | null>(null);
   const [savedLocation, setSavedLocation] = useState<SavedLocation | null>(null);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"list" | "grid" | "compact">("compact");
+  // Q-04 (L2-12): view mode remembered per shop (Compact stays the
+  // first-visit default); a stored value this build does not know
+  // falls back to Compact, storage failure never breaks the menu.
+  const [viewMode, setViewModeState] = useState<"list" | "grid" | "compact">(() => {
+    try {
+      const stored = window.localStorage.getItem(`dk.viewMode.${slug}`);
+      return stored === "list" || stored === "grid" || stored === "compact"
+        ? stored
+        : "compact";
+    } catch {
+      return "compact";
+    }
+  });
+  const setViewMode = (mode: "list" | "grid" | "compact") => {
+    setViewModeState(mode);
+    try {
+      window.localStorage.setItem(`dk.viewMode.${slug}`, mode);
+    } catch {
+      /* storage blocked — the choice still applies to this visit */
+    }
+  };
 
   useEffect(() => {
     if (!branch) return;
@@ -180,10 +211,40 @@ function StorefrontInner({
 
   const locationConfirmed =
     !!savedLocation && !!branch && savedLocation.branchCode === branch.code &&
-    choiceStillValid(savedLocation.method, branch);
-  const choice = locationConfirmed ? savedLocation.method : null;
+    (savedLocation.method === "dinein"
+      ? branchOffers(branch, "dinein")
+      : choiceStillValid(savedLocation.method, branch));
+  // FA-RW-12: dine-in is browse-only here — `choice` (the placement
+  // order type) stays null, so cart/checkout can never be reached
+  // with it; ordering happens at the table via its QR.
+  const dineInConfirmed = locationConfirmed && savedLocation?.method === "dinein";
+  const choice =
+    locationConfirmed && savedLocation && savedLocation.method !== "dinein"
+      ? savedLocation.method
+      : null;
   const options = useMemo(() => orderOptions(branch), [branch]);
   const closed = isBranchClosed(branch);
+  // Q-01/L2-09: when live refresh flips open/closed under a customer
+  // already on the page, say so plainly (screen-reader live region;
+  // the closed banner/Add reasons carry it visually). First render
+  // is not a change and announces nothing.
+  const [openStateNotice, setOpenStateNotice] = useState("");
+  const [prevClosed, setPrevClosed] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (prevClosed === null) {
+      setPrevClosed(closed);
+      return;
+    }
+    if (prevClosed !== closed) {
+      setPrevClosed(closed);
+      setOpenStateNotice(
+        closed
+          ? `${closedReason(branch)}. You cannot place an order yet.`
+          : "The shop is open now. You can place an order.",
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closed]);
   void choiceLoadedFor;
   // Mandatory location gate (owner 2026-12-16): LocationGate owns the
   // first visit and does not render this page until a valid
@@ -195,10 +256,15 @@ function StorefrontInner({
 
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
   const menuQuery = useQuery({
-    queryKey: ["public", "menu", slug, branch?.code ?? null, choice ? channelName(choice) : null],
-    queryFn: () => getMenu(slug, branch?.code ?? null, choice ? channelName(choice) : null),
+    queryKey: ["public", "menu", slug, branch?.code ?? null, locationConfirmed && savedLocation ? locationChannelName(savedLocation.method) : null],
+    queryFn: () => getMenu(slug, branch?.code ?? null, locationConfirmed && savedLocation ? locationChannelName(savedLocation.method) : null),
     enabled: menuEnabled,
     placeholderData: (prev) => prev,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const menu = menuQuery.data;
   const menuLoading = menuEnabled && menuQuery.isLoading;
@@ -209,7 +275,7 @@ function StorefrontInner({
   const totalItems = useMemo(() => menu?.sections.reduce((sum, s) => sum + s.items.length, 0) ?? 0, [menu]);
   const filteredSections = useMemo(() => {
     if (!menu) return [];
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return menu.sections
       .map((section, idx) => ({
         idx,
@@ -218,13 +284,18 @@ function StorefrontInner({
               ...section,
               items: section.items.filter(
                 (item) =>
-                  item.name.toLowerCase().includes(q) || (item.description ?? "").toLowerCase().includes(q),
+                  item.name.toLowerCase().includes(q) ||
+                  (item.description ?? "").toLowerCase().includes(q) ||
+                  // Q-04 (L2-12): searching a category word or a deal
+                  // component finds the food ("burgers", "fries" in a deal).
+                  (section.name ?? "").toLowerCase().includes(q) ||
+                  (item.components ?? []).some((c) => c.name.toLowerCase().includes(q)),
               ),
             }
           : section,
       }))
       .filter(({ section }) => section.items.length > 0);
-  }, [menu, search]);
+  }, [menu, deferredSearch]);
 
   const sectionIds = filteredSections.map(({ idx }) => idx).join(",");
   useEffect(() => {
@@ -253,7 +324,11 @@ function StorefrontInner({
     // Branch switch goes through the branch URL: that branch's own cart
     // loads and is revalidated against its menu — items are never
     // silently removed or repriced (checkout flags anything unavailable).
+    // The pending notice makes the cart swap + revalidation outcome
+    // visible on the destination page instead of foods silently
+    // appearing/disappearing with the branch change.
     if (branch && next.branchCode !== branch.code) {
+      noteBranchSwitchCart(slug, branch.code, next.branchCode);
       navigate(`/s/${slug}/b/${next.branchCode}`);
     }
   };
@@ -270,15 +345,25 @@ function StorefrontInner({
   const scrollToSection = (idx: number) => {
     setSelectedCategoryIdx(idx);
     setActiveSection(idx);
-    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    document.getElementById(`menu-section-${idx}`)?.scrollIntoView?.({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
   };
 
   const noOnlineOrdering = !closed && !options.some((o) => o.available);
-  const phone = branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
+  // E-12/L8-03: Call dials the configured phone (branch, then shop);
+  // the WhatsApp number is only the last fallback for a call button
+  // and otherwise feeds WhatsApp surfaces alone.
+  const callPhone =
+    branch?.phone ?? profile.phone ?? branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
+  const whatsAppPhone = branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
   const checkoutBlockedReason = !locationConfirmed
     ? "Choose delivery or pickup and your branch before ordering."
+    : dineInConfirmed
+      ? "This branch is dine-in only. Please scan the QR code on your table to order, or call the shop."
     : closed
       ? `${closedReason(branch)}. You cannot place an order yet.`
     : noOnlineOrdering
@@ -290,11 +375,13 @@ function StorefrontInner({
     ? "Closed now"
     : !locationConfirmed
       ? "Choose location first"
-      : menuUpdating
-        ? "Updating menu…"
-        : noOnlineOrdering
-          ? "Call the shop to order"
-          : null;
+      : dineInConfirmed
+        ? "Order at your table"
+        : menuUpdating
+          ? "Updating menu…"
+          : noOnlineOrdering
+            ? "Call the shop to order"
+            : null;
 
   const unavailableKeys = new Set(unavailable.map((l) => l.key));
 
@@ -322,7 +409,7 @@ function StorefrontInner({
   // tapping Add opens the location popup instead of the button silently
   // not existing; when ordering is off (closed / call-to-order / menu
   // updating) the button stays, disabled, with the plain reason on it.
-  const addNeedsLocation = !closed && !locationConfirmed && options.some((o) => o.available);
+  const addNeedsLocation = !closed && !locationConfirmed && !!branch && branchGateEligible(branch);
   const addBlockedReason = addNeedsLocation ? null : addDisabledReason;
   const handleCardAdd = (item: PublicMenuItem) => {
     if (addNeedsLocation) {
@@ -333,12 +420,12 @@ function StorefrontInner({
     if (itemNeedsChoices(item)) setSelectedItem(item);
     else {
       cart.add(buildCartLine(item, { quantity: 1 }));
-      markAdded(item.orderCode);
+      markAdded(item.orderCode, item.name);
     }
   };
   const cardAddLabel = (item: PublicMenuItem) =>
     addNeedsLocation
-      ? `Add ${item.name} to cart — choose delivery or pickup first`
+      ? `Add ${item.name} to cart — choose your location first`
       : addBlockedReason
         ? `${item.name}: ${addBlockedReason}`
         : itemNeedsChoices(item)
@@ -346,7 +433,10 @@ function StorefrontInner({
           : `Add ${item.name} to cart`;
 
   return (
-    <main className="sf-root w-full pb-8" {...shopLookRootProps(profile)}>
+    // Q-04 (L2-12): bottom padding clears the fixed WhatsApp float
+    // (button + its offset) so it never covers the last Add button
+    // or footer content at scroll end.
+    <main id="main-content" tabIndex={-1} className={cn("sf-root w-full outline-none", whatsAppPhone ? "pb-28" : "pb-8")} {...shopLookRootProps(profile)}>
       <ShopNavbar
         profile={profile}
         cartCount={cart.count}
@@ -354,21 +444,36 @@ function StorefrontInner({
         homeHref={branch ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
         locationLabel={
           locationConfirmed && branch
-            ? `${choiceLabel(savedLocation.method)} · ${branch.name}${areaOf(branch) ? `, ${areaOf(branch)}` : ""}`
+            ? `${locationMethodLabel(savedLocation.method)} · ${branch.name}${areaOf(branch) ? `, ${areaOf(branch)}` : ""}`
             : null
         }
         method={locationConfirmed ? savedLocation.method : null}
         onChangeLocation={() => setSheetOpen(true)}
       />
       <ShopHero profile={profile} branch={branch} config={theme} />
+      <p role="status" aria-live="polite" className="sr-only">{openStateNotice}</p>
+      <p role="status" aria-live="polite" className="sr-only">{cartAnnouncement}</p>
 
       <div className="mx-auto w-full max-w-6xl px-4">
+        {cart.storageNotice ? (
+          <p role="status" className="mt-3 rounded-card bg-warning/10 px-3 py-2.5 text-sm font-bold text-ink">
+            {cart.storageNotice}
+          </p>
+        ) : null}
         {closed ? (
           <p
             role="status"
             className="mt-3 flex items-center gap-2 rounded-card bg-ink px-3 py-2.5 text-sm font-bold text-white shadow-card ring-1 ring-line"
           >
             <Clock className="h-5 w-5 shrink-0 text-accent" aria-hidden /> {closedReason(branch)}. Browse and order when we open.
+          </p>
+        ) : dineInConfirmed && profile.digitalMenuEnabled ? (
+          <p
+            role="status"
+            className="mt-3 rounded-card bg-surface px-3 py-2.5 text-sm font-bold text-ink shadow-card ring-1 ring-line"
+          >
+            Dine-in only at {branch?.name}. See the menu here, then scan the QR code on
+            your table to order — or call us.
           </p>
         ) : noOnlineOrdering && profile.digitalMenuEnabled ? (
           <p
@@ -388,6 +493,17 @@ function StorefrontInner({
           </div>
         ) : null}
 
+        {/* Branch-switch cart revalidation notice (pending record set
+            by the switch; checked against this branch's menu). */}
+        <BranchSwitchCartBanner
+          slug={slug}
+          branchCode={branch?.code ?? null}
+          branchName={branch?.name ?? null}
+          lines={cart.lines}
+          menu={menuUpdating ? null : (menu ?? null)}
+          unavailableCount={choice ? unavailable.length : 0}
+        />
+
         {(menuLoading || menuUpdating) && choice ? (
           <p role="status" className="mt-2 text-sm font-semibold text-muted">
             Updating menu for {choiceLabel(choice)}…
@@ -406,34 +522,37 @@ function StorefrontInner({
           location strip below the hero was removed on the owner's
           order (2026-12-15); method/branch choice lives in the top
           bar location button + location popup. */}
-      {(menu?.sections ?? []).length > 1 ? (
+      {/* Q-04 (L2-10): tabs are built from the FILTERED sections, so
+          search + category compose — tapping a tab while searching
+          scrolls to a section that is actually on screen, and
+          categories with no match offer no dead tab. */}
+      {filteredSections.length > 1 ? (
         <div className="sticky top-0 z-40 border-b border-line bg-surface py-1">
-          {(menu?.sections ?? []).length > 1 ? (
-            <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {(menu?.sections ?? []).map((section, idx) => (
-                <CategoryTab
-                  key={idx}
-                  idx={idx}
-                  name={section.name ?? "Menu"}
-                  active={selectedCategoryIdx === idx || activeSection === idx}
-                  onSelect={scrollToSection}
-                />
-              ))}
-            </div>
-          ) : null}
+          <div className="flex items-center gap-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {filteredSections.map(({ section, idx }) => (
+              <CategoryTab
+                key={idx}
+                idx={idx}
+                name={section.name ?? "Menu"}
+                active={selectedCategoryIdx === idx || activeSection === idx}
+                onSelect={scrollToSection}
+              />
+            ))}
+          </div>
         </div>
       ) : null}
 
         <div className="pt-1" id="menu">
+          <h2 className="sr-only">Menu</h2>
           {!profile.digitalMenuEnabled ? (
             <div className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
               <p className="text-base font-semibold text-ink">This shop takes orders by phone. Please call us.</p>
-              {phone ? (
+              {callPhone ? (
                 <a
-                  href={`tel:${phone}`}
-                  className="mx-auto mt-3 flex min-h-touch sm:min-h-10 w-fit items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                  href={telHref(callPhone) ?? undefined}
+                  className="mx-auto mt-3 flex min-h-touch lg:min-h-10 w-fit items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                 >
-                  <Phone className="h-5 w-5" aria-hidden /> Call {phone}
+                  <Phone className="h-5 w-5" aria-hidden /> Call {callPhone}
                 </a>
               ) : null}
             </div>
@@ -451,16 +570,16 @@ function StorefrontInner({
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <Button
                   size="lg"
-                  className="min-h-touch sm:min-h-10 rounded-control px-6 font-extrabold"
+                  className="min-h-touch lg:min-h-10 rounded-control px-6 font-extrabold"
                   onClick={() => void menuQuery.refetch()}
                   disabled={menuQuery.isFetching}
                 >
                   {menuQuery.isFetching ? "Trying again…" : "Try again"}
                 </Button>
-                {phone ? (
+                {callPhone ? (
                   <a
-                    href={`tel:${phone}`}
-                    className="flex min-h-touch sm:min-h-10 items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
+                    href={telHref(callPhone) ?? undefined}
+                    className="flex min-h-touch lg:min-h-10 items-center gap-2 rounded-control border border-strong bg-surface px-5 text-base font-extrabold text-ink transition hover:bg-brand-soft"
                   >
                     <Phone className="h-5 w-5" aria-hidden /> Call us
                   </a>
@@ -475,8 +594,11 @@ function StorefrontInner({
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
+                    type="search"
+                    autoComplete="off"
+                    enterKeyHint="search"
                     placeholder="Search food…"
-                    className="min-h-[44px] rounded-control border-line bg-surface ps-10 text-sm shadow-card"
+                    className="min-h-[44px] rounded-control border-line bg-surface ps-10 text-base shadow-card lg:text-sm"
                     aria-label="Search food…"
                   />
                   {search ? (
@@ -518,7 +640,7 @@ function StorefrontInner({
                         className={cn(
                           "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "grid"
-                            ? "bg-brand text-on-brand shadow-card"
+                            ? "bg-brand text-on-brand shadow-card ring-2 ring-inset ring-white"
                             : "bg-transparent text-muted",
                         )}
                       >
@@ -534,7 +656,7 @@ function StorefrontInner({
                         className={cn(
                           "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "list"
-                            ? "bg-brand text-on-brand shadow-card"
+                            ? "bg-brand text-on-brand shadow-card ring-2 ring-inset ring-white"
                             : "bg-transparent text-muted",
                         )}
                       >
@@ -552,7 +674,7 @@ function StorefrontInner({
                         className={cn(
                           "flex min-h-touch min-w-touch items-center justify-center rounded-control transition active:scale-95",
                           viewMode === "compact"
-                            ? "bg-brand text-on-brand shadow-card"
+                            ? "bg-brand text-on-brand shadow-card ring-2 ring-inset ring-white"
                             : "bg-transparent text-muted",
                         )}
                       >
@@ -566,7 +688,7 @@ function StorefrontInner({
                   </div>
 
                   {filteredSections.map(({ section, idx }) => (
-                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] sm:scroll-mt-[110px]">
+                    <section key={`${section.name ?? "menu"}-${idx}`} id={`menu-section-${idx}`} className="mb-8 scroll-mt-[150px] [content-visibility:auto] [contain-intrinsic-size:auto_800px] sm:scroll-mt-[110px]">
                       <div className="mb-4 mt-8 flex items-center gap-2.5">
                         <span aria-hidden className="h-4 w-1 rounded-control bg-accent" />
                         <h3 className="sf-section-title font-serif text-[10px] font-bold uppercase leading-tight tracking-[0.18em] text-brand-deep">
@@ -577,40 +699,44 @@ function StorefrontInner({
                       {viewMode === "compact" ? (
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                           {section.items.map((item) => (
+                            // E-17: the card is NOT one big button wrapping
+                            // the Add button (nested interactives break
+                            // keyboard/SR). Mouse/touch tap anywhere still
+                            // opens the popup; keyboard/SR use the food
+                            // name button, Add stays separately operable.
+                            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- E-17: tap-anywhere is a mouse/touch convenience; keyboard/SR use the food-name button inside
                             <div
                               key={item.orderCode}
-                              role="button"
-                              tabIndex={0}
-                              aria-label={item.name}
-                              onKeyDown={(e) => {
-                                if (e.target !== e.currentTarget) return;
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  setSelectedItem(item);
-                                }
-                              }}
                               className={cn(
                                 "cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md",
-                                item.isAvailable === false && "opacity-60",
                               )}
                               onClick={() => setSelectedItem(item)}
                             >
                               <div className="flex flex-col items-start sm:flex-row sm:items-center">
                                 <div className="relative mb-3 h-32 w-full shrink-0 overflow-hidden rounded-control bg-warm sm:mb-0 sm:mr-3 sm:h-24 sm:w-24">
                                   {item.imageUrl ? (
-                                    <img src={resolveMediaUrl(item.imageUrl) ?? undefined} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                                    <img src={resolveMediaUrl(item.imageUrl) ?? undefined} srcSet={mediaSrcSet(item.imageUrl)} sizes="(min-width: 640px) 96px, 100vw" width={640} height={360} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = "none"; }} className="h-full w-full object-cover" />
                                   ) : (
                                     <div className="flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
                                       <UtensilsCrossed className="h-8 w-8" aria-hidden />
                                     </div>
                                   )}
                                   {item.isAvailable === false ? (
-                                    <span className="absolute inset-0 flex items-center justify-center bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">Finished</span>
+                                    <span className="absolute inset-0 flex items-center justify-center bg-surface/90 text-sm font-extrabold uppercase tracking-wide text-ink">Finished</span>
                                   ) : null}
                                 </div>
                                 <div className="flex min-w-0 flex-1 flex-col self-stretch">
                                   <div className="flex w-full items-start justify-between gap-2">
-                                    <h3 className="min-w-0 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">{item.name}</h3>
+                                    <h4 className="min-w-0 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+                                      <button
+                                        type="button"
+                                        aria-label={`See ${item.name}`}
+                                        onClick={(e) => { e.stopPropagation(); setSelectedItem(item); }}
+                                        className="min-h-touch text-left"
+                                      >
+                                        {item.name}
+                                      </button>
+                                    </h4>
                                     <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-brand-deep">
                                       {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}
                                       <ItemPriceLabel item={item} />
@@ -643,28 +769,25 @@ function StorefrontInner({
                       ) : viewMode === "list" ? (
                         <div className="sf-menu-grid grid grid-cols-1 gap-0 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
                           {section.items.map((item) => (
+                            // E-17: same single-interactive rule as compact.
+                            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- tap-anywhere convenience; keyboard/SR use the food-name button inside
                             <div
                               key={item.orderCode}
-                              role="button"
-                              tabIndex={0}
-                              aria-disabled={item.isAvailable === false}
-                              aria-label={item.name}
                               onClick={() => setSelectedItem(item)}
-                              onKeyDown={(e) => {
-                                if (e.target !== e.currentTarget) return;
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  setSelectedItem(item);
-                                }
-                              }}
                               className={cn(
                                 "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand",
-                                item.isAvailable === false && "opacity-60",
                               )}
                             >
                               <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
-                                <h4 className="mb-1 line-clamp-2 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">
-                                  {item.name}
+                                <h4 className="mb-1 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg">
+                                  <button
+                                    type="button"
+                                    aria-label={`See ${item.name}`}
+                                    onClick={(e) => { e.stopPropagation(); setSelectedItem(item); }}
+                                    className="min-h-touch text-left"
+                                  >
+                                    {item.name}
+                                  </button>
                                 </h4>
                                 <ChoiceChips item={item} />
                                 {item.description ? (
@@ -683,10 +806,15 @@ function StorefrontInner({
                                   {item.imageUrl ? (
                                     <img
                                       src={resolveMediaUrl(item.imageUrl) ?? undefined}
+                                      srcSet={mediaSrcSet(item.imageUrl)}
+                                      sizes="(min-width: 640px) 160px, 130px"
+                                      width={320}
+                                      height={320}
                                       alt=""
                                       loading="lazy"
+                                      decoding="async"
                                       referrerPolicy="no-referrer"
-                                      className="pointer-events-none h-full w-full object-cover"
+                                      onError={(e) => { e.currentTarget.style.display = "none"; }} className="pointer-events-none h-full w-full object-cover"
                                     />
                                   ) : (
                                     <div className="flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
@@ -695,7 +823,7 @@ function StorefrontInner({
                                   )}
                                 </div>
                                 {item.isAvailable === false ? (
-                                  <span className="absolute inset-0 flex items-center justify-center rounded-card bg-surface/80 text-sm font-extrabold uppercase tracking-wide text-muted">
+                                  <span className="absolute inset-0 flex items-center justify-center rounded-card bg-surface/90 text-sm font-extrabold uppercase tracking-wide text-ink">
                                     Finished
                                   </span>
                                 ) : (
@@ -734,10 +862,15 @@ function StorefrontInner({
                                         {item.imageUrl ? (
                                           <img
                                             src={resolveMediaUrl(item.imageUrl) ?? undefined}
+                                            srcSet={mediaSrcSet(item.imageUrl)}
+                                            sizes="(min-width: 1280px) 20vw, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+                                            width={640}
+                                            height={640}
                                             alt=""
                                             loading="lazy"
+                                            decoding="async"
                                       referrerPolicy="no-referrer"
-                                            className="absolute inset-0 h-full w-full object-cover object-top transition duration-500 hover:scale-105"
+                                            onError={(e) => { e.currentTarget.style.display = "none"; }} className="absolute inset-0 h-full w-full object-cover object-top transition duration-500 hover:scale-105"
                                           />
                                         ) : (
                                           <div className="absolute inset-0 flex h-full w-full items-center justify-center bg-brand-soft text-brand-deep">
@@ -746,7 +879,7 @@ function StorefrontInner({
                                         )}
                                       </div>
                                       <div className="flex min-h-0 flex-1 flex-col items-start gap-1 px-3 pb-[60px] pt-2 text-left">
-                                        <h4 className="line-clamp-2 break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg" title={item.name}>
+                                        <h4 className="break-words font-serif text-base font-bold leading-snug text-ink sm:text-lg" title={item.name}>
                                           {item.name}
                                         </h4>
                                         {item.description ? (
@@ -756,13 +889,13 @@ function StorefrontInner({
                                         ) : null}
                                         <DealInfo item={item} />
                                         <ChoiceChips item={item} />
-                                        <p className="mt-auto flex h-[45px] w-full items-center justify-end whitespace-nowrap text-right text-[19px] font-bold tabular-nums text-brand-deep">
+                                        <p className="mt-auto flex min-h-[45px] w-full flex-wrap items-center justify-end text-right text-[19px] font-bold tabular-nums text-brand-deep">
                                           {item.variants.length > 0 ? <span className="align-top text-[10px] font-bold uppercase tracking-wide text-muted">Starting </span> : null}<ItemPriceLabel item={item} />
                                         </p>
                                       </div>
                                     </button>
                                     {item.isAvailable === false ? (
-                                      <span className="absolute bottom-2 end-2 z-10 rounded-badge bg-warm px-3 py-1 text-sm font-extrabold text-muted">
+                                      <span className="absolute bottom-2 end-2 z-10 rounded-badge bg-warm px-3 py-1 text-sm font-extrabold text-ink ring-1 ring-strong">
                                         Finished
                                       </span>
                                     ) : (
@@ -794,42 +927,14 @@ function StorefrontInner({
         />
       </div>
 
-      <footer className="sf-shop-footer mt-8">
-        <div className="mx-auto max-w-6xl px-4 py-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              {profile.logoUrl ? (
-                <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-11 w-11 shrink-0 rounded-card object-cover ring-1 ring-white/20" />
-              ) : (
-                <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-white/15 text-lg font-extrabold">
-                  {profile.name.trim().charAt(0).toUpperCase() || "?"}
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-lg font-extrabold tracking-tight">{profile.name}</p>
-                {profile.descriptionShort ? (
-                  <p className="truncate text-sm text-white/75">{profile.descriptionShort}</p>
-                ) : null}
-              </div>
-            </div>
-            <nav className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Menu shortcuts">
-              {(menu?.sections ?? []).map((section, idx) => (
-                <a
-                  key={idx}
-                  href={`#menu-section-${idx}`}
-                  className="inline-flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold underline-offset-4 transition hover:underline"
-                >
-                  {section.name ?? "Menu"}
-                </a>
-              ))}
-            </nav>
-          </div>
-          <div className="mt-4 flex flex-col items-center justify-between gap-1 border-t border-white/15 pt-4 text-sm text-white/70 sm:flex-row">
-            <p>© {new Date().getFullYear()} {profile.name}</p>
-            <p>Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
-          </div>
-        </div>
-      </footer>
+      <ShopFooter
+        profile={profile}
+        branch={branch}
+        menuSections={(menu?.sections ?? []).map((section, idx) => ({
+          label: section.name ?? "Menu",
+          href: `#menu-section-${idx}`,
+        }))}
+      />
 
       <LocationSheet
         open={showSheet}
@@ -869,8 +974,13 @@ function StorefrontInner({
         disabledReason={addDisabledReason}
         initialLine={editingLine}
         onAdd={(line) => {
-          if (editingLine) cart.replace(replaceCartLine(cart.lines, editingLine.key, line));
-          else cart.add(line);
+          if (editingLine) {
+            cart.replace(replaceCartLine(cart.lines, editingLine.key, line));
+            setCartAnnouncement(`${line.name} updated in your order.`);
+          } else {
+            cart.add(line);
+            setCartAnnouncement(`${line.name} added to your order.`);
+          }
         }}
       />
       <CartDrawer
@@ -891,7 +1001,7 @@ function StorefrontInner({
         onCheckout={goCheckout}
         checkoutLabel="Continue"
       />
-      <WhatsAppFloatingButton phone={phone} />
+      <WhatsAppFloatingButton phone={whatsAppPhone} />
     </main>
   );
 }
@@ -899,7 +1009,7 @@ function StorefrontInner({
 
 /** Plain chips so sizes/add-ons are visible on the menu itself, not only
  *  after tapping: "2 sizes" / "Add-ons". */
-function ChoiceChips({ item }: { item: PublicMenuItem }) {
+const ChoiceChips = memo(function ChoiceChips({ item }: { item: PublicMenuItem }) {
   if (item.variants.length === 0 && item.modifierGroups.length === 0) return null;
   return (
     <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
@@ -911,12 +1021,21 @@ function ChoiceChips({ item }: { item: PublicMenuItem }) {
       ) : null}
     </p>
   );
-}
+});
 
 export default function StorefrontPage() {
   const { slug = "", branchCode } = useParams<{ slug: string; branchCode?: string }>();
   const navigate = useNavigate();
-  const profileQuery = useQuery({ queryKey: ["public", "profile", slug], queryFn: () => getProfile(slug), staleTime: 60_000 });
+  const profileQuery = useQuery({
+    queryKey: ["public", "profile", slug],
+    queryFn: () => getProfile(slug),
+    staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+  });
   const profile = profileQuery.data;
   // One branch source for the whole page: the dedicated public branches
   // endpoint (no menu or other UI data). The profile's copy is only the
@@ -926,11 +1045,42 @@ export default function StorefrontPage() {
     queryFn: () => getBranches(slug),
     enabled: !!slug,
     staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const branches = useMemo(
     () => mergeBranches(branchesQuery.data, profile?.branches),
     [branchesQuery.data, profile],
   );
+
+  // E-15 menu waterfall: a returning customer whose saved selection
+  // already validates will pass the gate immediately, so start the
+  // menu request now instead of serialising it behind gate render +
+  // inner-page mount. First-visit customers get NO prefetch — the
+  // gate still blocks the menu until city+branch are confirmed.
+  const queryClient = useQueryClient();
+  const { branch: prefetchBranch } = useMemo(() => {
+    if (!profile) return { branch: undefined };
+    const saved = loadLocation(slug);
+    if (!saved) return { branch: undefined };
+    const verdict = validateLocation(saved, branches);
+    if (!verdict.valid) return { branch: undefined };
+    if (branchCode && verdict.branch.code !== branchCode) return { branch: undefined };
+    return { branch: verdict.branch };
+  }, [profile, branches, slug, branchCode]);
+  useEffect(() => {
+    if (!profile?.digitalMenuEnabled || !prefetchBranch) return;
+    const saved = loadLocation(slug);
+    if (!saved) return;
+    const channel = locationChannelName(saved.method);
+    void queryClient.prefetchQuery({
+      queryKey: ["public", "menu", slug, prefetchBranch.code, channel],
+      queryFn: () => getMenu(slug, prefetchBranch.code, channel),
+    });
+  }, [profile, prefetchBranch, slug, queryClient]);
 
   useEffect(() => {
     if (!profile) return;
@@ -960,14 +1110,14 @@ export default function StorefrontPage() {
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
     return (
-      <main className="mx-auto max-w-3xl p-4">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl p-4 outline-none">
         <ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} />
       </main>
     );
   }
   if (unknownBranch) {
     return (
-      <main className="sf-root mx-auto max-w-3xl p-4" {...shopLookRootProps(profile)}>
+      <main id="main-content" tabIndex={-1} className="sf-root mx-auto max-w-3xl p-4 outline-none" {...shopLookRootProps(profile)}>
         <div role="alert" className="sf-info-card rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
           <h1 className="mb-1 text-xl font-bold text-ink">{profile.name}</h1>
           <p className="text-base text-ink">We could not find this branch. Pick one from the shop page.</p>

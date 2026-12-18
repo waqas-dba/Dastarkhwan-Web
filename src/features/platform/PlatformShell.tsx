@@ -39,6 +39,7 @@ import {
   visiblePlatformNav,
 } from "./platformAccess";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
+import { TutorialProvider } from "@/features/tutorials/Tutorials";
 
 const ICONS: Record<string, LucideIcon> = {
   "/platform": Gauge,
@@ -55,6 +56,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/platform/audit": ScrollText,
   "/platform/operations": Activity,
   "/platform/erasure": ShieldAlert,
+  "/platform/guide": BookOpen,
 };
 
 function navCls({ isActive }: { isActive: boolean }): string {
@@ -95,7 +97,7 @@ export default function PlatformShell() {
   const me = useQuery({
     queryKey: ["platform", "auth", "me"],
     queryFn: getPlatformMe,
-    enabled: profileOpen,
+    enabled: profileOpen || !!getPlatformToken(),
   });
   const saveProfile = useMutation({
     mutationFn: () => updatePlatformProfile(profileName ?? me.data?.displayName ?? ""),
@@ -426,7 +428,15 @@ export default function PlatformShell() {
               </Button>
             </div>
           ) : (
-            <Outlet />
+            <TutorialProvider
+              portal="platform"
+              identityKey={me.data?.id ?? "member"}
+              can={access.can}
+              canTenant={access.can}
+              welcomeEnabled={!!me.data && location.pathname !== "/platform/guide"}
+            >
+              <Outlet />
+            </TutorialProvider>
           )}
         </main>
       </div>

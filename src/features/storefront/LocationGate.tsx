@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { LocationSheet } from "./LocationSheet";
+import { whatsAppLink } from "./api";
 import {
-  branchOffers,
+  branchGateEligible,
   clearLocation,
   loadLocation,
   saveLocation,
   validateLocation,
   type SavedLocation,
 } from "./location";
+import { noteBranchSwitchCart } from "./cart";
 import { shopLookRootProps } from "./shopLook";
 import { clearStoredCart, storedCartCount } from "./cart";
 import type { PublicBranch, StoreProfile } from "./types";
@@ -46,7 +48,8 @@ import type { PublicBranch, StoreProfile } from "./types";
  * - Order-status tracking is not gated (post-order, phone-and-token-verified (S-01);
  *   not a menu/cart/checkout surface).
  * - A shop with the digital menu off, or with no branch that can
- *   take a delivery/pickup order, has nothing to select: the page
+ *   take a delivery/pickup order or seat dine-in guests, has nothing
+ *   to select: the page
  *   renders its plain call-the-shop state instead of trapping the
  *   customer in a popup with no valid Continue.
  *
@@ -104,8 +107,11 @@ export function LocationGate({
     };
   }, [slug]);
 
+  // FA-RW-12: dine-in-only branches are gate-eligible too — the
+  // customer selects city+branch and browses the menu; ordering is
+  // at the table. Exempt only when NO branch offers anything.
   const eligible = useMemo(
-    () => branches.filter((b) => branchOffers(b, "delivery") || branchOffers(b, "pickup")),
+    () => branches.filter((b) => branchGateEligible(b)),
     [branches],
   );
   const verdict = useMemo(() => validateLocation(saved, branches), [saved, branches]);
@@ -146,7 +152,7 @@ export function LocationGate({
         : null;
 
   return (
-    <main className="sf-root min-h-screen w-full" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root min-h-screen w-full outline-none" {...shopLookRootProps(profile)}>
       {/* Decorative backdrop only: shop identity, no menu content in
           the DOM for keyboard/screen-reader to reach. */}
       <div aria-hidden className="pointer-events-none select-none px-4 pt-10 text-center blur-[2px]">
@@ -178,9 +184,29 @@ export function LocationGate({
             : null
         }
         loading={branchesLoading}
+        contactPhone={
+          profile.phone ??
+          branches.find((b) => b.isMain)?.phone ??
+          branches[0]?.phone ??
+          profile.whatsAppNumber ??
+          null
+        }
+        contactWhatsAppHref={whatsAppLink(
+          profile.whatsAppNumber ??
+            branches.find((b) => b.isMain)?.whatsAppNumber ??
+            branches[0]?.whatsAppNumber,
+        )}
         loadError={branchesError && branches.length === 0}
         onRetryLoad={onRetryBranches}
         onConfirm={(next) => {
+          // A confirmed switch away from a previously saved branch
+          // swaps the visible (per-branch) cart: record the
+          // revalidation notice for the destination page instead of
+          // letting foods silently appear/disappear. A first-ever
+          // selection is not a switch and records nothing.
+          if (saved && saved.branchCode !== next.branchCode) {
+            noteBranchSwitchCart(slug, saved.branchCode, next.branchCode);
+          }
           saveLocation(slug, next);
           setSaved(next);
           onConfirmed?.(next);

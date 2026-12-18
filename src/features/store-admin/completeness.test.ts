@@ -124,6 +124,36 @@ describe("branchChecklist mirrors the backend gate", () => {
     );
     expect(noChannels.find((i) => i.id === "channel")?.unknown).toBe(true);
   });
+it("OB-07 channel legs: dine-in table, WhatsApp number, payment legs", () => {
+    const dineIn = { ...branch, dineInEnabled: true } as BranchDto;
+    const noTable = branchChecklist(store, dineIn, hours, delivery, undefined, false);
+    expect(noTable.find((i) => i.id === "dine-in-tables")?.done).toBe(false);
+    const unknownTable = branchChecklist(store, dineIn, hours, delivery);
+    expect(unknownTable.find((i) => i.id === "dine-in-tables")?.unknown).toBe(true);
+    const withTable = branchChecklist(store, dineIn, hours, delivery, undefined, true);
+    expect(withTable.find((i) => i.id === "dine-in-tables")?.done).toBe(true);
+
+    const wa = { ...branch, whatsAppOrderingEnabled: true, whatsAppNumber: null } as BranchDto;
+    expect(branchChecklist(store, wa, hours, delivery).find((i) => i.id === "whatsapp-number")?.done).toBe(false);
+
+    const noCod = { ...branch, cashOnDeliveryEnabled: false } as BranchDto;
+    expect(branchChecklist(store, noCod, hours, delivery).find((i) => i.id === "delivery-payment")?.done).toBe(false);
+
+    const noCounter = { ...branch, cashAtCounterEnabled: false } as BranchDto;
+    expect(branchChecklist(store, noCounter, hours, delivery).find((i) => i.id === "counter-payment")?.done).toBe(false);
+  });
+  it("OB-06 zones all off means no delivery area, even with a legacy radius", () => {
+    const zoned = {
+      ...delivery,
+      zones: [{ id: "z1", branchId: "b1", name: "Area", shapeType: "circle" as const, polygon: null, radiusKm: 5, isActive: false, isLegacyOrigin: true, concurrencyStamp: "x" }],
+    };
+    expect(branchChecklist(store, branch, hours, zoned).find((i) => i.id === "delivery-area")?.done).toBe(false);
+    const active = {
+      ...delivery,
+      zones: [{ id: "z1", branchId: "b1", name: "Area", shapeType: "circle" as const, polygon: null, radiusKm: 5, isActive: true, isLegacyOrigin: true, concurrencyStamp: "x" }],
+    };
+    expect(branchChecklist(store, branch, hours, active).find((i) => i.id === "delivery-area")?.done).toBe(true);
+  });
   it("orders.view readers see the real verdict but no editor link", () => {
     const items = branchChecklist(
       store,
@@ -208,6 +238,12 @@ describe("validation mirrors", () => {
     expect(specialDateError("2026-12-09", now)).toBeNull();
     expect(specialDateError("2026-12-01", now)).not.toBeNull();
     expect(specialDateError("2028-01-01", now)).not.toBeNull();
+  });
+  it("special date window follows the branch timezone, not a fixed offset (Q-11)", () => {
+    // 20:00 UTC = Dec 11 01:00 in Karachi, Dec 10 15:00 in New York.
+    const now = new Date("2026-12-10T20:00:00Z");
+    expect(specialDateError("2026-12-09", now, "Asia/Karachi")).not.toBeNull();
+    expect(specialDateError("2026-12-09", now, "America/New_York")).toBeNull();
   });
   it("overnight spill overlaps next day early opening", () => {
     const days = [

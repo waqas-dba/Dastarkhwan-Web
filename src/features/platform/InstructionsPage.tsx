@@ -8,6 +8,7 @@ import { Skeleton, Switch } from "@/components/ui/misc";
 import { deletePaymentInstruction, getPaymentInstructions, savePaymentInstructions, type PaymentInstructionDto } from "./api";
 import { Card, Feedback, errText } from "./shared";
 import { paymentMethodLabel } from "@/features/subscription/model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** P-3/D-146C: the backend keeps ONE row per method and PUT upserts a
  *  single method; hiding is active=false, deleting is DELETE by id.
@@ -76,6 +77,7 @@ export default function InstructionsPage() {
           </Button>
         }
       />
+      <ShowMeHow section="platform-instructions" />
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />

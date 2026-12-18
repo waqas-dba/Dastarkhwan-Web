@@ -4,18 +4,17 @@ import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCa
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
-import { areaOf, heroStatusText, OpenDot } from "./shopInfo";
-import { shopLookRootProps } from "./shopLook";
+import { areaOf, heroStatusText, OpenDot, ShopLogo } from "./shopInfo";
+import { shopLookRootProps, ViewHoursButton } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useModalBehaviour } from "@/components/ui/dialog";
 
-export type InfoPageKey = "hours" | "contact" | "branches";
+export type InfoPageKey = "contact" | "branches";
 
 const NAV: { key: InfoPageKey | "menu"; label: string; shortLabel: string; icon: typeof Clock; path: (slug: string) => string }[] = [
   { key: "menu", label: "Menu", shortLabel: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },
-  { key: "hours", label: "Opening hours", shortLabel: "Hours", icon: Clock, path: (slug) => `/s/${slug}/hours` },
   { key: "contact", label: "Contact us", shortLabel: "Contact", icon: MessageCircle, path: (slug) => `/s/${slug}/contact` },
   { key: "branches", label: "Branches", shortLabel: "Branches", icon: MapPin, path: (slug) => `/s/${slug}/branches` },
 ];
@@ -39,7 +38,7 @@ export function ShopInfoNav({
   if (layout === "menu") {
     return (
       <nav aria-label="Shop pages" className="flex flex-col gap-1 p-2">
-        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
+        {NAV.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
@@ -92,7 +91,7 @@ export function ShopInfoNav({
   return (
     <nav aria-label="Shop pages" className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="mx-auto flex w-max max-w-6xl items-center gap-1.5 px-4 py-2 sm:px-6">
-        {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
+        {NAV.map(({ key, label, icon: Icon, path }) => {
           const isActive = active === key;
           return (
             <Link
@@ -171,13 +170,12 @@ export function ShopMobileMenu({
             <div ref={menuRef} tabIndex={-1} className="sf-root fixed inset-0 z-[90] flex flex-col overflow-y-auto bg-surface min-[970px]:hidden" role="dialog" aria-modal="true" aria-label="Shop pages" {...shopLookRootProps(profile)}>
           <div className="flex min-h-[64px] items-center justify-between gap-2 px-4 py-2">
             <span className="flex min-w-0 items-center gap-2.5">
-              {logoUrl ? (
-                <img src={resolveMediaUrl(logoUrl) ?? undefined} alt="" className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
-              ) : (
-                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand">
-                  {shopName.trim().charAt(0).toUpperCase() || "?"}
-                </span>
-              )}
+              <ShopLogo
+                logoUrl={logoUrl}
+                name={shopName}
+                className="h-10 w-10 shrink-0 rounded-card object-cover ring-1 ring-line"
+                fallbackClassName="flex h-10 w-10 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand"
+              />
               <span className="min-w-0 truncate text-lg font-extrabold tracking-tight text-ink">{shopName}</span>
             </span>
             <button
@@ -191,7 +189,7 @@ export function ShopMobileMenu({
             </button>
           </div>
           <nav aria-label="Shop pages" className="flex flex-1 flex-col px-6 pb-16 pt-4">
-            {NAV.map(({ key, label, shortLabel, icon: Icon, path }) => {
+            {NAV.map(({ key, label, icon: Icon, path }) => {
               const isActive = active === key;
               return (
                 <Link
@@ -242,25 +240,19 @@ export function ShopNavbar({
   locationLabel: string | null;
   /** The confirmed method, so the small line tells the truth
    *  ("Delivering to" vs "Picking up from") instead of always saying delivery. */
-  method?: "delivery" | "pickup" | null;
+  method?: "delivery" | "pickup" | "dinein" | null;
   onChangeLocation: () => void;
   /** Which shop page is showing, for the centered nav highlight. */
   active?: InfoPageKey | "menu";
 }) {
-  const smallLabel = method === "pickup" ? "Picking up from" : "Delivering to";
-  const logo = profile.logoUrl ? (
-    <img
-      src={resolveMediaUrl(profile.logoUrl) ?? undefined}
-      alt=""
+  const smallLabel = method === "pickup" ? "Picking up from" : method === "dinein" ? "Eating at" : "Delivering to";
+  const logo = (
+    <ShopLogo
+      logoUrl={profile.logoUrl}
+      name={profile.name ?? ""}
       className="h-9 w-9 shrink-0 rounded-card object-cover ring-1 ring-line sm:h-10 sm:w-10"
-     referrerPolicy="no-referrer"/>
-  ) : (
-    <span
-      aria-hidden
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
-    >
-      {(profile.name ?? "").trim().charAt(0).toUpperCase() || "?"}
-    </span>
+      fallbackClassName="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-brand text-base font-extrabold text-on-brand sm:h-10 sm:w-10"
+    />
   );
   const locationButton = (
     <button
@@ -283,7 +275,7 @@ export function ShopNavbar({
     </button>
   );
   return (
-    <nav className="relative z-10 bg-surface">
+    <header className="relative z-10 bg-surface">
       <div
         className="h-[3px] w-full"
         aria-hidden
@@ -351,7 +343,7 @@ export function ShopNavbar({
         <span className="shrink-0 text-sm font-bold text-brand-deep">Change</span>
         <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       </button>
-    </nav>
+    </header>
   );
 }
 
@@ -382,18 +374,33 @@ export function ShopHero({
   const coverUrl = config.showCover && !coverFailed ? profile.coverUrl : null;
   const description = profile.descriptionShort?.trim() || null;
   const area = areaOf(branch);
-  const showStatus = config.showHours && !!branch?.availability;
-  const statusPill = showStatus ? (
+  // Q-11 (L7-14): showHours governs the timetable/View Hours entry
+  // only — the open/closed status itself is never hideable.
+  const showStatus = !!branch?.availability;
+  const statusPill = showStatus && branch ? (
+    <span className="inline-flex flex-wrap items-center gap-2">
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-badge px-3 py-1 text-sm font-bold",
         config.template === "modern"
-          ? "bg-black/45 text-white"
+          ? "bg-black/70 text-white"
           : "bg-brand-soft text-brand-deep",
       )}
     >
       <OpenDot open={!!branch?.availability?.isOpen} />
       {heroStatusText(branch)}
+    </span>
+      {/* Owner 2026-12-17 20:03: hours in the shared View Hours popup
+          from the menu hero — no timetable page/nav. */}
+      {config.showHours ? (
+      <ViewHoursButton
+        branch={branch}
+        className={cn(
+          "inline-flex min-h-touch items-center rounded-badge px-3 py-1 text-sm font-bold underline-offset-4 transition hover:underline",
+          config.template === "modern" ? "bg-black/70 text-white" : "bg-brand-soft text-brand-deep",
+        )}
+      />
+      ) : null}
     </span>
   ) : null;
   const facts = [branch?.name, area].filter(Boolean).join(" · ");
@@ -405,6 +412,12 @@ export function ShopHero({
           <div aria-hidden className="h-32 w-full overflow-hidden sm:h-44">
             <img
               src={resolveMediaUrl(coverUrl) ?? undefined}
+              srcSet={mediaSrcSet(coverUrl)}
+              sizes="100vw"
+              width={1200}
+              height={675}
+              fetchPriority="high"
+              decoding="async"
               alt=""
               className="h-full w-full object-cover"
               onError={() => setCoverFailed(true)}
@@ -413,7 +426,12 @@ export function ShopHero({
         ) : null}
         <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-6 text-center">
           {profile.logoUrl ? (
-            <img src={resolveMediaUrl(profile.logoUrl) ?? undefined} alt="" className="h-16 w-16 rounded-card object-cover ring-1 ring-line"  referrerPolicy="no-referrer"/>
+            <ShopLogo
+              logoUrl={profile.logoUrl}
+              name={profile.name}
+              className="h-16 w-16 rounded-card object-cover ring-1 ring-line"
+              fallbackClassName="flex h-16 w-16 items-center justify-center rounded-card bg-brand text-2xl font-extrabold text-on-brand ring-1 ring-line"
+            />
           ) : null}
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight text-ink md:text-4xl">
@@ -434,6 +452,12 @@ export function ShopHero({
         {coverUrl ? (
           <img
             src={resolveMediaUrl(coverUrl) ?? undefined}
+            srcSet={mediaSrcSet(coverUrl)}
+            sizes="100vw"
+            width={1200}
+            height={675}
+            fetchPriority="high"
+            decoding="async"
             alt=""
             className="absolute inset-0 h-full w-full object-cover"
             onError={() => setCoverFailed(true)}
@@ -448,18 +472,27 @@ export function ShopHero({
             }}
           />
         )}
-        {/* Light scrim only where the words sit — the cover picture the
-            owner uploaded must actually be visible. */}
-        <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
+        {/* Q-12b review fix: EVERY scrim stop is >=70% black, so the
+            whole text block — status pill and the top of the h1
+            included, however tall it grows — sits on >=70% black.
+            Worst case (pure-white cover, lightest stop at the top):
+            white text on 70%-black-over-white = ~8.5:1, AA for the
+            small facts line too. The old via-45%/to-10% stops left
+            the h1 top on a near-white cover. */}
+        <div
+          aria-hidden
+          data-hero-scrim
+          className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/75 to-black/70"
+        />
         <div className="relative flex min-h-[176px] flex-col items-start justify-end gap-2 px-4 py-5 md:min-h-[232px] md:px-8 md:py-7">
           {statusPill}
           <h1 className="text-balance text-3xl font-extrabold leading-tight tracking-tight md:text-5xl">
             {profile.name}
           </h1>
           {description ? (
-            <p className="max-w-2xl text-pretty text-base leading-relaxed text-white/90 md:text-lg">{description}</p>
+            <p className="max-w-2xl text-pretty text-base leading-relaxed text-white md:text-lg">{description}</p>
           ) : null}
-          {facts ? <p className="text-sm font-semibold text-white/85">{facts}</p> : null}
+          {facts ? <p className="text-sm font-semibold text-white">{facts}</p> : null}
         </div>
       </div>
     </div>

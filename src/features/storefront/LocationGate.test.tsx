@@ -195,10 +195,76 @@ describe("mandatory location gate", () => {
     renderGate({
       branches: branches.map((b) => ({
         ...b,
-        channels: { ...channels, delivery: false, takeaway: false },
+        channels: { ...channels, delivery: false, takeaway: false, dineIn: false },
       })),
     });
     expect(screen.getByText("MENU CONTENT")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("FA-RW-12 dine-in-only branch passes the gate honestly", () => {
+  const dineOnly: PublicBranch[] = [
+    {
+      name: "Table House",
+      code: "table-house",
+      isMain: true,
+      address: { city: "Mirpur", locality: "Cantt" },
+      channels: { dineIn: true, takeaway: false, whatsAppOrdering: false, delivery: false },
+    },
+  ];
+
+  it("single dine-in-only branch: preselected, Dine-in chosen, Continue opens the menu", () => {
+    renderGate({ branches: dineOnly });
+    expect(screen.queryByText("MENU CONTENT")).toBeNull();
+    expect(screen.getByRole("button", { name: "Dine-in" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Ordering is at your table/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("MENU CONTENT")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
+      method: "dinein",
+      branchCode: "table-house",
+    });
+  });
+
+  it("saved dine-in selection goes straight in on return", () => {
+    save("table-house", "dinein");
+    renderGate({ branches: dineOnly });
+    expect(screen.getByText("MENU CONTENT")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("mixed shop: dine-in-only branch is listed and selectable beside delivery branches", () => {
+    renderGate({ branches: [branches[0]!, ...dineOnly] });
+    fireEvent.focus(screen.getByLabelText("City"));
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    fireEvent.focus(screen.getByLabelText("Branch"));
+    fireEvent.click(screen.getByRole("option", { name: /Table House/ }));
+    // Picking the dine-in-only branch switches the method for the customer.
+    expect(screen.getByRole("button", { name: "Dine-in" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("MENU CONTENT")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}")).toMatchObject({
+      method: "dinein",
+      branchCode: "table-house",
+    });
+  });
+});
+
+describe("E-12 contact reachable at the gate", () => {
+  it("call + WhatsApp are offered inside the mandatory popup", () => {
+    renderGate({
+      profile: {
+        ...profile,
+        phone: "05827 123456",
+        whatsAppNumber: "+923009876543",
+      } as StoreProfile,
+    });
+    expect(screen.queryByText("MENU CONTENT")).toBeNull();
+    const call = screen.getByRole("link", { name: /Call 05827 123456/ });
+    expect(call.getAttribute("href")).toBe("tel:05827123456");
+    expect(
+      screen.getByRole("link", { name: /WhatsApp/ }).getAttribute("href"),
+    ).toContain("923009876543");
   });
 });

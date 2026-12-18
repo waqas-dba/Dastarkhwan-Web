@@ -48,6 +48,9 @@ export function branchChecklist(
   // anyOf(store.manage, orders.view); editing is store.manage only.
   // Defaults preserve the owner view (read + manage).
   deliveryAccess: { canRead: boolean; canManage: boolean } = { canRead: true, canManage: true },
+  // OB-07 dine-in leg: true/false when the tables read landed, null
+  // when unknown (never claim missing on no data).
+  hasActiveTable: boolean | null = null,
 ): ChecklistItem[] {
   const a = b.address ?? {};
   // No read access + no data = unknown, not incomplete.
@@ -56,9 +59,13 @@ export function branchChecklist(
   const deliveryAreaDone =
     delivery != null &&
     (!delivery.enabled ||
-      (delivery.deliveryAreaType === "polygon"
-        ? (delivery.deliveryPolygon?.length ?? 0) >= 3
-        : delivery.deliveryRadiusKm != null && delivery.deliveryRadiusKm > 0));
+      // Zones are the geometry truth once any exist (OB-06): an area
+      // must be turned ON; all-off fails closed.
+      (delivery.zones && delivery.zones.length > 0
+        ? delivery.zones.some((z) => z.isActive)
+        : delivery.deliveryAreaType === "polygon"
+          ? (delivery.deliveryPolygon?.length ?? 0) >= 3
+          : delivery.deliveryRadiusKm != null && delivery.deliveryRadiusKm > 0));
   const otherChannelOn = b.dineInEnabled || b.takeawayEnabled || b.whatsAppOrderingEnabled;
   return [
     {
@@ -132,6 +139,53 @@ export function branchChecklist(
       fixHref: `/app/store/branches/${b.id}/orders-payments`,
       fixLabel: "Set payment ways",
     },
+    // OB-07 channel-orderability legs: shown only when that channel
+    // is on — a shown channel must actually be orderable.
+    ...(b.dineInEnabled
+      ? [
+          {
+            id: "dine-in-tables",
+            label: "At least one table for dine-in customers",
+            done: hasActiveTable === true,
+            unknown: hasActiveTable === null,
+            fixHref: `/app/store/branches/${b.id}/tables-qr`,
+            fixLabel: "Add a table",
+          },
+        ]
+      : []),
+    ...(b.whatsAppOrderingEnabled
+      ? [
+          {
+            id: "whatsapp-number",
+            label: "This branch's WhatsApp number for WhatsApp orders",
+            done: nonEmpty(b.whatsAppNumber),
+            fixHref: `/app/store/branches/${b.id}/basics`,
+            fixLabel: "Add number",
+          },
+        ]
+      : []),
+    ...(delivery?.enabled
+      ? [
+          {
+            id: "delivery-payment",
+            label: "Cash on delivery turned on for delivery orders",
+            done: b.cashOnDeliveryEnabled,
+            fixHref: `/app/store/branches/${b.id}/orders-payments`,
+            fixLabel: "Set payment ways",
+          },
+        ]
+      : []),
+    ...(b.takeawayEnabled || b.dineInEnabled
+      ? [
+          {
+            id: "counter-payment",
+            label: "Cash at the counter turned on for takeaway and dine-in",
+            done: b.cashAtCounterEnabled,
+            fixHref: `/app/store/branches/${b.id}/orders-payments`,
+            fixLabel: "Set payment ways",
+          },
+        ]
+      : []),
   ];
 }
 

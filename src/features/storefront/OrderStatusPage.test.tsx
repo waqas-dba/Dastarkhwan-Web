@@ -24,6 +24,7 @@ const fx = vi.hoisted(() => ({
   statusErrors: [] as string[],
   receiptCalls: 0,
   receiptStatusCode: null as number | null,
+  receiptItems: [] as unknown[],
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -68,7 +69,7 @@ vi.mock("@/lib/api/client", () => ({
       }
       return {
         orderNumber: "DK-main-1", branchCode: fx.receiptBranchCode, branchName: "Main",
-        storeName: "Shop", items: [], subtotal: 250, total: 250, currency: "PKR",
+        storeName: "Shop", items: fx.receiptItems, subtotal: 250, total: 250, currency: "PKR",
         customerName: "Ali Raza", deliveryAddress: fx.receiptAddress,
         deliveryInstructions: "Ring twice", notes: "Less spicy",
         status: fx.receiptStatusCode, paymentStatus: fx.receiptStatusCode == null ? null : 0,
@@ -128,6 +129,7 @@ beforeEach(() => {
   fx.statusErrors = [];
   fx.receiptCalls = 0;
   fx.receiptStatusCode = null;
+  fx.receiptItems = [];
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
   fakeWindow = {
@@ -273,8 +275,9 @@ describe("order status page", () => {
       renderPage();
       await screen.findByText(/Waiting — the shop has your order/i);
       fx.statusErrors = ["http.500"];
+      // Q-01: healthy poll is 30s ±10% jitter — advance past the max.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(35_000);
       });
       // Still rendered, no not-found wipe, quiet couldn't-refresh note.
       expect(screen.getByText(/Waiting — the shop has your order/i)).toBeTruthy();
@@ -282,8 +285,9 @@ describe("order status page", () => {
       expect(screen.queryByText(/could not find this order/i)).toBeNull();
       // Recovery: the next poll succeeds and the note clears.
       fx.statusCode = 2; // Preparing
+      // Q-01: after a failure the next poll backs off to 60s ±10%.
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(70_000);
       });
       expect(screen.queryByText(/could not refresh just now/i)).toBeNull();
       expect(screen.getAllByText(/Your food is being made/i).length).toBeGreaterThan(0);
@@ -385,13 +389,10 @@ describe("S-01 order access token", () => {
     await screen.findByText(/Waiting — the shop has your order/i);
 
     // Refresh: no fragment in the URL any more — the same-tab stash
-    // alone must still open the order.
+    // alone must still open the order, and Q-13i verified-phone
+    // stash means it reopens by itself without retyping.
     first.unmount();
     renderPage("/s/shop/order/DK-main-1");
-    fireEvent.change(await screen.findByLabelText(/Your mobile number/i), {
-      target: { value: "03217778888" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Check my order/i }));
     await screen.findByText(/Waiting — the shop has your order/i);
     expect(fx.statusCalls).toBe(2);
   });
@@ -419,7 +420,7 @@ describe("P2 receipt refresh on status change", () => {
       fx.statusCode = 1; // Confirmed — not terminal
       fx.receiptStatusCode = 1;
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(35_000);
       });
       expect(screen.getAllByText(/Accepted — the shop said yes/i).length).toBeGreaterThan(0);
       await vi.waitFor(() => expect(fx.receiptCalls).toBe(2));
@@ -438,5 +439,33 @@ describe("E-07 receipt completeness on the status page", () => {
     expect(await screen.findByText("Ali Raza")).toBeInTheDocument();
     expect(screen.getByText("Total to pay")).toBeInTheDocument();
     expect(screen.getByText(/Waiting — the shop has your order/i)).toBeInTheDocument();
+  });
+});
+
+describe("Q-03 receipt price history + Q-04 unknown status", () => {
+  it("deal saving and discounted was-price render from snapshots; old lines show neither", async () => {
+    fx.receiptItems = [
+      { productName: "Family Deal", quantity: 2, unitPrice: 500, lineTotal: 1000,
+        isDeal: true, components: [{ name: "Burger", quantity: 2 }],
+        savingsAmount: 490, originalUnitPrice: 900, discountType: 1, discountValue: 10 },
+      { productName: "Zinger", quantity: 1, unitPrice: 400, lineTotal: 400,
+        savingsAmount: null, originalUnitPrice: 500, discountType: 1, discountValue: 20 },
+      { productName: "Old Fries", quantity: 1, unitPrice: 200, lineTotal: 200 },
+    ];
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
+    renderPage();
+    expect(await screen.findByText(/Save .*980/)).toBeInTheDocument();
+    expect(screen.getByText(/Was .*500/)).toBeInTheDocument();
+    expect(screen.queryByText(/Was .*1,?800/)).toBeNull();
+  });
+
+  it("unknown future status shows plain words, never the raw code", async () => {
+    fx.statusCode = 99;
+    sessionStorage.setItem("dk.orderPhone.shop.DK-main-1", "03217778888");
+    sessionStorage.setItem("dk.orderAccessToken.shop.DK-main-1", ACCESS_TOKEN);
+    renderPage();
+    expect(await screen.findByText(/Ask the shop about this order/i)).toBeInTheDocument();
+    expect(screen.queryByText(/^99$/)).toBeNull();
   });
 });

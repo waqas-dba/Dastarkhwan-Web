@@ -36,6 +36,7 @@ import {
   emailError,
   phoneError,
   whatsAppError,
+  branchTodayKey,
   specialDateError,
   weekHoursError,
   type HourInterval,
@@ -45,7 +46,9 @@ import { requestCurrentPosition } from "@/lib/geolocation";
 import { deliveryApi } from "@/features/delivery/api";
 import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
-import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
+import { formatClock } from "@/features/storefront/orderType";
+import { shopStatusWords } from "@/lib/shopStatus";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -86,7 +89,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, canTenant, canInBranch } = usePermissions();
-  const canManage = canTenant(PERM.storeManage);
+  const canManage = canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, id);
   const branchCtx = useBranch();
   const tenant = useCurrentTenant();
   const canSeePeople =
@@ -114,6 +117,16 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     retry: false,
   });
   const deliveryAccess = { canRead: canReadDelivery, canManage };
+  // OB-07: dine-in needs an active table before the branch can open.
+  const tables = useQuery({
+    queryKey: ["store", "tables", id],
+    queryFn: () => tablesApi.listTables(id),
+    enabled: branch.data?.dineInEnabled === true,
+    retry: false,
+  });
+  const hasActiveTable = tables.isSuccess
+    ? tables.data.some((t) => t.isActive)
+    : null;
   const { busy, guard } = useBusyGuard();
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -222,9 +235,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   // UX-010: one status vocabulary — an Active branch outside its
   // opening hours must not badge "Open". Hours unreadable stays the
   // plain "Open", never a faked "Open now".
+  // Q-11: backend verdict (hours + plan legs), never a device-clock
+  // recomputation. No verdict = unknown, plain "Open".
   const statusWords = shopStatusWords({
     status: b.status,
-    withinHours: hours.isSuccess ? withinOpeningHours(hours.data) : null,
+    planPaused: hours.data?.status?.planPaused ?? undefined,
+    withinHours: hours.data?.status ? hours.data.status.withinHours : null,
     subject: "branch",
   });
 
@@ -243,6 +259,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
           </div>
         }
       />
+      <ShowMeHow section="hours" />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {frozen ? (
@@ -291,7 +308,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
 
       {status === "Draft" || status === "Suspended" ? (
-        <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess)} />
+        <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)} />
       ) : null}
 
       {visited
@@ -310,7 +327,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
               <BasicsTab
                 b={b}
                 deliveryEnabled={delivery.data?.enabled === true}
-                complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess))}
+                complete={checklistComplete(branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable))}
                 canManage={canEdit}
                 run={run}
                 onDirtyChange={(d) => reportDirty("basics", d)}
@@ -426,6 +443,24 @@ function useReportDirty(dirty: boolean, onDirtyChange?: (dirty: boolean) => void
 function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange }: { b: BranchDto; deliveryEnabled: boolean; complete: boolean; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmSuspend, setConfirmSuspend] = useState(false);
+  const [choosingPause, setChoosingPause] = useState(false);
+  // OB-14 manual pause state (server truth; isPaused may be absent on
+  // an older backend — derive from the instants then).
+  const paused =
+    b.isPaused ??
+    (!!b.pausedAtUtc && (!b.pausedUntilUtc || new Date(b.pausedUntilUtc).getTime() > Date.now()));
+  const pauseUntilLabel = b.pausedUntilUtc
+    ? new Intl.DateTimeFormat("en-PK", {
+        weekday: "short", hour: "numeric", minute: "2-digit",
+      }).format(new Date(b.pausedUntilUtc))
+    : null;
+  const pauseFor = (until: Date | null) => {
+    setChoosingPause(false);
+    void run(
+      () => storeApi.pauseBranch(b.id, until ? until.toISOString() : null),
+      until ? "Orders paused. They will start again by themselves." : "Orders paused until you turn them back on.",
+    );
+  };
   const [localErr, setLocalErr] = useState<string | null>(null);
   const status = enumName(b.status, BRANCH_STATUS);
   const initial = { name: b.name, phone: b.phone ?? "", whatsAppNumber: b.whatsAppNumber ?? "", email: b.email ?? "", timezone: b.timezone || "Asia/Karachi" };
@@ -515,6 +550,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
                     whatsAppNumber: form.whatsAppNumber || null,
                     email: form.email || null,
                     timezone: form.timezone,
+                    expectedConcurrencyStamp: b.concurrencyStamp ?? null,
                   });
                   // Server may normalize (e.g. WhatsApp 0300… -> +92…):
                   // baseline is the saved form, then the not-dirty effect
@@ -542,9 +578,22 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
               Re-open branch
             </Button>
           ) : null}
+          {status === "Active" && !paused ? (
+            <Button variant="outline" onClick={() => setChoosingPause((v) => !v)}>
+              Pause orders
+            </Button>
+          ) : null}
+          {status === "Active" && paused ? (
+            <Button
+              variant="outline"
+              onClick={() => void run(() => storeApi.resumeBranch(b.id), "Orders are on again.")}
+            >
+              Resume orders now
+            </Button>
+          ) : null}
           {status === "Active" && !mainLocked ? (
             <Button variant="outline" onClick={() => setConfirmSuspend(true)}>
-              Pause branch
+              Suspend branch
             </Button>
           ) : null}
           {status !== "Closed" && !mainLocked ? (
@@ -554,21 +603,61 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
           ) : null}
           {mainLocked && status !== "Closed" ? (
             <p className="w-full text-sm text-muted" role="note">
-              This is your main branch, so it cannot be paused or closed while your other branches are
-              open. Make another branch the main branch first.
+              This is your main branch, so it cannot be suspended or closed while your other branches are
+              open. Make another branch the main branch first. Pausing orders still works.
             </p>
           ) : null}
         </div>
       ) : null}
+      {status === "Active" && paused ? (
+        <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
+          Orders are paused at this branch
+          {pauseUntilLabel ? <> — they start again by themselves at {pauseUntilLabel}</> : <> until you turn them back on</>}.
+          Customers see the branch as paused. Your hours and settings are unchanged.
+        </p>
+      ) : null}
+      {status === "Active" && !paused && choosingPause && canManage ? (
+        <div className="mt-3 rounded-control border border-line bg-surface p-3">
+          <p className="mb-2 text-sm font-medium text-ink">
+            Pause orders at this branch for how long? Customers will see the branch as paused.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(new Date(Date.now() + 60 * 60 * 1000))}>
+              1 hour
+            </Button>
+            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(new Date(Date.now() + 3 * 60 * 60 * 1000))}>
+              3 hours
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-touch"
+              onClick={() => {
+                const tomorrow = new Date();
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                tomorrow.setHours(9, 0, 0, 0);
+                pauseFor(tomorrow);
+              }}
+            >
+              Until tomorrow morning
+            </Button>
+            <Button variant="outline" className="min-h-touch" onClick={() => pauseFor(null)}>
+              Until I turn it back on
+            </Button>
+            <Button variant="outline" className="min-h-touch" onClick={() => setChoosingPause(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <ConfirmDialog
         open={confirmSuspend}
-        title="Pause this branch?"
-        body="Customers will not be able to order from this branch until you open it again. Your other branches keep working."
-        confirmLabel="Pause branch"
+        title="Suspend this branch?"
+        body="Customers will not be able to order from this branch until you open it again. Your other branches keep working. For a short break, use Pause orders instead."
+        confirmLabel="Suspend branch"
         onClose={() => setConfirmSuspend(false)}
         onConfirm={() => {
           setConfirmSuspend(false);
-          void run(() => storeApi.branchLifecycle(b.id, "suspend"), "Branch paused by you.");
+          void run(() => storeApi.branchLifecycle(b.id, "suspend"), "Branch suspended by you.");
         }}
       />
       <ConfirmDialog
@@ -631,8 +720,30 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b]);
   useReportDirty(dirty, onDirtyChange);
+  // MVP-20: a half-typed address survives leaving the page (draft on this
+  // device only); city/province suggest values already used on branches.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`dk.addressDraft.${b.id}`);
+      if (raw) {
+        const draft = JSON.parse(raw) as typeof form;
+        if (JSON.stringify(draft) !== JSON.stringify(form)) setForm({ ...form, ...draft });
+      }
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [b.id]);
+  const knownPlaces = (() => {
+    try {
+      const raw = localStorage.getItem("dk.knownPlaces");
+      return raw ? (JSON.parse(raw) as { cities: string[]; provinces: string[] }) : { cities: [], provinces: [] };
+    } catch { return { cities: [], provinces: [] }; }
+  })();
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setForm((f) => {
+      const next = { ...f, [k]: e.target.value };
+      try { localStorage.setItem(`dk.addressDraft.${b.id}`, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
   const addressError = (): string | null => {
     const country = form.country.trim().toUpperCase();
     if (country && !/^[A-Z]{2}$/.test(country))
@@ -658,9 +769,9 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Country code" htmlFor="country" helper="2 letters — PK for Pakistan."><Input id="country" value={form.country} onChange={set("country")} disabled={!canManage} maxLength={2} autoComplete="country" /></Field>
-        <Field label="Province / Region" htmlFor="province"><Input id="province" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /></Field>
+        <Field label="Province / Region" htmlFor="province"><Input id="province" list="known-provinces" value={form.province} onChange={set("province")} disabled={!canManage} placeholder="e.g. Punjab, AJK" required /><datalist id="known-provinces">{knownPlaces.provinces.map((v) => <option key={v} value={v} />)}</datalist></Field>
         <Field label="District" htmlFor="district"><Input id="district" value={form.district} onChange={set("district")} disabled={!canManage} required /></Field>
-        <Field label="City" htmlFor="city"><Input id="city" value={form.city} onChange={set("city")} disabled={!canManage} required /></Field>
+        <Field label="City" htmlFor="city"><Input id="city" list="known-cities" value={form.city} onChange={set("city")} disabled={!canManage} required /><datalist id="known-cities">{knownPlaces.cities.map((v) => <option key={v} value={v} />)}</datalist></Field>
         <Field label="Street" htmlFor="street"><Input id="street" value={form.street} onChange={set("street")} disabled={!canManage} required /></Field>
         <Field label="Area / Locality" htmlFor="locality" optional><Input id="locality" value={form.locality} onChange={set("locality")} disabled={!canManage} /></Field>
         <Field label="Building" htmlFor="building" optional><Input id="building" value={form.building} onChange={set("building")} disabled={!canManage} /></Field>
@@ -696,7 +807,15 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
                 building: form.building || null,
                 landmark: form.landmark || null,
                 postalCode: form.postalCode || null,
-              });
+              }, b.concurrencyStamp ?? null);
+              try {
+                localStorage.removeItem(`dk.addressDraft.${b.id}`);
+                const raw = localStorage.getItem("dk.knownPlaces");
+                const known = raw ? JSON.parse(raw) as { cities: string[]; provinces: string[] } : { cities: [], provinces: [] };
+                if (form.city && !known.cities.includes(form.city)) known.cities.push(form.city);
+                if (form.province && !known.provinces.includes(form.province)) known.provinces.push(form.province);
+                localStorage.setItem("dk.knownPlaces", JSON.stringify(known));
+              } catch { /* ignore */ }
               // H3: both coordinates save the pin; both cleared removes it.
               // Never claim success for a pin change that was not sent.
               try {
@@ -861,8 +980,11 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
 
 function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: string; canManage: boolean; run: Run; onDirtyChange?: (dirty: boolean) => void }) {
   const hours = useQuery({ queryKey: ["store", "hours", branchId], queryFn: () => storeApi.getHours(branchId) });
+  const allBranches = useQuery({ queryKey: ["store", "branches", "summary"], queryFn: storeApi.listBranchSummaries });
+  const [copyTarget, setCopyTarget] = useState("");
+  const [confirmCopy, setConfirmCopy] = useState(false);
   const [days, setDays] = useState<{ day: number; intervals: { opensAt: string; closesAt: string }[] }[]>([]);
-  const [special, setSpecial] = useState({ date: "", closed: true, reason: "" });
+  const [special, setSpecial] = useState({ date: "", endDate: "", closed: true, reason: "" });
   const [specialIntervals, setSpecialIntervals] = useState<HourInterval[]>([
     { opensAt: "09:00", closesAt: "22:00" },
   ]);
@@ -871,7 +993,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
   const [undoDay, setUndoDay] = useState<{ day: number; intervals: HourInterval[] } | null>(null);
   const [hoursBaseline, setHoursBaseline] = useState("");
   const hoursDirty = hoursBaseline !== "" && JSON.stringify(days) !== hoursBaseline;
-  const specialDirty = special.date !== "" || special.reason !== "" || !special.closed;
+  const specialDirty = special.date !== "" || special.endDate !== "" || special.reason !== "" || !special.closed;
   useReportDirty(hoursDirty || specialDirty, onDirtyChange);
   useEffect(() => {
     if (hours.data) {
@@ -899,10 +1021,55 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
     );
   const setInterval = (dayIdx: number, ivIdx: number, key: "opensAt" | "closesAt", value: string) =>
     setDays((ds) => ds.map((d, i) => (i === dayIdx ? { ...d, intervals: d.intervals.map((iv, j) => (j === ivIdx ? { ...iv, [key]: value } : iv)) } : d)));
+  // Q-11: past specials collapse away instead of cluttering forever.
+  const todayKey = branchTodayKey(hours.data?.timezone);
+  const sortedSpecials = [...(hours.data?.specialDates ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+  const upcomingSpecials = sortedSpecials.filter((sd) => sd.date >= todayKey);
+  const pastSpecials = sortedSpecials.filter((sd) => sd.date < todayKey);
+  const renderSpecialRow = (sd: (typeof sortedSpecials)[number]) => (
+    <li key={sd.date} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
+      <span>
+        {sd.date}: {sd.isClosed ? "Closed" : sd.intervals.map((iv) => `${String(iv.opensAt).slice(0, 5)}–${String(iv.closesAt).slice(0, 5)}`).join(", ")} {sd.reason ?? ""}
+      </span>
+      {canManage ? (
+        <span className="flex flex-wrap gap-1">
+          <Button
+            size="sm" variant="outline"
+            onClick={() => {
+              setSpecial({ date: sd.date, endDate: "", closed: sd.isClosed, reason: sd.reason ?? "" });
+              setSpecialIntervals(
+                sd.intervals.length
+                  ? sd.intervals.map((iv) => ({
+                      opensAt: String(iv.opensAt).slice(0, 5),
+                      closesAt: String(iv.closesAt).slice(0, 5),
+                    }))
+                  : [{ opensAt: "09:00", closesAt: "22:00" }],
+              );
+            }}
+          >
+            Change
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setConfirmRemoveSpecial(sd.date)}>
+            Remove this special day
+          </Button>
+        </span>
+      ) : null}
+    </li>
+  );
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
-      <p className="mb-4 text-sm text-muted">Set the times you are open each day ({hours.data?.timezone ?? "Asia/Karachi"} time). A day with no times is closed. Overnight is fine — for example open 18:00, close 02:00 next day. Special days below replace the normal times for that date only.</p>
+      <p className="mb-4 text-sm text-muted">Set the times you are open each day ({hours.data?.timezone ?? "Asia/Karachi"} time), Monday first like customers see. A day with no times is closed. Overnight is fine — for example open 18:00, close 02:00 next day. Open 24 hours? Set open 00:00, close 23:59. Special days below replace the normal times for those dates only.</p>
+      {hours.data?.status ? (
+        <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
+          Customers see:{" "}
+          {hours.data.status.planPaused
+            ? "Paused — plan needed (ordering is paused until a plan is active)"
+            : hours.data.status.withinHours
+              ? `Open now${hours.data.status.nextClosingUtc ? ` · till ${formatClock(hours.data.status.nextClosingUtc, hours.data.timezone)}` : ""}`
+              : `Closed now${hours.data.status.nextOpeningUtc ? ` · opens ${formatClock(hours.data.status.nextOpeningUtc, hours.data.timezone)}` : ""}`}
+        </p>
+      ) : null}
       {undoDay ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           {DAY_NAMES[undoDay.day]} is now closed.{" "}
@@ -912,7 +1079,9 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
         </p>
       ) : null}
       <div className="space-y-3">
-        {days.map((d, di) => (
+        {/* Q-11: Monday first, like the customer timetable — Sunday-first
+            invited off-by-one-day mistakes. days[] stays Sunday-indexed. */}
+        {[1, 2, 3, 4, 5, 6, 0].flatMap((di) => (days[di] ? [days[di]] : [])).map((d) => { const di = d.day; return (
           <div key={d.day} className="rounded-control border border-line p-3">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold">{DAY_NAMES[d.day]}</span>
@@ -945,12 +1114,12 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
               </div>
             ))}
           </div>
-        ))}
+        ); })}
       </div>
       <p className="mt-3 text-sm text-muted" role="status">
         {days.every((d) => d.intervals.length === 0)
           ? "Closed every day."
-          : `Open ${days.filter((d) => d.intervals.length > 0).map((d) => DAY_NAMES[d.day]).join(", ")}.`}
+          : `Open ${[1, 2, 3, 4, 5, 6, 0].map((di) => days[di]).filter((d) => d && d.intervals.length > 0).map((d) => DAY_NAMES[d!.day]).join(", ")}.`}
       </p>
       {canManage ? (
         <Button
@@ -987,9 +1156,69 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
         </Button>
       ) : null}
 
-      <h3 className="mb-2 mt-8 text-base font-semibold">Special day (holiday or different hours)</h3>
+      {canManage && (allBranches.data ?? []).filter((b) => b.id !== branchId).length > 0 ? (
+        <div className="mt-6 rounded-control border border-line p-3">
+          <p className="text-base font-semibold">Same hours at another branch?</p>
+          <p className="mb-3 text-sm text-muted">
+            Copy this branch's saved weekly hours to another branch. That branch's special days stay as they are.
+            {hoursDirty ? " You have unsaved changes above — save first, or the copy uses the last saved hours." : ""}
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium">Copy to</span>
+              <Select
+                aria-label="Branch to copy hours to"
+                value={copyTarget}
+                onChange={(e) => setCopyTarget(e.target.value)}
+                className="max-w-[240px]"
+              >
+                <option value="">Choose a branch…</option>
+                {(allBranches.data ?? [])
+                  .filter((b) => b.id !== branchId)
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+              </Select>
+            </label>
+            <Button variant="outline" disabled={!copyTarget} onClick={() => setConfirmCopy(true)}>
+              Copy hours there
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <ConfirmDialog
+        open={confirmCopy}
+        title="Copy these hours?"
+        body={`The weekly hours saved here will replace the weekly hours at ${(allBranches.data ?? []).find((b) => b.id === copyTarget)?.name ?? "that branch"}. Its special days will not change.`}
+        confirmLabel="Copy hours"
+        onClose={() => setConfirmCopy(false)}
+        onConfirm={() => {
+          const target = copyTarget;
+          const targetName = (allBranches.data ?? []).find((b) => b.id === target)?.name ?? "that branch";
+          setConfirmCopy(false);
+          if (target && hours.data)
+            void run(async () => {
+              await storeApi.updateHours(
+                target,
+                hours.data.weekly
+                  .filter((d) => d.intervals.length > 0)
+                  .map((d) => ({
+                    day: d.day,
+                    intervals: d.intervals.map((iv) => ({
+                      opensAt: String(iv.opensAt).slice(0, 8).padEnd(8, ":00"),
+                      closesAt: String(iv.closesAt).slice(0, 8).padEnd(8, ":00"),
+                    })),
+                  })),
+              );
+            }, `Hours copied to ${targetName}.`);
+        }}
+      />
+
+      <h3 className="mb-2 mt-8 text-base font-semibold">Special days (holiday or different hours)</h3>
+      <p className="mb-3 text-sm text-muted">One day, or a whole stretch like Eid or Ramadan: pick the first date and, if it runs longer, the last date — every day in between gets the same special hours in one save.</p>
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="Date" htmlFor="spDate"><Input id="spDate" type="date" value={special.date} onChange={(e) => setSpecial((s) => ({ ...s, date: e.target.value }))} disabled={!canManage} /></Field>
+        <Field label="First date" htmlFor="spDate"><Input id="spDate" type="date" value={special.date} onChange={(e) => setSpecial((s) => ({ ...s, date: e.target.value }))} disabled={!canManage} /></Field>
+        <Field label="Last date (only if more than one day)" htmlFor="spEndDate" optional><Input id="spEndDate" type="date" value={special.endDate} min={special.date || undefined} onChange={(e) => setSpecial((s) => ({ ...s, endDate: e.target.value }))} disabled={!canManage} /></Field>
         <Field label="Reason" htmlFor="spReason" optional><Input id="spReason" value={special.reason} onChange={(e) => setSpecial((s) => ({ ...s, reason: e.target.value }))} disabled={!canManage} placeholder="e.g. Eid" /></Field>
         <div className="flex items-end pb-4">
           <Switch checked={special.closed} disabled={!canManage} onChange={(v) => setSpecial((s) => ({ ...s, closed: v }))} label="Closed all day" />
@@ -1016,47 +1245,47 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
           ) : null}
         </div>
       ) : null}
-      {hours.data?.specialDates?.length ? (
+      {upcomingSpecials.length ? (
         <ul className="mb-3 space-y-2 text-sm text-muted">
-          {hours.data.specialDates.map((sd) => (
-            <li key={sd.date} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2">
-              <span>
-                {sd.date}: {sd.isClosed ? "Closed" : sd.intervals.map((iv) => `${String(iv.opensAt).slice(0, 5)}–${String(iv.closesAt).slice(0, 5)}`).join(", ")} {sd.reason ?? ""}
-              </span>
-              {canManage ? (
-                <span className="flex flex-wrap gap-1">
-                  <Button
-                    size="sm" variant="outline"
-                    onClick={() => {
-                      setSpecial({ date: sd.date, closed: sd.isClosed, reason: sd.reason ?? "" });
-                      setSpecialIntervals(
-                        sd.intervals.length
-                          ? sd.intervals.map((iv) => ({
-                              opensAt: String(iv.opensAt).slice(0, 5),
-                              closesAt: String(iv.closesAt).slice(0, 5),
-                            }))
-                          : [{ opensAt: "09:00", closesAt: "22:00" }],
-                      );
-                    }}
-                  >
-                    Change
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setConfirmRemoveSpecial(sd.date)}>
-                    Remove this special day
-                  </Button>
-                </span>
-              ) : null}
-            </li>
-          ))}
+          {upcomingSpecials.map(renderSpecialRow)}
         </ul>
+      ) : null}
+      {pastSpecials.length ? (
+        <details className="mb-3">
+          <summary className="cursor-pointer text-sm font-semibold text-muted">
+            Past special days ({pastSpecials.length}) — kept for your records
+          </summary>
+          <ul className="mt-2 space-y-2 text-sm text-muted">
+            {pastSpecials.map(renderSpecialRow)}
+          </ul>
+        </details>
       ) : null}
       {canManage ? (
         <Button
           variant="outline"
           disabled={!special.date}
           onClick={() => {
+            const rangeDates: string[] = [];
+            if (special.date) {
+              const start = new Date(`${special.date}T00:00:00Z`);
+              const end = special.endDate ? new Date(`${special.endDate}T00:00:00Z`) : start;
+              if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+                setLocalErr("The last date must be the same day or after the first date.");
+                return;
+              }
+              for (let d = new Date(start); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
+                rangeDates.push(d.toISOString().slice(0, 10));
+                if (rangeDates.length > 92) break;
+              }
+            }
             const dateProblem =
-              specialDateError(special.date) ??
+              (rangeDates.length > 92
+                ? "That is more than 92 days — save it in smaller stretches."
+                : null) ??
+              specialDateError(special.date, new Date(), hours.data?.timezone) ??
+              (special.endDate
+                ? specialDateError(special.endDate, new Date(), hours.data?.timezone)
+                : null) ??
               (special.reason.trim().length > 160
                 ? "The reason is too long — at most 160 letters."
                 : null);
@@ -1079,7 +1308,21 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
             setLocalErr(null);
             void run(
               async () => {
-                await storeApi.addSpecialDate(branchId, {
+                const specialBody = {
+                  isClosed: special.closed,
+                  intervals: special.closed
+                    ? []
+                    : specialIntervals.map((iv) => ({
+                        opensAt: `${iv.opensAt}:00`,
+                        closesAt: `${iv.closesAt}:00`,
+                      })),
+                  reason: special.reason || null,
+                };
+                if (special.endDate && special.endDate > special.date) {
+                  await storeApi.addSpecialRange(branchId, {
+                    startDate: special.date, endDate: special.endDate, ...specialBody,
+                  });
+                } else await storeApi.addSpecialDate(branchId, {
                   date: special.date,
                   isClosed: special.closed,
                   intervals: special.closed
@@ -1090,15 +1333,17 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
                       })),
                   reason: special.reason || null,
                 });
-                setSpecial({ date: "", closed: true, reason: "" });
+                setSpecial({ date: "", endDate: "", closed: true, reason: "" });
                 setSpecialIntervals([{ opensAt: "09:00", closesAt: "22:00" }]);
                 await hours.refetch();
               },
-              "Special day saved.",
+              rangeDates.length > 1
+                ? `Special days saved for ${rangeDates.length} days.`
+                : "Special day saved.",
             );
           }}
         >
-          Save special day
+          {special.endDate && special.endDate !== special.date ? "Save special days" : "Save special day"}
         </Button>
       ) : null}
       <ConfirmDialog

@@ -15,10 +15,13 @@ const api = vi.hoisted(() => ({
   listPendingPayments: vi.fn(),
   listDues: vi.fn(),
   listTenantSubscriptions: vi.fn(),
+  getPlatformAttention: vi.fn(),
   listDeletionRequests: vi.fn(),
   listAllPlatformDomains: vi.fn(),
   listTenants: vi.fn(),
   getOperationsHealth: vi.fn(),
+  getLaunchReadiness: vi.fn(),
+  acknowledgePlanPrices: vi.fn(),
   listSubscriptionAuditPage: vi.fn(),
   listAccessAuditPage: vi.fn(),
   listIdentityAuditPage: vi.fn(),
@@ -68,6 +71,12 @@ beforeEach(() => {
   api.listTenantSubscriptions.mockResolvedValue(page([
     { id: "s1", tenantId: "t1", planId: "p1", planVersionId: "v1", planName: "Basic", planVersion: 1, status: 1, billingCycle: 0, agreedPrice: 1000, currency: "PKR", startsAtUtc: "2026-12-01", trialEndsAtUtc: new Date(Date.now() + 2 * 86400000).toISOString(), graceExtensionDays: 0, entitlements: [], tenantName: "Green Grocers" },
   ]));
+  // Overview attention counts come from the attention endpoint now
+  // (one trial/grace ending soon; no renewals/ageing rows).
+  api.getPlatformAttention.mockResolvedValue({
+    pendingPayments: 2, ageingPendingPayments: 0, overdueDues: 1,
+    trialOrGraceEndingSoon: 1, activeRenewalsDueSoon: 0, suspended: 3,
+  });
   api.listDeletionRequests.mockResolvedValue([{ id: "d1", userId: "u1", status: 0, requestedAtUtc: "2026-12-16" }]);
   api.listAllPlatformDomains.mockResolvedValue(page([
     { id: "dom1", tenantId: "t1", storeId: "st1", storeSlug: "green", host: "green.example.com", status: 0, isPrimary: false, createdAtUtc: new Date(Date.now() - 20 * 86400000).toISOString() },
@@ -75,6 +84,20 @@ beforeEach(() => {
   api.listTenants.mockImplementation(async (params: { status?: string }) =>
     params?.status === "Suspended" ? page([], 3) : page([], 12));
   api.getOperationsHealth.mockResolvedValue({ outboxes: [], subscriptionLifecycle: { lastSweepSucceeded: true } });
+  api.getLaunchReadiness.mockResolvedValue({
+    ready: false, checkedAtUtc: "2026-12-17T12:00:00Z",
+    checks: [
+      { code: "features.catalogue", title: "All 10 plan features created", passed: true, detail: "All 10 features the app reads exist and are switched on." },
+      { code: "plan.STARTER.price", title: "Plan \u201cStarter\u201d price", passed: false, detail: "Not ready: placeholder prices.", acknowledgePlanCode: "STARTER" },
+      { code: "payment-instructions.JazzCash", title: "Payment instructions: JazzCash", passed: false, detail: "Switched off. Another payment method is active, so this does not block launch.", warning: true },
+    ],
+  });
+  api.acknowledgePlanPrices.mockResolvedValue({
+    ready: false, checkedAtUtc: "2026-12-17T12:05:00Z",
+    checks: [
+      { code: "plan.STARTER.price", title: "Plan \u201cStarter\u201d price", passed: true, detail: "PKR 2999/month — confirmed as the real prices." },
+    ],
+  });
 });
 
 describe("overview attention (UX-047)", () => {
@@ -83,7 +106,6 @@ describe("overview attention (UX-047)", () => {
     expect(await screen.findByText(/2 payment submissions need a decision/)).toBeTruthy();
     expect(screen.getByText(/1 invoice overdue/)).toBeTruthy();
     expect(screen.getByText(/1 trial\/grace period ending within 7 days/)).toBeTruthy();
-    expect(screen.getByText(/Soonest: Green Grocers/)).toBeTruthy();
     expect(screen.getByText(/1 account deletion request waiting/)).toBeTruthy();
     expect(screen.getByText(/1 custom domain stuck waiting for DNS proof/)).toBeTruthy();
     expect(screen.getByText(/3 suspended businesses/)).toBeTruthy();
@@ -92,6 +114,19 @@ describe("overview attention (UX-047)", () => {
     expect(screen.queryByText("Payments waiting for review")).toBeNull();
     expect(screen.getByText(/Updated/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Refresh/ })).toBeTruthy();
+    // MVP-01 launch checker: attention row + plain pass/fail card
+    // (support phone/WhatsApp are unset in siteConfig, so not ready).
+    expect(screen.getByText(/Launch data not ready/)).toBeTruthy();
+    expect(screen.getByText("Launch readiness")).toBeTruthy();
+    expect(screen.getByText("Not ready yet")).toBeTruthy();
+    expect(screen.getByText(/placeholder prices/)).toBeTruthy();
+    expect(screen.getByText("Support phone")).toBeTruthy();
+    // Extra payment method off = Warning badge, not Fail.
+    expect(screen.getByText("Warning")).toBeTruthy();
+    // MVP-01 acknowledgement path: confirm seed prices are real.
+    fireEvent.click(screen.getByRole("button", { name: "These prices are correct" }));
+    expect(await screen.findByText(/confirmed as the real prices/)).toBeTruthy();
+    expect(api.acknowledgePlanPrices).toHaveBeenCalledWith("STARTER");
   });
 
   it("narrow role gets the honest empty state and fires no money requests", async () => {

@@ -86,7 +86,8 @@ describe("ThemePreview truth", () => {
     expect(root.className).toContain("bg-white");
     expect(root.style.colorScheme).toBe("light");
     expect(container.querySelector('[data-preview-section="hours"]')).toBeNull();
-    expect(screen.queryByText(/Open now/)).toBeNull();
+    // Q-11: status always shows; showHours hides the timetable only.
+    expect(screen.getByText(/Open now/)).toBeTruthy();
     expect(screen.getByText("Find us")).toBeTruthy();
   });
 });

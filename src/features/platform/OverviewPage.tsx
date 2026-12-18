@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   Activity, ArrowRight, Building2, Clock, CreditCard, Globe, RefreshCw,
@@ -9,15 +9,18 @@ import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money } from "@/features/subscription/model";
-import { expiringSubscriptions, stuckDomains } from "./attention";
+import { stuckDomains } from "./attention";
 import { duesTotalsByCurrency } from "./dues";
 import {
-  getOperationsHealth, listAllPlatformDomains, listDeletionRequests, listDues,
-  listPendingPayments, listTenantSubscriptions, listTenants,
+  acknowledgePlanPrices, getLaunchReadiness, getOperationsHealth, listAllPlatformDomains,
+  getPlatformAttention, listDeletionRequests, listDues, listPendingPayments, listTenants,
 } from "./api";
+import { mergeLaunchReadiness } from "./launchReadiness";
+import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { operationsSummary } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card } from "./shared";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Platform overview, ordered as the admin's day (B9 / UX-047/062): one
@@ -40,7 +43,7 @@ export default function OverviewPage() {
 
   const pending = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments, enabled: canMoney });
   const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues, enabled: canMoney });
-  const subscriptions = useQuery({ queryKey: ["platform", "subscriptions"], queryFn: listTenantSubscriptions, enabled: canMoney });
+  const subscriptions = useQuery({ queryKey: ["platform", "attention"], queryFn: getPlatformAttention, enabled: canMoney });
   const deletions = useQuery({ queryKey: ["platform", "users", "deletion-requests"], queryFn: listDeletionRequests, enabled: canUsers });
   const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listAllPlatformDomains, enabled: canHealth });
   const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }), enabled: canTenants });
@@ -50,8 +53,17 @@ export default function OverviewPage() {
     enabled: canTenants,
   });
   const health = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth, enabled: canHealth });
+  // MVP-01 / OB-13: launch-data checker (backend catalogue + support contacts).
+  const launch = useQuery({ queryKey: ["platform", "launch-readiness"], queryFn: getLaunchReadiness, enabled: canMoney });
+  const launchMerged = launch.data ? mergeLaunchReadiness(launch.data, SUPPORT_CONTACT) : null;
+  const queryClient = useQueryClient();
+  // MVP-01: confirm placeholder-seed prices are the real prices.
+  const acknowledgePrices = useMutation({
+    mutationFn: (planCode: string) => acknowledgePlanPrices(planCode),
+    onSuccess: (data) => queryClient.setQueryData(["platform", "launch-readiness"], data),
+  });
 
-  const legs = [pending, dues, subscriptions, deletions, domains, tenants, suspended, health]
+  const legs = [pending, dues, subscriptions, deletions, domains, tenants, suspended, health, launch]
     .filter((q) => q.fetchStatus !== "idle" || q.dataUpdatedAt > 0);
   const freshest = Math.max(0, ...legs.map((q) => q.dataUpdatedAt));
   const anyFetching = legs.some((q) => q.isFetching);
@@ -61,8 +73,7 @@ export default function OverviewPage() {
   const summary = operationsSummary(health.data);
   const overdueCount = (dues.data?.items ?? []).filter((d) => d.isOverdue).length;
   const stuck = stuckDomains(domains.data?.items ?? []);
-  const expiring = expiringSubscriptions(subscriptions.data?.items ?? []);
-  const firstExpiring = expiring[0];
+  const expiringCount = subscriptions.data?.trialOrGraceEndingSoon ?? 0;
 
   type Row = {
     key: string; icon: typeof CreditCard; title: string; detail: string; to: string;
@@ -88,10 +99,26 @@ export default function OverviewPage() {
       detail: "Chase the owners on WhatsApp from the dues screen.",
     });
     if (subscriptions.isError) attention.push(loadFailed("Trials and grace periods", "/platform/subscriptions"));
-    else if (expiring.length > 0 && firstExpiring) attention.push({
+    else if (expiringCount > 0) attention.push({
       key: "expiring", icon: Clock, tone: "warning", to: "/platform/subscriptions",
-      title: `${expiring.length} trial/grace period${expiring.length === 1 ? "" : "s"} ending within 7 days`,
-      detail: `Soonest: ${firstExpiring.subscription.tenantName ?? "a business"} — ${firstExpiring.kind} ends ${formatDate(firstExpiring.endsAtUtc)}.`,
+      title: `${expiringCount} trial/grace period${expiringCount === 1 ? "" : "s"} ending within 7 days`,
+      detail: "Open Subscriptions to see which businesses end soonest.",
+    });
+    if ((subscriptions.data?.activeRenewalsDueSoon ?? 0) > 0) attention.push({
+      key: "renewals", icon: RefreshCw, tone: "neutral", to: "/platform/subscriptions",
+      title: `${subscriptions.data!.activeRenewalsDueSoon} active plan(s) renew within 7 days`,
+      detail: "Renewal bills will be issued automatically; watch for payment submissions.",
+    });
+    if ((subscriptions.data?.ageingPendingPayments ?? 0) > 0) attention.push({
+      key: "ageing-payments", icon: Clock, tone: "danger", to: "/platform/payments",
+      title: `${subscriptions.data!.ageingPendingPayments} payment submission(s) waiting over 3 days`,
+      detail: "Ageing review work — decide these before they expire.",
+    });
+    if (launch.isError) attention.push(loadFailed("Launch readiness", "/platform/plans"));
+    else if (launchMerged && !launchMerged.ready) attention.push({
+      key: "launch-readiness", icon: ShieldAlert, tone: "warning", to: "/platform/plans",
+      title: `Launch data not ready — ${launchMerged.failing.length} check${launchMerged.failing.length === 1 ? "" : "s"} failing`,
+      detail: `See the Launch readiness list below: ${launchMerged.failing.slice(0, 3).map((c) => c.title).join("; ")}${launchMerged.failing.length > 3 ? "; …" : ""}.`,
     });
   }
   if (canUsers) {
@@ -146,6 +173,7 @@ export default function OverviewPage() {
           </span>
         ) : undefined}
       />
+      <ShowMeHow section="platform-overview" />
       {!hasAttentionScope ? (
         <div className="mb-4 rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
           <p className="text-base text-ink">Your role has no daily screens yet.</p>
@@ -187,6 +215,61 @@ export default function OverviewPage() {
           </Card>
         </div>
       )}
+      {canMoney ? (
+        <div className="mb-4" id="launch-readiness">
+          <Card title="Launch readiness">
+            {launch.isLoading ? (
+              <div className="space-y-2" role="status" aria-label="Loading launch readiness">
+                <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
+              </div>
+            ) : launch.isError || !launchMerged ? (
+              <ErrorState message="Launch readiness could not be loaded — this is not a pass." onRetry={() => void launch.refetch()} />
+            ) : (
+              <>
+                <p className="mb-2 flex flex-wrap items-center gap-2 text-sm text-ink">
+                  <Badge tone={launchMerged.ready ? "success" : "warning"}>
+                    {launchMerged.ready ? "Ready to launch" : "Not ready yet"}
+                  </Badge>
+                  <span className="text-muted">
+                    {launchMerged.checks.length - launchMerged.failing.length - launchMerged.warnings.length} of {launchMerged.checks.length} checks pass
+                    {launchMerged.warnings.length > 0
+                      ? `, ${launchMerged.warnings.length} warning${launchMerged.warnings.length === 1 ? "" : "s"} (not blocking)`
+                      : ""}
+                    {launch.data ? ` — checked ${formatDateTime(launch.data.checkedAtUtc)}` : ""}. Fix each failing line below; nothing here is filled in for you.
+                  </span>
+                </p>
+                {acknowledgePrices.isError ? (
+                  <p role="alert" className="mb-2 text-sm text-danger">
+                    The prices could not be confirmed — nothing was changed. Try again.
+                  </p>
+                ) : null}
+                <ul className="divide-y divide-line/60">
+                  {launchMerged.checks.map((check) => (
+                    <li key={check.code} className="flex items-start gap-3 py-2.5">
+                      <Badge tone={check.passed ? "success" : check.warning ? "warning" : "danger"}>
+                        {check.passed ? "Pass" : check.warning ? "Warning" : "Fail"}
+                      </Badge>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-ink">{check.title}</span>
+                        <span className="block text-sm text-muted">{check.detail}</span>
+                        {check.acknowledgePlanCode ? (
+                          <Button
+                            size="sm" variant="outline" className="mt-1.5"
+                            disabled={acknowledgePrices.isPending}
+                            onClick={() => acknowledgePrices.mutate(check.acknowledgePlanCode!)}
+                          >
+                            {acknowledgePrices.isPending ? "Confirming…" : "These prices are correct"}
+                          </Button>
+                        ) : null}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Card>
+        </div>
+      ) : null}
       {stats.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {stats.map(({ label, hint, value, icon: Icon, to }) => (

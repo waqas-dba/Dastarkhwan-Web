@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { eraseTenantOrders, getTenant, type TenantDto } from "./api";
+import { eraseTenantOrders, getTenant, listErasureLog, type TenantDto } from "./api";
 import { TenantPicker } from "./pickers";
 import { P, isGuid, usePlatformAccess } from "./platformAccess";
 import { Feedback, errText } from "./shared";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * DANGER ZONE — erasure ANONYMISES customer-identifying fields on
@@ -46,7 +47,12 @@ export default function ErasurePage() {
   const tenantId = picked?.id ?? fallbackId.trim();
   const identityKnown = !!echoed;
   const canContinue =
-    isGuid(tenantId) && (canSearchTenants ? identityKnown : !canSupportRead || identityKnown);
+    isGuid(tenantId) && reason.trim().length > 0
+    && (canSearchTenants ? identityKnown : !canSupportRead || identityKnown);
+  const erasureLog = useQuery({
+    queryKey: ["platform", "erasure-log"],
+    queryFn: listErasureLog,
+  });
 
   const mut = useMutation({
     mutationFn: () => eraseTenantOrders({ tenantId, reason: reason.trim() || undefined }),
@@ -83,6 +89,7 @@ export default function ErasurePage() {
         title="Danger zone"
         subtitle="Actions here cannot be undone. Check the business name twice before continuing."
       />
+      <ShowMeHow section="platform-erasure" />
       <Feedback success={success} error={error} />
       <section className="rounded-card border-2 border-danger/60 bg-danger/5 p-4">
         <div className="mb-3 flex items-center gap-2">
@@ -158,10 +165,9 @@ export default function ErasurePage() {
             </>
           )}
           <Field
-            label="Reason"
+            label="Reason (required)"
             htmlFor="er-reason"
-            optional
-            helper="Strongly recommended: recorded with the erasure for the audit trail (first 500 characters kept)."
+            helper="Required: recorded with the erasure for the audit trail (first 500 characters kept)."
           >
             <Textarea
               id="er-reason"
@@ -180,6 +186,22 @@ export default function ErasurePage() {
             </p>
           ) : null}
         </form>
+      </section>
+      <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Erasure log">
+        <h2 className="mb-2 text-base font-semibold">Recent erasures</h2>
+        {erasureLog.isLoading ? <Skeleton className="h-10 w-full" />
+        : erasureLog.isError ? <p className="text-sm text-danger" role="alert">The erasure log could not be loaded.</p>
+        : (erasureLog.data ?? []).length === 0 ? <p className="text-sm text-muted">No erasures recorded yet.</p>
+        : (
+          <ul className="space-y-1 text-sm">
+            {(erasureLog.data ?? []).slice(0, 20).map((row) => (
+              <li key={row.id}>
+                {formatDateTime(row.erasedAtUtc)} · tenant {row.tenantId} · {row.ordersAnonymised} order(s)
+                {row.reason ? ` · ${row.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
       <ConfirmDialog
         open={confirmOpen}

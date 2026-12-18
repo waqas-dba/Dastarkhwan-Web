@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ShopBranchesPage, ShopContactPage, ShopHoursPage } from "./ShopInfoPages";
+import { ShopBranchesPage, ShopContactPage } from "./ShopInfoPages";
 import { ShopNavbar } from "./ShopHeader";
 import type { StoreProfile } from "./types";
 
@@ -88,7 +88,6 @@ function renderPage(path: string, element: React.ReactNode) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/s/:slug/hours" element={element} />
           <Route path="/s/:slug/contact" element={element} />
           <Route path="/s/:slug/branches" element={element} />
         </Routes>
@@ -109,22 +108,6 @@ beforeEach(() => {
   fixture.shopWhatsApp = "+923001234567";
   fixture.branchPhone = "+923009876543";
   fixture.branchWhatsApp = "+923009876543";
-});
-
-describe("ShopHoursPage (time table)", () => {
-  it("renders the 7-day timetable Monday-first with Today and Closed", async () => {
-    renderPage("/s/shop/hours", <ShopHoursPage />);
-    expect(await screen.findByRole("heading", { name: "Opening hours" })).toBeTruthy();
-    const rows = screen.getAllByRole("row");
-    expect(rows.length).toBeGreaterThanOrEqual(7);
-    expect(rows[0]?.textContent).toContain("Monday");
-    expect(screen.getByText("Today")).toBeTruthy();
-    expect(screen.getByText("Sunday")).toBeTruthy();
-    expect(screen.getAllByText("Closed").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
-    // Branch without published hours says so plainly.
-    expect(screen.getByText(/Opening hours are not published for this branch yet/)).toBeTruthy();
-  });
 });
 
 describe("ShopContactPage", () => {
@@ -149,7 +132,7 @@ describe("ShopContactPage", () => {
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
     // Address + order link still shown.
-    expect(screen.getByText(/Shop 1, Main Road, Cantt, Mirpur/)).toBeTruthy();
+    expect(screen.getAllByText(/Shop 1, Main Road, Cantt, Mirpur/).length).toBeGreaterThan(0);
   });
 });
 
@@ -176,7 +159,7 @@ describe("ShopBranchesPage (search + map)", () => {
 });
 
 describe("ShopNavbar info links", () => {
-  it("shows Menu, Opening hours, Contact us and Branches with correct hrefs", () => {
+  it("shows Menu, Contact us and Branches — no Opening hours nav (View Hours popup instead)", () => {
     const profile = {
       slug: "shop",
       name: "Shop",
@@ -197,7 +180,7 @@ describe("ShopNavbar info links", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "Opening hours" }).getAttribute("href")).toBe("/s/shop/hours");
+    expect(screen.queryByRole("link", { name: /Opening hours|Hours/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toBe("/s/shop/contact");
     expect(screen.getByRole("link", { name: "Branches" }).getAttribute("href")).toBe("/s/shop/branches");
     const menuLinks = screen.getAllByRole("link", { name: "Menu" });
@@ -207,17 +190,46 @@ describe("ShopNavbar info links", () => {
 
 
 describe("mandatory location gate on shop info pages", () => {
-  it("first visit to Hours asks city+branch first; Continue enters", async () => {
+  it("first visit to Contact asks city+branch first; Continue enters", async () => {
     localStorage.removeItem("dk.location.shop");
-    renderPage("/s/shop/hours", <ShopHoursPage />);
+    renderPage("/s/shop/contact", <ShopContactPage />);
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Contact us" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     fireEvent.focus(screen.getByLabelText("City"));
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Opening hours" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
+  });
+});
+
+describe("Q-10 info completeness", () => {
+  it("contact: branch without a number falls back to the shop number, labelled; directions where pinned", async () => {
+    renderPage("/s/shop/contact", <ShopContactPage />);
+    expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
+    // West has no phone of its own: the shop number, said plainly.
+    const fallback = screen.getByRole("link", { name: /Call the shop \+923001234567/ });
+    expect(fallback.getAttribute("href")).toBe("tel:+923001234567");
+    expect(screen.getByRole("link", { name: "WhatsApp the shop" })).toBeTruthy();
+    // Main is pinned: Directions (OSM) on its card and in the footer.
+    // West is not pinned: no dead button for it.
+    const directions = screen.getAllByRole("link", { name: /Directions/ });
+    expect(directions).toHaveLength(2);
+    expect(directions[0]!.getAttribute("href")).toContain("openstreetmap.org/directions");
+    // Saved branch (main) is labelled.
+    expect(screen.getByText("Your branch")).toBeTruthy();
+  });
+
+  it("branches: saved branch first and labelled Your branch", async () => {
+    localStorage.setItem("dk.location.shop", JSON.stringify({
+      method: "delivery", branchCode: "west", city: "Dadyal", area: "Hall Road",
+    }));
+    const { container } = renderPage("/s/shop/branches", <ShopBranchesPage />);
+    expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
+    expect(screen.getByText("Your branch")).toBeTruthy();
+    const cards = container.querySelectorAll("li");
+    expect(cards[0]?.textContent).toContain("West");
   });
 });

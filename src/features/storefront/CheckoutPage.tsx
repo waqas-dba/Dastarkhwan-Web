@@ -31,7 +31,8 @@ import { cn } from "@/lib/utils";
 import { getBranches, getMenu, getOrderStatus, getProfile, placeOrder } from "./api";
 import { orderStatusPath, stashOrderAccess, stashedAccessToken, stashedOrderPhone } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
-import { loadLocation, mergeBranches } from "./location";
+import { loadLocation, mergeBranches, saveLocation } from "./location";
+import { visibleRefetchInterval } from "@/lib/polling";
 import {
   closeWhatsAppWindow,
   hasOrderWhatsApp,
@@ -40,12 +41,12 @@ import {
   type WhatsAppHandoffState,
 } from "./whatsappHandoff";
 import { journeyHeaderStyle, ShopCoverStrip, ShopJourneyFooter, shopLookOf, shopLookRootProps } from "./shopLook";
-import { CartProvider, useCart, dealComponentsLine, distanceKm, estimateTotals, lineDisplayPrice, lineUnitDisplayPrice, insideAnyDeliveryZone, menuItemForCartLine, pointInPolygon, replaceCartLine, repriceLines, toPublicOrderLines, type CartLine } from "./cart";
+import { ShopLogo, statusLineOf, telHref } from "./shopInfo";
+import { BranchSwitchCartBanner, CartProvider, useCart, coveringBranch, dealComponentsLine, distanceKm, estimateTotals, insideAnyDeliveryZone, lineDisplayPrice, lineUnitDisplayPrice, menuItemForCartLine, moveCartToBranch, noteBranchSwitchCart, pointInPolygon, replaceCartLine, repriceLines, toPublicOrderLines, type CartLine } from "./cart";
 import { ItemSheet } from "./components";
 import { ORDER_STATUS } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
 import { requestCurrentPosition } from "@/lib/geolocation";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
 import {
   channelName,
   closedReason,
@@ -164,6 +165,71 @@ function savePlacedSnapshot(slug: string, snapshot: PlacedSnapshot): void {
   }
 }
 
+/** Q-13i (L9-24): checkout draft — form + pin survive a refresh /
+ *  tab reclaim. sessionStorage only (this tab), per slug+branch,
+ *  shape-validated on load, cleared the moment the order is placed.
+ *  Device-local like the cart; the remember-details opt-in still
+ *  governs anything kept beyond this tab. */
+interface CheckoutDraft {
+  values: Partial<FormValues>;
+  coords: { lat: number; lng: number } | null;
+  paymentIntent: number | null;
+}
+const checkoutDraftKey = (slug: string, branchCode?: string | null) =>
+  `dk.checkoutDraft.${slug}.${branchCode || "default"}`;
+function loadCheckoutDraft(slug: string, branchCode?: string | null): CheckoutDraft | null {
+  try {
+    const raw = sessionStorage.getItem(checkoutDraftKey(slug, branchCode));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CheckoutDraft>;
+    if (!parsed || typeof parsed !== "object" || !parsed.values || typeof parsed.values !== "object")
+      return null;
+    const v = parsed.values as Record<string, unknown>;
+    const str = (x: unknown, max: number) =>
+      typeof x === "string" ? x.slice(0, max) : undefined;
+    const coords =
+      parsed.coords &&
+      Number.isFinite(parsed.coords.lat) && Number.isFinite(parsed.coords.lng) &&
+      Math.abs(parsed.coords.lat) <= 90 && Math.abs(parsed.coords.lng) <= 180
+        ? { lat: parsed.coords.lat, lng: parsed.coords.lng }
+        : null;
+    return {
+      values: {
+        customerName: str(v.customerName, 160),
+        customerPhone: str(v.customerPhone, 32),
+        orderType:
+          v.orderType === ORDER_TYPE_DELIVERY || v.orderType === ORDER_TYPE_TAKEAWAY
+            ? v.orderType
+            : undefined,
+        deliveryAddress: str(v.deliveryAddress, 1000),
+        deliveryInstructions: str(v.deliveryInstructions, 1000),
+        notes: str(v.notes, 1000),
+      },
+      coords,
+      paymentIntent:
+        parsed.paymentIntent === 0 || parsed.paymentIntent === 1
+          ? parsed.paymentIntent
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
+function saveCheckoutDraft(slug: string, branchCode: string | null | undefined, draft: CheckoutDraft): void {
+  try {
+    sessionStorage.setItem(checkoutDraftKey(slug, branchCode), JSON.stringify(draft));
+  } catch {
+    /* storage blocked — checkout still works for this visit */
+  }
+}
+function clearCheckoutDraft(slug: string, branchCode?: string | null): void {
+  try {
+    sessionStorage.removeItem(checkoutDraftKey(slug, branchCode));
+  } catch {
+    /* nothing saved to clear */
+  }
+}
+
 interface FormValues {
   customerName: string;
   customerPhone: string;
@@ -177,15 +243,20 @@ function CheckoutForm({
   slug,
   profile,
   branch,
+  allBranches,
   initialChoice,
 }: {
   slug: string;
   profile: StoreProfile;
   branch?: PublicBranch;
+  allBranches?: PublicBranch[];
   initialChoice: OrderChoice | null;
 }) {
   const cart = useCart();
   const queryClient = useQueryClient();
+  // Q-13i: a same-tab draft (refresh mid-checkout) wins over the
+  // remembered guest details — it is what the customer last typed.
+  const [draft] = useState(() => loadCheckoutDraft(slug, branch?.code));
   // Refresh-safe confirmation (E-07): a same-tab reload after placing
   // restores the snapshot instead of an empty-cart dead end. A cart
   // with new items means a new order is being built — the old
@@ -259,13 +330,37 @@ function CheckoutForm({
   const waRetryRef = useRef(false);
   const [mapSeed, setMapSeed] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(() => {
+    // This visit's draft pin wins; else the pin saved with the guest
+    // details from an earlier order.
+    if (draft?.coords) return draft.coords;
+    const saved = loadGuestDetails(slug);
+    return saved?.latitude != null && saved?.longitude != null
+      ? { lat: saved.latitude, lng: saved.longitude }
+      : null;
+  });
   const [locNote, setLocNote] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   // S-6: one idempotency key per attempt CONTENT. Retrying the identical
   // order reuses the key (safe); editing cart/name/phone after a failed or
   // lost attempt mints a new key instead of idempotency_conflict.
   const idemRef = useRef<{ key: string; fingerprint: string } | null>(null);
   const [priceNote, setPriceNote] = useState<string | null>(null);
+  const [lineAnnouncement, setLineAnnouncement] = useState("");
+  const removeLineWithFocus = (line: CartLine, index: number) => {
+    setPriceNote(null);
+    cart.remove(line.key);
+    setLineAnnouncement(`${line.name} removed from your order.`);
+    window.setTimeout(() => {
+      const items = document.querySelectorAll<HTMLElement>("[data-checkout-line]");
+      const target =
+        items[Math.min(index, items.length - 1)]?.querySelector<HTMLElement>("[data-remove-line]") ??
+        document.getElementById("checkout-summary-heading");
+      if (target && !target.hasAttribute("tabindex") && target.tagName === "H2")
+        target.setAttribute("tabindex", "-1");
+      target?.focus();
+    }, 0);
+  };
   // Total of the last orders.price_changed refusal. A second refusal at
   // the SAME total means the refetched menu did not change anything —
   // claiming "prices updated, check the new total" then loops forever
@@ -356,14 +451,23 @@ function CheckoutForm({
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      customerName: savedGuest?.name ?? "",
-      customerPhone: savedGuest?.phone ?? "",
-      deliveryAddress: savedGuest?.address ?? "",
-      orderType: defaultType,
+      customerName: draft?.values.customerName ?? savedGuest?.name ?? "",
+      customerPhone: draft?.values.customerPhone ?? savedGuest?.phone ?? "",
+      deliveryAddress: draft?.values.deliveryAddress ?? savedGuest?.address ?? "",
+      deliveryInstructions: draft?.values.deliveryInstructions ?? "",
+      notes: draft?.values.notes ?? "",
+      // Q-13 review fix: an explicit choice carried into checkout
+      // (type= in the link / the location-gate method) wins over the
+      // refresh draft's orderType — the draft restores what was
+      // typed, it never silently re-decides delivery vs pickup
+      // against the choice the customer just made. With no explicit
+      // choice the draft's type still restores.
+      orderType: initialChoice ? defaultType : draft?.values.orderType ?? defaultType,
     },
   });
   const forgetGuest = () => {
     clearGuestDetails(slug);
+    clearCheckoutDraft(slug, branch?.code);
     setSavedGuest(null);
     setRememberDetails(false);
     setValue("customerName", "");
@@ -380,13 +484,17 @@ function CheckoutForm({
   // request. Coerce ONCE here; every comparison below (highlight,
   // payment options, channel menu, fee, location rules) and the submit
   // body read this same number.
-  const orderType = Number(watch("orderType"));
+  const formValues = watch();
+  const orderType = Number(formValues.orderType);
   const hasChoice = orderType === ORDER_TYPE_TAKEAWAY || orderType === ORDER_TYPE_DELIVERY;
   const isDelivery = orderType === ORDER_TYPE_DELIVERY;
   // WhatsApp gating = the server rule (PS-06): this branch's number,
   // else the store number — one shared helper for every page.
-  const usableWhatsApp = hasOrderWhatsApp(branch?.whatsAppNumber, profile.whatsAppNumber);
-  const shopPhone = branch?.phone ?? null;
+  const usableWhatsApp = hasOrderWhatsApp(branch?.whatsAppNumber, profile.whatsAppNumber, branch?.whatsAppHandoffEnabled);
+  // E-12: Call dials the configured phone (branch, then shop);
+  // WhatsApp number only as the last call fallback.
+  const shopPhone =
+    branch?.phone ?? profile.phone ?? branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
   // D-146B: the public profile now projects the branch's accepted payment
   // methods, so checkout offers only those and sends the chosen intent
   // (CashAtCounter=0, CashOnDelivery=1). No online payment exists. Cash-at-counter
@@ -403,7 +511,7 @@ function CheckoutForm({
     if (isDelivery && paymentMethods.cashOnDelivery)
       paymentOptions.push({ value: 1, label: "Cash on delivery", hint: "Pay the rider when your order arrives" });
   }
-  const [paymentIntent, setPaymentIntent] = useState<number | null>(null);
+  const [paymentIntent, setPaymentIntent] = useState<number | null>(draft?.paymentIntent ?? null);
   const paymentOptionValues = paymentOptions.map((o) => o.value).join(",");
   useEffect(() => {
     // Keep the selection inside the offered set when fulfilment type (or
@@ -424,6 +532,11 @@ function CheckoutForm({
     queryKey: ["public", "menu", slug, branch?.code ?? null, channelName(currentChoice)],
     queryFn: () => getMenu(slug, branch?.code ?? null, channelName(currentChoice)),
     enabled: !!branch && hasChoice && (isDelivery ? canDelivery : canTakeaway),
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const unavailable = channelMenuQuery.data
     ? unavailableLines(cart.lines, channelMenuQuery.data)
@@ -462,7 +575,10 @@ function CheckoutForm({
   }, [menuData]);
 
   const subtotal = cart.displayTotal;
+  // Q-16 (L10-10): the profile's projected currency is the seam;
+  // cart/menu item currency stays as the older-payload fallback.
   const shopCurrency =
+    profile.currency ??
     cart.lines.find((l) => l.currency)?.currency ??
     channelMenuQuery.data?.sections.flatMap((sec) => sec.items).find((i) => i.currency)?.currency ??
     null;
@@ -522,6 +638,13 @@ function CheckoutForm({
     distanceKm(branch.latitude, branch.longitude, coords.lat, coords.lng) >
       branch.deliveryRadiusKm;
   const outsideArea = outsidePolygon || outsideRadius;
+  // MVP-10: if another branch delivers to this pin, offer that branch
+  // in plain words instead of a dead end.
+  const coverBranch =
+    outsideArea && coords
+      ? coveringBranch(coords.lat, coords.lng, allBranches ?? [], branch?.code)
+      : null;
+  const navigate = useNavigate();
 
   const fulfilmentOptions: { value: number; label: string; hint?: string }[] = [];
   if (canDelivery)
@@ -567,12 +690,34 @@ function CheckoutForm({
         : locationMissing
           ? "Add your location pin so the shop can check you are inside its delivery area."
           : outsideArea
-            ? "This pin looks outside the shop's delivery area. Move the pin, or choose pickup instead."
+            ? coverBranch
+              ? `This branch does not deliver to your pin, but ${coverBranch.name} does. Switch to that branch below, move the pin, or choose pickup.`
+              : "This pin looks outside the shop's delivery area. Move the pin, or choose pickup instead."
             : menuCheckPending
               ? "Checking the menu…"
               : menuCheckFailed
                 ? "We could not check the menu just now. Please try again — your order has not been placed."
                 : null;
+
+  // Q-13i: keep the draft current on every edit (form, pin, payment);
+  // placement clears it (onSuccess) and a placed confirmation never
+  // re-saves it.
+  const draftJson = JSON.stringify({
+    values: {
+      customerName: formValues.customerName ?? "",
+      customerPhone: formValues.customerPhone ?? "",
+      orderType: hasChoice ? orderType : undefined,
+      deliveryAddress: formValues.deliveryAddress ?? "",
+      deliveryInstructions: formValues.deliveryInstructions ?? "",
+      notes: formValues.notes ?? "",
+    },
+    coords,
+    paymentIntent,
+  });
+  useEffect(() => {
+    if (placedNumber) return;
+    saveCheckoutDraft(slug, branch?.code, JSON.parse(draftJson) as CheckoutDraft);
+  }, [draftJson, placedNumber, slug, branch?.code]);
 
   const mutation = useMutation({
     mutationFn: (body: PublicOrderRequest) => placeOrder(slug, branch?.code ?? null, body),
@@ -599,6 +744,7 @@ function CheckoutForm({
       };
       setPlacedSnapshot(snapshot);
       savePlacedSnapshot(slug, snapshot);
+      clearCheckoutDraft(slug, branch?.code);
       cart.clear();
       // Remember for next time on this phone ONLY with the customer's
       // explicit tick (never payment — none exists; COD/cash only).
@@ -609,6 +755,8 @@ function CheckoutForm({
           name: body.customerName,
           phone: body.customerPhone,
           address: body.deliveryAddress ?? savedGuest?.address ?? "",
+          latitude: body.deliveryLatitude ?? savedGuest?.latitude ?? null,
+          longitude: body.deliveryLongitude ?? savedGuest?.longitude ?? null,
         });
       } else {
         clearGuestDetails(slug);
@@ -689,6 +837,15 @@ function CheckoutForm({
           case "orders.delivery_out_of_area":
             setServerError("Sorry, the shop cannot deliver to this address — it is outside the delivery area. Your order was not placed. You can change the address or pin, or collect your order from the shop instead.");
             return;
+          case "orders.delivery_area_not_set":
+            // Canonical quote reason no_delivery_area (D-165): delivery
+            // is on but no delivery area is live, so no address can
+            // pass. Not the customer's pin — do not send them moving
+            // it. Refetch the profile so delivery stops being offered.
+            void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
+            idemRef.current = null;
+            setServerError("Sorry, this shop is not delivering right now — no delivery area is turned on. Your order was not placed. Please choose pickup above, or call the shop.");
+            return;
           case "orders.payment_method_not_eligible":
             // The method was switched off after the page loaded; refetch
             // the profile so the offered set is current. Never "press
@@ -701,9 +858,24 @@ function CheckoutForm({
                 : "This shop does not take cash at the counter, so this pickup order was not placed. Please choose delivery above, or call the shop.",
             );
             return;
-          case "orders.channel_not_eligible":
+          case "orders.branch_closed":
+            // E-09: the shop closed after this page loaded. Say so with
+            // the opening time (branch time) and refetch the profile so
+            // the page itself flips to the closed state — never
+            // "could not be found".
+            void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
+            idemRef.current = null;
             setServerError(
-              "The shop cannot take this kind of order right now. Please pick another way, or call the shop.",
+              `${closedReason(branch)}. Your order was not placed — please come back when we open, or call the shop.`,
+            );
+            return;
+          case "orders.channel_not_eligible":
+            // E-09: channel off / plan leg, collapsed publicly. Refetch
+            // so the offered order types match reality.
+            void queryClient.invalidateQueries({ queryKey: ["public", "profile", slug] });
+            idemRef.current = null;
+            setServerError(
+              "The shop cannot take this kind of order right now. Your order was not placed. Please pick another way, or call the shop.",
             );
             return;
           case "orders.too_many_orders":
@@ -742,7 +914,11 @@ function CheckoutForm({
   };
 
   const useMyLocation = async () => {
+    // Q-13h (L9-23): double-tap must not fire parallel geolocation.
+    if (locating) return;
+    setLocating(true);
     setLocNote(null);
+    try {
     // Shared §19 helper: typed ok/denied/unavailable/timeout, both
     // coordinates or neither — a half location is never sent.
     const result = await requestCurrentPosition();
@@ -760,6 +936,9 @@ function CheckoutForm({
         : "Your phone cannot share your location. You can drop the pin yourself on the map — your address above is still needed.",
     );
     openMap();
+    } finally {
+      setLocating(false);
+    }
   };
 
   // Primary tap (§5.3): validate synchronously first; only a valid form
@@ -794,29 +973,43 @@ function CheckoutForm({
   };
 
   const onInvalid = (fieldErrors: typeof errors) => {
-    const first = (["customerName", "customerPhone", "deliveryAddress"] as const).find(
-      (k) => fieldErrors[k],
-    );
-    if (first) {
-      setFocus(first);
+    // Q-13b (L9-13): EVERY schema error is rendered at its field and
+    // the first one (page order) takes focus — orderType and the
+    // capped note fields included, never a silent failed submit.
+    const order = [
+      "orderType",
+      "customerName",
+      "customerPhone",
+      "deliveryAddress",
+      "deliveryInstructions",
+      "notes",
+    ] as const;
+    const first = order.find((k) => fieldErrors[k]);
+    if (!first) return;
+    const ids: Record<(typeof order)[number], string> = {
+      orderType: "co-order-type",
+      customerName: "co-name",
+      customerPhone: "co-phone",
+      deliveryAddress: "co-address",
+      deliveryInstructions: "co-delivery-notes",
+      notes: "co-notes",
+    };
+    if (first === "orderType") {
       document
-        .getElementById(
-          first === "customerName"
-            ? "co-name"
-            : first === "customerPhone"
-              ? "co-phone"
-              : "co-address",
-        )
-        ?.scrollIntoView?.({
-          block: "center",
-          behavior:
-            typeof window !== "undefined" &&
-            typeof window.matchMedia === "function" &&
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-              ? "auto"
-              : "smooth",
-        });
+        .querySelector<HTMLInputElement>('input[name="orderType"]')
+        ?.focus({ preventScroll: true });
+    } else {
+      setFocus(first);
     }
+    document.getElementById(ids[first])?.scrollIntoView?.({
+      block: "center",
+      behavior:
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+    });
   };
 
   const onSubmit = (values: FormValues) => {
@@ -975,7 +1168,7 @@ function CheckoutForm({
                   <div className="flex justify-between gap-3">
                     <dt className="text-muted">Shop phone</dt>
                     <dd className="text-right font-semibold text-ink">
-                      <a href={`tel:${shopPhone}`} className="font-extrabold text-brand-deep underline">
+                      <a href={telHref(shopPhone) ?? undefined} className="font-extrabold text-brand-deep underline">
                         Call {shopPhone}
                       </a>
                     </dd>
@@ -1061,7 +1254,7 @@ function CheckoutForm({
               </Button>
             ) : null}
             {waState === "no-number" && shopPhone ? (
-              <a href={`tel:${shopPhone}`} className="block">
+              <a href={telHref(shopPhone) ?? undefined} className="block">
                 <Button variant="accent" size="lg" className="min-h-[56px] w-full rounded-control text-lg font-extrabold">
                   <Phone className="h-5 w-5" aria-hidden /> Call the shop
                 </Button>
@@ -1074,7 +1267,7 @@ function CheckoutForm({
             </Link>
             <Link
               to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center justify-center px-3 text-base font-bold text-brand-deep underline"
+              className="inline-flex min-h-touch lg:min-h-10 items-center justify-center px-3 text-base font-bold text-brand-deep underline"
             >
               Back to the menu
             </Link>
@@ -1092,6 +1285,18 @@ function CheckoutForm({
         </span>
         <p className="text-lg font-bold text-ink">Your order is empty.</p>
         <p className="mt-1 text-base text-muted">Tap Add on any food you like.</p>
+        {/* After a branch switch this empty cart may be the new
+            branch's own — say where the previous cart went. */}
+        <div className="mt-3 text-left">
+          <BranchSwitchCartBanner
+            slug={slug}
+            branchCode={branch?.code ?? null}
+            branchName={branch?.name ?? null}
+            lines={cart.lines}
+            menu={channelMenuQuery.isPlaceholderData ? null : (menuData ?? null)}
+            unavailableCount={0}
+          />
+        </div>
         <Link
           to={branch?.code ? `/s/${slug}/b/${branch.code}` : `/s/${slug}`}
           className="mt-5 inline-block"
@@ -1146,12 +1351,21 @@ function CheckoutForm({
         </a>
 
         {/* Fulfilment */}
-        <fieldset className={CARD}>
+        <fieldset
+          id="co-order-type"
+          className={CARD}
+          aria-invalid={errors.orderType ? true : undefined}
+          aria-describedby={errors.orderType ? "co-order-type-error" : undefined}
+        >
           <legend className="float-left mb-3 w-full text-lg font-extrabold tracking-tight text-ink">
             How will you get your order?
           </legend>
-          {!initialChoice && fulfilmentOptions.length > 1 ? (
-            <p className="clear-both mb-3 text-base font-semibold text-ink" role="status">
+          {errors.orderType ? (
+            <p id="co-order-type-error" role="alert" className="clear-both mb-3 text-base font-semibold text-danger">
+              {errors.orderType.message}
+            </p>
+          ) : !initialChoice && fulfilmentOptions.length > 1 ? (
+            <p className="clear-both mb-3 text-base font-semibold text-ink">
               Please choose delivery or pickup.
             </p>
           ) : null}
@@ -1199,6 +1413,13 @@ function CheckoutForm({
                               : "pickup",
                           ),
                       })}
+                      // RHF compares the numeric form value against the
+                      // radio's string value and never checks the
+                      // preselected option — AT announced no selection
+                      // while the card showed one. Drive it from the
+                      // same `selected` truth as the card (like the
+                      // payment radios below).
+                      checked={selected}
                     />
                     <span
                       aria-hidden
@@ -1247,12 +1468,12 @@ function CheckoutForm({
           {savedGuest ? (
             <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-brand-soft px-3 py-2 text-sm font-semibold text-ink" role="status">
               <span>Saved on this phone from your last order — check them before you place this order.</span>
-              <button type="button" onClick={forgetGuest} className="min-h-touch sm:min-h-10 px-1 font-extrabold text-brand-deep underline">
+              <button type="button" onClick={forgetGuest} className="min-h-touch lg:min-h-10 px-1 font-extrabold text-brand-deep underline">
                 Clear saved details
               </button>
             </p>
           ) : null}
-          <Field label="Your name" htmlFor="co-name" error={errors.customerName?.message}>
+          <Field label="Your name" htmlFor="co-name" helper={`${(formValues.customerName ?? "").length} of 160 letters`} error={errors.customerName?.message}>
             <Input
               id="co-name"
               maxLength={160}
@@ -1281,7 +1502,7 @@ function CheckoutForm({
           {/* Explicit opt-in only: nothing is saved on this phone unless
               the customer ticks this. Unticking removes saved details
               straight away; the typed fields stay for this order. */}
-          <label htmlFor="co-remember" className="flex min-h-touch sm:min-h-10 cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3">
+          <label htmlFor="co-remember" className="flex min-h-touch lg:min-h-10 cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3">
             <input
               id="co-remember"
               type="checkbox"
@@ -1300,7 +1521,7 @@ function CheckoutForm({
               <span className="mt-0.5 block text-sm font-normal text-muted">
                 Only on this phone — your delivery address is saved too, so
                 you do not type it again. Anyone who uses this phone can see
-                them. Leave this unticked and nothing is saved.
+                them. Leave this unticked and nothing is kept after this visit — your typing is only held in this tab so a refresh does not lose it.
               </span>
             </span>
           </label>
@@ -1318,7 +1539,7 @@ function CheckoutForm({
             <Field
               label="Delivery address"
               htmlFor="co-address"
-              helper="Write enough detail so the shop or rider can find you."
+              helper={`Write enough detail so the shop or rider can find you. ${(formValues.deliveryAddress ?? "").length} of 1000 letters`}
               error={errors.deliveryAddress?.message}
             >
               <Textarea
@@ -1353,7 +1574,8 @@ function CheckoutForm({
               <p className="mb-3 text-sm text-muted">
                 {locationRequired
                   ? "This shop delivers in a fixed area, so we need your pin to check your address is inside it."
-                  : "A pin helps the rider find you."}
+                  : "A pin helps the rider find you."}{" "}
+                Please check the pin and your written address above are the same place — the rider follows both.
               </p>
               {coords ? (
                 <p role="status" className="mb-3 flex items-center gap-1.5 text-base font-bold text-success">
@@ -1361,14 +1583,52 @@ function CheckoutForm({
                 </p>
               ) : null}
               {outsideArea ? (
-                <p role="alert" className="mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink">
-                  This pin looks outside the shop&apos;s delivery area. Move the pin
-                  if it is wrong, or choose pickup instead.
-                </p>
+                <div role="alert" className="mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink">
+                  <p>
+                    {coverBranch
+                      ? `This branch does not deliver to your pin, but ${coverBranch.name} does.`
+                      : "This pin looks outside the shop's delivery area. Move the pin if it is wrong, or choose pickup instead."}
+                  </p>
+                  {coverBranch?.code ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-2 min-h-touch w-full rounded-control font-bold"
+                      onClick={() => {
+                        // Tell the truth about the cart on arrival:
+                        // moved across, or an existing cart at that
+                        // branch kept (previous cart NOT merged) —
+                        // then revalidated against its menu.
+                        const moved = moveCartToBranch(slug, branch?.code, coverBranch.code as string);
+                        noteBranchSwitchCart(slug, branch?.code, coverBranch.code as string, {
+                          moved: moved === "moved",
+                          keptExisting: moved === "kept-existing",
+                        });
+                        saveLocation(slug, {
+                          method: "delivery",
+                          branchCode: coverBranch.code as string,
+                          city: coverBranch.address?.city ?? null,
+                          area: coverBranch.address?.locality ?? null,
+                        });
+                        navigate(`/s/${slug}/checkout?branch=${coverBranch.code}&type=delivery`);
+                      }}
+                    >
+                      Order from {coverBranch.name} instead
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
               <div className="flex flex-col gap-2">
-                <Button type="button" variant="outline" className="min-h-[52px] w-full rounded-control font-bold" onClick={useMyLocation}>
-                  <MapPin className="h-5 w-5" aria-hidden /> Use my current location
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-[52px] w-full rounded-control font-bold"
+                  onClick={useMyLocation}
+                  disabled={locating}
+                  aria-busy={locating}
+                >
+                  <MapPin className="h-5 w-5" aria-hidden />{" "}
+                  {locating ? "Finding your location…" : "Use my current location"}
                 </Button>
                 <p className="text-center text-sm text-muted">
                   Your phone will ask permission first.
@@ -1387,7 +1647,7 @@ function CheckoutForm({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-touch sm:min-h-10 w-full rounded-control font-bold"
+                    className="min-h-touch lg:min-h-10 w-full rounded-control font-bold"
                     onClick={() => {
                       setCoords(null);
                       setLocNote(null);
@@ -1441,6 +1701,38 @@ function CheckoutForm({
                       hint="Tap the map to drop your pin where the food should come. Drag the pin to fix it. The shaded part is where the shop delivers."
                     />
                   </Suspense>
+                  {/* E-17/L9-07: the pin must be placeable without
+                      tap/drag on the map (keyboard, switch, tremor).
+                      Start at the shop, then nudge in ~100 m steps
+                      with plain buttons; the map pin follows. */}
+                  {!coords && branch?.latitude != null && branch?.longitude != null ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-3 min-h-[52px] w-full rounded-control font-bold"
+                      onClick={() => {
+                        setCoords({ lat: branch.latitude!, lng: branch.longitude! });
+                        setLocNote("Pin is at the shop. Move it to your home with the buttons below, or drag it on the map.");
+                      }}
+                    >
+                      <MapPin className="h-5 w-5" aria-hidden /> Start pin at the shop, then move it
+                    </Button>
+                  ) : null}
+                  {coords ? (
+                    <div className="mt-3">
+                      <p className="mb-2 text-center text-sm font-semibold text-muted">
+                        Move the pin to your home. Each tap moves it a short distance.
+                      </p>
+                      <div className="mx-auto grid w-fit grid-cols-3 gap-1" role="group" aria-label="Move location pin">
+                        <span aria-hidden />
+                        <Button type="button" variant="outline" className="min-h-touch min-w-touch rounded-control font-bold" aria-label="Move pin up" onClick={() => setCoords((c) => (c ? { ...c, lat: c.lat + 0.0009 } : c))}>↑ Up</Button>
+                        <span aria-hidden />
+                        <Button type="button" variant="outline" className="min-h-touch min-w-touch rounded-control font-bold" aria-label="Move pin left" onClick={() => setCoords((c) => (c ? { ...c, lng: c.lng - 0.0009 } : c))}>← Left</Button>
+                        <Button type="button" variant="outline" className="min-h-touch min-w-touch rounded-control font-bold" aria-label="Move pin down" onClick={() => setCoords((c) => (c ? { ...c, lat: c.lat - 0.0009 } : c))}>↓ Down</Button>
+                        <Button type="button" variant="outline" className="min-h-touch min-w-touch rounded-control font-bold" aria-label="Move pin right" onClick={() => setCoords((c) => (c ? { ...c, lng: c.lng + 0.0009 } : c))}>Right →</Button>
+                      </div>
+                    </div>
+                  ) : null}
                   <Button
                     type="button"
                     className="mt-3 min-h-[52px] w-full rounded-control font-extrabold"
@@ -1451,7 +1743,7 @@ function CheckoutForm({
                   </Button>
                   {!coords ? (
                     <p className="mt-2 text-center text-sm text-muted">
-                      Tap the map to drop your pin first.
+                      Tap the map to drop your pin first, or start the pin at the shop above.
                     </p>
                   ) : null}
                 </div>
@@ -1462,8 +1754,10 @@ function CheckoutForm({
               label="Landmark or anything to help the rider?"
               htmlFor="co-delivery-notes"
               optional
+              helper={`${(formValues.deliveryInstructions ?? "").length} of 1000 letters`}
+              error={errors.deliveryInstructions?.message}
             >
-              <Input id="co-delivery-notes" maxLength={1000} {...register("deliveryInstructions")} />
+              <Input id="co-delivery-notes" maxLength={1000} enterKeyHint="next" {...register("deliveryInstructions")} />
             </Field>
           </section>
         ) : null}
@@ -1539,7 +1833,7 @@ function CheckoutForm({
         </fieldset>
 
         <section className={CARD}>
-          <Field label="Anything we should know?" htmlFor="co-notes" optional>
+          <Field label="Anything we should know?" htmlFor="co-notes" optional helper={`${(formValues.notes ?? "").length} of 1000 letters`} error={errors.notes?.message}>
             <Textarea
               id="co-notes"
               className="min-h-[72px]"
@@ -1562,7 +1856,8 @@ function CheckoutForm({
         aria-label="Your order"
       >
         <div className="mb-1 flex items-center justify-between gap-3">
-          <h2 className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
+          <h2 id="checkout-summary-heading" className="text-xl font-extrabold tracking-tight text-ink">Your order</h2>
+          <p role="status" aria-live="polite" className="sr-only">{lineAnnouncement}</p>
           <span className="rounded-badge bg-brand-soft px-3 py-1 text-sm font-extrabold text-brand-deep">
             {itemCount} {itemCount === 1 ? "item" : "items"}
           </span>
@@ -1586,11 +1881,23 @@ function CheckoutForm({
             ) : null}
           </span>
         </p>
+        {/* Branch-switch cart revalidation notice: what happened to
+            the cart on the switch + the check against this branch. */}
+        <div className="mb-3 empty:mb-0">
+          <BranchSwitchCartBanner
+            slug={slug}
+            branchCode={branch?.code ?? null}
+            branchName={branch?.name ?? null}
+            lines={cart.lines}
+            menu={channelMenuQuery.isPlaceholderData ? null : (menuData ?? null)}
+            unavailableCount={unavailable.length}
+          />
+        </div>
         {priceNote ? (
           <p role="status" className="mb-3 rounded-card bg-warning/10 px-3 py-2 text-base font-medium text-ink">{priceNote}</p>
         ) : null}
         {unavailable.length > 0 ? (
-          <p role="alert" className="mb-3 rounded-card bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
+          <p className="mb-3 rounded-card bg-danger/10 px-3 py-2 text-sm font-semibold text-danger">
             {unavailable
               .map((l) => `${l.name} (${soldOutCodes.has(l.orderCode) ? "finished" : `not available for ${isDelivery ? "delivery" : "pickup"}`})`)
               .join(", ")}
@@ -1600,10 +1907,10 @@ function CheckoutForm({
           </p>
         ) : null}
         <ul className="divide-y divide-line">
-          {cart.lines.map((line) => {
+          {cart.lines.map((line, lineIndex) => {
             const lineUnavailable = unavailableKeys.has(line.key);
             return (
-              <li key={line.key} className={cn("py-3 first:pt-1", lineUnavailable && "opacity-60")}>
+              <li key={line.key} data-checkout-line className="py-3 first:pt-1">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-base font-bold leading-snug text-ink">
@@ -1648,7 +1955,7 @@ function CheckoutForm({
                   <button
                     type="button"
                     aria-label={`Change ${line.name}`}
-                    className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-brand-deep underline disabled:cursor-not-allowed disabled:text-muted disabled:opacity-60"
+                    className="min-h-touch lg:min-h-10 px-2 text-sm font-bold text-brand-deep underline disabled:cursor-not-allowed disabled:text-muted disabled:opacity-60"
                     disabled={
                       lineUnavailable ||
                       mutation.isPending ||
@@ -1661,10 +1968,11 @@ function CheckoutForm({
                   </button>
                   <button
                     type="button"
+                    data-remove-line
                     aria-label={`Remove ${line.name}`}
-                    className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-danger underline"
+                    className="min-h-touch lg:min-h-10 px-2 text-sm font-bold text-danger underline"
                     disabled={mutation.isPending || waState === "preparing"}
-                    onClick={() => { setPriceNote(null); cart.remove(line.key); }}
+                    onClick={() => removeLineWithFocus(line, lineIndex)}
                   >
                     Remove
                   </button>
@@ -1677,19 +1985,22 @@ function CheckoutForm({
                     <button
                       type="button"
                       aria-label={`One less ${line.name}`}
-                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch lg:min-h-10 min-w-touch lg:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
-                      onClick={() => { setPriceNote(null); cart.setQty(line.key, line.quantity - 1); }}
+                      onClick={() => {
+                        if (line.quantity <= 1) removeLineWithFocus(line, lineIndex);
+                        else { setPriceNote(null); cart.setQty(line.key, line.quantity - 1); }
+                      }}
                     >
                       <Minus className="h-5 w-5" aria-hidden />
                     </button>
-                    <span aria-label={`Quantity ${line.quantity}`} className="min-w-8 text-center text-base font-extrabold">
+                    <span role="status" aria-label={`Quantity ${line.quantity}`} className="min-w-8 text-center text-base font-extrabold">
                       {line.quantity}
                     </span>
                     <button
                       type="button"
                       aria-label={`One more ${line.name}`}
-                      className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
+                      className="flex min-h-touch lg:min-h-10 min-w-touch lg:min-w-10 items-center justify-center rounded-control bg-white/15 transition hover:bg-white/25 disabled:opacity-40 motion-reduce:transition-none"
                       disabled={mutation.isPending || waState === "preparing"}
                       onClick={() => { setPriceNote(null); cart.setQty(line.key, line.quantity + 1); }}
                     >
@@ -1747,7 +2058,7 @@ function CheckoutForm({
             <dt className="text-lg font-extrabold text-ink">
               {moneyUnknown ? "Total so far" : "Total"}
             </dt>
-            <dd className="text-2xl font-extrabold tracking-tight text-brand-deep">
+            <dd className="text-2xl font-extrabold tracking-tight text-brand-deep" aria-live="polite">
               {money(estimatedTotal, shopCurrency)}
               {moneyUnknown ? (
                 <span className="block text-sm font-bold">
@@ -1795,7 +2106,7 @@ function CheckoutForm({
           never a silent grey button. */}
       <div
         data-testid="place-order-bar"
-        className="fixed inset-x-0 bottom-0 z-40 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:px-7"
+        className="fixed inset-x-0 bottom-0 z-40 max-h-[50dvh] overflow-y-auto px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 sm:px-7"
         style={{
           backgroundImage:
             "linear-gradient(to top, var(--sf-paper-2) 80%, transparent)",
@@ -1808,7 +2119,7 @@ function CheckoutForm({
             </p>
           ) : null}
           {disabledReason && !mutation.isPending ? (
-            <p role="alert" className="rounded-card bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
+            <p className="rounded-card bg-warning/10 px-3 py-2 text-base font-semibold text-ink">
               {disabledReason}
             </p>
           ) : null}
@@ -1871,6 +2182,12 @@ function CheckoutInner({
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug),
+    staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const profile = profileQuery.data;
   // Same one branch list as the shop page (endpoint, profile fallback)
@@ -1880,6 +2197,11 @@ function CheckoutInner({
     queryFn: () => getBranches(slug),
     enabled: !!slug,
     staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   const branches = mergeBranches(branchesQuery.data, profile?.branches);
   const { branch, unknownBranch } = (() => {
@@ -1894,12 +2216,23 @@ function CheckoutInner({
     return resolveBranch(branches, effective);
   })();
 
+  // Q-12h: per-shop title, restored on leave.
+  const shopNameForTitle = profile?.name;
+  useEffect(() => {
+    if (!shopNameForTitle) return;
+    const previous = document.title;
+    document.title = `Place your order — ${shopNameForTitle}`;
+    return () => { document.title = previous; };
+  }, [shopNameForTitle]);
   const area = [branch?.address?.locality, branch?.address?.city]
     .filter(Boolean)
     .join(", ");
+  // E-12 phone-only card: branch phone, then shop phone, WhatsApp last.
+  const shopPhone =
+    branch?.phone ?? profile?.phone ?? branch?.whatsAppNumber ?? profile?.whatsAppNumber ?? null;
 
   const page = (
-    <main className="sf-root sf-journey w-full" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Journey header: the restaurant's own colours and name stay on
           screen from menu to confirmation, so checkout never feels like
@@ -1912,29 +2245,18 @@ function CheckoutInner({
           <div className="flex items-center justify-between gap-3">
             <Link
               to={branchCode ? `/s/${slug}/b/${branchCode}` : `/s/${slug}`}
-              className="inline-flex min-h-touch sm:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
+              className="inline-flex min-h-touch lg:min-h-10 items-center gap-1.5 rounded-control px-3 text-sm font-extrabold transition hover:bg-white/10 motion-reduce:transition-none"
             >
               <ArrowLeft className="h-5 w-5" aria-hidden /> Back to menu
             </Link>
             {profile ? (
               <span className="flex min-w-0 items-center gap-2.5">
-                {profile.logoUrl ? (
-                  <img
-                    src={resolveMediaUrl(profile.logoUrl) ?? undefined}
-                    alt=""
-                    width={40}
-                    height={40}
-                    decoding="async"
-                    className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
-                   referrerPolicy="no-referrer"/>
-                ) : (
-                  <span
-                    aria-hidden
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
-                  >
-                    {profile.name.trim().charAt(0).toUpperCase() || "?"}
-                  </span>
-                )}
+                <ShopLogo
+                  logoUrl={profile.logoUrl}
+                  name={profile.name}
+                  className="aspect-square h-10 w-10 shrink-0 rounded-card object-cover"
+                  fallbackClassName="grid h-10 w-10 shrink-0 place-items-center rounded-card bg-white/15 text-base font-extrabold"
+                />
                 <span className="truncate text-base font-extrabold">{profile.name}</span>
               </span>
             ) : null}
@@ -1949,9 +2271,9 @@ function CheckoutInner({
                 {branch ? ` · ${branch.name}` : ""}
                 {area ? ` · ${area}` : ""}
               </span>
-              {shopLookOf(profile).showHours && branch?.availability ? (
+              {branch?.availability ? (
                 <span className="rounded-badge bg-white/15 px-3 py-1 text-sm font-extrabold text-white">
-                  {branch.availability.isOpen ? "Open now" : closedReason(branch)}
+                  {statusLineOf(branch) ?? (branch.availability.isOpen ? "Open now" : closedReason(branch))}
                 </span>
               ) : null}
             </p>
@@ -1989,10 +2311,10 @@ function CheckoutInner({
             <p className="mt-1 text-base text-muted">
               Please call {profile.name} to order.
             </p>
-            {profile.phone ? (
-              <a href={`tel:${profile.phone}`} className="mt-5 inline-block">
+            {shopPhone ? (
+              <a href={telHref(shopPhone) ?? undefined} className="mt-5 inline-block">
                 <Button size="lg" className="min-h-[56px] rounded-control px-7 text-lg font-extrabold">
-                  <Phone className="h-5 w-5" aria-hidden /> Call {profile.phone}
+                  <Phone className="h-5 w-5" aria-hidden /> Call {shopPhone}
                 </Button>
               </a>
             ) : null}
@@ -2018,11 +2340,13 @@ function CheckoutInner({
               slug={slug}
               profile={profile}
               branch={branch}
+              allBranches={branches}
               initialChoice={
                 typeParam === "delivery" || typeParam === "pickup"
                   ? typeParam
-                  : (loadLocation(slug)?.branchCode === branch?.code
-                      ? loadLocation(slug)!.method
+                  : (loadLocation(slug)?.branchCode === branch?.code &&
+                      loadLocation(slug)!.method !== "dinein"
+                      ? (loadLocation(slug)!.method as "delivery" | "pickup")
                       : loadChoice(slug, branch?.code))
               }
             />
@@ -2050,6 +2374,12 @@ function CheckoutInner({
       // it the saved branch (already resolved above) is the branch.
       requiredBranchCode={branchCode ? (branch?.code ?? null) : null}
       onConfirmed={(next) => {
+        // FA-RW-12: a dine-in selection has no checkout — back to the
+        // branch menu with its honest order-at-table state.
+        if (next.method === "dinein") {
+          navigate(`/s/${slug}/b/${next.branchCode}`, { replace: true });
+          return;
+        }
         if (next.branchCode !== branchCode || next.method !== typeParam) {
           navigate(
             `/s/${slug}/checkout?branch=${next.branchCode}&type=${next.method}`,
@@ -2058,7 +2388,24 @@ function CheckoutInner({
         }
       }}
     >
-      {() => page}
+      {(loc) =>
+        loc?.method === "dinein" ? (
+          <main id="main-content" tabIndex={-1} className="sf-root mx-auto w-full max-w-3xl px-4 py-10 outline-none" {...shopLookRootProps(profile)}>
+            <div role="alert" className="rounded-card border border-line bg-surface p-4 text-center shadow-sm ring-1 ring-line">
+              <h1 className="mb-1 text-xl font-bold text-ink">{profile.name}</h1>
+              <p className="text-base text-ink">
+                This branch is dine-in only. Please scan the QR code on your table to
+                order, or call the shop.
+              </p>
+              <Link to={`/s/${slug}/b/${loc.branchCode}`} className="mt-3 inline-block">
+                <Button size="sm">See the menu</Button>
+              </Link>
+            </div>
+          </main>
+        ) : (
+          page
+        )
+      }
     </LocationGate>
   );
 }

@@ -339,6 +339,16 @@ describe("WhatsApp handoff states", () => {
     expect(fx.waCalls).toHaveLength(0);
   });
 
+  it("branch_closed (E-09): closed reason named, never could-not-be-found", async () => {
+    fx.orderErrors = ["orders.branch_closed"];
+    renderCheckout();
+    await fillContact();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Your order was not placed/i);
+    expect(screen.queryByText(/could not be found/i)).toBeNull();
+    expect(fakeWindows[0]!.close).toHaveBeenCalled();
+  });
+
   it("price_changed: refresh-and-review, resubmit succeeds with a new key, no loop", async () => {
     fx.orderErrors = ["orders.price_changed"];
     renderCheckout();
@@ -464,6 +474,28 @@ describe("delivery location pin", () => {
     expect(fx.placed[0]).toMatchObject({ deliveryLatitude: 33.71, deliveryLongitude: 73.01 });
   });
 
+  it("E-17 keyboard pin: start at the shop and nudge with buttons, no map tap/drag", async () => {
+    fx.deliveryRadiusKm = 10;
+    renderCheckout();
+    await fillContact();
+    tapType("2");
+    fireEvent.change(document.querySelector("#co-address") as Element, {
+      target: { value: "House 1, Cantt" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Choose location on map/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start pin at the shop/i }));
+    expect(screen.getByText(/Pin is at the shop/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Move pin up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move pin right" }));
+    fireEvent.click(screen.getByRole("button", { name: /Save location/i }));
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/Order placed/i);
+    // Branch pin 33.7/73.0 nudged one ~100 m step up and right.
+    expect(fx.placed[0]!.deliveryLatitude).toBeCloseTo(33.7009, 6);
+    expect(fx.placed[0]!.deliveryLongitude).toBeCloseTo(73.0009, 6);
+  });
+
   it("required in polygon mode; pin outside area warns and blocks with reason", async () => {
     fx.deliveryAreaType = "polygon";
     fx.deliveryPolygon = [
@@ -547,6 +579,22 @@ describe("delivery location pin", () => {
     expect(screen.getByText(/^Item$/)).toBeTruthy();
     expect(screen.getByLabelText(/Quantity 1/)).toBeTruthy();
     await waitFor(() => expect(fakeWindows[0]!.close).toHaveBeenCalled());
+  });
+
+  it("server no-delivery-area refusal (no_delivery_area): plain guidance, not a pin problem", async () => {
+    fx.orderErrors = ["orders.delivery_area_not_set"];
+    renderCheckout();
+    await fillContact();
+    tapType("2");
+    fireEvent.change(document.querySelector("#co-address") as Element, {
+      target: { value: "House 9, Far Town" },
+    });
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/not delivering right now — no delivery area is turned on/i);
+    expect(screen.queryByText(/outside the delivery area/i)).toBeNull();
+    expect((document.querySelector("#co-address") as HTMLTextAreaElement).value)
+      .toBe("House 9, Far Town");
   });
 });
 
@@ -960,5 +1008,90 @@ describe("E-07 confirmation completeness + E-14 checkout Change", () => {
     expect(fx.attempts).toHaveLength(2);
     expect(fx.attempts[0]!.idempotencyKey).toBe(fx.attempts[1]!.idempotencyKey);
     expect(fx.placed).toHaveLength(1);
+  });
+});
+
+describe("Q-13b/Q-13i validation + refresh draft", () => {
+  it("refresh mid-checkout restores address, notes and pin from the session draft", async () => {
+    sessionStorage.setItem(
+      "dk.checkoutDraft.shop.main",
+      JSON.stringify({
+        values: {
+          customerName: "Draft Guest",
+          customerPhone: "03217778888",
+          orderType: 2,
+          deliveryAddress: "House 9, Draft Street",
+          deliveryInstructions: "Blue gate",
+          notes: "Less spicy",
+        },
+        coords: { lat: 33.71, lng: 73.01 },
+        paymentIntent: 1,
+      }),
+    );
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await screen.findByRole("button", { name: /Place order/i });
+    expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("Draft Guest");
+    expect((document.querySelector("#co-address") as HTMLTextAreaElement).value).toBe(
+      "House 9, Draft Street",
+    );
+    expect((document.querySelector("#co-delivery-notes") as HTMLInputElement).value).toBe("Blue gate");
+    expect((document.querySelector("#co-notes") as HTMLTextAreaElement).value).toBe("Less spicy");
+    expect(screen.getByText(/Location added/)).toBeTruthy();
+    // Counter is described-by text, not silent truncation (Q-13b).
+    expect(screen.getAllByText(/of 1000 letters/).length).toBeGreaterThan(0);
+  });
+
+  it("draft orderType never overrides an explicit choice carried into checkout (Q-13 review)", async () => {
+    const draft = (orderType: number) =>
+      sessionStorage.setItem(
+        "dk.checkoutDraft.shop.main",
+        JSON.stringify({
+          values: {
+            customerName: "Draft Guest",
+            customerPhone: "03217778888",
+            orderType,
+            deliveryAddress: "House 9, Draft Street",
+          },
+          coords: null,
+          paymentIntent: orderType === 2 ? 1 : 0,
+        }),
+      );
+    const checked = (value: string) =>
+      (document.querySelector(`input[name="orderType"][value="${value}"]`) as HTMLInputElement)
+        .checked;
+
+    // Draft says delivery, the customer explicitly arrived as pickup:
+    // pickup wins; the typed draft details still restore.
+    draft(2);
+    const first = renderCheckout("/s/shop/checkout?branch=main&type=pickup");
+    await screen.findByRole("button", { name: /Place order/i });
+    expect(checked("0")).toBe(true);
+    expect(checked("2")).toBe(false);
+    expect(document.querySelector("#co-address")).toBeNull();
+    expect((document.querySelector("#co-name") as HTMLInputElement).value).toBe("Draft Guest");
+    first.unmount();
+
+    // And the mirror: draft pickup, explicit delivery arrival.
+    draft(0);
+    renderCheckout("/s/shop/checkout?branch=main&type=delivery");
+    await screen.findByRole("button", { name: /Place order/i });
+    expect(checked("2")).toBe(true);
+    expect(checked("0")).toBe(false);
+    expect((document.querySelector("#co-address") as HTMLTextAreaElement).value).toBe(
+      "House 9, Draft Street",
+    );
+  });
+
+  it("typing saves a draft; placing the order clears it", async () => {
+    renderCheckout();
+    await fillContact();
+    await waitFor(() => {
+      const draft = JSON.parse(sessionStorage.getItem("dk.checkoutDraft.shop.main") ?? "null");
+      expect(draft?.values?.customerName).toBe("Guest One");
+    });
+    await placeReady();
+    fireEvent.click(placeButton());
+    await screen.findByText(/press\s*Send/i);
+    expect(sessionStorage.getItem("dk.checkoutDraft.shop.main")).toBeNull();
   });
 });

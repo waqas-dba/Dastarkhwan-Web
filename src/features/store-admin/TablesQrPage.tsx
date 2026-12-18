@@ -23,6 +23,7 @@ import { BranchTablesTab, QrTab } from "./BranchDetailPage";
 import { DineInVerificationSection } from "./DineInVerificationSection";
 import type { StoreTabPageProps } from "./storeTabs";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Tables & QR (redesign P4): the single setup home for sections, tables,
@@ -146,6 +147,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
         />
       )}
+      <ShowMeHow section="table-setup" />
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -205,14 +207,14 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
               <Field
                 label="How long a table stays open (hours)"
                 htmlFor="lifetime"
-                helper="After this time, an open table closes by itself."
+                helper="After this time, an empty table closes by itself. A table with unpaid food stays open for staff to settle — it is never cancelled by itself. Most shops use 12."
               >
                 <Input
                   id="lifetime"
                   type="number"
                   inputMode="numeric"
                   min={1}
-                  max={720}
+                  max={24}
                   value={lifetime}
                   disabled={readOnly}
                   onChange={(e) => setLifetime(e.target.value)}
@@ -225,8 +227,8 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
                 disabled={busy}
                 onClick={() => {
                   const hours = Number(lifetime);
-                  if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
-                    setErr("How long a table stays open must be a whole number of hours from 1 to 720.");
+                  if (!Number.isInteger(hours) || hours < 1 || hours > 24) {
+                    setErr("How long a table stays open must be a whole number of hours from 1 to 24.");
                     return;
                   }
                   void run(() => storeApi.updateSessionSettings(branch.id, hours), "Table setting saved.");

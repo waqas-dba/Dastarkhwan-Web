@@ -218,12 +218,30 @@ export function radiusError(radiusKm: number | null): string | null {
 }
 
 /** Special-day date window (ValidateSpecialDateWindow): yesterday to
- *  +366 days, branch-local. Compared on calendar dates; Asia/Karachi is
- *  UTC+5 with no DST, so the local date is derived exactly. */
-export function specialDateError(date: string, now = new Date()): string | null {
+ *  +366 days, branch-local. Q-11: "today" is read in the BRANCH's
+ *  timezone (not a hardcoded UTC+5), so a branch outside PKT validates
+ *  against its own calendar; unreadable zone falls back to Asia/Karachi. */
+export function branchTodayKey(timezone: string | null | undefined, now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone || "Asia/Karachi",
+      year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(now);
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(now);
+  }
+}
+
+export function specialDateError(
+  date: string,
+  now = new Date(),
+  timezone?: string | null,
+): string | null {
   if (!date) return "Please choose the date.";
-  const local = new Date(now.getTime() + 5 * 60 * 60 * 1000);
-  const today = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate());
+  const [ty, tm, td] = branchTodayKey(timezone, now).split("-").map(Number);
+  const today = Date.UTC(ty!, tm! - 1, td!);
   const [y, m, d] = date.split("-").map(Number);
   if (!y || !m || !d) return "Please choose the date.";
   const picked = Date.UTC(y, m - 1, d);

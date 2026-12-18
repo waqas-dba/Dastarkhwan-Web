@@ -21,10 +21,12 @@ import {
   type PlanVersionDto,
 } from "./planContract";
 import type { OperationsHealth } from "./contract";
+import type { LaunchReadinessDto } from "./launchReadiness";
 
 export type Dict = Record<string, unknown>;
 export type { FeatureDto, PlanDto, PlanVersionDto, EntitlementInput, KnownEntitlementKeyDto } from "./planContract";
 export type { OperationsHealth } from "./contract";
+export type { LaunchCheck, LaunchReadinessDto } from "./launchReadiness";
 
 export interface PlatformLoginResult {
   accessToken?: string;
@@ -134,6 +136,13 @@ export interface PaymentDto {
   rejectionReason?: string | null;
   proofUrl?: string | null;
   tenantName?: string | null;
+  /** MVP-05 pending-queue truth: subscription status, invoice
+   *  total/still-owed, and the named next step when approval cannot
+   *  settle yet (partial/overpayment, suspended subscription). */
+  subscriptionStatus?: number | string | null;
+  invoiceTotal?: number | null;
+  invoiceOutstanding?: number | null;
+  nextStep?: string | null;
 }
 
 /** DuePaymentDto — tenantName server-composed (D-146C). */
@@ -584,6 +593,30 @@ export async function listKnownEntitlementKeys(): Promise<KnownEntitlementKeyDto
   return Array.isArray(raw) ? (raw as KnownEntitlementKeyDto[]) : list<KnownEntitlementKeyDto>(raw).items;
 }
 
+/**
+ * MVP-01 / OB-13 launch-data checker: pass/fail list over the
+ * seeded catalogue (features, sellable plans + entitlement values,
+ * placeholder prices, payment instructions). Support contacts are
+ * site-config and are merged in by launchReadiness.ts.
+ */
+export function getLaunchReadiness() {
+  return apiRequest<LaunchReadinessDto>("/platform/subscriptions/launch-readiness", {
+    auth: "platform",
+  });
+}
+
+/**
+ * MVP-01 acknowledgement path: confirm a plan's placeholder-seed prices
+ * are the real prices (audited server-side against the effective
+ * version). Returns the fresh readiness list.
+ */
+export function acknowledgePlanPrices(planCode: string) {
+  return apiRequest<LaunchReadinessDto>(
+    `/platform/subscriptions/launch-readiness/plans/${encodeURIComponent(planCode)}/acknowledge-prices`,
+    { auth: "platform", method: "POST", body: {} },
+  );
+}
+
 /** One feature with its plan/override usage. 404 subscription.not_found. */
 export function getFeature(key: string) {
   return apiRequest<FeatureDto>(`/platform/subscriptions/features/${encodeURIComponent(key)}`, {
@@ -669,11 +702,11 @@ export function assignPlan(tenantId: string, body: AssignPlanBody) {
 export type EntitlementOverride = EntitlementInput;
 
 /** PUT {overrides, reason} — replace-all on the backend (P-9). */
-export function setOverrides(tenantId: string, entitlements: EntitlementOverride[], reason?: string) {
+export function setOverrides(tenantId: string, entitlements: EntitlementOverride[], reason?: string, forceDowngrade = false) {
   return apiRequest<unknown>(`/platform/subscriptions/${tenantId}/overrides`, {
     auth: "platform",
     method: "PUT",
-    body: { overrides: entitlements, reason: reason?.trim() || null },
+    body: { overrides: entitlements, reason: reason?.trim() || null, forceDowngrade },
   });
 }
 
@@ -1093,6 +1126,20 @@ export function getOperationsHealth() {
 }
 
 /** P-17: anonymises customer-identifying fields; orders/financials stay. */
+export interface PlatformAttention {
+  pendingPayments: number; ageingPendingPayments: number; overdueDues: number;
+  trialOrGraceEndingSoon: number; activeRenewalsDueSoon: number; suspended: number;
+}
+export function getPlatformAttention() {
+  return apiRequest<PlatformAttention>("/platform/subscriptions/attention", { auth: "platform" });
+}
+export interface ErasureLogRow {
+  id: string; tenantId: string; ordersAnonymised: number;
+  tableSessionsAnonymised: number; reason?: string | null; erasedAtUtc: string;
+}
+export function listErasureLog() {
+  return apiRequest<ErasureLogRow[]>("/platform/orders/data-erasure/log", { auth: "platform" });
+}
 export function eraseTenantOrders(body: { tenantId: string; reason?: string }) {
   return apiRequest<ErasureResultDto>("/platform/orders/data-erasure", {
     auth: "platform",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bike, Loader2, LocateFixed, ShoppingBag } from "lucide-react";
+import { Bike, Check, Loader2, LocateFixed, MessageCircle, Phone, ShoppingBag, UtensilsCrossed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
@@ -11,9 +11,9 @@ import {
   requestCurrentPosition,
 } from "@/lib/geolocation";
 import { cn } from "@/lib/utils";
-import { branchOffers, citiesOf, type SavedLocation } from "./location";
-import { isBranchClosed, type OrderChoice } from "./orderType";
-import { areaOf } from "./shopInfo";
+import { branchGateEligible, branchOffers, citiesOf, locationMethodLabel, type LocationMethod, type SavedLocation } from "./location";
+import { isBranchClosed } from "./orderType";
+import { areaOf, telHref } from "./shopInfo";
 import type { PublicBranch } from "./types";
 
 /**
@@ -70,6 +70,8 @@ export function LocationSheet({
   onJustBrowse,
   onClose,
   cartGuard,
+  contactPhone,
+  contactWhatsAppHref,
 }: {
   open: boolean;
   shopName: string;
@@ -101,8 +103,14 @@ export function LocationSheet({
     itemCount: number;
     onStartFresh?: () => void;
   } | null;
+  /** E-12: contact stays reachable at the mandatory gate — a customer
+   *  who only wants to call/message the shop must not have to complete
+   *  the location flow first. Shown in mandatory mode only; each hides
+   *  when unconfigured. */
+  contactPhone?: string | null;
+  contactWhatsAppHref?: string | null;
 }) {
-  const [method, setMethod] = useState<OrderChoice>(current?.method ?? "delivery");
+  const [method, setMethod] = useState<LocationMethod>(current?.method ?? "delivery");
   const [city, setCity] = useState<string>("");
   const [branchCode, setBranchCode] = useState<string>("");
   // §19: per-branch distance in km (branch code → km) for branches
@@ -126,8 +134,10 @@ export function LocationSheet({
   // cannot tell the two opens apart).
   const locateGenRef = useRef(0);
 
+  // FA-RW-12: dine-in-only branches are selectable (browse the menu,
+  // order at the table) instead of invisible.
   const eligible = useMemo(
-    () => branches.filter((b) => branchOffers(b, "delivery") || branchOffers(b, "pickup")),
+    () => branches.filter((b) => branchGateEligible(b)),
     [branches],
   );
   const eligibleRef = useRef(eligible);
@@ -258,7 +268,11 @@ export function LocationSheet({
     setLocateNote(null);
     setMethod(
       current?.method ??
-        (branches.some((b) => branchOffers(b, "delivery")) ? "delivery" : "pickup"),
+        (branches.some((b) => branchOffers(b, "delivery"))
+          ? "delivery"
+          : branches.some((b) => branchOffers(b, "pickup"))
+            ? "pickup"
+            : "dinein"),
     );
     const preselect = preselectBranchCode
       ? eligible.find((b) => b.code === preselectBranchCode)
@@ -272,7 +286,13 @@ export function LocationSheet({
       if (current && branchOffers(preselect, current.method)) {
         setMethod(current.method);
       } else if (!branchOffers(preselect, method)) {
-        setMethod(branchOffers(preselect, "delivery") ? "delivery" : "pickup");
+        setMethod(
+          branchOffers(preselect, "delivery")
+            ? "delivery"
+            : branchOffers(preselect, "pickup")
+              ? "pickup"
+              : "dinein",
+        );
       }
     } else if (savedBranch) {
       setCity(savedBranch.address?.city?.trim() ?? "");
@@ -293,6 +313,19 @@ export function LocationSheet({
 
   const anyDelivery = branches.some((b) => branchOffers(b, "delivery"));
   const anyPickup = branches.some((b) => branchOffers(b, "pickup"));
+  const anyDineIn = branches.some((b) => branchOffers(b, "dinein"));
+  // Show the Dine-in choice only when it is needed to reach a branch:
+  // no delivery/pickup anywhere, or some branch is dine-in only. A
+  // normal delivery/pickup shop's popup is unchanged (locked layout).
+  const showDineIn =
+    anyDineIn &&
+    ((!anyDelivery && !anyPickup) ||
+      eligible.some(
+        (b) =>
+          branchOffers(b, "dinein") &&
+          !branchOffers(b, "delivery") &&
+          !branchOffers(b, "pickup"),
+      ));
   const selected = cityBranches.find((b) => b.code === branchCode) ?? null;
   // City is part of the mandatory selection: when branches carry real
   // cities the chosen city must be present (a legacy branch with no
@@ -315,6 +348,7 @@ export function LocationSheet({
     if (branch && !branchOffers(branch, method)) {
       if (branchOffers(branch, "delivery")) setMethod("delivery");
       else if (branchOffers(branch, "pickup")) setMethod("pickup");
+      else if (branchOffers(branch, "dinein")) setMethod("dinein");
     }
   };
 
@@ -375,8 +409,35 @@ export function LocationSheet({
         ) : null}
         {mandatory ? (
           <p className="text-sm font-semibold text-muted">
-            Choose delivery or pickup, your city and branch to see the menu.
+            {showDineIn && !anyDelivery && !anyPickup
+              ? "Choose your city and branch to see the menu. Ordering is at your table."
+              : showDineIn
+                ? "Choose delivery, pickup or dine-in, your city and branch to see the menu."
+                : "Choose delivery or pickup, your city and branch to see the menu."}
           </p>
+        ) : null}
+        {mandatory && (contactPhone || contactWhatsAppHref) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-muted">Just want to talk to us?</span>
+            {contactPhone ? (
+              <a
+                href={telHref(contactPhone) ?? undefined}
+                className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-strong bg-surface px-3 text-sm font-extrabold text-ink transition hover:bg-brand-soft"
+              >
+                <Phone className="h-4 w-4" aria-hidden /> Call {contactPhone}
+              </a>
+            ) : null}
+            {contactWhatsAppHref ? (
+              <a
+                href={contactWhatsAppHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-strong bg-surface px-3 text-sm font-extrabold text-ink transition hover:bg-brand-soft"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden /> WhatsApp
+              </a>
+            ) : null}
+          </div>
         ) : null}
         {loading ? (
           <p role="status" className="flex items-center gap-2 text-sm font-semibold text-muted">
@@ -395,14 +456,20 @@ export function LocationSheet({
           </div>
         ) : null}
         <div
-          className="grid grid-cols-2 gap-1 rounded-control border border-line bg-warm p-1"
+          className={cn(
+            "grid gap-1 rounded-control border border-line bg-warm p-1",
+            showDineIn ? "grid-cols-3" : "grid-cols-2",
+          )}
           role="group"
-          aria-label="Delivery or pickup"
+          aria-label={showDineIn ? "Delivery, pickup or dine-in" : "Delivery or pickup"}
         >
           {(
             [
               { value: "delivery" as const, label: "Delivery", Icon: Bike, enabled: anyDelivery },
               { value: "pickup" as const, label: "Pickup", Icon: ShoppingBag, enabled: anyPickup },
+              ...(showDineIn
+                ? [{ value: "dinein" as const, label: "Dine-in", Icon: UtensilsCrossed, enabled: anyDineIn }]
+                : []),
             ]
           ).map(({ value, label, Icon, enabled }) => (
             <button
@@ -412,21 +479,21 @@ export function LocationSheet({
               aria-pressed={method === value}
               onClick={() => setMethod(value)}
               className={cn(
-                "flex min-h-touch items-center justify-center gap-2 rounded-control px-3 text-[15px] font-bold transition active:scale-[0.99] sm:min-h-[38px]",
-                method === value ? "bg-brand text-on-brand shadow-sm" : "text-ink hover:bg-brand-soft",
-                !enabled && "cursor-not-allowed opacity-50",
+                "flex min-h-touch items-center justify-center gap-2 rounded-control px-3 text-[15px] font-bold transition active:scale-[0.99] lg:min-h-[38px]",
+                method === value ? "bg-brand font-extrabold text-on-brand shadow-sm underline underline-offset-4" : "text-ink hover:bg-brand-soft",
+                !enabled && "cursor-not-allowed text-muted line-through",
               )}
             >
               <Icon className="h-5 w-5" aria-hidden />
               {label}
+              {method === value ? <Check className="h-4 w-4" aria-hidden /> : null}
             </button>
           ))}
         </div>
         {selected && !branchOffers(selected, method) ? (
           <p role="alert" className="text-sm font-semibold text-danger">
-            {selected.name} does not offer {method === "delivery" ? "delivery" : "pickup"}.
-            Pick another branch, or choose{" "}
-            {method === "delivery" ? "Pickup" : "Delivery"} above.
+            {selected.name} does not offer {locationMethodLabel(method).toLowerCase()}.
+            Pick another branch, or choose another way above.
           </p>
         ) : null}
         {switchWarning && selected ? (
@@ -452,7 +519,7 @@ export function LocationSheet({
                   }
                   confirmSelected(true);
                 }}
-                className="mt-1 min-h-touch px-1 text-sm font-bold text-danger underline disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10"
+                className="mt-1 min-h-touch px-1 text-sm font-bold text-danger underline disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-10"
               >
                 {freshArmed
                   ? `Tap again to clear my ${switchWarning.branchName} order and switch`
@@ -474,7 +541,7 @@ export function LocationSheet({
                   onClick={() => void locate()}
                   disabled={locating || loading}
                   aria-busy={locating}
-                  className="flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-[15px] font-bold text-brand transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[38px]"
+                  className="flex min-h-touch w-full items-center justify-center gap-2 rounded-control border border-line bg-surface px-3 text-[15px] font-bold text-brand transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-[38px]"
                 >
                   {locating ? (
                     <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
@@ -495,6 +562,7 @@ export function LocationSheet({
             ) : null}
             <SearchableSelect
               id="location-city"
+              autoComplete="address-level2"
               label="City"
               value={city}
               onChange={pickCity}
@@ -517,6 +585,7 @@ export function LocationSheet({
                 const offers = [
                   branchOffers(branch, "delivery") ? "Delivery" : null,
                   branchOffers(branch, "pickup") ? "Pickup" : null,
+                  branchOffers(branch, "dinein") ? "Dine-in" : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");

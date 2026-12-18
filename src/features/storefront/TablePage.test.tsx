@@ -22,6 +22,9 @@ const fx = vi.hoisted(() => ({
   validateCalls: 0,
   validateBodies: [] as Record<string, unknown>[] ,
   billPayloads: [] as unknown[],
+  isOpen: true as boolean | null,
+  nextOpeningUtc: null as string | null,
+  dineInAvailable: true as boolean | null,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -51,6 +54,10 @@ vi.mock("@/lib/api/client", () => ({
           maxAccuracyMeters: 100,
         },
         activationMode: fx.activationMode,
+        isOpen: fx.isOpen,
+        nextOpeningUtc: fx.nextOpeningUtc,
+        timezone: "Asia/Karachi",
+        dineInAvailable: fx.dineInAvailable,
       };
     }
     if (path === "/s/shop") {
@@ -180,6 +187,9 @@ beforeEach(() => {
   fx.validateCalls = 0;
   fx.validateBodies = [];
   fx.billPayloads = [];
+  fx.isOpen = true;
+  fx.nextOpeningUtc = null;
+  fx.dineInAvailable = true;
   localStorage.clear();
   // No geolocation unless a test installs it.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -349,7 +359,7 @@ describe("table identity + guest details (design lane)", () => {
     const identity = heading.closest(".basis-64");
     expect(identity).toBeTruthy();
     expect(identity!.parentElement!.className).toContain("flex-wrap");
-    const link = screen.getByRole("link", { name: "See the shop page" });
+    const link = screen.getByRole("link", { name: "Leave table ordering — shop page" });
     expect(link.getAttribute("href")).toBe("/s/shop");
     expect(link.className).toContain("min-h-touch"); // 44px phone target
   });
@@ -717,7 +727,7 @@ describe("dine-in location verification", () => {
   it("accuracy-too-low (uncertain) refusal: move-near-window message, cart preserved", async () => {
     fx.policy = "strict";
     fx.orderErrorCodes = ["orders.dine_in_accuracy_too_low"];
-    geoOk(800);
+    geoOk(50);
     renderTable();
     await openCartAndSend();
     fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
@@ -727,6 +737,19 @@ describe("dine-in location verification", () => {
     ).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
     expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+  });
+
+  it("Q-07 strict: fix weaker than branch maximum is stopped plainly before send", async () => {
+    fx.policy = "strict";
+    geoOk(800);
+    renderTable();
+    await openCartAndSend();
+    fireEvent.click(await screen.findByRole("button", { name: "Use my location" }));
+    expect(
+      await screen.findByText(/not exact enough to check you are at the restaurant.*move near a window/is),
+    ).toBeTruthy();
+    expect(fx.orderAttempts).toBe(0);
+    expect(screen.getByRole("button", { name: "Try location again" })).toBeTruthy();
   });
 
   it("location-required refusal clears remembered denial so next send asks again", async () => {
@@ -930,7 +953,8 @@ describe("E-01 activation modes + E-11 plain states", () => {
     expect(fx.validateBodies.length).toBeGreaterThan(0);
     expect(fx.validateBodies.every((b) => b.freshScan === false)).toBe(true);
     // Cart preserved through the closed refusal.
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    // Q-12h modal isolation: background is inert behind the drawer.
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i, hidden: true })).toBeTruthy();
     expect(screen.getAllByText(/scan the QR code on your table again/i).length).toBeGreaterThan(0);
   });
 
@@ -1039,7 +1063,7 @@ describe("E-01 activation modes + E-11 plain states", () => {
       await screen.findByText(/This table is closed, or its bill has been asked for/i),
     ).toBeTruthy();
     expect(screen.getByText(/Your food list is saved/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart, 1 item/i, hidden: true })).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
   });
 });
@@ -1050,8 +1074,10 @@ describe("E-14 table cart Change + E-07 table confirmation", () => {
     await addBurgerAndOpenDrawer();
     fireEvent.click(await screen.findByRole("button", { name: "Change Burger" }));
     expect(await screen.findByRole("button", { name: /Update order/ })).toBeTruthy();
+    // Q-12h: nested sheet inerts menu+drawer — only its stepper is reachable.
     const moreButtons = screen.getAllByRole("button", { name: "More Burger" });
-    fireEvent.click(moreButtons[1]!); // menu card, then sheet, then drawer in DOM order
+    expect(moreButtons).toHaveLength(1);
+    fireEvent.click(moreButtons[0]!);
     fireEvent.change(document.querySelector("#line-note") as Element, {
       target: { value: "less spicy" },
     });
@@ -1260,6 +1286,134 @@ describe("E-08 guest running bill", () => {
         await vi.advanceTimersByTimeAsync(45_000);
       });
       expect(fx.billCalls).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("E-09 table closed truth", () => {
+  it("closed branch: banner names closed + opens-at, no ask-staff-to-open, Add disabled with reason", async () => {
+    fx.sessionStatus = "None";
+    fx.activationMode = "waiter_activation";
+    fx.isOpen = false;
+    fx.dineInAvailable = false;
+    fx.nextOpeningUtc = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    renderTable();
+    expect((await screen.findAllByText(/Closed now · Opens/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ask our staff to open your table/i)).toBeNull();
+    expect(screen.getAllByText(/You cannot send an order yet/).length).toBeGreaterThan(0);
+  });
+
+  it("branch_closed send refusal keeps the food list and names the reason", async () => {
+    fx.orderErrorCodes = ["orders.branch_closed"];
+    renderTable();
+    await addBurgerAndOpenDrawer();
+    fireEvent.click(await screen.findByRole("button", { name: /Send order/i }));
+    expect(await screen.findByText(/Your order was not sent/)).toBeTruthy();
+    expect(screen.queryByText(/could not be found/i)).toBeNull();
+  });
+});
+
+describe("Q-06 token re-storage (review)", () => {
+  const seedTokenCopies = () => {
+    sessionStorage.setItem("dk.tableLocationDenied.secret-token", "1");
+    sessionStorage.setItem("dk.tableSentOrder", JSON.stringify({
+      token: "secret-token",
+      snapshot: {
+        number: "DK-T-9", status: 0,
+        lines: [{ key: "B1|||", orderCode: "B1", name: "Burger", unitPrice: 500, quantity: 1, modifiers: [] }],
+        total: 500, currency: null, sentAt: Date.now(),
+      },
+    }));
+  };
+  const expectAllCopiesGone = () => {
+    expect(sessionStorage.getItem("dk.tableToken")).toBeNull();
+    expect(sessionStorage.getItem("dk.tableShopContact")).toBeNull();
+    expect(sessionStorage.getItem("dk.tableLocationDenied.secret-token")).toBeNull();
+    expect(sessionStorage.getItem("dk.tableSentOrder")).toBeNull();
+    expect(sessionStorage.getItem("dk.tableCart")).toBeNull();
+  };
+
+  it("close clears every token copy; Check again refetch does not re-persist; final bill stays", async () => {
+    const openBill = {
+      status: "Open", isFinal: false, currency: "PKR",
+      orders: [{ orderNumber: "DK-T-1", status: "Preparing", total: 500, amountPaid: 0, outstandingAmount: 500, items: [] }],
+      subtotal: 500, total: 500, amountPaid: 0, amountRefunded: 0, outstandingAmount: 500,
+    };
+    const finalBill = {
+      ...openBill, status: "Closed", isFinal: true,
+      amountPaid: 500, outstandingAmount: 0,
+      orders: [{ ...openBill.orders[0], status: "Completed", amountPaid: 500, outstandingAmount: 0 }],
+    };
+    fx.billPayloads = [openBill, finalBill, finalBill, finalBill];
+    seedTokenCopies();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      expect(await screen.findByText("Burger")).toBeTruthy();
+      // Live sitting: token + shop contact are stored for reload.
+      await vi.waitFor(() => {
+        expect(sessionStorage.getItem("dk.tableToken")).toBe("secret-token");
+        expect(sessionStorage.getItem("dk.tableShopContact")).toBeTruthy();
+      });
+      fireEvent.click(await screen.findByRole("button", { name: /See my bill/i }));
+      expect(await screen.findByText("My bill")).toBeTruthy();
+
+      // Staff close the sitting; the validate poll sees None.
+      fx.sessionStatus = "None";
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(await screen.findByText("This table is closed.")).toBeTruthy();
+      expect(await screen.findByText("Final bill")).toBeTruthy();
+      expectAllCopiesGone();
+
+      // Check again refetches validate (fresh ctx) — the cleared
+      // token/contact must not come back, final bill preserved.
+      const callsBefore = fx.validateCalls;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await vi.waitFor(() => expect(fx.validateCalls).toBeGreaterThan(callsBefore));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expectAllCopiesGone();
+      expect(screen.getByText("Final bill")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("dead code clears every token copy but still offers the shop number that visit", async () => {
+    sessionStorage.setItem(
+      "dk.tableShopContact",
+      JSON.stringify({
+        slug: "shop", token: "secret-token", name: "Shop",
+        phone: "03001234567", whatsApp: null,
+      }),
+    );
+    seedTokenCopies();
+    fx.validateErrors = Array.from({ length: 6 }, () => ({
+      status: 404, code: "store.not_found",
+    }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTable();
+      expect(
+        await screen.findByRole("heading", { name: /ask our staff for help/i }),
+      ).toBeTruthy();
+      // Contact offered from memory; no token copy left in storage.
+      expect(screen.getByRole("link", { name: /Call 03001234567/i })).toBeTruthy();
+      expectAllCopiesGone();
+      // A later validate poll (still dead) re-persists nothing and
+      // the number stays for this visit.
+      const callsBefore = fx.validateCalls;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(35_000);
+      });
+      expect(fx.validateCalls).toBeGreaterThan(callsBefore);
+      expectAllCopiesGone();
+      expect(screen.getByRole("link", { name: /Call 03001234567/i })).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }

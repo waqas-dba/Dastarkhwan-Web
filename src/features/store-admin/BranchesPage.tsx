@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
@@ -12,14 +12,16 @@ import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
-import { shopStatusWords, withinOpeningHours } from "@/lib/shopStatus";
+import { shopStatusWords } from "@/lib/shopStatus";
 import { roleLabel } from "@/lib/rolePresentation";
 import { storeApi } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { ScopeBanner } from "@/components/shared";
 import { branchCodeError, slugifyBranchCode } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
+import { copyBranchSettings } from "./copyBranch";
 import { canReadDeliverySettings } from "@/features/delivery/model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -60,10 +62,11 @@ export default function BranchesPage() {
       retry: false,
     })),
   });
-  const withinHoursByBranch = new Map(
+  // Q-11: backend verdict per branch (hours + plan legs).
+  const statusByBranch = new Map(
     (branches.data?.items ?? []).map((b, i) => [
       b.id,
-      branchHours[i]?.isSuccess ? withinOpeningHours(branchHours[i].data) : null,
+      branchHours[i]?.isSuccess ? (branchHours[i].data.status ?? null) : null,
     ]),
   );
   const deliveryOn = new Map(
@@ -78,6 +81,9 @@ export default function BranchesPage() {
   const [codeTouched, setCodeTouched] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(null);
+  // MVP-03: copy hours/channels/delivery fee from an existing branch.
+  // null = not chosen yet (defaults to the main branch); "" = blank.
+  const [copyFromId, setCopyFromId] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
@@ -139,6 +145,7 @@ export default function BranchesPage() {
           ) : undefined
         }
       />
+      <ShowMeHow section="branches" />
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
@@ -175,7 +182,8 @@ export default function BranchesPage() {
             const status = enumName(b.status, BRANCH_STATUS);
             const words = shopStatusWords({
               status: b.status,
-              withinHours: withinHoursByBranch.get(b.id) ?? null,
+              planPaused: statusByBranch.get(b.id)?.planPaused ?? undefined,
+              withinHours: statusByBranch.get(b.id)?.withinHours ?? null,
               subject: "branch",
             });
             return (
@@ -277,6 +285,26 @@ export default function BranchesPage() {
             />
           </Suspense>
         ) : null}
+        {data.items.length > 0 ? (
+          <Field
+            label="Copy settings from"
+            htmlFor="branchCopyFrom"
+            helper="Opening hours, ways to order and the delivery fee copy over. The address, map pin, phone numbers and delivery area are this branch's own — the next screen lists only what is still missing."
+          >
+            <Select
+              id="branchCopyFrom"
+              value={copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]!.id}
+              onChange={(e) => setCopyFromId(e.target.value)}
+            >
+              {data.items.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}{b.isMain ? " (main branch)" : ""}
+                </option>
+              ))}
+              <option value="">Start blank — set everything myself</option>
+            </Select>
+          </Field>
+        ) : null}
         <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address{pin ? "" : " and map pin"}, then opening hours and ways to order.</p>
         <Button
           className="w-full"
@@ -286,13 +314,35 @@ export default function BranchesPage() {
               setErr(null);
               try {
                 const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null, timezone: "Asia/Karachi" });
+                // MVP-03: copy settings, then land on the branch
+                // workspace where "Before you open" names only what
+                // is still missing (address, pin, numbers, area).
+                const sourceId =
+                  copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
+                const source = data.items.find((b) => b.id === sourceId);
+                let copied = false;
+                if (source) {
+                  const result = await copyBranchSettings(source, created.id, {
+                    getHours: storeApi.getHours,
+                    updateHours: storeApi.updateHours,
+                    updateChannels: storeApi.updateChannels,
+                    getDeliverySettings: deliveryApi.getSettings,
+                    updateDeliverySettings: deliveryApi.updateSettings,
+                  });
+                  copied = result.copied.length > 0;
+                }
                 setOpen(false);
                 setName("");
                 setCode("");
                 setCodeTouched(false);
                 setPin(null);
+                setCopyFromId(null);
                 await queryClient.invalidateQueries({ queryKey: qk.branches });
-                navigate(`/app/store/branches/${created.id}/address`);
+                navigate(
+                  copied
+                    ? `/app/store/branches/${created.id}/basics`
+                    : `/app/store/branches/${created.id}/address`,
+                );
               } catch (e) {
                 setErr(problemMessage(e));
               }

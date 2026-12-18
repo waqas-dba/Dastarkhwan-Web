@@ -58,11 +58,11 @@ import {
   toPublicOrderLines,
   type CartLine,
 } from "./cart";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { ShopLogo, telHref } from "./shopInfo";
 import { loadGuestDetails, saveGuestDetails } from "./guestDetails";
 import { CartDrawer, ItemCard, ItemSheet } from "./components";
-import { dealComponentsLine } from "./cart";
-import { isValidPkMobile, unavailableLines } from "./orderType";
+import { dealComponentsLine, receiptPriceHistory } from "./cart";
+import { formatClock, isValidPkMobile, unavailableLines } from "./orderType";
 import type { PublicMenuItem, TableBill } from "./types";
 
 /* Same card language as checkout / order status (token utilities .sf-root
@@ -88,9 +88,10 @@ function isTransientError(err: unknown): boolean {
  *  (oracle-free), so the contact is shown only when the stored token
  *  is exactly the code just scanned. A different shop's code, a
  *  different table, or an older unbound record shows no contact at
- *  all — never another shop's number. The token already lives in
- *  this tab's sessionStorage (dk.tableToken); binding to it adds no
- *  new exposure. */
+ *  all — never another shop's number. Q-06 review: the record is
+ *  cleared with every other token copy when the sitting ends or
+ *  the code is dead (the dead screen then reads it from memory for
+ *  that visit only), so the binding never outlives the token. */
 interface TableShopContact {
   slug: string;
   token: string;
@@ -307,6 +308,15 @@ function BillView({ bill }: { bill: TableBill }) {
                                 <span className="block text-sm text-muted">
                                   {money(item.unitPrice, bill.currency)} × {item.quantity}
                                 </span>
+                                {receiptPriceHistory(item) ? (
+                                  <span className="mt-0.5 block">
+                                    <span className="inline-block rounded-badge bg-brand px-2 py-0.5 text-xs font-extrabold text-on-brand">
+                                      {receiptPriceHistory(item)!.kind === "save"
+                                        ? `Save ${money(receiptPriceHistory(item)!.amount, bill.currency)}`
+                                        : `Was ${money(receiptPriceHistory(item)!.amount, bill.currency)}`}
+                                    </span>
+                                  </span>
+                                ) : null}
                                 {item.modifiers && item.modifiers.length > 0 ? (
                                   <span className="block text-sm text-muted">
                                     {item.modifiers
@@ -410,6 +420,26 @@ function BillView({ bill }: { bill: TableBill }) {
  * the read-only final bill after staff close/cancel. No guest
  * settle/close or ask-for-bill exists here.
  */
+/** Q-13i (L9-24): guest name/phone kept for THIS tab session only,
+ *  bound to the table token (value, never key) so a reload does not
+ *  re-ask; cleared when the sitting ends. Keeping them on the phone
+ *  beyond the visit stays the explicit remember tick. */
+const TABLE_GUEST_KEY = "dk.tableGuest";
+function loadTableGuest(token: string): { name: string; phone: string } {
+  try {
+    const raw = sessionStorage.getItem(TABLE_GUEST_KEY);
+    if (!raw) return { name: "", phone: "" };
+    const parsed = JSON.parse(raw) as { token?: unknown; name?: unknown; phone?: unknown };
+    if (parsed.token !== token) return { name: "", phone: "" };
+    return {
+      name: typeof parsed.name === "string" ? parsed.name.slice(0, 160) : "",
+      phone: typeof parsed.phone === "string" ? parsed.phone.slice(0, 32) : "",
+    };
+  } catch {
+    return { name: "", phone: "" };
+  }
+}
+
 export default function TablePage() {
   useEffect(() => { document.title = "Order at your table — Dastarkhwan"; }, []);
   const { token: tokenParam = "" } = useParams<{ token: string }>();
@@ -444,8 +474,20 @@ export default function TablePage() {
   }, []);
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<CartLine[]>(() => loadTableLines(token));
+  // Q-06: once the sitting ends / code is dead, storage stays
+  // cleared — later in-page edits must not re-persist the cart.
+  const tableStorageClearedRef = useRef(false);
+  // Q-06 review: the same cleared flag guards EVERY token copy
+  // (dk.tableToken, the shop-contact record, the location-denied
+  // key, the sent snapshot). A validate refetch after close/dead
+  // (Check again, focus return) must never re-persist any of them.
+  const tokenClearedRef = useRef(false);
+  // Dead-code screen keeps offering the shop's number for THIS
+  // visit from memory, while the stored contact (which carries a
+  // token copy) is cleared with everything else.
+  const [deadContact, setDeadContact] = useState<TableShopContact | null>(null);
   useEffect(() => {
-    saveTableLines(token, lines);
+    saveTableLines(token, tableStorageClearedRef.current ? [] : lines);
   }, [token, lines]);
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null);
   // E-14: cart "Change" reopens the item sheet prefilled from the line.
@@ -490,8 +532,8 @@ export default function TablePage() {
   // E-08: the guest bill section opens on tap (and after every send)
   // and then stays live by polling — see billQuery below.
   const [billOpen, setBillOpen] = useState(false);
-  const [guestName, setGuestName] = useState("");
-  const [guestPhone, setGuestPhone] = useState("");
+  const [guestName, setGuestName] = useState(() => loadTableGuest(token).name);
+  const [guestPhone, setGuestPhone] = useState(() => loadTableGuest(token).phone);
   // E-02: details remembered on this device (per shop, shared with
   // checkout remembering) prefill once the shop is known. Saving is
   // explicit opt-in only (checkout posture): unticked by default,
@@ -504,6 +546,14 @@ export default function TablePage() {
   const [guestPhoneError, setGuestPhoneError] = useState<string | null>(null);
   const [orderNotes, setOrderNotes] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (!token || tokenClearedRef.current) return;
+    try {
+      if (guestName.trim() || guestPhone.trim())
+        sessionStorage.setItem(TABLE_GUEST_KEY, JSON.stringify({ token, name: guestName, phone: guestPhone }));
+      else sessionStorage.removeItem(TABLE_GUEST_KEY);
+    } catch { /* storage blocked — details still work for this visit */ }
+  }, [token, guestName, guestPhone]);
   // Dine-in location verification (only when the branch policy is not
   // QR-only): asked once, at send, from the guest's explicit tap —
   // never on page load, and the menu/cart are untouched before the
@@ -516,6 +566,9 @@ export default function TablePage() {
   const pendingLocation = useRef<{
     location?: TableOrderLocation;
     locationStatus?: TableLocationStatus;
+    /** Q-07 (L3-08): when the fix was taken — a stale fix from
+     *  elsewhere must never judge a later round. */
+    fixAt?: number;
   }>({});
   const verifyGenRef = useRef(0);
   const locationDeniedKey = `dk.tableLocationDenied.${token}`;
@@ -527,6 +580,8 @@ export default function TablePage() {
     }
   };
   const rememberDenial = (remember: boolean) => {
+    // After close/dead the key (which embeds the token) stays gone.
+    if (remember && tokenClearedRef.current) return;
     try {
       if (remember) sessionStorage.setItem(locationDeniedKey, "1");
       else sessionStorage.removeItem(locationDeniedKey);
@@ -546,6 +601,31 @@ export default function TablePage() {
     }
     return idem.current.key;
   }
+
+  // Q-06: one clear for every stored token copy, run once when the
+  // sitting ends or the code is definitively dead. Only copies
+  // bound to THIS token go (another shop's contact stays). The
+  // in-page token, cart and final bill for this visit are memory
+  // only and untouched; a reload plainly restarts at scan-again.
+  const clearTableStorage = (preserveContactForVisit: boolean) => {
+    if (tokenClearedRef.current) return;
+    tokenClearedRef.current = true;
+    tableStorageClearedRef.current = true;
+    try {
+      const contact = loadTableShopContact(token);
+      if (preserveContactForVisit && contact) setDeadContact(contact);
+      if (sessionStorage.getItem("dk.tableToken") === token)
+        sessionStorage.removeItem("dk.tableToken");
+      if (contact) sessionStorage.removeItem("dk.tableShopContact");
+      sessionStorage.removeItem(locationDeniedKey);
+    } catch { /* storage blocked — nothing saved to clear */ }
+    try { sessionStorage.removeItem(TABLE_GUEST_KEY); } catch { /* already gone */ }
+    clearSentSnapshot();
+    setSentSnapshot(null);
+    setSnapshotRestored(false);
+    setSentNote(null);
+    saveTableLines(token, []);
+  };
 
   // S-03 fresh-scan vs join-only: arriving via the printed QR link
   // (token in the URL) is a fresh scan and may auto-open. The flag
@@ -588,14 +668,23 @@ export default function TablePage() {
     // S-03: once a sitting was live and is now gone (staff closed
     // it), polling stops entirely — no auto-open poll can reopen
     // the table; Check again (join-only) or a new scan is next.
+    // Q-01: no document.hidden disarm — TanStack pauses interval
+    // refetches in background tabs and resumes on return.
     refetchInterval: (query) => {
-      if (typeof document !== "undefined" && document.hidden) return false;
       const data = query.state.data;
       if (liveSeenRef.current && data?.sessionStatus === "None") return false;
       return data && data.sessionStatus !== "Open" ? 10_000 : 30_000;
     },
   });
   const ctx = tableQuery.data;
+  // Q-12h: per-shop title, restored on leave.
+  const shopNameForTitle = ctx?.storeName;
+  useEffect(() => {
+    if (!shopNameForTitle) return;
+    const previous = document.title;
+    document.title = `Order at your table — ${shopNameForTitle}`;
+    return () => { document.title = previous; };
+  }, [shopNameForTitle]);
   const slug = ctx?.storeSlug ?? ctx?.slug ?? null;
 
   // Dine-in menu for this table's branch, addressed by the QR token
@@ -607,6 +696,11 @@ export default function TablePage() {
     queryKey: ["public", "table-menu", token],
     queryFn: () => getTableMenu(token),
     enabled: !!ctx,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
 
   // B9: session state comes from validate (sessionStatus/hasOpenSession),
@@ -638,7 +732,6 @@ export default function TablePage() {
     enabled: !!ctx && billOpen,
     retry: 0,
     refetchInterval: (query) => {
-      if (typeof document !== "undefined" && document.hidden) return false;
       const data = query.state.data;
       const status = data ? enumName(data.status ?? "", SESSION_STATUS) : "";
       if (data?.isFinal === true || status === "Closed" || status === "Cancelled")
@@ -663,9 +756,17 @@ export default function TablePage() {
     queryKey: ["public", "profile", slug],
     queryFn: () => getProfile(slug ?? ""),
     enabled: !!slug, // also carries the published theme for .sf-root
+    staleTime: 60_000,
+    // Q-01: live refresh while visible (60s) + on return to the tab,
+    // so open/closed, sold-out and prices never go stale on a page
+    // left open. TanStack pauses the interval in background tabs.
+    refetchInterval: visibleRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
   });
   useEffect(() => {
-    if (!ctx || !token) return;
+    // Cleared-ref guard: a validate refetch after close/dead gives
+    // a fresh ctx — it must not re-persist the cleared token.
+    if (!ctx || !token || tokenClearedRef.current) return;
     try {
       sessionStorage.setItem("dk.tableToken", token);
     } catch {
@@ -692,9 +793,9 @@ export default function TablePage() {
   const usableWhatsApp =
     !profileQuery.data || !ctx?.branchCode || !profileBranch
       ? true
-      : hasOrderWhatsApp(profileBranch.whatsAppNumber, profileQuery.data.whatsAppNumber);
+      : hasOrderWhatsApp(profileBranch.whatsAppNumber, profileQuery.data.whatsAppNumber, profileBranch.whatsAppHandoffEnabled);
   useEffect(() => {
-    if (!ctx?.storeName || !profileQuery.data || !slug || !token) return;
+    if (!ctx?.storeName || !profileQuery.data || !slug || !token || tokenClearedRef.current) return;
     try {
       sessionStorage.setItem(
         "dk.tableShopContact",
@@ -719,7 +820,37 @@ export default function TablePage() {
   // E-01: absent mode = older backend = waiter activation (truthful
   // fallback — those backends really do gate on staff opening).
   const waiterMode = (ctx?.activationMode ?? "waiter_activation") === "waiter_activation";
-  const verificationPolicy = ctx?.verification?.policy ?? "qr_only";
+  // E-09: validate now carries coarse availability — a closed kitchen
+  // or dine-in switched off must say so, never "ask staff to open your
+  // table" for a problem opening the table cannot fix. Absent fields
+  // (older backend) stay unknown and change nothing.
+  const branchClosed = ctx?.isOpen === false;
+  const dineInOff = ctx?.dineInAvailable === false && !branchClosed;
+  const closedOpens = branchClosed
+    ? formatClock(ctx?.nextOpeningUtc, ctx?.timezone)
+    : "";
+  const closedWords = branchClosed
+    ? closedOpens
+      ? `Closed now · Opens ${closedOpens}`
+      : "Closed now"
+    : null;
+  const orderingOffReason = branchClosed
+    ? `${closedWords}. You cannot send an order yet — please ask our staff, or come back when we open.`
+    : dineInOff
+      ? "Table ordering is not available right now. Please ask our staff — they can take your order."
+      : null;
+  // Q-07 (L3-08): respect areaMode — a disabled area means no
+  // location ask whatever the policy word says (the backend treats
+  // it as not-required). An unknown policy word fails closed as
+  // strict on this page, matching the backend evaluator.
+  const rawVerificationPolicy = ctx?.verification?.policy ?? "qr_only";
+  const verificationPolicy =
+    rawVerificationPolicy === "qr_only" || ctx?.verification?.areaMode === "disabled"
+      ? "qr_only"
+      : rawVerificationPolicy === "check"
+        ? "check"
+        : "strict";
+  const verificationMaxAccuracy = ctx?.verification?.maxAccuracyMeters;
   // S-03: remember a live sitting was seen; after that this page
   // never fresh-scans again and a vanished sitting reads as closed.
   useEffect(() => {
@@ -730,6 +861,26 @@ export default function TablePage() {
     }
   }, [ctx?.sessionStatus]);
   const closedAfterLive = liveSeen && ctx?.sessionStatus === "None";
+  // Q-06 (L3-16) + review: when the sitting ends, every stored
+  // token copy and the cart are cleared so a later visit in this
+  // tab cannot reopen the previous table (shared-device privacy) —
+  // including the shop-contact record, whose token copy would
+  // otherwise survive. The in-page token still shows the final
+  // bill (E-08) and in-page food stays (S-03); only storage goes.
+  useEffect(() => {
+    if (closedAfterLive) clearTableStorage(false);
+    // clearTableStorage is stable in effect (refs + setters only).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closedAfterLive]);
+  // Q-06: a definitively dead code (revoked/rotated, not a
+  // connection problem) clears the same way; the shop contact is
+  // kept in memory so this visit's ask-staff screen still offers
+  // the number, with no token copy left in storage.
+  const deadCode = !ctx && tableQuery.isError && !isTransientError(tableQuery.error);
+  useEffect(() => {
+    if (deadCode) clearTableStorage(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadCode]);
   // P1-3 sitting-binding: the sitting ended (closed after live), or
   // a restored snapshot meets a table with no live sitting (a new
   // party / not-yet-opened table) — the old confirmation goes.
@@ -766,8 +917,9 @@ export default function TablePage() {
     guestLoadedFor.current = slug;
     const saved = loadGuestDetails(slug);
     if (saved && (saved.name || saved.phone)) {
-      setGuestName(saved.name);
-      setGuestPhone(saved.phone);
+      // Session guest (typed this visit) wins over remembered.
+      setGuestName((cur) => cur || saved.name);
+      setGuestPhone((cur) => cur || saved.phone);
       setGuestSaved(true);
       setRememberDetails(true);
     }
@@ -815,6 +967,7 @@ export default function TablePage() {
   const guestDetailsProblem = (): boolean => {
     if (guestName.trim().length > 160) {
       setGuestNameError("Please write a shorter name.");
+      document.getElementById("guestName")?.focus();
       return true;
     }
     setGuestNameError(null);
@@ -822,6 +975,7 @@ export default function TablePage() {
       setGuestPhoneError(
         "This mobile number does not look right. Please fix it, or clear it and send without a number.",
       );
+      document.getElementById("guestPhone")?.focus();
       return true;
     }
     setGuestPhoneError(null);
@@ -875,7 +1029,9 @@ export default function TablePage() {
       };
       setSnapshotRestored(false);
       setSentSnapshot(snapshot);
-      saveSentSnapshot(token, snapshot);
+      // Q-06 review: a send settling after close/dead cleared
+      // storage shows its confirmation in memory only.
+      if (!tokenClearedRef.current) saveSentSnapshot(token, snapshot);
       // The fix was for this send only — the next round asks again
       // (a remembered denial still spares the guest the prompt).
       pendingLocation.current = {};
@@ -986,6 +1142,19 @@ export default function TablePage() {
               ? "Your phone's location is not exact enough yet, so the order was not sent. Please move near a window, wait a moment, and send again — or ask our staff for help. Your food list is saved."
               : "This restaurant needs your location to accept a table order from your phone, and it was not shared, so the order was not sent. Please send again and allow location — or ask our staff for help. Your food list is saved.",
         );
+      } else if (err instanceof ApiProblem && err.code === "orders.branch_closed") {
+        // E-09: kitchen closed (possibly mid-meal). Real reason +
+        // opening time in branch time; cart kept; validate refetch
+        // below flips the banner to the closed state.
+        idem.current = null;
+        setSendError(
+          `${closedWords ?? "Closed now"}. Your order was not sent — please ask our staff for help. Your food list is saved.`,
+        );
+      } else if (err instanceof ApiProblem && err.code === "orders.channel_not_eligible") {
+        idem.current = null;
+        setSendError(
+          "Table ordering is not available right now, so your order was not sent. Please ask our staff — they can take your order. Your food list is saved.",
+        );
       } else if (err instanceof ApiProblem && err.code === "orders.table_not_open") {
         // S-04: placement lost the close/request-bill race (or the
         // table was never opened) — plain table-closed words, cart
@@ -1026,7 +1195,6 @@ export default function TablePage() {
   });
 
   const count = cartCount(lines);
-  const total = cartDisplayTotal(lines);
   const sections = useMemo(() => {
     const all = menuQuery.data?.sections ?? [];
     const q = search.trim().toLowerCase();
@@ -1120,12 +1288,19 @@ export default function TablePage() {
       proceedAfterVerification();
       return;
     }
-    if (pendingLocation.current.locationStatus === "granted") {
+    if (
+      pendingLocation.current.locationStatus === "granted" &&
+      pendingLocation.current.fixAt != null &&
+      Date.now() - pendingLocation.current.fixAt <= 2 * 60 * 1000
+    ) {
       // A fix from moments ago (guest backed out of the name dialog,
       // or a retry after a non-location refusal) — do not ask twice.
+      // Q-07: older than two minutes it is stale and re-asked.
       proceedAfterVerification();
       return;
     }
+    if (pendingLocation.current.locationStatus === "granted")
+      pendingLocation.current = {};
     if (rememberedDenial() && verificationPolicy === "check") {
       pendingLocation.current = { locationStatus: "denied" };
       proceedAfterVerification();
@@ -1167,8 +1342,25 @@ export default function TablePage() {
         : ({ status: "unsupported" } as const);
       if (generation !== verifyGenRef.current) return; // dialog closed meanwhile
       if (result.status === "ok" && result.accuracyMeters != null) {
-        // The backend judges inside/outside and exactness; even a
-        // weak fix is sent honestly with its accuracy.
+        // Q-07 (L3-08): respect the branch maximum exactness. Under
+        // strict a fix weaker than the maximum can only be refused
+        // by the backend, so say it plainly here with a retry —
+        // cart saved, staff can still take the order. Under check
+        // the weak fix is sent honestly and staff see it was
+        // uncertain.
+        if (
+          verificationPolicy === "strict" &&
+          verificationMaxAccuracy != null &&
+          result.accuracyMeters > verificationMaxAccuracy
+        ) {
+          closeWhatsAppWindow(waWindowRef.current.win);
+          waWindowRef.current = { attempted: false, win: null };
+          setVerifyPhase("failed");
+          setVerifyFailure(
+            "Your phone location is not exact enough to check you are at the restaurant. Please move near a window and try again, or ask our staff for help — they can take your order. Your food list is saved.",
+          );
+          return;
+        }
         pendingLocation.current = {
           location: {
             latitude: result.coords.lat,
@@ -1176,6 +1368,7 @@ export default function TablePage() {
             accuracyMeters: result.accuracyMeters,
           },
           locationStatus: "granted",
+          fixAt: Date.now(),
         };
         rememberDenial(false);
         proceedAfterVerification();
@@ -1266,10 +1459,13 @@ export default function TablePage() {
     // other binding (another shop/table, or none) shows the generic
     // ask-staff state only — never another shop's contact.
     const transient = isTransientError(tableQuery.error);
-    const contact = transient ? null : loadTableShopContact(token);
+    // Q-06 review: after the clear, the contact lives only in
+    // memory for this visit (deadContact); before it runs, the
+    // stored record bound to this exact token answers.
+    const contact = transient ? null : deadContact ?? loadTableShopContact(token);
     const contactNumber = contact?.phone ?? contact?.whatsApp ?? null;
     return (
-      <main className="sf-root sf-journey grid min-h-[70dvh] place-items-center p-4">
+      <main id="main-content" tabIndex={-1} className="sf-root sf-journey grid min-h-[70dvh] place-items-center p-4 outline-none">
         <div className={`${CARD} w-full max-w-md py-10 text-center`}>
           <span className="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-full bg-brand-soft text-brand-deep">
             <UtensilsCrossed className="h-8 w-8" aria-hidden />
@@ -1309,7 +1505,7 @@ export default function TablePage() {
               {contact && contactNumber ? (
                 <p className="mt-4 text-base text-ink">
                   {contact.name}:{" "}
-                  <a className="font-extrabold text-brand-deep underline" href={`tel:${contactNumber}`}>
+                  <a className="font-extrabold text-brand-deep underline" href={telHref(contactNumber) ?? undefined}>
                     Call {contactNumber}
                   </a>
                 </p>
@@ -1321,8 +1517,6 @@ export default function TablePage() {
     );
   }
 
-  const tableLabel = [ctx.sectionName, ctx.tableName].filter(Boolean).join(" · ");
-  const cartCurrency = lines.find((l) => l.currency)?.currency ?? null;
   const profile = profileQuery.data;
   // PS-13: plain items (no sizes/extras/notes line) one-tap add and
   // step in place, exactly like the storefront — the sheet is only
@@ -1341,7 +1535,7 @@ export default function TablePage() {
   };
 
   return (
-    <main className="sf-root sf-journey w-full pb-8" {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root sf-journey w-full pb-8 outline-none" {...shopLookRootProps(profile)}>
       <ShopCoverStrip profile={profile} config={shopLookOf(profile)} />
       {/* Restaurant + table identity, in the shop's own colours: the guest
           always knows whose menu this is and which table the food goes to. */}
@@ -1355,23 +1549,12 @@ export default function TablePage() {
               stacks below it instead of squeezing it. */}
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
             <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
-              {profile?.logoUrl ? (
-                <img
-                  src={resolveMediaUrl(profile.logoUrl) ?? undefined}
-                  alt=""
-                  width={48}
-                  height={48}
-                  decoding="async"
-                  className="aspect-square h-12 w-12 shrink-0 rounded-card object-cover"
-                 referrerPolicy="no-referrer"/>
-              ) : (
-                <span
-                  aria-hidden
-                  className="grid h-12 w-12 shrink-0 place-items-center rounded-card bg-white/15 text-lg font-extrabold"
-                >
-                  {(ctx.storeName ?? "").trim().charAt(0).toUpperCase() || "?"}
-                </span>
-              )}
+              <ShopLogo
+                logoUrl={profile?.logoUrl}
+                name={ctx.storeName ?? ""}
+                className="aspect-square h-12 w-12 shrink-0 rounded-card object-cover"
+                fallbackClassName="grid h-12 w-12 shrink-0 place-items-center rounded-card bg-white/15 text-lg font-extrabold"
+              />
               <div className="min-w-0">
                 <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-white/75">
                   {ctx.branchName ?? "Dining here"}
@@ -1395,9 +1578,9 @@ export default function TablePage() {
             {slug ? (
               <Link
                 to={`/s/${slug}`}
-                className="-ml-3 inline-flex min-h-touch sm:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
+                className="-ml-3 inline-flex min-h-touch lg:min-h-10 shrink-0 items-center rounded-control px-3 text-sm font-extrabold underline transition hover:bg-white/10 motion-reduce:transition-none sm:ml-0"
               >
-                See the shop page
+                Leave table ordering — shop page
               </Link>
             ) : null}
           </div>
@@ -1437,7 +1620,26 @@ export default function TablePage() {
             </Button>
           </div>
         ) : null}
-        {sessionOpen && !billAsked ? (
+        {orderingOffReason && !billAsked ? (
+          <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
+            <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
+              <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
+              {branchClosed ? `${closedWords}.` : "Table ordering is not available right now."}
+            </p>
+            <p className="mt-1.5 text-base text-muted">
+              You can look at the menu now. {orderingOffReason} Your food list is saved.
+            </p>
+            <Button
+              variant="outline"
+              className="mt-3 min-h-[52px] rounded-control px-6 font-extrabold"
+              onClick={checkAgain}
+              disabled={tableQuery.isFetching || sessionProbe.isFetching}
+            >
+              {tableQuery.isFetching || sessionProbe.isFetching ? "Checking…" : "Check again"}
+            </Button>
+          </div>
+        ) : null}
+        {sessionOpen && !billAsked && !orderingOffReason ? (
           <p
             role="status"
             className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
@@ -1446,7 +1648,7 @@ export default function TablePage() {
             Your table is open — send your order and it goes on your table&apos;s bill.
           </p>
         ) : null}
-        {deferredOpen && !billAsked ? (
+        {deferredOpen && !billAsked && !orderingOffReason ? (
           <p
             role="status"
             className="mb-4 flex items-center gap-2.5 rounded-card border border-line bg-brand-soft px-4 py-3 text-base font-semibold text-brand-deep"
@@ -1455,7 +1657,7 @@ export default function TablePage() {
             Pick your food and send your order — we will check you are here when you send.
           </p>
         ) : null}
-        {!sessionOpen && !billAsked && !deferredOpen ? (
+        {!sessionOpen && !billAsked && !deferredOpen && !orderingOffReason ? (
           <div className="mb-5 rounded-card border border-warning/60 bg-warning/10 p-5 shadow-card" role="status">
             <p className="flex items-center gap-2.5 text-lg font-extrabold text-ink">
               <Clock className="h-6 w-6 shrink-0 text-warning" aria-hidden />
@@ -1671,6 +1873,9 @@ export default function TablePage() {
             Connection problem — this bill may not be up to date. We will keep trying.
           </p>
         ) : null}
+        <p role="status" aria-live="polite" className="sr-only">
+          {billOpen && bill ? "Your bill is shown below." : ""}
+        </p>
         {billOpen && bill ? (
           <div className="mb-5" id="table-bill">
             <BillView bill={bill} />
@@ -1713,6 +1918,11 @@ export default function TablePage() {
             </Button>
           ) : null}
         </div>
+        {search.trim() && !menuQuery.isLoading ? (
+          <p role="status" className="py-1 text-sm text-muted">
+            {sections.reduce((n, s) => n + s.items.length, 0)} food found for “{search.trim()}”
+          </p>
+        ) : null}
         {menuQuery.isLoading ? (
           <div role="status" aria-label="Loading menu" className="space-y-3 pt-2">
             <span className="sr-only">Loading…</span>
@@ -1769,7 +1979,7 @@ export default function TablePage() {
                     onClick={() =>
                       document
                         .getElementById(`table-section-${idx}`)
-                        ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+                        ?.scrollIntoView?.({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" })
                     }
                     className="flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-control px-3 text-sm font-bold text-brand-deep transition hover:bg-brand-soft"
                   >
@@ -1802,7 +2012,7 @@ export default function TablePage() {
                     disabledReason={
                       billAsked
                         ? "Bill asked for — please tell our staff to order more"
-                        : null
+                        : orderingOffReason
                     }
                   />
                 ))}
@@ -1849,7 +2059,7 @@ export default function TablePage() {
                     maxLength={160}
                     placeholder="Your name"
                     value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
+                    onChange={(e) => { setGuestName(e.target.value); if (guestNameError) setGuestNameError(null); }}
                   />
                 </Field>
                 <Field label="Your mobile number" htmlFor="guestPhone" optional error={guestPhoneError ?? undefined}>
@@ -1861,7 +2071,7 @@ export default function TablePage() {
                     enterKeyHint="done"
                     placeholder="0300 1234567"
                     value={guestPhone}
-                    onChange={(e) => setGuestPhone(e.target.value)}
+                    onChange={(e) => { setGuestPhone(e.target.value); if (guestPhoneError) setGuestPhoneError(null); }}
                   />
                 </Field>
               </div>
@@ -1869,7 +2079,7 @@ export default function TablePage() {
                   unless the guest ticks this. Unticking removes saved
                   name/phone straight away; the typed fields stay for
                   this order. */}
-              <label htmlFor="guestRemember" className="mt-3 flex min-h-touch cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3 sm:min-h-10">
+              <label htmlFor="guestRemember" className="mt-3 flex min-h-touch cursor-pointer items-start gap-3 rounded-card bg-warm px-3 py-3 lg:min-h-10">
                 <input
                   id="guestRemember"
                   type="checkbox"
@@ -1885,7 +2095,7 @@ export default function TablePage() {
                   <span className="mt-0.5 block text-sm font-normal text-muted">
                     Only on this phone, so you do not type your name and
                     mobile again. Anyone who uses this phone can see them.
-                    Leave this unticked and nothing is saved.
+                    Leave this unticked and nothing is kept after this visit.
                   </span>
                 </span>
               </label>
@@ -1918,7 +2128,11 @@ export default function TablePage() {
           setSelectedItem(null);
           setEditingLine(null);
         }}
-        disabledReason={billAsked ? "Your bill has been asked for — please tell our staff to order more" : null}
+        disabledReason={
+          billAsked
+            ? "Your bill has been asked for — please tell our staff to order more"
+            : orderingOffReason
+        }
         initialLine={editingLine}
         onAdd={(line) =>
           setLines((prev) =>
@@ -1943,7 +2157,9 @@ export default function TablePage() {
         checkoutBlockedReason={
           billAsked
             ? "Your bill has been asked for. Please tell our staff if you want to order more."
-            : !sessionOpen && !deferredOpen
+            : orderingOffReason
+              ? orderingOffReason
+              : !sessionOpen && !deferredOpen
               ? closedAfterLive
                 ? "This table is closed. Please ask our staff, or scan the QR code on your table again."
                 : waiterMode
@@ -1992,7 +2208,7 @@ export default function TablePage() {
             <p className="mb-4 text-sm text-muted">
               {verificationPolicy === "strict"
                 ? "This restaurant needs that check before it can accept a table order from your phone. Your location is used only for this check."
-                : "You can still send your order if you do not want to share it. Your location is used only for this check."}
+                : "You can still send your order if you do not want to share it — but if your phone shows you are far from the restaurant, the order cannot be sent from here. Your location is used only for this check."}
             </p>
             {verifyPhase === "locating" ? (
               <p role="status" className="mb-3 rounded-card bg-warm px-4 py-3 text-center text-base font-semibold text-ink">

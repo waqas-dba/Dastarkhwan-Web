@@ -22,6 +22,7 @@ import { OrderSoundSection } from "./OrderSoundSection";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -152,6 +153,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" subtitle="Your account and safety." />
+      <ShowMeHow section="settings" />
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -207,6 +209,13 @@ export default function SettingsPage() {
           <div className="flex flex-wrap justify-between gap-2"><dt className="text-muted">Mobile</dt><dd><bdi>{account?.mobile ?? "—"}</bdi></dd></div>
         </dl>
         <p className="mt-2 text-sm text-muted">Your email and mobile are how you sign in, so they cannot be changed here. If one is wrong, contact Dastarkhwan support.</p>
+        {getSessionTenantId() && (tenants.data ?? []).length > 0
+          && !(tenants.data ?? []).some((t) => t.tenantId === getSessionTenantId()) ? (
+          <p className="mt-2 text-sm font-medium text-danger" role="alert">
+            You are signed in to a business that is no longer in your list. Switch business
+            below or sign out and back in — screens may show the wrong business until then.
+          </p>
+        ) : null}
         {(tenants.data ?? []).length > 1 ? (
           <div className="mt-4 max-w-sm">
             <Field label="Switch business" htmlFor="switchTenant">

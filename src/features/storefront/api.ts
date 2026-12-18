@@ -100,8 +100,9 @@ export function cancelOrder(
   phone: string,
   accessToken: string | null,
   reason?: string,
-): Promise<unknown> {
-  return apiRequest<unknown>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/cancel`, {
+): Promise<PublicOrderStatus> {
+  // Q-17 (L12-10): BE returns the status DTO; typed as such.
+  return apiRequest<PublicOrderStatus>(`/s/${enc(slug)}/orders/${enc(orderNumber)}/cancel`, {
     auth: "none",
     body: { phone, accessToken, reason: reason || undefined },
   });

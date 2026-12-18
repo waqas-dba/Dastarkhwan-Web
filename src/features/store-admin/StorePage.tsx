@@ -306,6 +306,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
                     defaultLocale: s.defaultLocale ?? "en-PK",
                     isPublic,
                     businessType: businessType ? enumIndex(BUSINESS_TYPES, businessType) : null,
+                    expectedConcurrencyStamp: s.concurrencyStamp ?? null,
                   }),
                 "Shop details saved.",
                 "profile",

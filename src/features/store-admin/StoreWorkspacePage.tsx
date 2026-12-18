@@ -24,6 +24,7 @@ import {
   type StoreTabKey,
   type StoreTabPageProps,
 } from "./storeTabs";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 // Tab pages stay in their own files/chunks (snapshot pushes cannot
 // delete files, and lazy tabs keep the workspace first paint light).
@@ -159,6 +160,7 @@ export default function StoreWorkspacePage() {
         title="Shop"
         subtitle="Your whole shop in one place — pick a tab. Each tab saves on its own."
       />
+      <ShowMeHow section="store-settings" />
       <div
         role="tablist"
         aria-label="Shop settings"

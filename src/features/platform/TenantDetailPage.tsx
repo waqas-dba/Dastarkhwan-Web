@@ -22,6 +22,7 @@ import {
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, Pager, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 import TenantDetailBilling, { type Notify } from "./TenantDetailBilling";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Platform tenant detail as a tabbed workspace (B4, UX-015): Overview /
@@ -477,6 +478,7 @@ export default function TenantDetailPage() {
         subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
+      <ShowMeHow section="platform-tenants" />
       <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
         {canSubs || canLifecycle || canDeleteTenant
           ? "You are viewing this business with platform support access (read-only). Action cards appear only where your role also holds the matching admin permission — each action is checked again by the server."

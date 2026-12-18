@@ -7,10 +7,11 @@ import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { money, paymentMethodLabel } from "@/features/subscription/model";
+import { money, paymentMethodLabel, subscriptionStatusLabel } from "@/features/subscription/model";
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
 import { Feedback, Pager, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
 import { ProofLink } from "@/features/media/ProofLink";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
  *  paid-at and remarks the backend sends for exactly this screen (P-8);
@@ -34,7 +35,7 @@ export default function PaymentsPage() {
   }
   const verifyMut = useMutation({
     mutationFn: (args: { id: string; reason: string }) => verifyPayment(args.id, args.reason),
-    onSuccess: () => done("Payment verified. The bill is settled and the subscription runs for the paid period."),
+    onSuccess: () => done("Payment verified and recorded on the bill. A part payment leaves the rest owed; an overpayment extra is held as credit."),
     onError: (e) => setError(errText(e)),
   });
   const rejectMut = useMutation({
@@ -57,6 +58,7 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Payments to review" subtitle="Transfers tenants told us about. Open the proof and verify only when the money has actually arrived." />
+      <ShowMeHow section="platform-payments" />
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
@@ -79,15 +81,29 @@ export default function PaymentsPage() {
                 <td className={tdCls}>{money(p.amount, p.currency)}</td>
                 <td className={tdCls}>{paymentMethodLabel(p.method)}<span className="block font-mono text-xs text-muted">{p.reference}</span></td>
                 <td className={tdCls}><span className="font-mono text-xs">{p.invoiceNumber ?? "—"}</span>
-                  <span className="block text-xs text-muted">{p.planName ?? ""}</span></td>
+                  <span className="block text-xs text-muted">{p.planName ?? ""}</span>
+                  {p.subscriptionStatus != null ? (
+                    <span className="block text-xs text-muted">
+                      Subscription: {subscriptionStatusLabel(p.subscriptionStatus)}
+                    </span>
+                  ) : null}
+                  {p.invoiceOutstanding != null ? (
+                    <span className="block text-xs text-muted">
+                      {money(p.invoiceOutstanding, p.currency)} still owed
+                      {p.invoiceTotal != null ? ` of ${money(p.invoiceTotal, p.currency)}` : ""}
+                    </span>
+                  ) : null}
+                  {p.nextStep ? (
+                    <span className="block text-xs font-medium text-warning">{p.nextStep}</span>
+                  ) : null}</td>
                 <td className={tdCls}>Paid {formatDate(p.paidAtUtc)}<span className="block text-xs text-muted">Sent {formatDateTime(p.submittedAtUtc)}</span></td>
                 <td className={tdCls}>{proofLink(p)}{p.remarks ? <span className="block text-xs text-muted">{p.remarks}</span> : null}</td>
                 <td className={tdCls}>
                   <div className="flex gap-2">
-                    <Button size="sm" onClick={() => { setDialog({ payment: p, mode: "verify" }); setReason(""); }}>
+                    <Button size="sm" onClick={() => { setDialog({ payment: p, mode: "verify" }); setReason(""); setError(null); }}>
                       <CheckCircle2 className="h-4 w-4" aria-hidden /> Verify
                     </Button>
-                    <Button size="sm" variant="destructive" onClick={() => { setDialog({ payment: p, mode: "reject" }); setReason(""); }}>
+                    <Button size="sm" variant="destructive" onClick={() => { setDialog({ payment: p, mode: "reject" }); setReason(""); setError(null); }}>
                       <XCircle className="h-4 w-4" aria-hidden /> Reject
                     </Button>
                   </div>
@@ -105,7 +121,7 @@ export default function PaymentsPage() {
             <div className="mb-4 space-y-1 text-base text-ink">
               <p>{money(dialog.payment.amount, dialog.payment.currency)} from{" "}
                 {dialog.payment.tenantId ? (dialog.payment.tenantName ?? "this tenant") : "this tenant"}
-                {dialog.mode === "verify" ? ". Verifying activates the subscription for the paid period." : ". The tenant will see your reason and can submit again."}
+                {dialog.mode === "verify" ? ". Verifying records it on the bill — full settlement activates the subscription, a part payment leaves the rest owed, and any extra is held as credit." : ". The tenant will see your reason and can submit again."}
               </p>
               <p className="text-sm text-muted">
                 {paymentMethodLabel(dialog.payment.method)} · ref <span className="font-mono">{dialog.payment.reference}</span>
@@ -114,8 +130,14 @@ export default function PaymentsPage() {
                 {" "}· paid {formatDate(dialog.payment.paidAtUtc)}
               </p>
               <p className="text-sm">{proofLink(dialog.payment)}</p>
+              {dialog.payment.nextStep ? (
+                <p className="rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink">{dialog.payment.nextStep}</p>
+              ) : null}
               {dialog.payment.remarks ? <p className="text-sm text-muted">Tenant remarks: {dialog.payment.remarks}</p> : null}
             </div>
+            {/* Refusal must surface inside the dialog: the page-level
+                Feedback sits behind the inert modal background. */}
+            {error ? <div className="mb-3"><Feedback error={error} /></div> : null}
             <Field label={dialog.mode === "verify" ? "Note" : "Reason for rejecting"} htmlFor="pay-reason"
               optional={dialog.mode === "verify"}
               helper={dialog.mode === "reject" ? "Required — write it in simple words the tenant will understand." : undefined}>

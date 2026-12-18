@@ -19,6 +19,7 @@ import {
 import { featureTypeName, planStatusName } from "./planContract";
 import { Card, errText, tdCls, thCls, TableShell } from "./shared";
 import { knownFeatureKey } from "./featureKeys";
+import MoneyCorrectionCard from "./MoneyCorrectionCard";
 
 /**
  * Subscription & Billing tab of platform tenant detail (B4: UX-015 tabbed
@@ -392,6 +393,7 @@ export default function TenantDetailBilling({
   );
   const [rows, setRows] = useState<Record<string, OverrideRow>>({});
   const [overrideReason, setOverrideReason] = useState("");
+  const [forceDowngrade, setForceDowngrade] = useState(false);
   const preloadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!subscription || !existingOverrides || !features.data) return;
@@ -434,11 +436,15 @@ export default function TenantDetailBilling({
     return out;
   }
   const overridesMut = useMutation({
-    mutationFn: (entitlements: EntitlementOverride[]) => setOverrides(tenantId, entitlements, overrideReason),
+    mutationFn: (entitlements: EntitlementOverride[]) => setOverrides(tenantId, entitlements, overrideReason, forceDowngrade),
     onSuccess: () => { preloadedFor.current = null; done(`Custom feature overrides saved for ${tenantName}.`); },
     onError: failed,
   });
   function saveOverrides() {
+    if (forceDowngrade && !overrideReason.trim()) {
+      notify("error", "Write a reason before forcing a downgrade — it is recorded in the audit log.");
+      return;
+    }
     const built = buildOverrides();
     if (typeof built === "string") { notify("error", built); return; }
     const removed = (existingOverrides ?? []).filter((e) => !built.some((b) => b.featureKey === e.featureKey));
@@ -464,7 +470,7 @@ export default function TenantDetailBilling({
   const [cashError, setCashError] = useState<string | null>(null);
   const payableInvoices = invoices.items.filter(isPayableInvoice);
   const selectedInvoice = payableInvoices.find((inv) => inv.id === cashInvoice);
-  const cashExact = !!selectedInvoice && Number(cashAmount) === selectedInvoice.outstanding;
+  const cashExact = !!selectedInvoice && Number(cashAmount) > 0;
   const cashBlocker = invoices.isLoading
     ? "Invoices are still loading — cash can be recorded once they arrive."
     : invoices.isError
@@ -559,6 +565,16 @@ export default function TenantDetailBilling({
           does not hold. The subscription summary above is read-only for you.
         </p>
       )}
+
+      {canSubs ? (
+        <MoneyCorrectionCard
+          tenantId={tenantId}
+          tenantName={tenantName}
+          invoices={invoices.items}
+          active={active}
+          notify={notify}
+        />
+      ) : null}
 
       {canSubs ? (
         <>
@@ -761,6 +777,10 @@ export default function TenantDetailBilling({
                     );
                   })}
                 </div>
+                <label className="mt-3 flex min-h-touch items-center gap-2 text-sm font-medium text-danger">
+                  <input type="checkbox" checked={forceDowngrade} onChange={(e) => setForceDowngrade(e.target.checked)} className="h-4 w-4" />
+                  Force this downgrade even if current usage is above the new limits (reason required, audited)
+                </label>
                 <div className="mt-3">
                   <Field label="Reason" htmlFor="td-override-reason" optional>
                     <Input id="td-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} />
@@ -794,13 +814,18 @@ export default function TenantDetailBilling({
               </Select>
             </Field>
             <Field label="Amount received" htmlFor="td-cash-amount"
-              helper="Cash must settle the exact amount still owed — part payments are refused. The payment date is recorded as today.">
+              helper="Part payments settle part of the bill (the rest stays owed). More than the bill settles it and the extra is held as credit. The payment date is recorded as today.">
               <Input id="td-cash-amount" type="number" min="0" step="0.01" value={cashAmount}
                 onChange={(e) => setCashAmount(e.target.value)} required />
             </Field>
-            {selectedInvoice && !cashExact ? (
-              <p role="alert" className="mb-3 text-sm font-medium text-danger">
-                Amount must be exactly {money(selectedInvoice.outstanding, selectedInvoice.currency)} (the amount still owed).
+            {selectedInvoice && Number(cashAmount) > 0 && Number(cashAmount) < selectedInvoice.outstanding ? (
+              <p role="status" className="mb-3 text-sm font-medium text-warning">
+                Part payment: {money(selectedInvoice.outstanding - Number(cashAmount), selectedInvoice.currency)} will still be owed after this.
+              </p>
+            ) : null}
+            {selectedInvoice && Number(cashAmount) > selectedInvoice.outstanding ? (
+              <p role="status" className="mb-3 text-sm font-medium text-warning">
+                More than the bill: the extra {money(Number(cashAmount) - selectedInvoice.outstanding, selectedInvoice.currency)} will be held as credit for this business.
               </p>
             ) : null}
             <Field label="Note" htmlFor="td-cash-note" optional helper="Kept on the payment record.">
@@ -820,15 +845,16 @@ export default function TenantDetailBilling({
               <div className="flex justify-between gap-3"><dt className="text-muted">Business</dt><dd className="font-medium">{tenantName}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Invoice</dt><dd className="font-medium">{selectedInvoice.number}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Cash received</dt><dd className="font-medium">{money(Number(cashAmount), selectedInvoice.currency)}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-muted">Still owed after this</dt><dd className="font-medium">{money(0, selectedInvoice.currency)}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-muted">Still owed after this</dt><dd className="font-medium">{money(Math.max(0, selectedInvoice.outstanding - Number(cashAmount)), selectedInvoice.currency)}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-muted">Payment date</dt><dd className="font-medium">Today ({formatDate(new Date().toISOString())})</dd></div>
               {cashNote.trim() ? (
                 <div className="flex justify-between gap-3"><dt className="text-muted">Note</dt><dd className="font-medium">{cashNote.trim()}</dd></div>
               ) : null}
             </dl>
             <p className="text-muted">
-              Recording this marks invoice {selectedInvoice.number} as paid in cash. It cannot be
-              undone from this screen.
+              Recording this settles {money(Math.min(Number(cashAmount), selectedInvoice.outstanding), selectedInvoice.currency)} of
+              invoice {selectedInvoice.number} in cash. Mistakes can be fixed later under
+              “Fix a money mistake”.
             </p>
             {cashError ? (
               <p role="alert" className="rounded-control bg-danger/10 px-3 py-2 font-medium text-danger">{cashError}</p>

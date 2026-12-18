@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/input";
 import { listTenantSubscriptions } from "./api";
 import { billingCycleName, subscriptionStatusName } from "./contract";
 import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Every subscription EPISODE (current and past — the backend list is not
  *  one row per business); tenantName rides the DTO (D-146C). Lane D. */
@@ -23,6 +24,7 @@ export default function SubscriptionsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Subscriptions" subtitle="Every subscription episode, newest first — a business that subscribed again appears more than once. Open a tenant to assign plans, overrides and payments." />
+      <ShowMeHow section="platform-subscriptions" />
       <label className="flex items-center gap-2 text-sm">
         Status
         <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>

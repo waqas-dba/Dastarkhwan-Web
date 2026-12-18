@@ -12,6 +12,7 @@ import { UserPicker, userLabel } from "./pickers";
 import { TENANT_STATUS } from "./contract";
 import { P, tenantNameError, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const s = status.toLowerCase();
@@ -97,6 +98,7 @@ export default function TenantsPage() {
     <div className="space-y-4">
       <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button> : undefined} />
+      <ShowMeHow section="platform-tenants" />
       <Feedback success={success} error={error} />
       {showCreate && canCreate ? (
         <Card title="Create a tenant">
