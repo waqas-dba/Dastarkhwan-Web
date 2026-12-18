@@ -28,6 +28,7 @@ import {
   roleIdsFromResponse,
   toggleRoleId,
 } from "./model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Manage employees (D-154): the employee lifecycle (add, edit, branch/job,
@@ -88,6 +89,7 @@ export default function TeamPage() {
         title="Manage employees"
         subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
       />
+      <ShowMeHow section="roles" />
       <nav aria-label="Team sections" className="mb-3 flex gap-1.5">
         <a href="#team-employees" className="flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-brand-soft">Employees</a>
         {canReadRoles ? (

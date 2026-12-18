@@ -8,8 +8,11 @@
  * ─────────────────────────────────────────────────────────────────────────
  */
 export const SUPPORT_CONTACT: { email: string; phone: string; whatsApp: string } = {
-  /** Support email shown on the Contact, Privacy and Terms pages. */
-  email: "support@dastarkhwan.pk",
+  /** Support email shown on the Contact, Privacy and Terms pages.
+   *  EMPTY until the owner confirms a real, monitored mailbox (E-12):
+   *  a placeholder address presented as real is a dead end. Every
+   *  surface hides the email while this is empty. */
+  email: "",
   /** Support phone number, as customers should dial it (display text). */
   phone: "",
   /** WhatsApp number in international format, digits only, e.g. "923001234567". */

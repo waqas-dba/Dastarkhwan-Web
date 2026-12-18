@@ -1,3 +1,4 @@
+import { isValidMobile } from "@/lib/phone";
 import { shopStorageKey, type CartLine } from "./cart";
 import type { PublicBranch, PublicMenu } from "./types";
 
@@ -90,23 +91,60 @@ export interface OrderOption {
   reason?: string;
 }
 
-export function formatClock(iso: string | null | undefined): string {
+/** E-10: an opening/closing instant is always read in the BRANCH's
+ *  timezone, never the device's — a phone set to another zone (travel,
+ *  mis-set clock) must still see shop time, and the same-day/weekday
+ *  decision is made in that zone too. Falls back to device time only
+ *  when no zone is known (older payload) or it cannot be resolved. */
+export function formatClock(
+  iso: string | null | undefined,
+  timeZone?: string | null,
+  now: Date = new Date(),
+): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const time = new Intl.DateTimeFormat("en-PK", { hour: "numeric", minute: "2-digit" }).format(d);
-  const today = new Date();
-  const sameDay =
-    d.getFullYear() === today.getFullYear() &&
-    d.getMonth() === today.getMonth() &&
-    d.getDate() === today.getDate();
-  if (sameDay) return time;
-  const day = new Intl.DateTimeFormat("en-PK", { weekday: "short" }).format(d);
-  return `${day} ${time}`;
+  const zone = timeZone?.trim() ? timeZone : undefined;
+  try {
+    const time = new Intl.DateTimeFormat("en-PK", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: zone,
+    }).format(d);
+    const dayKey = (value: Date) =>
+      new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        timeZone: zone,
+      }).format(value);
+    if (dayKey(d) === dayKey(now)) return time;
+    const day = new Intl.DateTimeFormat("en-PK", {
+      weekday: "short",
+      timeZone: zone,
+    }).format(d);
+    return `${day} ${time}`;
+  } catch {
+    // Unresolvable zone name: device time beats no time at all.
+    return zone ? formatClock(iso, null, now) : "";
+  }
 }
 
 export function closedReason(branch: PublicBranch | undefined): string {
-  const opens = formatClock(branch?.availability?.nextOpeningUtc);
+  // OB-14: a manual pause is not "closed" — say paused, and when
+  // orders come back when the shop stated a resume time. Times are
+  // read in the branch timezone (E-10).
+  if (branch?.availability?.isPaused) {
+    const back = formatClock(
+      branch.availability.pausedUntilUtc,
+      branch?.weeklyHours?.timezone,
+    );
+    return back ? `Paused for a while · Back at ${back}` : "Paused for a while";
+  }
+  const opens = formatClock(
+    branch?.availability?.nextOpeningUtc,
+    branch?.weeklyHours?.timezone,
+  );
   return opens ? `Closed now · Opens ${opens}` : "Closed now";
 }
 
@@ -208,29 +246,11 @@ export function choiceStillValid(
  * flagged for the customer to decide on. */
 
 /**
- * S-7: mirror the backend OrdersPhone.Normalize rule — a Pakistani mobile
- * as 03XXXXXXXXX (11 digits) or +92/92 3XXXXXXXXX, separators space/-/( )/. 
+ * S-7: mirror the backend phone rule. Q-16 (L10-14): delegates to the
+ * one shared frontend validator (lib/phone).
  */
 export function isValidPkMobile(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 50) return false;
-  let hasPlus = false;
-  let digitSeen = false;
-  let digits = "";
-  for (const c of trimmed) {
-    if (c >= "0" && c <= "9") { digits += c; digitSeen = true; continue; }
-    if (c === "+") {
-      if (hasPlus || digitSeen) return false;
-      hasPlus = true;
-      continue;
-    }
-    if (c === " " || c === "-" || c === "(" || c === ")" || c === ".") continue;
-    return false;
-  }
-  let national: string | null = null;
-  if (digits.length === 12 && digits.startsWith("92")) national = digits.slice(2);
-  else if (!hasPlus && digits.length === 11 && digits[0] === "0") national = digits.slice(1);
-  return national !== null && national.length === 10 && national[0] === "3";
+  return isValidMobile(raw);
 }
 
 /** Cart lines the given (channel) menu cannot sell — item, variant AND
@@ -273,10 +293,15 @@ export function resolveBranch(
 
 export interface WeeklyHoursRow {
   dayLabel: string;
-  /** "9:00 am – 11:00 pm" or "Closed". */
+  /** "9:00 am – 11:00 pm" or "Closed". Today's row carries the
+   *  EFFECTIVE hours (special-date override applied) when the
+   *  availability verdict is present — never the regular week
+   *  contradicting the status line (E-10). */
   hoursLabel: string;
   isClosed: boolean;
   isToday: boolean;
+  /** Plain note for today only: special hours / open from last night. */
+  todayNote?: string;
 }
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -301,11 +326,25 @@ function branchToday(timezone: string | null | undefined, now: Date): number {
   return now.getDay();
 }
 
+/** Overnight interval: closes after midnight (closesAt < opensAt,
+ *  branch-local wall times "HH:mm:ss"). */
+export function isOvernight(interval: {
+  opensAt?: string | null;
+  closesAt?: string | null;
+}): boolean {
+  return (
+    !!interval.opensAt &&
+    !!interval.closesAt &&
+    interval.closesAt < interval.opensAt
+  );
+}
+
 /** Monday-first weekly table from `branch.weeklyHours` ({timezone, days},
  *  exactly 7 days, 1=Mon … 6=Sat, 0=Sun, closed days explicit), or null
  *  when an older backend does not project it (caller shows today only).
  *  Intervals are branch-local wall times as stored; overnight intervals
- *  (closesAt < opensAt) display as stored, e.g. "6:00 pm – 2:00 am". */
+ *  display with a "(next day)" marker, e.g. "6:00 pm – 2:00 am (next day)".
+ *  Today's row uses the verdict's effective intervals (E-10). */
 export function weeklyHoursOf(
   branch: PublicBranch | undefined,
   formatInterval: (raw: string | null | undefined) => string,
@@ -323,17 +362,48 @@ export function weeklyHoursOf(
   }
   if (byDay.size === 0) return null;
   const todayDay = branchToday(weekly.timezone, today);
+  const availability = branch?.availability;
   return [1, 2, 3, 4, 5, 6, 0].map((day) => {
     const entry = byDay.get(day);
-    const intervals = entry?.intervals ?? [];
-    const isClosed = !entry || entry.isClosed || intervals.length === 0;
+    const isToday = todayDay === day;
+    // E-10: today's row is the effective set from the verdict when it
+    // travels (special-date override included); other days stay the
+    // regular week. Overnight closes carry a "(next day)" marker so
+    // "6:00 pm – 2:00 am" is never read as same-morning.
+    // Empty today set overrides only when it is a real verdict fact
+    // (special-closed, or closed today); an open branch with an empty
+    // set and no spill is a partial payload — keep the regular row.
+    const effectiveToday =
+      isToday &&
+      availability?.todayIntervals &&
+      (availability.todayIntervals.length > 0 ||
+        availability.todayHasSpecialHours === true ||
+        availability.isOpen === false)
+        ? availability.todayIntervals
+        : null;
+    const intervals = effectiveToday ?? (entry?.intervals ?? []);
+    const spill = isToday && availability?.openFromPreviousDay === true;
+    const isClosed = !spill && intervals.length === 0;
+    const label = (i: { opensAt?: string | null; closesAt?: string | null }) =>
+      `${formatInterval(i.opensAt)} – ${formatInterval(i.closesAt)}${isOvernight(i) ? " (next day)" : ""}`;
     return {
       dayLabel: DAY_NAMES[day] as string,
-      hoursLabel: isClosed
-        ? "Closed"
-        : intervals.map((i) => `${formatInterval(i.opensAt)} – ${formatInterval(i.closesAt)}`).join(", "),
+      hoursLabel: spill && intervals.length === 0
+        ? `Open from last night${availability?.nextClosingUtc ? ` · till ${formatClock(availability.nextClosingUtc, weekly.timezone, today)}` : ""}`
+        : isClosed
+          ? "Closed"
+          : intervals.map(label).join(", "),
       isClosed,
-      isToday: todayDay === day,
+      isToday,
+      todayNote: !isToday
+        ? undefined
+        : spill
+          ? "Open from last night"
+          : availability?.todayHasSpecialHours
+            ? intervals.length === 0
+              ? "Special day — closed today"
+              : "Special hours today"
+            : undefined,
     };
   });
 }

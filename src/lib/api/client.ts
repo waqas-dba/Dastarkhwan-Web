@@ -34,6 +34,11 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
    *  Defaults: REQUEST_TIMEOUT_MS, longer for FormData uploads. A caller
    *  supplied `signal` always wins over the timeout signal. */
   timeoutMs?: number | null;
+  /** Q-17 (L12-04): opt in ONLY where a successful null is a real
+   *  answer ("no shop boundary saved yet"). Everywhere else an empty
+   *  or JSON-null success body is a plain retryable error, never
+   *  undefined query data or a white screen. */
+  allowNull?: boolean;
 }
 
 /** Refresh outcome, distinguished because callers must react differently:
@@ -120,9 +125,8 @@ interface RefreshPayload {
   /** Platform login/refresh shape names the expiry `expiresAt`. */
   expiresAt?: string;
   user?: SessionUser | null;
-  // Cookie-only refresh: a legacy body token, if a server still sends
-  // one, is deliberately never read or stored.
-  refreshToken?: unknown;
+  // FA-SEC-08: cookie-only refresh — no refreshToken field exists in
+  // the login/refresh JSON body (HttpOnly cookie only), so none is typed.
 }
 
 async function problemCode(res: Response): Promise<string> {
@@ -505,7 +509,7 @@ export async function apiRequestWithHeaders<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<{ data: T; headers: Headers }> {
-  const { body, auth = "tenant", noRefreshRetry, timeoutMs, headers, ...rest } = options;
+  const { body, auth = "tenant", noRefreshRetry, timeoutMs, allowNull, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   // Custom header on every call: the CSRF guard the cookie session flow
   // requires — cookie-based refresh/logout demand this exact header, and a
@@ -579,10 +583,26 @@ export async function apiRequestWithHeaders<T>(
   }
   if (res.status === 204) return { data: undefined as T, headers: res.headers };
   const text = await res.text();
-  if (!text) return { data: undefined as T, headers: res.headers };
+  // Q-17 (L12-04): an empty or JSON-null success is ambiguous — the
+  // boundary-editor bug class. Unless the caller opted in with
+  // allowNull (a real "nothing saved yet" answer), surface a plain
+  // retryable error instead of handing undefined/null to the UI.
+  const emptySuccess = () =>
+    new ApiProblem(
+      0,
+      "network.empty_response",
+      "The shop did not answer properly. Please try again.",
+    );
+  if (!text.trim()) {
+    if (allowNull) return { data: null as T, headers: res.headers };
+    throw emptySuccess();
+  }
   try {
-    return { data: JSON.parse(text) as T, headers: res.headers };
-  } catch {
+    const data = JSON.parse(text) as T;
+    if (data === null && !allowNull) throw emptySuccess();
+    return { data, headers: res.headers };
+  } catch (err) {
+    if (err instanceof ApiProblem) throw err;
     return { data: text as T, headers: res.headers };
   }
 }

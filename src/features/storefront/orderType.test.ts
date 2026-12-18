@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   choiceStillValid,
+  closedReason,
   deliveryUnavailableReason,
+  formatClock,
   orderOptions,
   unavailableLines,
   weeklyHoursOf,
@@ -46,6 +48,26 @@ describe("orderOptions — channels{} is the authority", () => {
     expect(options).toHaveLength(2);
     expect(options.every((o) => !o.available)).toBe(true);
     expect(options[0]?.reason).toMatch(/^Closed now · Opens /);
+  });
+
+it("paused shop (OB-14): says paused with the resume time, not closed", () => {
+    const until = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    const b = branch({
+      availability: {
+        isOpen: false, todayIntervals: [], nextOpeningUtc: until,
+        nextClosingUtc: null, isPaused: true, pausedUntilUtc: until,
+      },
+      channels: { dineIn: false, takeaway: false, whatsAppOrdering: false, delivery: false },
+    });
+    expect(closedReason(b)).toMatch(/^Paused for a while · Back at /);
+    expect(orderOptions(b)[0]?.reason).toMatch(/^Paused for a while/);
+    const indefinite = branch({
+      availability: {
+        isOpen: false, todayIntervals: [], nextOpeningUtc: null,
+        nextClosingUtc: null, isPaused: true, pausedUntilUtc: null,
+      },
+    });
+    expect(closedReason(indefinite)).toBe("Paused for a while");
   });
 
   it("open shop offering neither type yields no options", () => {
@@ -194,8 +216,8 @@ describe("sold-out cart revalidation + weekly hours", () => {
     expect(rows?.[0]).toMatchObject({ hoursLabel: "09:00 – 23:00", isClosed: false, isToday: true });
     expect(rows?.[1]).toMatchObject({ hoursLabel: "Closed", isClosed: true, isToday: false });
     expect(rows?.[2]?.hoursLabel).toBe("09:00 – 14:00, 17:00 – 23:00");
-    // Overnight interval displays as stored.
-    expect(rows?.[3]?.hoursLabel).toBe("18:00 – 02:00");
+    // Overnight interval carries the next-day marker (E-10).
+    expect(rows?.[3]?.hoursLabel).toBe("18:00 – 02:00 (next day)");
     expect(rows?.[6]).toMatchObject({ hoursLabel: "Closed", isClosed: true });
   });
 
@@ -236,5 +258,80 @@ describe("deleted product in cart", () => {
     } as CartLine;
     const menu = { storeName: "Shop", branchCode: "main", sections: [] } as unknown as PublicMenu;
     expect(unavailableLines([line], menu)).toEqual([line]);
+  });
+});
+
+describe("E-10 hours truth", () => {
+  it("formatClock reads the instant in branch time, not device time", () => {
+    // 12:00 UTC = 17:00 Asia/Karachi; same branch-local day as 10:00 UTC.
+    const now = new Date(Date.UTC(2026, 11, 14, 10));
+    expect(formatClock("2026-12-14T12:00:00Z", "Asia/Karachi", now)).toBe("5:00 pm");
+    // Next branch-local day gets the weekday prefix (Tue 09:00 PKT).
+    expect(formatClock("2026-12-15T04:00:00Z", "Asia/Karachi", now)).toBe("Tue 9:00 am");
+    // Unresolvable zone falls back instead of throwing/blanking.
+    expect(formatClock("2026-12-14T12:00:00Z", "Not/AZone", now)).not.toBe("");
+  });
+
+  it("closedReason opens-at is branch time", () => {
+    const b = branch({
+      availability: {
+        isOpen: false,
+        todayIntervals: [],
+        nextOpeningUtc: "2026-12-14T12:00:00Z",
+        nextClosingUtc: null,
+      },
+      weeklyHours: { timezone: "Asia/Karachi", days: [] },
+    });
+    expect(closedReason(b)).toMatch(/Opens (Mon )?5:00 pm/);
+  });
+
+  it("special-closed today replaces the regular Today row", () => {
+    const b = branch({
+      availability: {
+        isOpen: false,
+        todayIntervals: [],
+        nextOpeningUtc: null,
+        nextClosingUtc: null,
+        todayHasSpecialHours: true,
+      },
+      weeklyHours: {
+        timezone: "Asia/Karachi",
+        days: [1, 2, 3, 4, 5, 6, 0].map((day) => ({
+          day,
+          isClosed: false,
+          intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+        })),
+      },
+    });
+    // Monday 2026-12-14 noon UTC.
+    const rows = weeklyHoursOf(b, (raw) => (raw ?? "").slice(0, 5), new Date(Date.UTC(2026, 11, 14, 12)));
+    const today = rows?.find((r) => r.isToday);
+    expect(today).toMatchObject({ hoursLabel: "Closed", isClosed: true });
+    expect(today?.todayNote).toBe("Special day — closed today");
+    expect(rows?.find((r) => !r.isToday)?.hoursLabel).toBe("09:00 – 23:00");
+  });
+
+  it("overnight spill into a closed today reads open-from-last-night", () => {
+    const b = branch({
+      availability: {
+        isOpen: true,
+        todayIntervals: [],
+        nextOpeningUtc: null,
+        nextClosingUtc: "2026-12-13T21:00:00Z", // Mon 02:00 PKT
+        openFromPreviousDay: true,
+        currentInterval: { opensAt: "18:00:00", closesAt: "02:00:00" },
+      },
+      weeklyHours: {
+        timezone: "Asia/Karachi",
+        days: [1, 2, 3, 4, 5, 6, 0].map((day) => ({ day, isClosed: true, intervals: [] })),
+      },
+    });
+    // Sunday 20:30 UTC = Monday 01:30 PKT.
+    const rows = weeklyHoursOf(b, (raw) => (raw ?? "").slice(0, 5), new Date(Date.UTC(2026, 11, 13, 20, 30)));
+    const today = rows?.find((r) => r.isToday);
+    expect(today?.dayLabel).toBe("Monday");
+    expect(today?.isClosed).toBe(false);
+    expect(today?.hoursLabel).toBe("Open from last night · till 2:00 am");
+    expect(today?.todayNote).toBe("Open from last night");
   });
 });

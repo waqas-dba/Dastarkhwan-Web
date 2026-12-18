@@ -861,3 +861,24 @@ describe("request timeout (redesign 2026-12-14)", () => {
     });
   });
 });
+
+describe("Q-17 (L12-04): empty/null success is a plain retryable error", () => {
+  it("JSON null success rejects unless allowNull", async () => {
+    stubFetch(() => new Response("null", { status: 200, headers: { "Content-Type": "application/json" } }));
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+      code: "network.empty_response",
+    });
+    await expect(
+      client.apiRequest("/store/boundary", { allowNull: true }),
+    ).resolves.toBeNull();
+  });
+
+  it("empty 200 body rejects unless allowNull; 204 stays undefined", async () => {
+    stubFetch(() => new Response("", { status: 200 }));
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+      code: "network.empty_response",
+    });
+    stubFetch(() => new Response(null, { status: 204 }));
+    await expect(client.apiRequest("/orders/1", { method: "DELETE" })).resolves.toBeUndefined();
+  });
+});

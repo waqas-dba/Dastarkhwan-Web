@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CircleSlash,
@@ -24,7 +24,7 @@ import {
   type CartModifierSelection,
 } from "./cart";
 import type { PublicDealComponent, PublicMenuItem } from "./types";
-import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { whatsAppContactLink } from "@/lib/whatsapp";
 
 function QtyStepper({
@@ -73,16 +73,37 @@ function QtyStepper({
  * from-price struck through, discounted price (already in the DTO)
  * beside it. No discount in the data = just the price, nothing faked.
  */
-export function ItemPriceLabel({ item }: { item: PublicMenuItem }) {
+// Q-15c (L10-07): memoized menu rows — search keystrokes and cart
+// updates do not re-render every card's price/deal/chips.
+export const ItemPriceLabel = memo(function ItemPriceLabel({ item }: { item: PublicMenuItem }) {
   const original = publicItemOriginalDisplayPrice(item);
+  const now = publicItemDisplayPrice(item);
+  if (original == null) return <>{money(now, item.currency)}</>;
+  // Q-12d (L9-05): strikethrough alone is visual-only — name was/now.
   return (
     <>
-      {original != null ? (
+      <span className="sr-only">
+        Was {money(original, item.currency)}, now {money(now, item.currency)}
+      </span>
+      <span aria-hidden>
         <span className="me-1.5 align-middle text-[0.72em] font-semibold text-muted line-through">
           {money(original, item.currency)}
         </span>
-      ) : null}
-      {money(publicItemDisplayPrice(item), item.currency)}
+        {money(now, item.currency)}
+      </span>
+    </>
+  );
+});
+
+/** Was/now for sheet prices (Q-12d), same pattern as the card. */
+function WasNow({ original, now, currency }: { original: number; now: number; currency?: string | null }) {
+  return (
+    <>
+      <span className="sr-only">Was {money(original, currency)}, now {money(now, currency)}</span>
+      <span aria-hidden>
+        <span className="me-1.5 text-sm font-semibold text-muted line-through">{money(original, currency)}</span>
+        {money(now, currency)}
+      </span>
     </>
   );
 }
@@ -106,7 +127,7 @@ export function itemSoldOut(item: PublicMenuItem): boolean {
  * "Save Rs. X" badge ONLY when the backend's savingsAmount is really
  * positive. Nothing is computed or invented on the client.
  */
-export function DealInfo({
+export const DealInfo = memo(function DealInfo({
   item,
   clampClass = "line-clamp-2",
 }: {
@@ -129,9 +150,9 @@ export function DealInfo({
       ) : null}
     </span>
   );
-}
+});
 
-export function ItemCard({
+export const ItemCard = memo(function ItemCard({
   item,
   plainQty = 0,
   disabledReason,
@@ -155,7 +176,7 @@ export function ItemCard({
   return (
     <article className={cn(
       "flex items-center justify-between gap-2 rounded-card bg-surface p-2 shadow-sm ring-1 ring-line transition hover:shadow-card",
-      soldOut && "opacity-70 saturate-50",
+      // Q-12c (L9-04): no whole-card opacity — name/Finished/reason stay AA; only the photo greys.
     )}>
       <div className="min-w-0 flex-1">
         {/* The name always opens the detail sheet — a closed shop's menu
@@ -175,7 +196,7 @@ export function ItemCard({
           ) : null}
           <DealInfo item={item} />
           {needsChoices && !soldOut ? (
-            <p className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
+            <span className="mt-1.5 flex flex-wrap gap-1 text-xs font-bold text-brand-deep">
               {item.variants.length > 0 ? (
                 <span className="rounded-badge bg-brand-soft px-2 py-0.5">
                   {item.variants.length} sizes
@@ -186,10 +207,10 @@ export function ItemCard({
                   Extras
                 </span>
               ) : null}
-            </p>
+            </span>
           ) : null}
           {disabledReason && !soldOut ? (
-            <p className="mt-1 text-xs text-muted">{disabledReason}</p>
+            <span className="mt-1 block text-xs text-muted">{disabledReason}</span>
           ) : null}
         </button>
       </div>
@@ -231,16 +252,20 @@ export function ItemCard({
       {item.imageUrl ? (
         <img
           src={resolveMediaUrl(item.imageUrl) ?? undefined}
+          srcSet={mediaSrcSet(item.imageUrl)}
+          sizes="64px"
           alt=""
           width={64}
           height={64}
           loading="lazy"
+          decoding="async"
+          onError={(e) => { e.currentTarget.style.display = "none"; }}
           className={cn("h-16 w-16 shrink-0 rounded-control object-cover", soldOut && "grayscale")}
          referrerPolicy="no-referrer"/>
       ) : null}
     </article>
   );
-}
+});
 
 interface SheetSelection {
   variantOrderCode: string | null;
@@ -306,6 +331,10 @@ export function ItemSheet({
 }) {
   const [sel, setSel] = useState<SheetSelection | null>(null);
   const [showError, setShowError] = useState(false);
+  // Q-04 (L2-11): fieldset per modifier group, so a failed Add can
+  // scroll + focus the first missing choice instead of leaving the
+  // customer hunting a long sheet.
+  const groupRefs = useRef<(HTMLFieldSetElement | null)[]>([]);
 
   useEffect(() => {
     if (open && item) {
@@ -331,11 +360,14 @@ export function ItemSheet({
 
   if (!item || !sel || !draft) return null;
 
-  const invalidGroup = item.modifierGroups.findIndex((g, gi) => {
-    const count = sel.groups[gi]?.length ?? 0;
-    const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
-    return count < min;
-  });
+  const invalidGroups = item.modifierGroups
+    .map((g, gi) => {
+      const count = sel.groups[gi]?.length ?? 0;
+      const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
+      return count < min ? gi : -1;
+    })
+    .filter((gi) => gi >= 0);
+  const invalidGroup = invalidGroups[0] ?? -1;
 
   // Required choices first; original indices are kept because modifier
   // orderCodes (and the selection state) are addressed by them.
@@ -373,6 +405,15 @@ export function ItemSheet({
   const handleAdd = () => {
     if (invalidGroup >= 0) {
       setShowError(true);
+      // Q-04: take the customer to the first missing choice — scroll
+      // it into view and focus its first option. Add stays enabled
+      // (discoverability); the error below names EVERY missing group.
+      const fieldset = groupRefs.current[invalidGroup];
+      fieldset?.scrollIntoView?.({
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "center",
+      });
+      fieldset?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
       return;
     }
     onAdd(draft);
@@ -380,16 +421,25 @@ export function ItemSheet({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={item.name} compact>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={item.name}
+      compact
+      initialFocusContainer={item.variants.length === 0 && item.modifierGroups.length === 0}
+    >
       <div className="space-y-2.5">
         {item.imageUrl ? (
           <img
             src={resolveMediaUrl(item.imageUrl) ?? undefined}
+            srcSet={mediaSrcSet(item.imageUrl)}
+            sizes="(min-width: 640px) 640px, 100vw"
             alt=""
             width={640}
             height={360}
             loading="lazy"
             decoding="async"
+            onError={(e) => { e.currentTarget.style.display = "none"; }}
             className="aspect-[21/9] w-full rounded-none object-cover"
            referrerPolicy="no-referrer"/>
         ) : null}
@@ -417,10 +467,7 @@ export function ItemSheet({
         item.price != null &&
         item.originalPrice > item.price ? (
           <p className="text-base font-bold text-brand-deep">
-            <span className="me-1.5 text-sm font-semibold text-muted line-through">
-              {money(item.originalPrice, item.currency)}
-            </span>
-            {money(item.price, item.currency)}
+            <WasNow original={item.originalPrice} now={item.price} currency={item.currency} />
           </p>
         ) : null}
         {/* No top price (PS-10): it went stale/double-counted once
@@ -455,11 +502,10 @@ export function ItemSheet({
                   </span>
                   <span className="text-end font-semibold text-ink">
                     {item.discountEnabled && v.originalPrice != null && v.originalPrice > v.price ? (
-                      <span className="me-1.5 text-sm font-semibold text-muted line-through">
-                        {money(v.originalPrice, item.currency)}
-                      </span>
-                    ) : null}
-                    {money(v.price, item.currency)}
+                      <WasNow original={v.originalPrice} now={v.price} currency={item.currency} />
+                    ) : (
+                      money(v.price, item.currency)
+                    )}
                     {mandatoryModifierMinimum(item.modifierGroups) !== 0 ? (
                       <span className="block text-xs font-semibold text-muted">+ required choices below</span>
                     ) : null}
@@ -474,8 +520,17 @@ export function ItemSheet({
           const single = g.maxSelections === 1;
           const selected = sel.groups[gi] ?? [];
           const min = Math.max(g.isRequired ? 1 : 0, g.minSelections);
+          const groupInvalid = showError && invalidGroups.includes(gi);
           return (
-            <fieldset key={`${g.name}-${gi}`}>
+            <fieldset
+              key={`${g.name}-${gi}`}
+              ref={(el) => {
+                groupRefs.current[gi] = el;
+              }}
+              aria-invalid={groupInvalid || undefined}
+              aria-describedby={groupInvalid ? "item-sheet-required-error" : undefined}
+              className={groupInvalid ? "rounded-control ring-2 ring-danger/60 ring-offset-2" : undefined}
+            >
               <legend className="mb-0.5 text-sm font-bold text-ink">{g.name}</legend>
               <p className="mb-1.5 text-xs text-muted">
                 {min > 0 ? <span className="me-2 rounded-badge bg-brand-soft px-2 py-0.5 text-xs font-extrabold text-brand-deep">Must pick</span> : null}
@@ -507,6 +562,7 @@ export function ItemSheet({
                           type={single ? "radio" : "checkbox"}
                           name={`modgroup-${gi}`}
                           className="h-5 w-5 accent-brand"
+                          aria-invalid={groupInvalid || undefined}
                           checked={checked}
                           disabled={atMax}
                           onChange={() => toggleModifier(gi, m.orderCode, g.maxSelections, min)}
@@ -538,6 +594,8 @@ export function ItemSheet({
           <label htmlFor="line-note" className="mb-1 block text-sm font-medium text-ink">
             Anything we should know? (optional)
           </label>
+          {/* Q-04 confirm-and-close: line notes 500 = backend limit
+              (order/address notes are 1000 at checkout) — FE matches. */}
           <Textarea
             id="line-note"
             maxLength={500}
@@ -547,9 +605,9 @@ export function ItemSheet({
           />
         </div>
 
-        {showError && invalidGroup >= 0 ? (
-          <p role="alert" className="text-sm font-medium text-danger">
-            Please choose from: {item.modifierGroups[invalidGroup]?.name ?? ""}
+        {showError && invalidGroups.length > 0 ? (
+          <p id="item-sheet-required-error" role="alert" className="text-sm font-medium text-danger">
+            Please choose from: {invalidGroups.map((gi) => item.modifierGroups[gi]?.name ?? "").join(", ")}
           </p>
         ) : null}
 
@@ -567,7 +625,7 @@ export function ItemSheet({
               {effectiveDisabledReason}
             </p>
           ) : null}
-          <Button size="lg" data-dialog-initial className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
+          <Button size="lg" className="min-h-touch w-full rounded-none text-base font-extrabold" onClick={handleAdd} disabled={!!effectiveDisabledReason}>
             <Plus className="h-5 w-5" aria-hidden /> {initialLine ? "Update order" : "Add"} · {money(lineDisplayPrice(draft), draft.currency)}
           </Button>
         </div>
@@ -593,12 +651,38 @@ function CartLinesList({
   /** Reopen the item sheet prefilled ("Change"). Absent = no edit path. */
   onEdit?: (line: CartLine) => void;
 }) {
+  const [announcement, setAnnouncement] = useState("");
+  const listRef = useRef<HTMLUListElement>(null);
+  // Q-12e (L9-09): removing the focused line must not drop focus to
+  // <body> — move to the next line's Remove, else the previous, else
+  // the dialog itself; and say what happened (Q-13c).
+  const removeWithFocus = (line: CartLine, index: number) => {
+    onRemove(line.key);
+    setAnnouncement(`${line.name} removed from your order.`);
+    window.setTimeout(() => {
+      const items = listRef.current?.querySelectorAll<HTMLElement>("[data-cart-line]");
+      const target =
+        items?.[Math.min(index, (items?.length ?? 1) - 1)]?.querySelector<HTMLElement>(
+          "[data-remove-line]",
+        ) ??
+        listRef.current
+          ?.closest('[role="dialog"]')
+          ?.querySelector<HTMLElement>("[data-dialog-close]");
+      target?.focus();
+    }, 0);
+  };
+  const setQtyWithFocus = (line: CartLine, qty: number, index: number) => {
+    if (qty <= 0) removeWithFocus(line, index);
+    else onSetQty(line.key, qty);
+  };
   return (
-    <ul className="divide-y divide-line">
-      {lines.map((line) => {
+    <>
+    <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+    <ul ref={listRef} className="divide-y divide-line">
+      {lines.map((line, index) => {
         const unavailable = unavailableKeys?.has(line.key) ?? false;
         return (
-          <li key={line.key} className={cn("py-3", unavailable && "opacity-60")}>
+          <li key={line.key} data-cart-line className="py-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-base font-semibold text-ink">{line.name}</p>
@@ -625,9 +709,10 @@ function CartLinesList({
               </div>
               <button
                 type="button"
-                onClick={() => onRemove(line.key)}
+                data-remove-line
+                onClick={() => removeWithFocus(line, index)}
                 aria-label={`Remove ${line.name}`}
-                className="flex min-h-touch sm:min-h-10 min-w-touch sm:min-w-10 items-center justify-center rounded-control text-danger hover:bg-danger/10"
+                className="flex min-h-touch lg:min-h-10 min-w-touch lg:min-w-10 items-center justify-center rounded-control text-danger hover:bg-danger/10"
               >
                 <Trash2 className="h-5 w-5" aria-hidden />
               </button>
@@ -638,7 +723,7 @@ function CartLinesList({
                   type="button"
                   onClick={() => onEdit(line)}
                   aria-label={`Change ${line.name}`}
-                  className="min-h-touch sm:min-h-10 px-2 text-sm font-bold text-brand-deep underline"
+                  className="min-h-touch lg:min-h-10 px-2 text-sm font-bold text-brand-deep underline"
                 >
                   Change
                 </button>
@@ -650,7 +735,7 @@ function CartLinesList({
                   type="button"
                   disabled
                   aria-label={`Change ${line.name} — ${unavailableReasons?.get(line.key) ?? "not available"}`}
-                  className="min-h-touch sm:min-h-10 cursor-not-allowed px-2 text-sm font-bold text-muted underline opacity-60"
+                  className="min-h-touch lg:min-h-10 cursor-not-allowed px-2 text-sm font-bold text-muted underline opacity-60"
                 >
                   Change
                 </button>
@@ -659,7 +744,7 @@ function CartLinesList({
               )}
               <QtyStepper
                 quantity={line.quantity}
-                onChange={(q) => onSetQty(line.key, q)}
+                onChange={(q) => setQtyWithFocus(line, q, index)}
                 label={line.name}
               />
             </div>
@@ -667,6 +752,7 @@ function CartLinesList({
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -711,7 +797,7 @@ export function CartDrawer({
   const total = lines.reduce((sum, l) => sum + lineDisplayPrice(l), 0);
   const currency = lines.find((l) => l.currency)?.currency ?? null;
   return (
-    <Dialog open={open} onClose={onClose} title="Your order" wide compact>
+    <Dialog open={open} onClose={onClose} title="Your order" wide compact initialFocusContainer>
       {identityLabel ? (
         <p className="mb-3 rounded-control bg-brand-soft px-3 py-2.5 text-base font-extrabold text-brand-deep">
           {identityLabel}
@@ -746,7 +832,7 @@ export function CartDrawer({
             {/* E-13: lines only — never a grand total the checkout
                 will contradict with tax/service/delivery. */}
             <span className="text-base font-bold text-ink">Food total</span>
-            <span className="text-2xl font-extrabold tracking-tight text-brand-deep">
+            <span className="text-2xl font-extrabold tracking-tight text-brand-deep" aria-live="polite">
               {money(total, currency)}
             </span>
           </div>
@@ -761,7 +847,6 @@ export function CartDrawer({
           ) : null}
           <Button
             size="lg"
-            data-dialog-initial
             className="min-h-touch w-full rounded-none text-base font-extrabold"
             onClick={onCheckout}
             disabled={!!checkoutBlockedReason}
@@ -776,6 +861,9 @@ export function CartDrawer({
 
 /* ---- WhatsApp floating button ---------------------------------------------
  * Bottom-right WhatsApp chat button matching the reference design.
+ * E-17/L9-01: dark text on the brand green — white on #25D366 is
+ * 1.98:1 (unreadable in sunlight); #17211c on #25D366 is 8.33:1 and
+ * on the hover green #20bd5a is 6.68:1, both past WCAG AA 4.5:1.
  */
 export function WhatsAppFloatingButton({
   phone,
@@ -790,7 +878,7 @@ export function WhatsAppFloatingButton({
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat on WhatsApp"
-className="fixed bottom-4 right-4 z-40 flex min-h-touch items-center gap-2 rounded-control bg-[#25D366] px-4 py-3 text-base font-bold text-white shadow-lg transition hover:bg-[#20bd5a]"
+className="fixed bottom-4 right-4 z-40 flex min-h-touch items-center gap-2 rounded-control bg-[#25D366] px-4 py-3 text-base font-bold text-[#17211c] shadow-lg transition hover:bg-[#20bd5a]"
     >
       <svg
         stroke="currentColor"

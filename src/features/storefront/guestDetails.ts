@@ -15,6 +15,9 @@ export interface GuestDetails {
   name: string;
   phone: string;
   address: string;
+  /** MVP-10: map pin saved with the address (same opt-in tick). */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 const MAX = { name: 160, phone: 50, address: 1000 } as const;
@@ -27,15 +30,37 @@ function clean(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
+/**
+ * Saved-pin coordinate validation, mirroring the backend placement
+ * rule: both coordinates or neither, latitude in [-90, 90],
+ * longitude in [-180, 180], never the (0, 0) placeholder. A pin
+ * outside that shape (corrupt/tampered storage, an old build) is
+ * dropped — the name/phone/address still prefill, and checkout asks
+ * for a fresh pin instead of sending coordinates the server refuses
+ * (or, worse, checking the delivery area against a nonsense point).
+ */
+export function validSavedPin(
+  latitude: unknown,
+  longitude: unknown,
+): { latitude: number; longitude: number } | null {
+  if (typeof latitude !== "number" || typeof longitude !== "number") return null;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return { latitude, longitude };
+}
+
 export function loadGuestDetails(slug: string): GuestDetails | null {
   try {
     const raw = localStorage.getItem(storageKey(slug));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Record<keyof GuestDetails, unknown>>;
+    const pin = validSavedPin(parsed.latitude, parsed.longitude);
     const details: GuestDetails = {
       name: clean(parsed.name, MAX.name),
       phone: clean(parsed.phone, MAX.phone),
       address: clean(parsed.address, MAX.address),
+      ...(pin ? { latitude: pin.latitude, longitude: pin.longitude } : {}),
     };
     return details.name || details.phone || details.address ? details : null;
   } catch {
@@ -45,10 +70,13 @@ export function loadGuestDetails(slug: string): GuestDetails | null {
 
 export function saveGuestDetails(slug: string, details: GuestDetails): void {
   try {
+    const pin = validSavedPin(details.latitude, details.longitude);
     const cleaned: GuestDetails = {
       name: clean(details.name, MAX.name),
       phone: clean(details.phone, MAX.phone),
       address: clean(details.address, MAX.address),
+      // Never persist a pin the backend would refuse at placement.
+      ...(pin ? { latitude: pin.latitude, longitude: pin.longitude } : {}),
     };
     if (!cleaned.name && !cleaned.phone && !cleaned.address) {
       localStorage.removeItem(storageKey(slug));

@@ -32,6 +32,21 @@ describe("entitlementView", () => {
     ).toBe("Rider delivery");
   });
 
+  it("renders the backend plain name + unit with no key mapping (OB-10)", () => {
+    const view = entitlementView({
+      featureKey: "delivery.max_zones_per_branch",
+      featureName: "Delivery areas per branch",
+      unit: "delivery areas",
+      type: "Numeric",
+      numericValue: 4,
+    });
+    expect(view.label).toBe("Delivery areas per branch");
+    expect(view.text).toBe("Up to 4 delivery areas");
+    expect(
+      entitlementView({ featureKey: "store.max_branches", unit: "branches", unlimited: true }).text,
+    ).toBe("Unlimited branches");
+  });
+
   it("numeric 0 is not included, never 'up to 0' (Lane D)", () => {
     expect(entitlementView({ featureKey: "store.max_branches", numericValue: 0 }).state).toBe("not-included");
   });

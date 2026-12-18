@@ -13,6 +13,7 @@ import {
 } from "./api";
 import { downloadQrPng } from "@/features/store-admin/api";
 import { missingTableNames } from "./model";
+import { formatDateTime } from "@/lib/format";
 import { qrSvgPath } from "./qr";
 
 interface IssuedCard {
@@ -417,6 +418,9 @@ export function TableSetup({
                   {t.failedQrAttemptCount ? (
                     <span className="ms-2 text-sm text-warning">
                       {t.failedQrAttemptCount} failed QR tries
+                      {t.lastFailedQrAttemptAtUtc
+                        ? ` · last ${formatDateTime(t.lastFailedQrAttemptAtUtc)}`
+                        : ""}
                     </span>
                   ) : null}
                   {t.notes ? <span className="block text-sm font-normal text-muted">{t.notes}</span> : null}
@@ -450,6 +454,17 @@ export function TableSetup({
                   {t.hasActiveQr ? (
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmRevoke(t)}>
                       Stop QR
+                    </Button>
+                  ) : null}
+                  {t.failedQrAttemptCount ? (
+                    <Button
+                      size="sm" variant="ghost" disabled={busy}
+                      onClick={() => void run(async () => {
+                        await tablesApi.resetFailedQrAttempts(branchId, t.id);
+                        return `Failed QR tries for ${t.name} cleared.`;
+                      })}
+                    >
+                      Clear failed tries
                     </Button>
                   ) : null}
                   <Button

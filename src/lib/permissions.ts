@@ -21,6 +21,7 @@ export const PERM = {
   subscriptionPaymentsSubmit: "subscription.payments.submit",
   storeView: "store.view",
   storeManage: "store.manage",
+  branchesManage: "branches.manage",
   catalogView: "catalog.view",
   catalogManage: "catalog.manage",
   ordersView: "orders.view",

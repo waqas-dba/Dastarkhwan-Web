@@ -80,6 +80,8 @@ export interface BranchTableDto {
   isActive: boolean;
   hasActiveQr?: boolean;
   failedQrAttemptCount?: number;
+  /** MVP-04: when the most recent failed QR try happened. */
+  lastFailedQrAttemptAtUtc?: string | null;
 }
 
 export interface TableQrIssued {
@@ -137,6 +139,10 @@ export const tablesApi = {
     apiRequest(`${base}/${sessionId}/orders`, { method: "POST", body }),
   requestBill: (id: string) =>
     apiRequest(`${base}/${id}/request-bill`, { method: "POST", body: {} }),
+  /** MVP-08: BillRequested → Open — guests want another round after
+   *  asking for the bill. Same bill, ordering re-enabled both planes. */
+  reopen: (id: string) =>
+    apiRequest(`${base}/${id}/reopen`, { method: "POST", body: {} }),
   assignWaiter: (id: string, waiterUserId: string | null) =>
     apiRequest(`${base}/${id}/assign-waiter`, { method: "POST", body: { waiterUserId } }),
   close: (id: string, stamp: string) =>
@@ -203,6 +209,12 @@ export const tablesApi = {
         `${storeBase}/branches/${branchId}/tables/${tableId}/qr`,
         { method: "POST", body: {} },
       ),
+    ),
+  /** MVP-04: clear the failed-QR signal after a staff check. */
+  resetFailedQrAttempts: (branchId: string, tableId: string) =>
+    apiRequest<BranchTableDto>(
+      `${storeBase}/branches/${branchId}/tables/${tableId}/qr/reset-failed-attempts`,
+      { method: "POST", body: {} },
     ),
   revokeTableQr: (branchId: string, tableId: string) =>
     apiRequest(`${storeBase}/branches/${branchId}/tables/${tableId}/qr/revoke`, {

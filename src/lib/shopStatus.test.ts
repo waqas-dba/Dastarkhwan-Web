@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_PAUSED_WORDS, shopStatusWords, withinOpeningHours, type OpeningHours } from "./shopStatus";
+import { PLAN_PAUSED_WORDS, shopStatusWords } from "./shopStatus";
 
 describe("shopStatusWords (UX-010 one vocabulary)", () => {
   it("maps each state to its plain words with the remedy named", () => {
@@ -60,51 +60,20 @@ describe("shopStatusWords (UX-010 one vocabulary)", () => {
   });
 });
 
-// Asia/Karachi is UTC+5 year-round. 2026-12-07 is a Monday.
-const weekdayHours: OpeningHours = {
-  timezone: "Asia/Karachi",
-  weekly: [1, 2, 3, 4, 5].map((day) => ({ day, intervals: [{ opensAt: "09:00", closesAt: "17:00" }] })),
-  specialDates: [],
-};
-const utc = (day: number, hour: number, minute = 0) => new Date(Date.UTC(2026, 11, day, hour, minute));
-
-describe("withinOpeningHours (mirrors backend BranchHoursEvaluator)", () => {
-  it("same-day interval: open inclusive, close exclusive, in branch timezone", () => {
-    expect(withinOpeningHours(weekdayHours, utc(7, 4))).toBe(true); // Mon 09:00 PKT
-    expect(withinOpeningHours(weekdayHours, utc(7, 11, 59))).toBe(true); // 16:59 PKT
-    expect(withinOpeningHours(weekdayHours, utc(7, 12))).toBe(false); // 17:00 PKT
-    expect(withinOpeningHours(weekdayHours, utc(7, 3, 59))).toBe(false); // 08:59 PKT
-    expect(withinOpeningHours(weekdayHours, utc(13, 6))).toBe(false); // Sunday 11:00 PKT, no hours
+describe("backend verdict legs (Q-11)", () => {
+  it("plan leg wins over hours leg with the plan remedy", () => {
+    expect(
+      shopStatusWords({ status: "Active", planPaused: true, withinHours: true, subject: "branch" }),
+    ).toMatchObject({ key: "paused-plan", label: "Paused — plan needed" });
+    expect(
+      shopStatusWords({ status: "Active", planPaused: false, withinHours: false, subject: "branch" }),
+    ).toMatchObject({ key: "closed-outside-hours" });
   });
 
-  it("overnight interval covers its evening and spills into next morning", () => {
-    const overnight: OpeningHours = {
-      timezone: "Asia/Karachi",
-      weekly: [{ day: 5, intervals: [{ opensAt: "18:00", closesAt: "02:00" }] }], // Friday
-      specialDates: [],
-    };
-    expect(withinOpeningHours(overnight, utc(11, 14))).toBe(true); // Fri 19:00 PKT
-    expect(withinOpeningHours(overnight, utc(11, 20, 30))).toBe(true); // Sat 01:30 PKT spill
-    expect(withinOpeningHours(overnight, utc(11, 21))).toBe(false); // Sat 02:00 PKT, close exclusive
-    expect(withinOpeningHours(overnight, utc(12, 14))).toBe(false); // Sat 19:00 PKT, no Saturday hours
-  });
-
-  it("special date replaces the weekly day; closed marker means no intervals", () => {
-    const special: OpeningHours = {
-      ...weekdayHours,
-      specialDates: [
-        { date: "2026-12-07", isClosed: true, intervals: [] },
-        { date: "2026-12-08", isClosed: false, intervals: [{ opensAt: "20:00", closesAt: "23:00" }] },
-      ],
-    };
-    expect(withinOpeningHours(special, utc(7, 6))).toBe(false); // Mon 11:00 PKT but special-closed
-    expect(withinOpeningHours(special, utc(8, 6))).toBe(false); // Tue 11:00 PKT, special hours are evening
-    expect(withinOpeningHours(special, utc(8, 16))).toBe(true); // Tue 21:00 PKT
-  });
-
-  it("unknown hours stay unknown, never guessed", () => {
-    expect(withinOpeningHours(null)).toBeNull();
-    expect(withinOpeningHours(undefined)).toBeNull();
-    expect(withinOpeningHours({ timezone: "Not/AZone", weekly: [], specialDates: [] })).toBeNull();
+  it("unknown legs stay plain Open, never faked Open now", () => {
+    expect(shopStatusWords({ status: "Active", withinHours: null })).toMatchObject({
+      key: "open-hours-unknown",
+      label: "Open",
+    });
   });
 });

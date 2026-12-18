@@ -45,16 +45,27 @@ export function plainMoney(amount: number | null | undefined): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);
 }
 
-export function formatDateTime(iso: string | null | undefined, locale = "en-PK"): string {
+/** E-10: pass the branch IANA zone for shop-facing instants so the
+ *  displayed time is shop time, not device time. */
+export function formatDateTime(
+  iso: string | null | undefined,
+  locale = "en-PK",
+  timeZone?: string | null,
+): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(d);
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: timeZone?.trim() ? timeZone : undefined,
+    }).format(d);
+  } catch {
+    return timeZone ? formatDateTime(iso, locale, null) : "—";
+  }
 }
 
 export function formatDate(iso: string | null | undefined, locale = "en-PK"): string {

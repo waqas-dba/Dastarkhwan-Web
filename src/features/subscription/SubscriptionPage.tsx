@@ -28,6 +28,7 @@ import {
   deriveStatusPanel,
   effectivePaymentMethod,
   invoiceStatusLabel,
+  alertKindLabel,
   isGraceEndingAlert,
   isPayableInvoice,
   isPendingReview,
@@ -47,6 +48,7 @@ import {
   todayInputValue,
   type StatusPanelCtaAction,
 } from "./model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Copy an account number / reference without retyping it (G12). Failure
  *  is said plainly — never a silent no-op. */
@@ -232,10 +234,13 @@ export default function SubscriptionPage() {
     reference: "",
     remarks: "",
     paidDate: todayInputValue(),
+    // MVP-05: amount actually paid — prefilled with the bill total,
+    // editable when part (or extra) was paid.
+    amount: "",
   });
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
-  const [startTrial, setStartTrial] = useState(true);
+  const [startTrial, setStartTrial] = useState(false); // MVP-18: trial opt-in
   const [cycle, setCycle] = useState(0);
   const payKey = useRef<string>(newIdempotencyKey());
 
@@ -465,7 +470,7 @@ export default function SubscriptionPage() {
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span className="min-w-0 break-words">
                     {!paid && isGraceEndingAlert(a.kind) ? <strong>Last chance to pay — </strong> : null}
-                    {a.planName}: {money(a.amountDue, a.currency)} {paid ? "— this bill is now paid" : "due"}
+                    {alertKindLabel(a.kind)} — {a.planName}{a.amountDue ? `: ${money(a.amountDue, a.currency)} ${paid ? "— this bill is now paid" : "due"}` : ""}
                     {a.invoiceNumber ? ` · Bill ${a.invoiceNumber}` : ""}
                     {!paid && a.graceEndsAtUtc ? ` · pay by ${formatDate(a.graceEndsAtUtc)}` : ""}
                     {left ? ` · ${left}` : ""}
@@ -497,7 +502,7 @@ export default function SubscriptionPage() {
                 {readAlerts.slice(0, visible.alerts).map((a) => (
                   <li key={a.id}>
                     {isGraceEndingAlert(a.kind) ? "Last chance to pay — " : ""}
-                    {a.planName}: {money(a.amountDue, a.currency)} due
+                    {alertKindLabel(a.kind)} — {a.planName}{a.amountDue ? `: ${money(a.amountDue, a.currency)} due` : ""}
                     {a.invoiceNumber ? ` · Bill ${a.invoiceNumber}` : ""}
                     {a.graceEndsAtUtc ? ` · pay by ${formatDate(a.graceEndsAtUtc)}` : ""}
                     {` · ${formatDate(a.createdAtUtc)}`}
@@ -807,7 +812,7 @@ export default function SubscriptionPage() {
           <p className="mb-3 text-sm text-muted">After you send the money, tell us here. We will check and confirm — your plan is not active until we confirm.</p>
           {invoices.isLoading ? <SectionSkeleton label="your bills" /> : null}
           <Field label="Which bill?" htmlFor="payInvoice">
-            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => setPayForm((f) => ({ ...f, invoiceId: e.target.value }))}>
+            <Select id="payInvoice" value={payForm.invoiceId} disabled={busy !== null} onChange={(e) => { const inv = unpaidInvoices.find((i) => i.id === e.target.value); setPayForm((f) => ({ ...f, invoiceId: e.target.value, amount: inv ? String(inv.outstanding) : "" })); }}>
               <option value="">Choose a bill…</option>
               {unpaidInvoices.map((i) => {
                 const waiting = pendingInvoices.has(i.id);
@@ -832,14 +837,16 @@ export default function SubscriptionPage() {
                 ))}
               </Select>
             </Field>
-            {/* S-6: the amount must equal the bill's exact outstanding, so it
-                is filled from the bill and locked. */}
-            <Field label="Amount to pay" htmlFor="payAmount" helper="This is the exact amount of the bill — please pay this amount.">
+            {/* MVP-05: prefilled with the bill total; if you paid part
+                (or extra), write what you really paid. */}
+            <Field label="Amount you paid" htmlFor="payAmount" helper={selectedInvoice ? `Bill to pay: ${money(selectedInvoice.outstanding, selectedInvoice.currency)}. Paid part or extra? Write the real amount.` : "Choose a bill first."}>
               <Input
                 id="payAmount"
-                readOnly
-                value={selectedInvoice ? money(selectedInvoice.outstanding, selectedInvoice.currency) : ""}
+                inputMode="decimal"
+                disabled={busy !== null || !selectedInvoice}
+                value={payForm.amount}
                 placeholder="Choose a bill first"
+                onChange={(e) => setPayForm((f) => ({ ...f, amount: e.target.value }))}
               />
             </Field>
           </div>
@@ -870,7 +877,7 @@ export default function SubscriptionPage() {
           </div>
           <Button
             className="w-full"
-            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError}
+            disabled={busy !== null || proofUploading || !selectedInvoice || pendingInvoices.has(selectedInvoice.id) || !!paymentReferenceError(payForm.reference) || !!dateError || !(Number(payForm.amount) > 0)}
             onClick={() => {
               if (!selectedInvoice) return;
               const invoice = selectedInvoice;
@@ -880,14 +887,14 @@ export default function SubscriptionPage() {
                   method: payMethod,
                   reference: payForm.reference.trim(),
                   paidAtUtc: paidAtUtcFromInput(payForm.paidDate),
-                  amount: Number(invoice.outstanding),
+                  amount: Number(payForm.amount),
                   remarks: payForm.remarks || null,
                   idempotencyKey: payKey.current,
                   proofUrl,
                 });
                 // S-6: reset everything so a second click cannot re-submit
                 // into the one-pending-payment refusal.
-                setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue() });
+                setPayForm({ invoiceId: "", method: "BankTransfer", reference: "", remarks: "", paidDate: todayInputValue(), amount: "" });
                 setProofUrl(null);
                 payKey.current = newIdempotencyKey();
                 return "Sent for checking. We will confirm your payment soon — it is not confirmed yet.";
@@ -1036,6 +1043,7 @@ export default function SubscriptionPage() {
   return (
     <div>
       <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
+      <ShowMeHow section="plan-bills" />
       <nav aria-label="Plan and bills sections" className="mb-4 flex flex-wrap gap-2">
         {[
           // Anchors match rendered sections only: while the current plan

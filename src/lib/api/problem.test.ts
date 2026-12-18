@@ -110,3 +110,39 @@ describe("parseProblem — problems[] extension (M-2)", () => {
     expect((await parseProblem(res)).problems).toEqual([]);
   });
 });
+
+describe("parseProblem — OB-09 field errors", () => {
+  it("parses the additive errors extension, detail stays first message", async () => {
+    const res = new Response(
+      JSON.stringify({
+        type: "urn:corekit:store:error:store.validation",
+        title: "Invalid request",
+        status: 400,
+        detail: "A store name is required.",
+        errorCode: "store.validation",
+        errors: [
+          { field: "name", message: "A store name is required." },
+          { field: "address.city", message: "A city is required." },
+          { field: "", message: "Check the form." },
+          { nope: true },
+        ],
+      }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
+    const p = await parseProblem(res);
+    expect(p.detail).toBe("A store name is required.");
+    expect(p.fieldErrors).toEqual([
+      { field: "name", message: "A store name is required." },
+      { field: "address.city", message: "A city is required." },
+      { field: "", message: "Check the form." },
+    ]);
+  });
+
+  it("older backends without errors parse to an empty list", async () => {
+    const res = new Response(
+      JSON.stringify({ title: "Invalid request", status: 400, detail: "Nope.", errorCode: "x.y" }),
+      { status: 400, headers: { "Content-Type": "application/json" } },
+    );
+    expect((await parseProblem(res)).fieldErrors).toEqual([]);
+  });
+});

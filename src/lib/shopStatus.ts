@@ -18,7 +18,8 @@
  *   inside hours      -> "Open now"
  * Active with hours unknown (still loading, unreadable, or not
  * fetched on that surface) stays the plain "Open" — never a faked
- * "Open now".
+ * "Open now". The hours/plan legs come from the backend verdict
+ * (Q-11); this module only chooses the words.
  */
 
 export type ShopStatusKey =
@@ -143,94 +144,3 @@ export const PLAN_PAUSED_WORDS: ShopStatusWords = shopStatusWords({
   status: "Active",
   planPaused: true,
 });
-
-export interface OpeningHours {
-  timezone: string;
-  weekly: { day: number; intervals: { opensAt: string; closesAt: string }[] }[];
-  specialDates: {
-    date: string;
-    isClosed: boolean;
-    intervals: { opensAt: string; closesAt: string }[];
-  }[];
-}
-
-function minutesOfDay(time: string): number | null {
-  const m = /^(\d{1,2}):(\d{2})/.exec(time);
-  if (!m) return null;
-  const mins = Number(m[1]) * 60 + Number(m[2]);
-  return mins >= 0 && mins < 24 * 60 ? mins : null;
-}
-
-/**
- * Is `now` inside the branch's opening hours? Mirrors the backend
- * BranchHoursEvaluator: a special date replaces that date's weekly
- * hours (closed marker = no intervals), an overnight interval
- * (closes before it opens) covers the evening of its start day and
- * spills into the next morning, open is inclusive and close is
- * exclusive. Returns null when hours/timezone cannot be read —
- * unknown, never a guessed open or closed.
- */
-export function withinOpeningHours(
-  hours: OpeningHours | null | undefined,
-  now: Date = new Date(),
-): boolean | null {
-  if (!hours || !hours.timezone) return null;
-  let parts: Record<string, string>;
-  try {
-    parts = Object.fromEntries(
-      new Intl.DateTimeFormat("en-CA", {
-        timeZone: hours.timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-        weekday: "short",
-      })
-        .formatToParts(now)
-        .map((p) => [p.type, p.value]),
-    );
-  } catch {
-    return null;
-  }
-  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday ?? "");
-  const year = Number(parts.year);
-  const month = Number(parts.month);
-  const day = Number(parts.day);
-  const nowMins = Number(parts.hour) * 60 + Number(parts.minute);
-  if (weekday < 0 || !year || !month || !day || !Number.isFinite(nowMins)) return null;
-
-  const dateKey = (offsetDays: number) => {
-    const d = new Date(Date.UTC(year, month - 1, day + offsetDays));
-    return {
-      key: d.toISOString().slice(0, 10),
-      weekday: (weekday + offsetDays + 7) % 7,
-    };
-  };
-  const effective = (offsetDays: number) => {
-    const { key, weekday: wd } = dateKey(offsetDays);
-    const special = (hours.specialDates ?? []).find((s) => s.date === key);
-    const raw = special
-      ? special.isClosed
-        ? []
-        : special.intervals
-      : ((hours.weekly ?? []).find((d) => Number(d.day) === wd)?.intervals ?? []);
-    return raw
-      .map((iv) => ({ open: minutesOfDay(String(iv.opensAt)), close: minutesOfDay(String(iv.closesAt)) }))
-      .filter(
-        (iv): iv is { open: number; close: number } =>
-          iv.open !== null && iv.close !== null && iv.open !== iv.close,
-      );
-  };
-
-  for (const iv of effective(0)) {
-    if (iv.close > iv.open && nowMins >= iv.open && nowMins < iv.close) return true;
-    if (iv.close < iv.open && nowMins >= iv.open) return true;
-  }
-  // Yesterday's overnight spill into this morning.
-  for (const iv of effective(-1)) {
-    if (iv.close < iv.open && nowMins < iv.close) return true;
-  }
-  return false;
-}

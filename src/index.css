@@ -126,7 +126,7 @@
 }
 
 html { -webkit-tap-highlight-color: transparent; scroll-behavior: smooth; }
-body { @apply bg-warm text-ink font-sans antialiased; min-width: 320px; font-size: 16px; line-height: 1.55; }
+body { @apply bg-warm text-ink font-sans antialiased; min-width: 0; /* Q-13d (L9-16): 200% zoom / <320px reflows, never forced h-scroll */ font-size: 16px; line-height: 1.55; }
 button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 img { max-width: 100%; }
@@ -243,28 +243,34 @@ img { max-width: 100%; }
   .appearance-options button { min-height: var(--control-h); }
 }
 
-/* Touch floor for hand-rolled controls inside the management shells:
-   feature pages still carry `sm:min-h-[38px]`-style shrink classes
-   (token drift, UX-053); unlayered CSS beats the layered Tailwind
-   utilities, so this one rule holds every button / select / text
-   input / flex link at >=44px until lg without editing every page.
-   Scoped to workspace/platform/auth shells — the public storefront
-   (.sf-root) is untouched. Checkboxes/radios/colour/range keep
+/* Touch floor for hand-rolled controls inside the management shells
+   and the public storefront (FA-FE-01/E-18): feature pages still
+   carry shrink classes (token drift, UX-053); unlayered CSS beats
+   the layered Tailwind utilities, so this one rule holds every
+   button / select / text input / flex link / flex label row at
+   >=44px until lg without editing every page. Storefront hand-rolled
+   shrinks were also moved sm: -> lg: at the source; this floor is
+   the safety net for anything missed (dialogs, quantity/remove,
+   Continue at tablet widths). Checkboxes/radios/colour/range keep
    their own size (their label row is the target); Leaflet map
    controls keep theirs. :where() keeps specificity at zero so a
    deliberate component rule can still override. */
 @media (max-width: 1023.98px) {
-  :where(.workspace-shell, .platform-shell, .auth-shell)
+  :where(.workspace-shell, .platform-shell, .auth-shell, .storefront-shell)
     :is(
       button,
       select,
       input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="color"]):not([type="range"]):not([type="file"]),
       a.flex,
       a.inline-flex,
+      label.flex,
       [role="tab"],
       [role="option"]
     ) {
     min-height: 44px;
+  }
+  :where(.storefront-shell) :is(button, a.flex, a.inline-flex) {
+    min-width: 44px;
   }
   .leaflet-container button,
   .leaflet-container a {

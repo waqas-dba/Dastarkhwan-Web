@@ -1,3 +1,5 @@
+import { normalizeMobile } from "./phone";
+
 /**
  * WhatsApp number handling for plain contact links. wa.me needs the full
  * international number, digits only — a stored local Pakistani mobile
@@ -14,32 +16,10 @@
  * module is WhatsApp only.
  */
 export function normalizeWhatsAppDigits(number: string | null | undefined): string | null {
-  if (!number) return null;
-  const trimmed = number.trim();
-  if (!trimmed || trimmed.length > 50) return null;
-  let hasPlus = false;
-  let digitSeen = false;
-  let digits = "";
-  for (const c of trimmed) {
-    if (c >= "0" && c <= "9") {
-      digits += c;
-      digitSeen = true;
-      continue;
-    }
-    if (c === "+") {
-      if (hasPlus || digitSeen) return null;
-      hasPlus = true;
-      continue;
-    }
-    if (c === " " || c === "-" || c === "(" || c === ")" || c === ".") continue;
-    return null; // letters or anything else: not a number we can trust
-  }
-  // 923XXXXXXXXX / +92 3XX XXXXXXX (separators already stripped).
-  if (digits.length === 12 && digits.startsWith("923")) return digits;
-  // Local form 03XXXXXXXXX (a leading + makes it not-local, e.g. +0300…).
-  if (!hasPlus && digits.length === 11 && digits.startsWith("03"))
-    return `92${digits.slice(1)}`;
-  return null;
+  // Q-16 (L10-14): one shared validator (lib/phone); wa.me wants the
+  // E.164 digits without the plus.
+  const e164 = normalizeMobile(number);
+  return e164 ? e164.slice(1) : null;
 }
 
 /** Plain wa.me contact link (empty chat) from a stored number, or null

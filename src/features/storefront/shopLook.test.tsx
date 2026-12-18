@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { DEFAULT_STOREFRONT_CONFIG, type StorefrontConfig } from "@/features/storefront-theme/theme";
+import {
+  DEFAULT_STOREFRONT_CONFIG,
+  THEME_COLOR_NAMES,
+  themeTokens,
+  type StorefrontConfig,
+} from "@/features/storefront-theme/theme";
 import { ShopHero, ShopNavbar } from "./ShopHeader";
-import { ShopSections, shopLookRootProps } from "./shopLook";
+import { journeyHeaderStyle, ShopFooter, ShopSections, shopLookRootProps } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 
 const branch: PublicBranch = {
@@ -70,7 +75,10 @@ describe("published shop-look on the public shop", () => {
     expect(order).toEqual(["contact", "about", "menu", "hours", "branches"]);
     expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
     expect(screen.getByText("THE MENU")).toBeTruthy();
-    expect(screen.getByText(/9:00 am – 11:00 pm/)).toBeTruthy();
+    // Hours section is compact status + View Hours; timetable is popup-only.
+    expect(screen.queryByText(/9:00 am – 11:00 pm/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View hours" }));
+    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
     expect(screen.getByText("You are looking at this branch")).toBeTruthy();
   });
 
@@ -133,9 +141,92 @@ describe("published shop-look on the public shop", () => {
     expect(screen.getByText("Karahi and naan")).toBeTruthy();
   });
 
-  it("showHours off hides the open pill in the hero", () => {
+  it("bright (pure-white) cover: hero scrim >=70% black at every stop, journey overlay AA for small text (Q-12 review)", () => {
+    // Fixture: the brightest cover an owner can upload — pure white
+    // behind the whole hero text block and the journey header.
+    const bright: StoreProfile = {
+      ...profile,
+      coverUrl: "https://example.com/pure-white-cover.jpg",
+      descriptionShort: "Karahi and naan",
+    };
+    const { container } = render(<ShopHero profile={bright} branch={branch} config={cfg()} />);
+    expect(screen.getByRole("heading", { name: "Shop" })).toBeTruthy();
+    expect(screen.getByText("Karahi and naan")).toBeTruthy();
+    const scrim = container.querySelector("[data-hero-scrim]");
+    expect(scrim).toBeTruthy();
+    // Parse the rendered gradient stops (from/via/to) — the lightest
+    // stop is what the top of the h1 can sit on.
+    const stops = [...(scrim?.className.matchAll(/black\/(\d+)/g) ?? [])].map((m) =>
+      Number(m[1]),
+    );
+    expect(stops.length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...stops)).toBeGreaterThanOrEqual(70);
+
+    // WCAG contrast helpers; composite = fg at alpha over bg.
+    type Rgb = [number, number, number];
+    const WHITE: Rgb = [255, 255, 255];
+    const BLACK: Rgb = [0, 0, 0];
+    const hex = (h: string): Rgb => [
+      parseInt(h.slice(1, 3), 16),
+      parseInt(h.slice(3, 5), 16),
+      parseInt(h.slice(5, 7), 16),
+    ];
+    const over = (fg: Rgb, alpha: number, bg: Rgb): Rgb =>
+      fg.map((c, i) => alpha * c + (1 - alpha) * bg[i]!) as Rgb;
+    const luminance = (rgb: Rgb) =>
+      rgb
+        .map((c) => {
+          const s = c / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        })
+        .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const contrast = (a: Rgb, b: Rgb) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi! + 0.05) / (lo! + 0.05);
+    };
+
+    // Hero small text (white facts line) at the lightest scrim stop
+    // over the pure-white cover.
+    const heroBg = over(BLACK, Math.min(...stops) / 100, WHITE);
+    expect(contrast(WHITE, heroBg)).toBeGreaterThanOrEqual(4.5);
+
+    // Journey header (checkout/status/table): parse the actual
+    // overlay layers journeyHeaderStyle emits and composite them
+    // over the pure-white cover, for every allowlist colour and
+    // both gradient ends. Small-text variants used in the header:
+    // white, white/85, white/75, white on bg-white/15 badge,
+    // white on hover:bg-white/10.
+    for (const primaryColor of THEME_COLOR_NAMES) {
+      const config = cfg({ primaryColor });
+      const style = journeyHeaderStyle(bright, config);
+      const image = String(style?.backgroundImage ?? "");
+      const scrimAlpha = Number(image.match(/rgb\(0 0 0 \/ ([\d.]+)\)/)?.[1] ?? 0);
+      const colourStops = [
+        ...image.matchAll(/color-mix\(in srgb, var\(--sf-(deep|primary)\) (\d+)%/g),
+      ];
+      expect(colourStops.length, primaryColor).toBe(2);
+      const tokens = themeTokens(config);
+      for (const [, which, pct] of colourStops) {
+        const colour = hex(which === "deep" ? tokens.deep : tokens.primary);
+        const bg = over(BLACK, scrimAlpha, over(colour, Number(pct) / 100, WHITE));
+        const variants: [string, number][] = [
+          ["white", contrast(WHITE, bg)],
+          ["white/85", contrast(over(WHITE, 0.85, bg), bg)],
+          ["white/75", contrast(over(WHITE, 0.75, bg), bg)],
+          ["badge bg-white/15", contrast(WHITE, over(WHITE, 0.15, bg))],
+          ["hover bg-white/10", contrast(WHITE, over(WHITE, 0.1, bg))],
+        ];
+        for (const [label, ratio] of variants) {
+          expect(ratio, `${primaryColor} ${which} ${label}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("showHours off hides View hours only, never the open status (Q-11)", () => {
     render(<ShopHero profile={profile} branch={branch} config={cfg({ showHours: false })} />);
-    expect(screen.queryByText(/Open now/)).toBeNull();
+    expect(screen.getByText(/Open now/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /view hours/i })).toBeNull();
   });
   it("classic hero with showCover but no cover renders no empty strip (L7)", () => {
     const { container } = render(
@@ -197,5 +288,50 @@ describe("published shop-look on the public shop", () => {
     expect((dialog as HTMLElement).style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
     expect((dialog as HTMLElement).style.getPropertyValue("--sf-accent")).toBe("#0F766E");
     expect(dialog.getAttribute("data-template")).toBe("modern");
+  });
+});
+
+describe("E-12 one shop footer", () => {
+  it("address, Call dials phone (not WhatsApp), WhatsApp separate, hours/about/contact/legal", () => {
+    const b: PublicBranch = {
+      ...branch,
+      phone: "05827 123456",
+      whatsAppNumber: "+923009876543",
+    };
+    render(
+      <MemoryRouter>
+        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} branch={b} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Main Bazaar Road/)).toBeTruthy();
+    const call = screen.getByRole("link", { name: /Call 05827 123456/ });
+    expect(call.getAttribute("href")).toBe("tel:05827123456");
+    const wa = screen.getByRole("link", { name: /Message on WhatsApp/ });
+    expect(wa.getAttribute("href")).toContain("923009876543");
+    // View Hours popup, not a page link (owner 2026-12-17 20:03).
+    fireEvent.click(screen.getByRole("button", { name: "View hours" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
+    // Q-12h: footer is inert behind the open popup; close it first.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("link", { name: "About" }).getAttribute("href")).toBe("/s/shop#shop-about");
+    expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/s/shop/contact");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
+    expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("/terms");
+  });
+
+  it("unconfigured facts hide; no dead call/WhatsApp/about", () => {
+    render(
+      <MemoryRouter>
+        <ShopFooter
+          profile={{ ...profile, phone: null, whatsAppNumber: null, descriptionShort: null, descriptionFull: null }}
+          branch={{ ...branch, phone: null, whatsAppNumber: null, address: null, availability: null }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "About" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Privacy" })).toBeTruthy();
   });
 });

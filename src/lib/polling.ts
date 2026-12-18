@@ -1,6 +1,33 @@
-/** Visibility-aware polling (G-12): background tabs on low-end phones
- *  must not keep fetching. TanStack also pauses unfocused intervals by
- *  default; this makes the rule explicit and shared. */
-export function visibleRefetchInterval(ms: number): () => number | false {
-  return () => (typeof document !== "undefined" && document.hidden ? false : ms);
+/** Visibility-aware polling (G-12, Q-01): background tabs on low-end
+ *  phones must not keep fetching, and returning to a tab must show
+ *  current state without a manual reload.
+ *
+ *  TanStack Query already pauses interval refetches while the window
+ *  is unfocused/hidden (refetchIntervalInBackground defaults false,
+ *  driven by its focus manager) and resumes the timer on return.
+ *  Returning `false` from the interval function while hidden — the
+ *  old shape here — instead DISARMS the timer: nothing re-arms it on
+ *  visibility return when refetchOnWindowFocus is off, so a tab left
+ *  open across closing time could stay stale forever. So this helper
+ *  always arms the interval and lets TanStack's background pause do
+ *  the visibility work; callers that must refresh the moment the
+ *  customer returns also set refetchOnWindowFocus: true. */
+export function visibleRefetchInterval(ms: number): () => number {
+  return () => ms;
+}
+
+/** Q-01: delay before the next manual poll (order-status loop).
+ *  Base cadence while healthy; repeated failures back off
+ *  exponentially to a 2-minute cap so a dead connection on mobile
+ *  data is not hammered, with ±10% jitter so many phones that lost
+ *  signal together do not retry in lockstep. `random` is injectable
+ *  for tests. */
+export function pollDelayMs(
+  failureCount: number,
+  baseMs = 30_000,
+  random: () => number = Math.random,
+): number {
+  const failures = Math.max(0, Math.floor(failureCount));
+  const backedOff = Math.min(baseMs * 2 ** failures, 120_000);
+  return Math.round(backedOff * (0.9 + 0.2 * random()));
 }

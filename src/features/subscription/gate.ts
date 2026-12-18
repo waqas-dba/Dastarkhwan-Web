@@ -7,10 +7,18 @@
  * no subscription at all — grant nothing, and the server refuses the
  * subscription operations fail-closed:
  *   - creating a branch (store.max_branches resolves to 0)
- *   - turning on ordering channels (ordering.* entitlements)
+ *   - turning on ordering channels (ordering.dine_in / takeaway /
+ *     whatsapp / delivery — the WhatsApp order handoff included, D-171)
  *   - building / publishing the menu (store.digital_menu, catalog.manage)
  *   - the public online menu and customer ordering eligibility
  *   - storefront theme customization (storefront.customization)
+ *   - serving on a custom domain (store.custom_domain)
+ *   - adding branch employees (store.max_employees_per_branch = 0)
+ *   - adding delivery areas (delivery.max_zones_per_branch = 0;
+ *     areas already saved keep working)
+ * Those ten are every key the backend reads (KnownEntitlementKeys);
+ * this header, the bundled picker fallback and the plain-name labels
+ * list all ten (Q-02) — the server registry remains the authority.
  * Viewing existing data, shop profile/contacts, hours, tables and team
  * stay open — they are not subscription operations.
  *

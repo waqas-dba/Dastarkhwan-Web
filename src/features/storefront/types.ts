@@ -1,6 +1,6 @@
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 
-/** Public storefront DTOs (backend acc5d24). JSON is camelCase and enums
+/** Public storefront DTOs (Q-17: re-verified against current backend). JSON is camelCase and enums
  *  serialize as NUMBERS. Public menu DTOs carry NO Guids — items, variants and
  *  modifiers are addressed by their orderCode only. Fields the UI only reads
  *  defensively are optional. */
@@ -42,9 +42,30 @@ export interface PublicWeeklyHours {
 
 export interface PublicAvailability {
   isOpen: boolean;
+  /** Today's EFFECTIVE intervals (special-date override applied),
+   *  branch-local wall times. Empty + isOpen = serving last night's
+   *  overnight stint (openFromPreviousDay), not closed. */
   todayIntervals?: PublicTimeInterval[];
   nextOpeningUtc?: string | null;
   nextClosingUtc?: string | null;
+  /** Manual pause (OB-14): the shop paused orders for a while.
+   *  pausedUntilUtc is when orders resume (null = no stated time). */
+  isPaused?: boolean;
+  pausedUntilUtc?: string | null;
+  /** E-10: a special-date override governs today (closed marker or
+   *  replacement hours). The operator's reason is never projected. */
+  todayHasSpecialHours?: boolean;
+  /** E-10: open on yesterday's overnight interval past midnight. */
+  openFromPreviousDay?: boolean;
+  /** E-10: the live interval while open (yesterday's when spilling). */
+  currentInterval?: PublicTimeInterval | null;
+  /** E-10: next special date after today (holiday tomorrow visible
+   *  before it bites). Operator reason is never projected. */
+  upcomingSpecial?: {
+    date: string;
+    isClosed: boolean;
+    intervals: PublicTimeInterval[];
+  } | null;
 }
 
 export interface PublicChannels {
@@ -75,6 +96,11 @@ export interface PublicBranch {
    *  degrade to today-only hours instead of breaking. */
   weeklyHours?: PublicWeeklyHours | null;
   channels?: PublicChannels | null;
+  /** Q-02 (D-171): WhatsApp handoff for a PLACED order — entitled
+   *  (ordering.whatsapp) + branch configured, without the open leg
+   *  channels.whatsAppOrdering carries. Absent = older backend:
+   *  unknown, attempt and let the server decide. */
+  whatsAppHandoffEnabled?: boolean | null;
   deliveryFeeAmount?: number | null;
   deliveryRadiusKm?: number | null;
   /** Accepted payment methods (D-146B); absent on older backends. */
@@ -116,6 +142,9 @@ export interface StoreProfile {
   /** Service-charge rate Orders applies to every order type; projected
    *  on the tax precedent so checkout can estimate the real total. */
   serviceChargeRatePercent?: number | null;
+  /** Q-16 (L10-10): store currency projected on the public profile
+   *  (still PKR-only) so prices are statable before a menu exists. */
+  currency?: string | null;
   /** Published storefront theme config (Phase 8), or null/absent for the
    *  standard look. Read defensively via sanitizeConfig before use. */
   theme?: StorefrontConfig | null;
@@ -268,7 +297,13 @@ export interface PublicReceiptItem {
   /** Present only if the backend projects deal contents on the receipt. */
   isDeal?: boolean;
   components?: PublicDealComponent[] | null;
+  /** Q-03: price history AS SOLD, snapshotted at placement.
+   *  savingsAmount is per unit; absent/null on older orders —
+   *  show nothing, never recompute from the live menu. */
   savingsAmount?: number | null;
+  originalUnitPrice?: number | null;
+  discountType?: number | string | null;
+  discountValue?: number | null;
   notes?: string | null;
   quantity: number;
   unitPrice: number;
@@ -353,6 +388,14 @@ export interface TableContext {
   /** E-01. Absent on older backends = waiter activation (the old
    *  staff-first behaviour those backends actually enforce). */
   activationMode?: DineInActivationMode | null;
+  /** E-09 guest-safe availability for this table's branch. Absent on
+   *  older backends = unknown, never inferred. */
+  isOpen?: boolean | null;
+  nextOpeningUtc?: string | null;
+  /** Branch IANA zone the opening time is read in. */
+  timezone?: string | null;
+  /** Composed dine-in verdict (legs collapsed server-side). */
+  dineInAvailable?: boolean | null;
 }
 
 export interface TableBillOrder {

@@ -22,6 +22,14 @@ describe("orderWhatsAppNumber (branch → store, server rule)", () => {
     expect(hasOrderWhatsApp("04235781234", "+923001234567")).toBe(false);
   });
 
+  it("Q-02/D-171: handoff eligibility false suppresses even a good number; unknown attempts", () => {
+    expect(hasOrderWhatsApp(null, "+923001234567", false)).toBe(false);
+    expect(hasOrderWhatsApp(null, "+923001234567", true)).toBe(true);
+    // Older backend (absent flag): number rule decides, server final.
+    expect(hasOrderWhatsApp(null, "+923001234567", undefined)).toBe(true);
+    expect(hasOrderWhatsApp(null, "+923001234567", null)).toBe(true);
+  });
+
   it("no number anywhere (or only unusable ones) means no handoff", () => {
     expect(orderWhatsAppNumber(null, null)).toBeNull();
     expect(orderWhatsAppNumber(undefined, undefined)).toBeNull();

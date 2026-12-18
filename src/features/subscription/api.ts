@@ -236,7 +236,7 @@ export const subscriptionApi = {
   withdrawPayment: (paymentId: string) =>
     apiRequest<ManualPayment>(`${base}/payments/${paymentId}/withdraw`, { method: "POST" }),
   /** TenantPlanRequest { planVersionId, billingCycle (0=Monthly, 1=Annual), startTrial } */
-  choosePlan: (planVersionId: string, billingCycle: number, startTrial = true) =>
+  choosePlan: (planVersionId: string, billingCycle: number, startTrial = false) =>
     apiRequest<CurrentSubscription>(`${base}/plans`, { method: "POST", body: { planVersionId, billingCycle, startTrial } }),
   /** POST /subscription/renewals takes NO body (S-3). It only issues (or
    *  returns the existing open) renewal invoice at the plan's current terms;

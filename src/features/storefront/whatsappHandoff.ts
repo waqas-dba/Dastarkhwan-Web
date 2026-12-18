@@ -39,7 +39,14 @@ export function orderWhatsAppNumber(
 export function hasOrderWhatsApp(
   branchWhatsAppNumber: string | null | undefined,
   storeWhatsAppNumber: string | null | undefined,
+  /** Q-02 (D-171): server-composed handoff eligibility
+   *  (ordering.whatsapp entitlement + branch toggle). false = no
+   *  handoff even with a number; undefined/null = older backend,
+   *  unknown — the number rule decides and the server has the
+   *  final word on tap. Contact buttons are NOT gated by this. */
+  handoffEnabled?: boolean | null,
 ): boolean {
+  if (handoffEnabled === false) return false;
   return orderWhatsAppNumber(branchWhatsAppNumber, storeWhatsAppNumber) !== null;
 }
 

@@ -13,6 +13,7 @@ import {
   PageHeader,
   ErrorState,
   EmptyState,
+  StaleDataBanner,
   SuccessNote,
   problemMessage,
 } from "@/components/shared";
@@ -59,6 +60,7 @@ import {
   visibleInMyTables,
   type TableState,
 } from "./model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const STATE_TONE: Record<TableState, "success" | "brand" | "warning" | "neutral"> = {
   free: "success",
@@ -137,13 +139,13 @@ export function TablesPage() {
     queryKey: ["orders", "table-sessions", activeBranch],
     queryFn: () => tablesApi.listLive(activeBranch),
     enabled: !!activeBranch && can(PERM.ordersView),
-    refetchInterval: visibleRefetchInterval(30_000),
+    refetchInterval: visibleRefetchInterval(5_000),
   });
   const tables = useQuery({
     queryKey: ["store", "tables", activeBranch],
     queryFn: () => tablesApi.listTables(activeBranch),
     enabled: !!activeBranch && canReadTables,
-    refetchInterval: visibleRefetchInterval(30_000),
+    refetchInterval: visibleRefetchInterval(5_000),
   });
   const sections = useQuery({
     queryKey: ["store", "sections", activeBranch],
@@ -240,6 +242,7 @@ export function TablesPage() {
         title="Tables"
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
+      <ShowMeHow section="tables" />
 
       {!activeBranch && !branches.isLoading ? (
         <EmptyState
@@ -299,10 +302,11 @@ export function TablesPage() {
             </p>
           ) : null}
           {branches.isLoading || tables.isLoading || sessions.isLoading ? <SkeletonPage /> : null}
-          {tables.isError ? (
+          <StaleDataBanner show={(tables.isError && !!tables.data) || (sessions.isError && !!sessions.data)} />
+          {tables.isError && !tables.data ? (
             <ErrorState message={problemMessage(tables.error)} onRetry={() => void tables.refetch()} />
           ) : null}
-          {sessions.isError ? (
+          {sessions.isError && !sessions.data ? (
             <ErrorState message={problemMessage(sessions.error)} onRetry={() => void sessions.refetch()} />
           ) : null}
 
@@ -509,7 +513,7 @@ export function SessionDetailPage() {
   const detail = useQuery({
     queryKey: ["orders", "table-sessions", "detail", id],
     queryFn: () => tablesApi.get(id),
-    refetchInterval: visibleRefetchInterval(30_000),
+    refetchInterval: visibleRefetchInterval(5_000),
   });
   const branchId = detail.data?.session.branchId ?? "";
   // Table name needs the table list (tables.view or store.view); without
@@ -929,9 +933,19 @@ export function SessionDetailPage() {
                   size="lg"
                   className="min-h-touchxl"
                   disabled={busy}
-                  onClick={() => void run(() => tablesApi.requestBill(session.id), "Bill marked as asked for. Guests can still see their bill; new QR orders stop until the table is settled.")}
+                  onClick={() => void run(() => tablesApi.requestBill(session.id), "Bill marked as asked for. Guests can still see their bill; new orders stop until you reopen the table or it is settled.")}
                 >
                   Guests asked for the bill
+                </Button>
+              ) : status === "BillRequested" ? (
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="min-h-touchxl"
+                  disabled={busy}
+                  onClick={() => void run(() => tablesApi.reopen(session.id), "Table reopened. Guests can order more on the same bill.")}
+                >
+                  Guests want more — reopen table
                 </Button>
               ) : null}
               <Button
@@ -1005,8 +1019,10 @@ export function SessionDetailPage() {
           <section className="rounded-card border border-line bg-surface p-4" aria-label="Add food">
             <h2 className="mb-2 text-base font-semibold">Bill asked</h2>
             <p className="text-sm text-muted">
-              No more food can be added to this table. Take payment for the whole table
-              on the bill, and it closes when every order is settled.
+              No more food can be added to this table right now. Take payment for the
+              whole table on the bill, and it closes when every order is settled — or
+              tap “Guests want more — reopen table” if they want another round on the
+              same bill.
             </p>
           </section>
         ) : status === "Open" && canCreateHere && canReadCatalog ? (

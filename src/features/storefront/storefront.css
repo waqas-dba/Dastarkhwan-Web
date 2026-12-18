@@ -49,7 +49,9 @@
   box-shadow: inset 0 -3px 0 var(--sf-primary);
 }
 .sf-root[data-template="modern"] .sf-category-tab[aria-current="true"] {
-  box-shadow: inset 0 -3px 0 var(--sf-accent);
+  /* Q-12a (L9-02): active indicator in primary, never saffron
+     (2.44:1 on white; saffron is decoration/large only). */
+  box-shadow: inset 0 -3px 0 var(--sf-primary);
 }
 
 /* The shop's own colours theme the footer, never a fixed near-black. */
@@ -62,4 +64,50 @@
 }
 .sf-root .sf-shop-footer a:hover {
   color: #fff;
+}
+
+/* Q-12f (L9-10): focus is never hidden under the sticky category
+   tabs, the fixed place-order dock or the WhatsApp float — the
+   browser scrolls focused controls clear of all three. */
+:root:has(.storefront-shell) {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 13rem;
+}
+/* Category tabs sit in an overflow-x strip: inset ring cannot clip. */
+.sf-root .sf-category-tab:focus-visible {
+  outline: 3px solid var(--sf-primary);
+  outline-offset: -3px;
+}
+/* Q-12g (L9-11): on deep-coloured surfaces the primary focus ring is
+   ~1.3:1 — invisible. Light ring + dark halo there (and on brand
+   buttons/steppers) reads on deep, photo and white alike. */
+.sf-root .sf-journey-header :focus-visible,
+.sf-root .sf-shop-footer :focus-visible,
+.sf-root .sf-hero :focus-visible,
+.sf-root .bg-brand :focus-visible,
+.sf-root :is(button, a).bg-brand:focus-visible,
+.sf-root :is(button, a).bg-ink:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgb(0 0 0 / 0.55);
+}
+/* Q-12h (L9-12): skip link — first tab stop on every shop page,
+   visible only while focused. */
+.sf-skip-link {
+  position: absolute;
+  inset-inline-start: 0.75rem;
+  top: -4rem;
+  z-index: 70;
+  border-radius: 6px;
+  background: #145a46;
+  color: #fff;
+  padding: 0.75rem 1rem;
+  font-weight: 800;
+  transition: top 0.15s ease;
+}
+.sf-skip-link:focus-visible {
+  top: 0.75rem;
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgb(0 0 0 / 0.55);
 }

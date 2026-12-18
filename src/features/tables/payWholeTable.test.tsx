@@ -91,6 +91,10 @@ vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { method?: string; body?: Record<string, unknown> }) => {
     state.calls.push({ path, body: options?.body });
     if (path === "/orders/table-sessions/s1") { state.sessionGets += 1; return sessionDetail(); }
+    if (path === "/orders/table-sessions/s1/reopen") {
+      state.sessionStatus = 0;
+      return sessionDetail().session;
+    }
     if (path === "/orders/table-sessions/s1/close") {
       state.sessionStatus = 2;
       return sessionDetail().session;
@@ -227,6 +231,26 @@ describe("pay whole table (UX-018)", () => {
       ["/orders/o1/payments", 1200],
       ["/orders/o2/payments", 500],
     ]);
+  });
+});
+
+describe("reopen bill-asked table (MVP-08)", () => {
+  it("BillRequested offers reopen; tapping it reopens ordering on the same bill", async () => {
+    renderSession(); // sessionStatus = 1 (BillRequested)
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Guests want more — reopen table/ }),
+    );
+    expect(
+      await screen.findByText(/Table reopened\. Guests can order more on the same bill\./),
+    ).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/orders/table-sessions/s1/reopen")).toBe(true);
+    // Back to Open: the bill-asked button returns, reopen is gone.
+    expect(
+      await screen.findByRole("button", { name: /Guests asked for the bill/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /reopen table/ }),
+    ).not.toBeInTheDocument();
   });
 });
 

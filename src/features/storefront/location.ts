@@ -10,8 +10,24 @@ import type { PublicBranch } from "./types";
  * method. Delivery eligibility itself is always the backend's verdict
  * (address + pin at checkout); an area label proves nothing.
  */
+/** FA-RW-12: "dinein" is a gate/browse method only — a dine-in-only
+ *  branch must be selectable and its menu browsable, but dine-in
+ *  ordering itself happens at the table (QR session), never through
+ *  storefront checkout. It is deliberately NOT an OrderChoice, so no
+ *  placement path can ever receive it. */
+export type LocationMethod = OrderChoice | "dinein";
+
+export function locationMethodLabel(method: LocationMethod): string {
+  return method === "delivery" ? "Delivery" : method === "pickup" ? "Pickup" : "Dine-in";
+}
+
+/** Catalog channel name for the menu read of a gate method. */
+export function locationChannelName(method: LocationMethod): string {
+  return method === "delivery" ? "Delivery" : method === "pickup" ? "Takeaway" : "DineIn";
+}
+
 export interface SavedLocation {
-  method: OrderChoice;
+  method: LocationMethod;
   branchCode: string;
   city: string | null;
   area: string | null;
@@ -27,7 +43,7 @@ export function loadLocation(slug: string): SavedLocation | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedLocation>;
     if (
-      (parsed.method !== "delivery" && parsed.method !== "pickup") ||
+      (parsed.method !== "delivery" && parsed.method !== "pickup" && parsed.method !== "dinein") ||
       typeof parsed.branchCode !== "string" ||
       !parsed.branchCode
     )
@@ -87,9 +103,21 @@ export function areasOf(branches: PublicBranch[], city: string | null): string[]
 
 /** Does this branch offer the method right now (or when it opens)? Closed
  *  branches stay selectable — the words say closed; ordering gates on it. */
-export function branchOffers(branch: PublicBranch, method: OrderChoice): boolean {
+export function branchOffers(branch: PublicBranch, method: LocationMethod): boolean {
   if (isBranchClosed(branch)) return true;
+  if (method === "dinein") return branch.channels?.dineIn === true;
   return orderOptions(branch).some((o) => o.choice === method && o.available);
+}
+
+/** A branch the gate may offer: it can take a delivery/pickup order,
+ *  or it is a real dine-in branch whose menu customers may browse
+ *  (FA-RW-12 — previously dine-in-only branches were invisible). */
+export function branchGateEligible(branch: PublicBranch): boolean {
+  return (
+    branchOffers(branch, "delivery") ||
+    branchOffers(branch, "pickup") ||
+    branchOffers(branch, "dinein")
+  );
 }
 
 export function branchesFor(
@@ -125,7 +153,7 @@ export function validateLocation(
   if (!branchOffers(branch, saved.method))
     return {
       valid: false,
-      reason: `${branch.name} no longer offers ${saved.method === "delivery" ? "delivery" : "pickup"}. Please choose again.`,
+      reason: `${branch.name} no longer offers ${locationMethodLabel(saved.method).toLowerCase()}. Please choose again.`,
     };
   return { valid: true, branch };
 }

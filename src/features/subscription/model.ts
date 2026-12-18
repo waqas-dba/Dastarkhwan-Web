@@ -13,11 +13,13 @@ import { formatDate } from "@/lib/format";
 
 export const SUB_STATUS = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 export const INVOICE_STATUS = ["Draft", "Issued", "Paid", "Overdue", "Void"] as const;
-export const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired", "Withdrawn"] as const;
+export const PAYMENT_STATUS = ["PendingReview", "Approved", "Rejected", "Expired", "Withdrawn", "Voided"] as const;
 /** PaymentMethod declaration order; tenants may submit only the first three. */
 export const PAYMENT_METHODS = ["BankTransfer", "JazzCash", "Easypaisa", "Cash"] as const;
 /** SubscriptionAlertKind declaration order. */
-export const ALERT_KINDS = ["PaymentDue", "GraceEnding"] as const;
+export const ALERT_KINDS = ["PaymentDue", "GraceEnding", "PaymentApproved", "PaymentRejected", "TrialEnding", "PlanActive", "SubscriptionExpired", "SubscriptionSuspended"] as const;
+const ALERT_LABELS: Record<string, string> = { PaymentDue: "Payment due", GraceEnding: "Grace time ending", PaymentApproved: "Payment confirmed", PaymentRejected: "Payment not accepted", TrialEnding: "Free trial ending", PlanActive: "Plan is active", SubscriptionExpired: "Plan has ended", SubscriptionSuspended: "Plan paused" };
+export function alertKindLabel(kind: string | number): string { const n = enumName(kind, ALERT_KINDS); return ALERT_LABELS[n] ?? n; }
 
 const SUB_STATUS_LABELS: Record<string, string> = {
   Pending: "Waiting to start",
@@ -41,12 +43,14 @@ const PAYMENT_STATUS_LABELS: Record<string, string> = {
   Rejected: "Not accepted",
   Expired: "Expired",
   Withdrawn: "Withdrawn by you",
+  Voided: "Cancelled by platform",
 };
 const METHOD_LABELS: Record<string, string> = {
   BankTransfer: "Bank transfer",
   JazzCash: "JazzCash",
   Easypaisa: "Easypaisa",
   Cash: "Cash (in person)",
+  Credit: "Credit given by platform",
 };
 
 export function subscriptionStatusName(status: string | number): string {

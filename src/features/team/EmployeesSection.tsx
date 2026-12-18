@@ -15,6 +15,7 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 import { roleLabel } from "@/lib/rolePresentation";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -685,68 +686,12 @@ export function EmployeeUsageCard({
   );
 }
 
-/** Visual tutorial: four numbered steps, then tap-to-open help sections. */
+/** Bilingual tutorial entry (Phase B): the old always-expanded English
+ * cards are replaced by the in-context "Show me how" lesson, same
+ * placement under the Employees header. */
 export function EmployeeTutorial() {
-  const steps = [
-    [
-      "Add employee",
-      "Choose the branch, write their name, email and mobile, and choose their job.",
-    ],
-    ["Share the link", "Copy the activation link or send it on WhatsApp. It is shown only once."],
-    ["They set a password", "They open the link and choose their own password."],
-    ["They can work", "They sign in with their email or mobile and start at their branch."],
-  ] as const;
-  const sections: [string, string][] = [
-    [
-      "How to change a branch or job",
-      "Open View on the employee. Use Change job to change what they do at a branch, Add to another branch to let them work at one more branch, or Remove from branch to stop them working at one branch. They keep their other branches. A branch manager can also use Add existing employee on their branch's Employees tab to bring someone who already works in the business to their branch.",
-    ],
-    [
-      "How to deactivate, activate or remove",
-      "Deactivate stops them signing in to this business and takes away their branch jobs; Activate lets them back in and asks you to give them a branch and job again. Remove employee takes them out of this business completely — their login account itself remains.",
-    ],
-    [
-      "Employee limits",
-      "Each branch has an employee limit from your plan. The card above shows Active, Allowed and Available for the branch. When the limit is reached, deactivate someone at that branch or choose a bigger plan under Plan & bills. An employee who works at two branches counts at both.",
-    ],
-    [
-      "Who can do what",
-      "Owner: everything, at every branch. Store manager: employees at every branch, with branch jobs only. Branch manager: only their own branch, and only jobs that cannot give jobs to others — removing an employee from the whole business is for the owner or store manager; a branch manager can only remove them from their own branch. If an employee also works at another branch, editing or deactivating them is also for the owner or store manager.",
-    ],
-  ];
-  return (
-    <div className="mb-4">
-      <ol
-        className="grid grid-cols-2 gap-2 lg:grid-cols-4"
-        aria-label="How adding an employee works"
-      >
-        {steps.map(([title, body], i) => (
-          <li key={title} className="rounded-card border border-line p-3">
-            <span
-              className="mb-2 flex h-8 w-8 items-center justify-center rounded-full bg-brand font-bold text-on-brand"
-              aria-hidden
-            >
-              {i + 1}
-            </span>
-            <p className="font-semibold">{title}</p>
-            <p className="text-sm text-muted">{body}</p>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-2 divide-y divide-line rounded-card border border-line">
-        {sections.map(([title, body]) => (
-          <details key={title} className="px-3">
-            <summary className="flex min-h-touch cursor-pointer items-center font-medium">
-              {title}
-            </summary>
-            <p className="pb-3 text-sm text-muted">{body}</p>
-          </details>
-        ))}
-      </div>
-    </div>
-  );
+  return <ShowMeHow section="employees" />;
 }
-
 function EditEmployeeDialog({
   tenantId,
   employee,

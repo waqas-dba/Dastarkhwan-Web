@@ -1,5 +1,5 @@
 /** Canonical enum name lists, in the exact declaration order of the backend
- *  contracts (acc5d24). The API serializes enums as numbers by default, so the
+ *  contracts (Q-17: re-verified against current backend). The API serializes enums as numbers by default, so the
  *  client normalizes number|string → name with `enumName` and SENDS numbers. */
 export const ORDER_STATUS = [
   "PendingConfirmation",
@@ -21,6 +21,8 @@ export const FULFILLMENT_STATUS = [
 ] as const;
 export const ORDER_TYPE = ["Takeaway", "WalkIn", "Delivery", "DineIn"] as const;
 export const ORDER_CHANNEL = ["Website", "Staff", "WhatsApp"] as const;
+/** ManualTransfer is historical display only (D-149: COD-only;
+ *  placement refuses it) — kept so old orders still label honestly. */
 export const PAYMENT_INTENT = ["CashAtCounter", "CashOnDelivery", "ManualTransfer"] as const;
 export const DISCOUNT_TYPE = ["None", "Percent", "FixedAmount"] as const;
 export const SESSION_STATUS = ["Open", "BillRequested", "Closed", "Cancelled"] as const;

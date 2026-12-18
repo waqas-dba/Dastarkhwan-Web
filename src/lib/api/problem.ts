@@ -1,9 +1,18 @@
 /** Canonical RFC 9457 ProblemDetails envelope (backend decision D-059):
  *  { type, title, status, detail } — the error CODE rides in `type` (or an
- *  `errorCode`/`code` extension). There is NO errors dictionary. The UI maps
- *  code → plain-language message; raw exception text is never shown. */
+ *  `errorCode`/`code` extension). Validation failures also carry the
+ *  additive OB-09 `errors: [{field, message}]` extension (detail stays
+ *  the first message). The UI maps code → plain-language message; raw
+ *  exception text is never shown. */
 /** One structured publish problem (backend CatalogPublishProblemDto),
  *  carried in the problem body's `problems` extension (M-2). */
+/** One OB-09 field-level validation error: JSON field path of the
+ *  caller's own input ("" = whole form) + the plain message. */
+export interface ApiFieldError {
+  field: string;
+  message: string;
+}
+
 export interface ApiProblemEntry {
   code?: string;
   message: string;
@@ -17,14 +26,24 @@ export class ApiProblem extends Error {
   /** Full structured problem list when the backend sends one (publish
    *  validation); empty otherwise. The detail string truncates it. */
   readonly problems: ApiProblemEntry[];
+  /** OB-09 field-level validation errors; empty when the backend sent
+   *  none (older backends, non-validation failures). */
+  readonly fieldErrors: ApiFieldError[];
 
-  constructor(status: number, code: string, detail: string, problems: ApiProblemEntry[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    problems: ApiProblemEntry[] = [],
+    fieldErrors: ApiFieldError[] = [],
+  ) {
     super(detail);
     this.name = "ApiProblem";
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.problems = problems;
+    this.fieldErrors = fieldErrors;
   }
 
   get isUnauthorized(): boolean {
@@ -49,6 +68,7 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   let detail = defaultMessage(res.status);
   let hasProblemBody = false;
   let problems: ApiProblemEntry[] = [];
+  let fieldErrors: ApiFieldError[] = [];
   try {
     const raw = (await res.clone().json()) as unknown;
     const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -79,6 +99,16 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
       });
       if (problems.length > 0) hasProblemBody = true;
     }
+    if (Array.isArray(body.errors)) {
+      fieldErrors = body.errors.flatMap((entry): ApiFieldError[] => {
+        if (!entry || typeof entry !== "object") return [];
+        const e = entry as { field?: unknown; message?: unknown };
+        return typeof e.message === "string" && e.message
+          ? [{ field: typeof e.field === "string" ? e.field : "", message: e.message }]
+          : [];
+      });
+      if (fieldErrors.length > 0) hasProblemBody = true;
+    }
   } catch {
     /* non-JSON error body */
   }
@@ -96,7 +126,7 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   const hasRealCode = code !== "" && !code.startsWith("http.");
   if (res.status >= 500 && (!hasProblemBody || !hasRealCode))
     return networkFailureProblem();
-  return new ApiProblem(res.status, code, detail, problems);
+  return new ApiProblem(res.status, code, detail, problems, fieldErrors);
 }
 
 export function defaultMessage(status: number): string {
