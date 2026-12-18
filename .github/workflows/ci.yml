@@ -1,0 +1,113 @@
+# CI - Dastarkhwan-Web (CTO-04: FE had no CI at all; typecheck/lint/
+# vitest/Playwright/bundle gates ran only when remembered).
+#
+# Parity with the backend workflow (Dastarkhwan .github/workflows/ci.yml):
+# same triggers shape, same concurrency cancellation, same gitleaks
+# secret-scan job (same v2 major the backend runs; v3 not yet assessed
+# there, so not adopted here first). Actions are pinned by full commit
+# SHA with the release tag as a comment - bump both together.
+#
+# Landing: workflow files cannot be pushed by the snapshot-push tooling
+# (same constraint as the backend), so this file is landed on main
+# through the GitHub web editor. The local tree carries the identical
+# copy so the two never diverge.
+#
+# A red run blocks any merge/ship claim for that head.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan for committed secrets (gitleaks)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  verify:
+    name: typecheck / lint / test / build
+    runs-on: ubuntu-latest
+    # vitest alone measured ~15 min on a loaded shared sandbox
+    # (1,423 tests); 30 keeps a slow runner from false-redding.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install (exact lockfile)
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit / contract tests (vitest)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Bundle budget
+        run: npm run check:bundle
+
+  e2e:
+    name: Playwright journeys (mock API)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install (exact lockfile)
+        run: npm ci
+
+      # playwright.config.ts builds + previews the production bundle
+      # itself (webServer), so no separate build step here.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser journeys
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
