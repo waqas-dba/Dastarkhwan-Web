@@ -1,7 +1,7 @@
 import { polygonProblem, serializePolygon, type LatLngPair } from "@/components/shared/polygon";
 import { PERM } from "@/lib/permissions";
 import { amountError, radiusError } from "@/features/store-admin/validate";
-import type { DeliveryAreaType, DeliverySettings, DeliverySettingsBody } from "./api";
+import type { DeliveryAreaType, DeliveryCheck, DeliverySettings, DeliverySettingsBody } from "./api";
 
 /**
  * Pure delivery helpers (display/validation only — the server decides).
@@ -133,6 +133,36 @@ export function deliveryPinRequired(
   // else no pin could ever match (and a stale distance behind a
   // malformed ring does not revive one).
   return hasActiveLegacyArea(settings);
+}
+
+/** Plain guidance for a refused delivery check, by the backend's
+ *  canonical reasonCode (DeliveryQuoteDto). `no_delivery_area` means
+ *  delivery is on but no area is live (fail closed, D-165) — that is
+ *  a shop setup problem, never "this place is outside the area".
+ *  Unknown codes fall back to the server message, then generic. */
+export function deliveryCheckReason(
+  check: Pick<DeliveryCheck, "reasonCode" | "message">,
+): string {
+  switch (check.reasonCode) {
+    case "no_delivery_area":
+    case "delivery_area_not_set":
+      return "This branch has no delivery area turned on, so delivery orders cannot be saved. Turn on a delivery area in Delivery settings, or save this as pickup.";
+    case "out_of_area":
+      return "This place is outside the delivery area, so this order cannot be saved as delivery. Check the pin, or save it as pickup.";
+    case "pin_required":
+      return "Mark the delivery place on the map so the delivery area can be checked.";
+    case "cash_on_delivery_off":
+      return "Cash on delivery is off at this branch, so delivery orders cannot be saved. Save this as pickup, or turn cash on delivery on.";
+    case "delivery_disabled":
+      return "Delivery is turned off at this branch, so this order cannot be saved as delivery.";
+    case "delivery_not_entitled":
+      return "Delivery is not included in the current plan, so this order cannot be saved as delivery.";
+    default:
+      return (
+        check.message ||
+        "This order cannot be saved as delivery right now. Save it as pickup instead."
+      );
+  }
 }
 
 export interface DeliverySettingsForm {

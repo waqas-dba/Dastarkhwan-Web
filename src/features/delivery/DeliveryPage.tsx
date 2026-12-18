@@ -39,6 +39,7 @@ import {
   mapsLink,
 } from "./model";
 import { DeliverySettings } from "./DeliverySettings";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * The one Delivery area: orders to deliver (board) + delivery settings.
@@ -69,6 +70,7 @@ export default function DeliveryPage() {
         title="Delivery"
         subtitle="Orders to deliver, who is taking them, and your delivery area and fee."
       />
+      <ShowMeHow section="delivery" />
       {canBoard && canSettings ? (
         <Tabs
           idPrefix="delivery"
@@ -530,6 +532,11 @@ function DeliveryCard({
           </a>
         ) : null}
       </p>
+      {item.deliveryZoneName ? (
+        <p className="text-base text-ink">
+          <span className="font-semibold">Delivery area:</span> {item.deliveryZoneName}
+        </p>
+      ) : null}
       {item.deliveryAddress ? (
         <p className="text-base text-ink">
           <span className="font-semibold">Deliver to:</span> {item.deliveryAddress}
@@ -620,7 +627,7 @@ function DeliveryCard({
       ) : null}
       {canUpdate && status !== 4 ? (
         <div className="mt-3 border-t border-line pt-3">
-          <Field label="Who will deliver?" htmlFor={`rider-${item.orderId}`}>
+          <Field label="Who will deliver?" htmlFor={`rider-${item.orderId}`} helper="Only someone who works at this branch can be the rider.">
             <TeamMemberPicker
               id={`rider-${item.orderId}`}
               value={riderValue}

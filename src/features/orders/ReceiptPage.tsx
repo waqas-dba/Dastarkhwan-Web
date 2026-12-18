@@ -13,6 +13,7 @@ import { orderChannelLabel, orderTypeLabel, paymentStatusLabel } from "./model";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
+import { DealComponentsLine } from "./DealComponents";
 
 const INTENT_LABEL: Record<string, string> = {
   CashAtCounter: "Cash at the counter",
@@ -78,6 +79,7 @@ export default function ReceiptPage() {
                 </span>
                 <bdi>{pkr(item.lineTotal)}</bdi>
               </div>
+              <DealComponentsLine item={item} mode="contents" />
               {(item.modifiers ?? []).length > 0 ? (
                 <p className="text-sm text-muted">
                   {item.modifiers.map((m) => `${m.modifierName}${m.priceDelta > 0 ? ` +${pkr(m.priceDelta)}` : ""}`).join(", ")}

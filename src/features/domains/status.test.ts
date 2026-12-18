@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { domainServingView, domainStatusView, normalizeHost } from "./status";
+import { domainOwnershipView, domainServingView, domainStatusView, normalizeHost } from "./status";
 
 describe("domainStatusView", () => {
   it("maps server statuses to the three plain states", () => {
@@ -58,5 +58,23 @@ describe("domainServingView", () => {
   });
   it("pending is not serving with proof reason", () => {
     expect(domainServingView({ status: 0 }).serving).toBe(false);
+  });
+});
+
+describe("domainOwnershipView (Q-08)", () => {
+  const now = new Date("2026-12-17T12:00:00Z");
+  it("no failure standing = no warning", () => {
+    expect(domainOwnershipView({}, now)).toBeNull();
+    expect(domainOwnershipView({ ownershipCheckFailedSinceUtc: null }, now)).toBeNull();
+  });
+  it("inside grace warns with days left", () => {
+    const v = domainOwnershipView({ ownershipCheckFailedSinceUtc: "2026-12-15T12:00:00Z" }, now);
+    expect(v?.level).toBe("warning");
+    expect(v?.text).toContain("5 more days");
+  });
+  it("past grace is lapsed and says stopped", () => {
+    const v = domainOwnershipView({ ownershipCheckFailedSinceUtc: "2026-12-01T12:00:00Z" }, now);
+    expect(v?.level).toBe("lapsed");
+    expect(v?.text).toContain("stopped opening your shop");
   });
 });

@@ -40,6 +40,8 @@ import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shar
 import { Input, Select } from "@/components/ui/input";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
+import { usePlanGate } from "@/features/subscription/gate";
+import { TutorialProvider } from "@/features/tutorials/Tutorials";
 import { SkipLink, useFocusMainOnRouteChange } from "./shared";
 import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
@@ -467,14 +469,15 @@ function TenantShellInner() {
       });
   }, [isSignedIn, accessToken, user?.id, myTenants.data, queryClient]);
   const unread = useQuery({
-    queryKey: ["orders", "notifications", "unread"],
-    queryFn: ordersApi.unreadCount,
+    queryKey: ["orders", "notifications", "unread", branchCtx.selectedBranchId ?? "all"],
+    queryFn: () => ordersApi.unreadCount(branchCtx.selectedBranchId ?? undefined),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
   // Incremental order polling (~5s, cursor) + toast/beep for new orders.
   // Branch/permission scoping is server-side; targeted cache updates only.
   const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
+  const planGate = usePlanGate(!!access);
   const visible = visibleNav(can, canTenant);
   const searchable = searchableNav(can, canTenant);
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
@@ -944,7 +947,16 @@ function TenantShellInner() {
                 </div>
               ) : null}
               <PlanGateBanner />
-              <Outlet />
+              <TutorialProvider
+                portal="tenant"
+                identityKey={`${user?.id ?? "user"}:${getSessionTenantId() ?? ""}`}
+                can={can}
+                canTenant={canTenant}
+                welcomeEnabled={!!access && location.pathname !== "/app/guide"}
+                planBlocked={planGate.state !== "loading" && !planGate.entitled}
+              >
+                <Outlet />
+              </TutorialProvider>
               <OrderAlertToasts
                 toasts={orderAlerts.toasts}
                 dismiss={orderAlerts.dismiss}
@@ -1034,6 +1046,7 @@ function TenantShellInner() {
         ) : null}
 
         <nav
+          data-keep-active
           className="workspace-mobile-bar fixed inset-x-0 bottom-0 z-50 border-t border-line bg-surface pb-[env(safe-area-inset-bottom,0px)] md:hidden"
           aria-label="Quick menu"
         >

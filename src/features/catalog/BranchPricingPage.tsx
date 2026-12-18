@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { PERM } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
@@ -35,9 +35,11 @@ import {
   sortByDisplayOrder,
 } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { BranchSizePriceRows } from "./BranchSizePrices";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, useZeroPriceConfirm } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Branch prices (2026-12-16): one branch at a time, plain words. Every
@@ -129,6 +131,7 @@ export default function BranchPricingPage() {
         title="Branch prices"
         subtitle="Only where one branch is different."
       />
+      <ShowMeHow section="branch-prices" />
       <PlanMenuNote />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -306,6 +309,27 @@ function BranchFoods({
   act: ActFn;
 }) {
   const needle = search.trim().toLowerCase();
+  // Q-09: sizes for sized foods on this menu, so each size can carry
+  // its own price at this branch.
+  const sizedProductIds = [
+    ...new Set(
+      detail.items
+        .filter((i) => builderHasVariants(i, i.variantFromPrice))
+        .map((i) => i.productId),
+    ),
+  ];
+  const sizeDetails = useQueries({
+    queries: sizedProductIds.map((productId) => ({
+      queryKey: ["catalog", "product-detail", productId],
+      queryFn: () => catalogApi.getProductDetail(productId),
+    })),
+  });
+  const sizesByProduct = new Map(
+    sizedProductIds.map((productId, i) => [
+      productId,
+      sizeDetails[i]?.data?.variants ?? [],
+    ]),
+  );
   const overrideOf = (itemId: string) =>
     overrides.find((o) => o.menuItemId === itemId && o.branchId === branch.id);
   const itemsOf = (sectionId: string | null) =>
@@ -347,6 +371,8 @@ function BranchFoods({
       <BranchFoodRow
         key={item.id}
         item={item}
+        sizes={sizesByProduct.get(item.productId) ?? []}
+        act={act}
         product={productById.get(item.productId)}
         branch={branch}
         soldHere={soldHere}
@@ -412,6 +438,8 @@ function BranchFoods({
 
 function BranchFoodRow({
   item,
+  sizes,
+  act,
   product,
   branch,
   soldHere,
@@ -425,6 +453,8 @@ function BranchFoodRow({
   onReset,
 }: {
   item: MenuItemDto;
+  sizes: import("./api").VariantDto[];
+  act: ActFn;
   product?: ProductDto;
   branch: BranchSummaryDto;
   soldHere: boolean;
@@ -463,7 +493,7 @@ function BranchFoodRow({
           <DealComponentsLine product={product} />
           <span className="block text-sm text-muted">
             {sized
-              ? `Sizes${item.variantFromPrice != null ? ` from ${money(item.variantFromPrice, item.currency)}` : ""} — customer pays the size price, the same at every branch`
+              ? `Sizes${item.variantFromPrice != null ? ` from ${money(item.variantFromPrice, item.currency)}` : ""} — customer pays the size price; a size can cost a different price at ${branch.name} below`
               : branchPrice != null
                 ? `One price: ${legPrice != null ? money(legPrice, item.currency) : "no price"} · at ${branch.name}: ${money(branchPrice, item.currency)}`
                 : `One price everywhere: ${legPrice != null ? money(legPrice, item.currency) : "no price yet"}`}
@@ -476,7 +506,7 @@ function BranchFoodRow({
         {sized ? (
           branchPrice != null && canManage ? (
             <span className="flex flex-wrap items-center gap-1 text-sm text-muted">
-              A branch price ({money(branchPrice, item.currency)}) is saved but does not change size prices.
+              An old single branch price ({money(branchPrice, item.currency)}) is saved but does not change size prices — set each size below.
               <Button size="compact" variant="ghost" disabled={!ready} onClick={onReset}>Remove it</Button>
             </span>
           ) : null
@@ -550,6 +580,22 @@ function BranchFoodRow({
           </Badge>
         )}
       </div>
+      {sized && sizes.length > 0 ? (
+        <div className="mt-3">
+          <BranchSizePriceRows
+            productName={item.productName}
+            sizes={sizes}
+            branches={[branch]}
+            currency={item.currency}
+            canManage={canManage}
+            ready={ready}
+            act={(fn, ok) => act(fn, ok, { kind: "products", productIds: [item.productId] })}
+          />
+        </div>
+      ) : null}
+      {sized && sizes.length === 0 ? (
+        <p className="mt-2 text-sm text-muted">Loading sizes…</p>
+      ) : null}
       {zeroDialog}
     </li>
   );

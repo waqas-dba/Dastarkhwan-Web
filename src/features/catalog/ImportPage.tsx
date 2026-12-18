@@ -17,13 +17,22 @@ import {
   guessImportMapping,
   moveReviewRow,
   removeReviewRow,
+  duplicateImportNames,
+  nearDuplicateSections,
+  orderSourceRowsBySheet,
   mapImportRows,
+  mapEntityImportRows,
+  entityRowSummary,
+  ENTITY_KIND_LABELS,
+  IMPORT_TEMPLATES,
+  ImportSendError,
   MAX_IMPORT_FILE_BYTES,
   MAX_IMPORT_ROWS,
   type ImportFieldKey,
   type ImportMapping,
   type ImportSourceRow,
 } from "./importLogic";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Menu import the owner's way (decision D-100): the file is read and mapped
@@ -51,18 +60,14 @@ const MAX_IMPORT_SHEETS = 10;
 const MAX_IMPORT_COLUMNS = 100;
 const SERVER_CSV_MAX_BYTES = 1024 * 1024;
 
-/** Client-generated starter file (FE-10) so owners see the expected shape. */
-function downloadImportTemplate() {
-  const csv = [
-    "Group,Food name,Description,Price,Small,Large",
-    "Burgers,Chicken Burger,Crispy chicken with cheese,450,350,550",
-    "Drinks,Soft Drink,,120,,",
-    "Biryani & Rice,Chicken Biryani,,380,,",
-  ].join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+/** Client-generated starter files (FE-10 + CTO-02 per-entity templates)
+ *  so owners see the expected shape. CSV opens in Excel; in a workbook,
+ *  name the sheet as the button says and keep the same headings. */
+function downloadImportTemplate(template: (typeof IMPORT_TEMPLATES)[number]) {
+  const url = URL.createObjectURL(new Blob([template.csv], { type: "text/csv" }));
   const a = document.createElement("a");
   a.href = url;
-  a.download = "menu-import-template.csv";
+  a.download = template.fileName;
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -86,6 +91,8 @@ export default function ImportPage() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [sourceRows, setSourceRows] = useState<ImportSourceRow[]>([]);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
+  // MVP-11: sheets chosen (in order) by the owner; default = file order.
+  const [chosenSheets, setChosenSheets] = useState<string[]>([]);
   const [fileName, setFileName] = useState("");
   const [mapping, setMapping] = useState<ImportMapping>({
     productName: "",
@@ -131,10 +138,19 @@ export default function ImportPage() {
     setImported(false);
   };
   const [exportMenuId, setExportMenuId] = useState<string>("");
-  const [rowDrafts, setRowDrafts] = useState<Record<string, { productName?: string; price?: string; sectionName?: string; description?: string }>>({});
+  const [rowDrafts, setRowDrafts] = useState<Record<string, { productName?: string; price?: string; sectionName?: string; description?: string; imageUrl?: string; prepNotes?: string }>>({});
+  // Existing groups on the main menu, for pick-from-existing in review.
+  const defaultMenu = useQuery({ queryKey: ["catalog", "menus", "default"], queryFn: catalogApi.getDefaultMenu });
+  const defaultMenuDetail = useQuery({
+    queryKey: ["catalog", "menu", defaultMenu.data?.id],
+    queryFn: () => catalogApi.getMenu(defaultMenu.data?.id as string),
+    enabled: !!defaultMenu.data,
+  });
+  const existingSections = (defaultMenuDetail.data?.sections ?? []).filter((x) => x.isActive).map((x) => x.name);
   const [bulkResolution, setBulkResolution] = useState("1");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [sendProgress, setSendProgress] = useState<{ done: number; total: number; waiting?: boolean } | null>(null);
   const [deletedRow, setDeletedRow] = useState<{ row: ImportSessionDetail["rows"][number]; index: number } | null>(null);
   const resumeTried = useRef(false);
 
@@ -207,7 +223,7 @@ export default function ImportPage() {
           });
           allRows.push({ sheetName: "Sheet1", cells, formulaHeaders: [] });
         }
-        setSheetNames(["Sheet1"]);
+        setSheetNames(["Sheet1"]); setChosenSheets(["Sheet1"]);
       } else if (file.name.toLowerCase().endsWith(".xls")) {
         setErr("Old-style Excel (.xls) files cannot be read here. Please save the file as .xlsx or CSV and try again.");
         return;
@@ -231,7 +247,7 @@ export default function ImportPage() {
             `That file has ${sheets.length} sheets — please use a file with at most ${MAX_IMPORT_SHEETS} sheets, or split it into smaller lists.`,
           );
         }
-        setSheetNames(sheets.map((s) => s.sheet));
+        setSheetNames(sheets.map((s) => s.sheet)); setChosenSheets(sheets.map((s) => s.sheet));
         for (const { sheet: sheetName, data: grid } of sheets) {
           const [head, ...body] = grid.slice(0, MAX_IMPORT_ROWS + 1);
           if ((head ?? []).length > MAX_IMPORT_COLUMNS) {
@@ -266,7 +282,40 @@ export default function ImportPage() {
     }
   };
 
-  const mapped = useMemo(() => mapImportRows(headers, sourceRows, mapping), [headers, sourceRows, mapping]);
+  const mapped = useMemo(
+    () =>
+      mapImportRows(
+        headers,
+        orderSourceRowsBySheet(sourceRows, chosenSheets.length > 0 ? chosenSheets : sheetNames),
+        mapping,
+      ),
+    [headers, sourceRows, mapping, chosenSheets, sheetNames],
+  );
+  // CTO-02: standalone sheets (Categories/Extras/Assignments/Deals/
+  // Discounts/Branch prices) map beside the foods and travel in the
+  // same staged list; the server applies them in dependency order.
+  const entityMapped = useMemo(
+    () =>
+      mapEntityImportRows(
+        headers,
+        orderSourceRowsBySheet(sourceRows, chosenSheets.length > 0 ? chosenSheets : sheetNames),
+      ),
+    [headers, sourceRows, chosenSheets, sheetNames],
+  );
+  const allMappedRows = useMemo(
+    () => [...mapped.rows, ...entityMapped.rows],
+    [mapped.rows, entityMapped.rows],
+  );
+  const duplicateNames = useMemo(() => duplicateImportNames(mapped.rows), [mapped.rows]);
+  const nearDupSections = useMemo(
+    () =>
+      nearDuplicateSections(
+        [...new Set(mapped.rows.map((r) => r.sectionName).filter(Boolean) as string[])],
+        existingSections,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mapped.rows, defaultMenuDetail.data],
+  );
 
   const sendRows = async () => {
     if (busyRef.current || planBlocked) return;
@@ -274,17 +323,21 @@ export default function ImportPage() {
     setBusy(true);
     setErr(null);
     try {
-      const s = await catalogApi.stageRows({
-        sourceLabel: fileName || "client-import",
-        rows: mapped.rows,
-      });
+      // A big list is sent in parts (each under the server's size limit);
+      // progress counts rows, and a part that stops throws the half-sent
+      // list away with a plain explanation (catalogApi.stageRows).
+      const s = await catalogApi.stageRows(
+        { sourceLabel: fileName || "client-import", rows: allMappedRows },
+        (done, total, waiting) => setSendProgress(total > done || waiting ? { done, total, waiting } : null),
+      );
       rememberSession(s);
       setMsg("Your list is ready to check below. Nothing is on your menu yet.");
     } catch (e) {
-      setErr(problemMessage(e));
+      setErr(e instanceof ImportSendError ? e.message : problemMessage(e));
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setSendProgress(null);
     }
   };
 
@@ -328,6 +381,8 @@ export default function ImportPage() {
         imageUrl: current.imageUrl ?? null,
         modifierGroups: current.modifierGroups ?? null,
         prepNotes: current.prepNotes ?? null,
+        entityKind: current.entityKind,
+        entity: current.entity ?? null,
         ...patch,
       });
       setSession((s) => (s ? { ...s, rows: s.rows.map((r) => (r.id === rowId ? updated : r)) } : s));
@@ -374,6 +429,8 @@ export default function ImportPage() {
         imageUrl: row.imageUrl ?? null,
         modifierGroups: row.modifierGroups ?? null,
         prepNotes: row.prepNotes ?? null,
+        entityKind: row.entityKind,
+        entity: row.entity ?? null,
       });
       setSession((s) => (s ? { ...s, rows: removeReviewRow(s.rows, row.id) } : s));
       setDeletedRow({ row, index });
@@ -399,6 +456,8 @@ export default function ImportPage() {
         imageUrl: row.imageUrl ?? null,
         modifierGroups: row.modifierGroups ?? null,
         prepNotes: row.prepNotes ?? null,
+        entityKind: row.entityKind,
+        entity: row.entity ?? null,
       });
       setSession((s) => {
         if (!s) return s;
@@ -445,6 +504,8 @@ export default function ImportPage() {
           imageUrl: row.imageUrl ?? null,
           modifierGroups: row.modifierGroups ?? null,
           prepNotes: row.prepNotes ?? null,
+          entityKind: row.entityKind,
+          entity: row.entity ?? null,
         });
         done += 1;
         setSession((s) => (s ? { ...s, rows: s.rows.map((r) => (r.id === row.id ? updated : r)) } : s));
@@ -506,6 +567,7 @@ export default function ImportPage() {
         title="Import / Export your menu"
         subtitle="Bring in a menu list, or save a copy."
       />
+      <ShowMeHow section="import-export" />
       <PlanMenuNote />
       {msg ? (
         <div className="mb-4">
@@ -560,8 +622,10 @@ export default function ImportPage() {
         <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
         <p className="mb-3 text-sm text-muted">
           Download your menu as a file you can keep or open in Excel. It carries groups, foods,
-          prices, sizes and extras. It is not a full backup — photos, branch prices and which foods
-          are on or off do not come back when the file is brought in again.
+          prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts,
+          deals, branch prices and which foods are on or off do not come back when the file is
+          brought in again. (A file you make yourself can carry discount and deal columns —
+          see the starter file.)
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <Field label="Which menu?" htmlFor="exportMenuPick">
@@ -622,11 +686,26 @@ export default function ImportPage() {
             </p>
             <p className="mt-2 text-sm text-muted">
               Limits: file up to 10 MB, up to {MAX_IMPORT_ROWS.toLocaleString()} rows, up to {MAX_IMPORT_SHEETS}{" "}
-              sheets. The simple CSV option below accepts files up to 1 MB.
+              sheets. The file is read on your device and a big list is sent in parts for checking — you do not
+              need to split it yourself. The simple CSV option below accepts files up to 1 MB.
             </p>
-            <Button variant="outline" className="mt-3" onClick={downloadImportTemplate}>
-              Download a starter file (template)
-            </Button>
+            <p className="mt-3 text-sm font-semibold">Starter files (templates)</p>
+            <p className="mt-1 text-sm text-muted">
+              One file can hold several sheets: foods, plus groups, extras, deals, discounts and
+              branch prices on their own sheets. Download a starter file for each kind you need —
+              in Excel, name the sheet as the button says.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {IMPORT_TEMPLATES.map((template) => (
+                <Button
+                  key={template.kind}
+                  variant="outline"
+                  onClick={() => downloadImportTemplate(template)}
+                >
+                  {template.label}
+                </Button>
+              ))}
+            </div>
           </div>
 
           {headers.length > 0 ? (
@@ -636,6 +715,57 @@ export default function ImportPage() {
                 We guessed. Please check — the name and price columns are the important ones.
                 {sheetNames.length > 1 ? ` Read ${sheetNames.length} sheets: ${sheetNames.join(", ")}.` : ""}
               </p>
+              {sheetNames.length > 1 ? (
+                <div className="mb-4 rounded-control bg-warm p-3">
+                  <p className="mb-2 text-sm font-semibold">Sheets in this file — tick the ones to bring in, in this order:</p>
+                  <ul className="space-y-1">
+                    {sheetNames.map((name) => {
+                      const chosen = chosenSheets.includes(name);
+                      const pos = chosenSheets.indexOf(name);
+                      return (
+                        <li key={name} className="flex flex-wrap items-center gap-2 text-sm">
+                          <label className="flex min-h-touch items-center gap-2">
+                            <input
+                              type="checkbox"
+                              className="h-5 w-5"
+                              checked={chosen}
+                              onChange={(e) =>
+                                setChosenSheets((cur) =>
+                                  e.target.checked ? [...cur, name] : cur.filter((x) => x !== name),
+                                )
+                              }
+                            />
+                            {name}{chosen ? ` (sheet ${pos + 1} brought in)` : ""}
+                          </label>
+                          {chosen && pos > 0 ? (
+                            <button type="button" className="font-semibold text-brand underline" onClick={() => setChosenSheets((cur) => { const next=[...cur]; const i=next.indexOf(name); [next[i-1],next[i]]=[next[i]!,next[i-1]!]; return next; })}>
+                              Bring in earlier
+                            </button>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {chosenSheets.length === 0 ? (
+                    <p className="mt-1 text-sm font-medium text-warning" role="alert">Tick at least one sheet.</p>
+                  ) : null}
+                </div>
+              ) : null}
+              {duplicateNames.length > 0 ? (
+                <p className="mb-2 text-sm font-medium text-warning" role="alert">
+                  Same food more than once in this file:{" "}
+                  {duplicateNames.map((d) => `${d.name} (${d.count} times)`).join(", ")}. They will
+                  be marked when you check the list — keep one, or update the same food.
+                </p>
+              ) : null}
+              {nearDupSections.length > 0 ? (
+                <p className="mb-2 text-sm font-medium text-warning" role="alert">
+                  Group names that look like groups you already have:{" "}
+                  {nearDupSections.map((d) => `“${d.fileName}” looks like “${d.existingName}”`).join(", ")}.
+                  You can pick the existing group when you check the list, so you do not get two
+                  nearly-same groups.
+                </p>
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 {FIELDS.map((f) => (
                   <Field key={f.key} label={f.label} htmlFor={`map-${f.key}`} optional={f.key !== "productName"}>
@@ -706,6 +836,15 @@ export default function ImportPage() {
                   will be marked for you to fix or skip when you check the list.
                 </p>
               ) : null}
+              {entityMapped.rows.length > 0 ? (
+                <p className="mb-2 text-sm font-medium text-brand-deep" role="status">
+                  Also found:{" "}
+                  {Object.entries(entityMapped.counts)
+                    .map(([kind, count]) => `${count} ${ENTITY_KIND_LABELS[kind] ?? kind}${count === 1 ? "" : "s"}`)
+                    .join(", ")}
+                  . They are checked and added with the foods, in the right order.
+                </p>
+              ) : null}
               <p className="mb-3 text-sm text-muted">
                   {mapped.rows.length} items found.
                   {mapped.rows.length > 20
@@ -742,9 +881,21 @@ export default function ImportPage() {
                 </table>
               </div>
               <div className="mt-4">{targetMenuSelect}</div>
-              <Button size="lg" className="mt-2" disabled={busy || planBlocked || mapped.rows.length === 0 || !mapping.productName} onClick={() => void sendRows()}>
-                <Upload className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Send the list for checking"}
+              <Button size="lg" className="mt-2" disabled={busy || planBlocked || allMappedRows.length === 0 || (mapped.rows.length > 0 && !mapping.productName) || (sheetNames.length > 1 && chosenSheets.length === 0)} onClick={() => void sendRows()}>
+                <Upload className="h-5 w-5" aria-hidden />{" "}
+                {busy
+                  ? sendProgress
+                    ? `Sending… ${sendProgress.done.toLocaleString()} of ${sendProgress.total.toLocaleString()} rows`
+                    : "Please wait…"
+                  : "Send the list for checking"}
               </Button>
+              {busy && sendProgress ? (
+                <p className="mt-2 text-sm font-semibold text-ink" role="status">
+                  {sendProgress.waiting
+                    ? `Pausing a moment so the shop can keep up (${sendProgress.done.toLocaleString()} of ${sendProgress.total.toLocaleString()} rows sent) — please keep this page open, sending continues by itself.`
+                    : `Sending your list in parts (${sendProgress.done.toLocaleString()} of ${sendProgress.total.toLocaleString()} rows sent) — please keep this page open.`}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -810,6 +961,11 @@ export default function ImportPage() {
               </button>
             </p>
           ) : null}
+          <datalist id="import-existing-groups">
+            {existingSections.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
           <ul className="space-y-2">
             {reviewPageRows.map((r) => {
               const globalIndex = reviewRows.findIndex((x) => x.id === r.id);
@@ -852,6 +1008,7 @@ export default function ImportPage() {
                     disabled={rowDisabled}
                     aria-label="Group"
                     placeholder="Group"
+                    list="import-existing-groups"
                     value={draft.sectionName ?? r.sectionName ?? ""}
                     className="max-w-[180px]"
                     onChange={(e) => setDraft({ sectionName: e.target.value })}
@@ -872,6 +1029,36 @@ export default function ImportPage() {
                       if (v !== (r.description ?? null)) void updateRow(r.id, { description: v }, r);
                     }}
                   />
+                  <Input
+                    disabled={rowDisabled}
+                    aria-label="Picture web address"
+                    placeholder="Picture web address"
+                    value={draft.imageUrl ?? r.imageUrl ?? ""}
+                    className="max-w-[220px]"
+                    onChange={(e) => setDraft({ imageUrl: e.target.value })}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim() || null;
+                      if (v !== (r.imageUrl ?? null)) void updateRow(r.id, { imageUrl: v }, r);
+                    }}
+                  />
+                  <Input
+                    disabled={rowDisabled}
+                    aria-label="Kitchen note"
+                    placeholder="Kitchen note"
+                    value={draft.prepNotes ?? r.prepNotes ?? ""}
+                    className="max-w-[200px]"
+                    onChange={(e) => setDraft({ prepNotes: e.target.value })}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim() || null;
+                      if (v !== (r.prepNotes ?? null)) void updateRow(r.id, { prepNotes: v }, r);
+                    }}
+                  />
+                  {r.entityKind && r.entityKind !== "Product" ? (
+                    <Badge tone="info">{ENTITY_KIND_LABELS[r.entityKind] ?? r.entityKind}</Badge>
+                  ) : null}
+                  {entityRowSummary(r) ? (
+                    <span className="text-sm text-muted">{entityRowSummary(r)}</span>
+                  ) : null}
                   {r.error ? <Badge tone="danger">{r.error}</Badge> : <Badge tone="success">Ready</Badge>}
                   {(r.warnings ?? []).map((warning) => (
                     <Badge key={warning} tone="warning">{warning}</Badge>
@@ -1012,7 +1199,7 @@ export default function ImportPage() {
             setBusy(true);
             setErr(null);
             try {
-              const result = await catalogApi.confirmImport(session.session.id, targetMenuId || null);
+              const result = await catalogApi.confirmImport(session.session.id, targetMenuId || null, session.rows.map((r) => r.id));
               rememberSession(null);
               setImported(true);
               setImportResult({ result, publicationNote });

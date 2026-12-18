@@ -15,6 +15,7 @@ import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 
 /** Sizes/add-ons summary from the list read + direct link into the
@@ -231,6 +232,7 @@ export default function ProductsPage() {
           </div>
         }
       />
+      <ShowMeHow section="all-foods" />
       <PlanMenuNote />
       {!canExport ? (
         <p className="mb-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">

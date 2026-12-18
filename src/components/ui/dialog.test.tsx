@@ -158,3 +158,36 @@ describe("useModalBehaviour focusContainer (More sheet, shell review F-1)", () =
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Plan & bills" }));
   });
 });
+
+describe("Dialog background isolation (Q-12h L9-12)", () => {
+  it("inerts the page behind, backdrop is not a second Close, restores on close", () => {
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>Shop</h1>
+          <button type="button" onClick={() => setOpen(true)}>Open</button>
+          <Dialog open={open} onClose={() => setOpen(false)} title="Sheet">
+            <p>Inside</p>
+          </Dialog>
+        </main>
+      );
+    }
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const heading = screen.getByText("Shop", { selector: "h1" });
+    // The heading's subtree is inert + aria-hidden while open…
+    let node: HTMLElement | null = heading;
+    let inert = false;
+    while (node && node !== document.body) {
+      if (node.hasAttribute("inert")) inert = true;
+      node = node.parentElement;
+    }
+    expect(inert).toBe(true);
+    // …and there is exactly one focusable Close (the X).
+    const closes = screen.getAllByRole("button", { name: "Close", hidden: true });
+    expect(closes.filter((b) => (b as HTMLElement).tabIndex !== -1)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(heading.closest("[inert]")).toBeNull();
+  });
+});

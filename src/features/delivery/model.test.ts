@@ -3,6 +3,7 @@ import {
   canReadDeliverySettings,
   deliveryActions,
   deliveryAreaUnavailable,
+  deliveryCheckReason,
   deliveryPinRequired,
   deliverySettingsBody,
   deliverySettingsProblem,
@@ -168,5 +169,19 @@ describe("delivery board truncation signal (D-04)", () => {
   it("total larger than items implies truncation even without the flag", () => {
     expect(normalizeDeliveryBoard({ items: [], totalCount: 3 }).truncated).toBe(true);
     expect(normalizeDeliveryBoard(null)).toEqual({ items: [], total: 0, truncated: false });
+  });
+});
+
+describe("deliveryCheckReason (canonical quote reasonCode)", () => {
+  it("no_delivery_area is a shop setup problem, never outside-the-area", () => {
+    const msg = deliveryCheckReason({ reasonCode: "no_delivery_area", message: "" });
+    expect(msg).toMatch(/no delivery area turned on/);
+    expect(msg).not.toMatch(/outside the delivery area/);
+    expect(msg).toMatch(/pickup/);
+  });
+  it("out_of_area names the pin; unknown code falls back to server message", () => {
+    expect(deliveryCheckReason({ reasonCode: "out_of_area", message: "" })).toMatch(/outside the delivery area/);
+    expect(deliveryCheckReason({ reasonCode: "something_new", message: "Server words." })).toBe("Server words.");
+    expect(deliveryCheckReason({ reasonCode: "something_new", message: "" })).toMatch(/cannot be saved as delivery/);
   });
 });

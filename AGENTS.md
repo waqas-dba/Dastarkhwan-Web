@@ -16,3 +16,24 @@ Binding product decisions live in the backend repo: root `decisions.md` + `docs/
 - **Tokens**: access token in memory only; refresh only in HttpOnly cookies; "Remember me" default on. Public order links carry the unguessable per-order token (D-164) — never build phone-only order lookup.
 - **Permission-true UI**: hide/disable by real permission and entitlement; non-writable fields disabled; validation mirrors the backend. No invented feature keys or numeric catalog limits.
 - Verify the exact customer/staff journey at phone width before calling anything done; sandbox/mock evidence is labelled as such.
+
+## Verify before claiming done (CTO-12)
+
+- `npm run ci` — typecheck + lint + vitest + build + bundle budget.
+- `npm run test:e2e` — Playwright mock-API journeys (desktop + mobile).
+- Real-backend journeys: `e2e-real/README.md` (needs a running API+DB;
+  mock-API green is never proof against the real contract).
+- Bilingual tutorials are the one scoped exception to English-only UI.
+- FE validation mirrors backend validation; server refusals are shown
+  in plain words, never raw codes.
+- Shell CSP lives in `vite.config.ts` and must stay in parity with the
+  backend middleware + Caddy (`scripts/check-header-parity.sh` in the
+  backend repo, CTO-09).
+
+## Round-close (docs freshness, CTO-12)
+
+Every landed round updates, in the same round: backend
+`current-state.md` snapshot heads (BE + FE), backlog status/evidence,
+and any decision record the round created or superseded. A head named
+in a report must be the head that was pushed; stale pull instructions
+are superseded explicitly, never left standing.

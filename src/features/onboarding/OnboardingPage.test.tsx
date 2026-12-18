@@ -41,6 +41,29 @@ vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, opts?: { method?: string; body?: Record<string, unknown> }) => {
     state.calls.push({ path, method: opts?.method, body: opts?.body });
     const body = opts?.body ?? {};
+    if (path === "/tenants/me") {
+      return state.tenants.map((t) => {
+        const tenant = t as { id: string; name: string; isOwner?: boolean };
+        return { tenantId: tenant.id, tenantName: tenant.name, isOwner: tenant.isOwner ?? true, isDefault: true };
+      });
+    }
+    if (path === "/access/me") {
+      return {
+        isMember: true, isOwner: true, roles: ["Owner"], branches: [],
+        permissions: [
+          "store.view", "store.manage", "catalog.view", "catalog.manage",
+          "orders.view", "orders.create", "orders.update", "kitchen.view",
+          "kitchen.update", "tables.view", "tables.manage", "payments.confirm",
+          "billing.view", "subscription.view", "tenants.members.read",
+          "tenants.members.manage", "access.roles.read", "access.roles.manage",
+          "access.assignments.read", "access.assignments.manage",
+        ],
+      };
+    }
+    if (path === "/identity/auth/me/tutorials") {
+      return { language: "en", welcomeState: "unseen", welcomeRemindAfterUtc: null, progress: [] };
+    }
+    if (path.startsWith("/identity/auth/me/tutorials/")) return {};
     if (path === "/onboarding/status") {
       return {
         stage: state.stage,
@@ -65,6 +88,14 @@ vi.mock("@/lib/api/client", () => ({
         isPublic: state.storeIsPublic, status: state.storeStatus, businessType: null,
       };
     }
+    if (path === "/tenants/t1" && opts?.method === "PUT") {
+      state.tenants = [{ id: "t1", name: body.name, status: "Active", isOwner: true }];
+      return { id: "t1", name: body.name };
+    }
+    if (path === "/store/reactivate") {
+      state.storeStatus = 1;
+      return { id: "s1", name: "Shop", slug: "shop", phone: state.storePhone, isPublic: state.storeIsPublic, status: 1, businessType: null };
+    }
     if (path === "/store/activate") {
       state.storeStatus = 1;
       return { id: "s1", name: "Shop", slug: "shop", phone: state.storePhone, isPublic: state.storeIsPublic, status: 1, businessType: null };
@@ -80,7 +111,10 @@ vi.mock("@/lib/api/client", () => ({
         status: state.storeStatus, defaultCurrency: "PKR", businessType: null,
       };
     }
-    if (path.startsWith("/store/branches/") && path.endsWith("/activate")) {
+    if (
+      path.startsWith("/store/branches/") &&
+      (path.endsWith("/activate") || path.endsWith("/reactivate"))
+    ) {
       if (state.branchActivateError) throw state.branchActivateError;
       const id = path.split("/")[3];
       const branch = state.branches.find((b) => b.id === id);
@@ -146,6 +180,33 @@ vi.mock("@/lib/api/client", () => ({
     if (path === "/catalog/menus/menu1/publish") {
       if (state.menu) state.menu.isPublished = true;
       return { id: "menu1", name: "Main", isPublished: true, status: 1 };
+    }
+    if (path === "/catalog/first-food" && opts?.method === "POST") {
+      // OB-08 composite: ensure group by name, create product, place it.
+      if (!state.menu) state.menu = { isPublished: false, sections: [], items: [] };
+      let section = state.menu.sections.find(
+        (sec) => String(sec.name).toLowerCase() === String(body.sectionName).toLowerCase(),
+      );
+      if (!section) {
+        section = {
+          id: `sec${state.menu.sections.length + 1}`, menuId: "menu1",
+          name: body.sectionName, displayOrder: state.menu.sections.length, isActive: true,
+        };
+        state.menu.sections.push(section);
+      }
+      const product = {
+        id: `p${state.products.length + 1}`, name: body.productName,
+        basePrice: body.price, isActive: true, currency: "PKR",
+      };
+      state.products.push(product);
+      const item = {
+        id: `item${state.menu.items.length + 1}`, menuId: "menu1",
+        productId: product.id, sectionId: section.id,
+        dineIn: body.dineIn, takeaway: body.takeaway,
+        whatsAppOrdering: body.whatsAppOrdering, delivery: body.delivery,
+      };
+      state.menu.items.push(item);
+      return { menuId: "menu1", section, product, item, replayed: false };
     }
     if (path.startsWith("/catalog/products") && opts?.method === "POST") {
       const product = { id: `p${state.products.length + 1}`, ...body, isActive: true, currency: "PKR" };
@@ -267,8 +328,9 @@ function renderWizard() {
   );
 }
 
-describe("onboarding wizard resume", () => {
-  beforeEach(() => {
+function resetWizardState() {
+    // MVP-03: the device-local draft must not leak between tests.
+    localStorage.clear();
     state.tenants = [];
     state.storeExists = false;
     state.stage = "create_business";
@@ -299,13 +361,30 @@ describe("onboarding wizard resume", () => {
       accessToken: `x.${payload}.y`,
       user: { id: "u1", email: "a@b.c", emailConfirmed: true },
     });
-  });
+}
+
+describe("onboarding wizard resume", () => {
+  beforeEach(resetWizardState);
 
   it("starts at step 1 (business) when the user has no business yet", async () => {
     renderWizard();
     expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
     expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
     expect(screen.getByLabelText(/Your business name/)).toBeInTheDocument();
+  });
+
+  it("per-step Show me how entry opens the lesson in place; welcome never auto-opens in the wizard", async () => {
+    renderWizard();
+    expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
+    // Tutorial state is unseen, yet no welcome over setup.
+    await waitFor(() =>
+      expect(state.calls.some((c) => c.path === "/identity/auth/me/tutorials")).toBe(true),
+    );
+    expect(screen.queryByText("Welcome to Dastarkhwan")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Show me how/ }));
+    expect(await screen.findByRole("dialog", { name: "Getting started: your first day" })).toBeInTheDocument();
+    // Wizard state untouched behind the lesson dialog.
+    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
   });
 
   it("resumes at step 2 (restaurant) when the business exists but no store does", async () => {
@@ -342,7 +421,7 @@ describe("onboarding wizard resume", () => {
     expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText("Step 4 of 9")).toBeInTheDocument();
     expect(await screen.findByText(/Starter/)).toBeInTheDocument();
-    expect(screen.getByText(/Free for 14 days/)).toBeInTheDocument();
+    expect(screen.getByText(/start free for 14 days/)).toBeInTheDocument();
     // Continue stays disabled until a plan is chosen and entitled.
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
@@ -493,19 +572,21 @@ describe("onboarding wizard resume", () => {
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
     expect(screen.queryByText("Your restaurant is ready!")).not.toBeInTheDocument();
     expect(state.calls.some((c) => c.path.endsWith("/activate"))).toBe(false);
-    const sectionCall = state.calls.find((c) => c.path === "/catalog/menus/menu1/sections");
-    expect(sectionCall?.body).toMatchObject({ name: "Menu" });
-    const itemCall = state.calls.find((c) => c.path === "/catalog/menus/menu1/items");
-    // Contract pin vs the backend category-mandatory rule: sectionId is
-    // the created group's id, never null; flags follow Step 7
-    // (takeaway only in this fixture).
-    expect(itemCall?.body).toMatchObject({
-      sectionId: "sec1",
+    // OB-08: one idempotent composite call — group name is mandatory
+    // (category-mandatory by construction), flags follow Step 7
+    // (takeaway only in this fixture), key present for safe retry.
+    const firstFoodCall = state.calls.find((c) => c.path === "/catalog/first-food");
+    expect(firstFoodCall?.body).toMatchObject({
+      sectionName: "Menu",
+      productName: "Chicken Burger",
+      price: 450,
       takeaway: true,
       dineIn: false,
       whatsAppOrdering: false,
       delivery: false,
     });
+    expect(String(firstFoodCall?.body?.idempotencyKey ?? "").length).toBeGreaterThan(0);
+    expect(state.menu?.items[0]).toMatchObject({ sectionId: "sec1" });
     expect(state.calls.some((c) => c.path === "/catalog/menus/menu1/publish")).toBe(true);
     // Explicit Open tap, only now that every other leg passes.
     fireEvent.click(screen.getByRole("button", { name: "Open my shop" }));
@@ -528,8 +609,9 @@ describe("onboarding wizard resume", () => {
     await addAndFinish();
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
     expect(state.calls.some((c) => c.path === "/catalog/menus/menu1/sections" && c.method === "POST")).toBe(false);
-    const itemCall = state.calls.find((c) => c.path === "/catalog/menus/menu1/items");
-    expect(itemCall?.body).toMatchObject({ sectionId: "sec9" });
+    const firstFoodCall = state.calls.find((c) => c.path === "/catalog/first-food");
+    expect(firstFoodCall?.body).toMatchObject({ sectionName: "Burgers" });
+    expect(state.menu?.items[0]).toMatchObject({ sectionId: "sec9" });
   });
 
   it("A1/scenario 10: reload after the food was created reuses it — no duplicate", async () => {
@@ -881,8 +963,8 @@ describe("onboarding wizard resume", () => {
     state.branches[0]!.dineInEnabled = true;
     await addAndFinish();
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
-    const itemCall = state.calls.find((c) => c.path === "/catalog/menus/menu1/items");
-    expect(itemCall?.body).toMatchObject({ dineIn: true, takeaway: false, delivery: false });
+    const firstFoodCall = state.calls.find((c) => c.path === "/catalog/first-food");
+    expect(firstFoodCall?.body).toMatchObject({ dineIn: true, takeaway: false, delivery: false });
   });
 
   it("MF3: Add stays disabled while the unplaced-food check runs", async () => {
@@ -912,8 +994,9 @@ describe("onboarding wizard resume", () => {
     expect(screen.queryByText(/found the food you started last time/)).not.toBeInTheDocument();
     fireEvent.click(btn);
     expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
-    // Typed food is a new product; the found one was left alone.
-    expect(state.calls.some((c) => c.path === "/catalog/products" && c.method === "POST")).toBe(true);
+    // Typed food is a new product (OB-08 composite); the found one
+    // was left alone.
+    expect(state.calls.some((c) => c.path === "/catalog/first-food" && c.method === "POST")).toBe(true);
     expect(state.calls.some((c) => c.path === "/catalog/products/p-old")).toBe(false);
   });
 
@@ -944,4 +1027,64 @@ describe("onboarding wizard resume", () => {
     });
   });
 
+});
+
+describe("MVP-02/MVP-03 wizard truth", () => {
+  beforeEach(resetWizardState);
+  it("unsaved typing survives a reload via the device draft", async () => {
+    renderWizard();
+    fireEvent.change(await screen.findByLabelText(/Your business name/), {
+      target: { value: "Half Typed Foods" },
+    });
+    // Simulate reload: unmount is implicit in a fresh render tree.
+    document.body.innerHTML = "";
+    renderWizard();
+    expect(await screen.findByLabelText(/Your business name/)).toHaveValue(
+      "Half Typed Foods",
+    );
+  });
+
+  it("business-name edit on re-entry is saved, never silently discarded", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    renderWizard();
+    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    const nameInput = await screen.findByLabelText(/Your business name/);
+    expect(nameInput).toHaveValue("Khan Foods");
+    fireEvent.change(nameInput, { target: { value: "Khan Foods Ltd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
+    const rename = state.calls.find((c) => c.path === "/tenants/t1" && c.method === "PUT");
+    expect(rename?.body).toMatchObject({ name: "Khan Foods Ltd" });
+  });
+
+  it("suspended shop reactivates from Step 9 instead of looping", async () => {
+    state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
+    state.storeExists = true;
+    state.storeStatus = 2; // Suspended
+    state.subscription = {
+      id: "sub1", planId: "plan1", planName: "Starter", status: 2, entitlements: [],
+    };
+    state.branches = [{
+      id: "b1", name: "Main Branch", code: "main", isMain: true,
+      address: { province: "Punjab", district: "Lahore", city: "Lahore", street: "Main Road" },
+      latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
+      dineInEnabled: false, takeawayEnabled: true, whatsAppOrderingEnabled: false,
+      status: 2, // Suspended
+    }];
+    state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day, intervals: [{ opensAt: "09:00:00", closesAt: "23:00:00" }],
+    }));
+    state.menu = {
+      isPublished: true,
+      sections: [{ id: "sec1", menuId: "menu1", name: "Menu", displayOrder: 0, isActive: true }],
+      items: [{ id: "item1", menuId: "menu1", productId: "p1", sectionId: "sec1", displayOrder: 0 }],
+    };
+    renderWizard();
+    expect(await screen.findByText(/paused \(suspended\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open my shop" }));
+    expect(await screen.findByText("Your restaurant is ready!")).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/store/branches/b1/reactivate")).toBe(true);
+    expect(state.calls.some((c) => c.path === "/store/reactivate")).toBe(true);
+  });
 });

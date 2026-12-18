@@ -62,6 +62,7 @@ export function useModalBehaviour(
    *  field still focuses on tap, and Tab from the container enters it. */
   focusContainer = false,
 ) {
+  // Q-12h (L9-12): background isolation — see inert walk below.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
@@ -86,6 +87,34 @@ export function useModalBehaviour(
     lockBodyScroll();
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const node = ref.current;
+    // Q-12h (L9-12): aria-modal alone does not stop screen-reader
+    // browse mode reading/activating the page behind. Inert every
+    // sibling subtree on the path from the dialog to <body>, and
+    // restore exactly what was there on close (nested dialogs stack:
+    // the inner walk only touches the outer dialog's other children).
+    const inerted: { el: HTMLElement; inert: boolean; ariaHidden: string | null }[] = [];
+    {
+      let child: HTMLElement | null = node;
+      while (child && child !== document.body) {
+        const parent: HTMLElement | null = child.parentElement;
+        if (!parent) break;
+        for (const sibling of Array.from(parent.children)) {
+          if (sibling === child || !(sibling instanceof HTMLElement)) continue;
+          // A subtree designed to stay live above the modal (the
+          // phone bottom bar over the More sheet, whose toggle must
+          // stay tappable to close it) opts out explicitly.
+          if (sibling.hasAttribute("data-keep-active")) continue;
+          inerted.push({
+            el: sibling,
+            inert: sibling.hasAttribute("inert"),
+            ariaHidden: sibling.getAttribute("aria-hidden"),
+          });
+          sibling.setAttribute("inert", "");
+          sibling.setAttribute("aria-hidden", "true");
+        }
+        child = parent;
+      }
+    }
     const marked = node?.querySelector<HTMLElement>("[data-dialog-initial]");
     const closeBtn = node?.querySelector<HTMLElement>("[data-dialog-close]");
     // Non-dismissible (mandatory gate): focus the dialog itself so a
@@ -147,7 +176,25 @@ export function useModalBehaviour(
       const at = modalStack.indexOf(entry);
       if (at >= 0) modalStack.splice(at, 1);
       unlockBodyScroll();
-      previouslyFocused?.focus?.();
+      for (const { el, inert, ariaHidden } of inerted) {
+        if (!inert) el.removeAttribute("inert");
+        if (ariaHidden === null) el.removeAttribute("aria-hidden");
+        else el.setAttribute("aria-hidden", ariaHidden);
+      }
+      // Q-12e (L9-09): the opener may have unmounted while the dialog
+      // was open (cart line removed, drawer handed off) — focus must
+      // land somewhere real, never silently on <body>.
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus?.();
+      } else {
+        const fallback =
+          document.querySelector<HTMLElement>("[data-focus-fallback]") ??
+          document.querySelector<HTMLElement>("main h1, main");
+        if (fallback) {
+          if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+          fallback.focus?.();
+        }
+      }
     };
   }, [open, initialFocusClose, ref, dismissible, focusContainer]);
 }
@@ -166,6 +213,7 @@ export function Dialog({
   rounded,
   compact,
   dismissible = true,
+  initialFocusContainer = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -189,11 +237,15 @@ export function Dialog({
    *  do nothing (store location gate, owner 2026-12-16). The only way
    *  out is the dialog's own confirm action. */
   dismissible?: boolean;
+  /** Q-12e (L9-09): focus the dialog itself on open (title announced,
+   *  Tab enters the first control) instead of jumping to a footer
+   *  action — cart drawer, plain item sheet. */
+  initialFocusContainer?: boolean;
 }) {
   void rounded;
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useModalBehaviour(open, onClose, ref, initialFocusClose && dismissible, dismissible);
+  useModalBehaviour(open, onClose, ref, initialFocusClose && dismissible, dismissible, initialFocusContainer);
 
   if (!open) return null;
   const effectiveSize: DialogSize = size ?? (wide ? "lg" : "md");
@@ -202,7 +254,13 @@ export function Dialog({
     // buttons sit under that bar is untappable on mobile.
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4" role="presentation">
       {dismissible ? (
-        <button aria-label="Close" className="absolute inset-0 bg-black/60" onClick={onClose} />
+        <button
+          type="button"
+          aria-hidden="true"
+          tabIndex={-1}
+          className="absolute inset-0 bg-black/60"
+          onClick={onClose}
+        />
       ) : (
         <div aria-hidden className="absolute inset-0 bg-black/60" />
       )}

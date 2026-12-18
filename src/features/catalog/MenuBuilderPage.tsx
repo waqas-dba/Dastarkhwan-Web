@@ -13,6 +13,7 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { BranchSizePriceRows } from "./BranchSizePrices";
 import {
   catalogApi,
   productWriteBody,
@@ -24,6 +25,7 @@ import {
   type MenuSectionDto,
   type ProductDto,
   type PublishCheckResult,
+  type VariantDto,
 } from "./api";
 import {
   buildDragReorderPayload,
@@ -75,6 +77,7 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
 import { DealBadge, DealComponentsEditor, DealComponentsLine, DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -331,6 +334,7 @@ export default function MenuBuilderPage() {
           ) : undefined
         }
       />
+      <ShowMeHow section="menu-builder" />
       <PlanMenuNote />
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <SeeAsCustomerLink />
@@ -2374,7 +2378,7 @@ function AddFoodPanel({
         <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDealMode ? "e.g. Burger Deal" : "e.g. Chicken Burger"} autoFocus />
       </Field>
       <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
-      <Field label={isDealMode ? "Deal price (Rs.)" : "Price (Rs.)"} htmlFor="addFoodPrice" error={fieldErrors.price} >
+      <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} >
         <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
       </Field>
       {isDealMode ? (
@@ -2950,7 +2954,7 @@ function ItemEditPanel({
       ) : null}
 
       {branches.length > 1 ? (
-        <BranchOverrides item={item} detail={detail} menuId={menuId} branches={branches} run={run} hasSizes={activeVariants.length > 0} basePrice={p?.basePrice ?? null} />
+        <BranchOverrides item={item} detail={detail} menuId={menuId} branches={branches} run={run} hasSizes={activeVariants.length > 0} sizes={activeVariants} basePrice={p?.basePrice ?? null} />
       ) : null}
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -3061,6 +3065,7 @@ function BranchOverrides({
   branches,
   run,
   hasSizes,
+  sizes,
   basePrice,
 }: {
   item: MenuItemDto;
@@ -3069,6 +3074,7 @@ function BranchOverrides({
   branches: BranchSummaryDto[];
   run: RunFn;
   hasSizes: boolean;
+  sizes: VariantDto[];
   basePrice?: number | null;
 }) {
   const legPrice = builderPriceLeg(item, basePrice);
@@ -3148,7 +3154,7 @@ function BranchOverrides({
           ? " Branches this menu does not show at are not listed."
           : ""}
         {hasSizes
-          ? " This food has sizes: customer pays the size price, the same at every branch — only sold-here can differ here."
+          ? " This food has sizes: customer pays the size price. Set a different price for a size at a branch below; sold-here can differ too."
           : ""}
       </p>
       {error ? (
@@ -3224,6 +3230,21 @@ function BranchOverrides({
                   </Button>
                 ) : null}
               </div>
+              {hasSizes ? (
+                <div className="mt-3">
+                  <BranchSizePriceRows
+                    productName={item.productName}
+                    sizes={sizes}
+                    branches={[branch]}
+                    currency={item.currency}
+                    canManage
+                    ready={overridesReady}
+                    act={(fn, ok) =>
+                      run(fn, ok, { publishAffectedProductIds: [item.productId] })
+                    }
+                  />
+                </div>
+              ) : null}
               </fieldset>
             </li>
           );

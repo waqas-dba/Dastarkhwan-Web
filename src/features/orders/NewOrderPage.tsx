@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -16,10 +17,12 @@ import { catalogApi, staffMenuItems, type MenuItemDto } from "@/features/catalog
 import { ApiProblem } from "@/lib/api/problem";
 import { ordersApi } from "./api";
 import { StaffLineDialog, staffLineKey, type StaffLine } from "./StaffLineDialog";
-import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible } from "./model";
+import { discountProblem, discountedPreview, isPakistaniMobile, itemEligible, linesDroppedBySwitch, staffChannelTypeAllowed, staffOrderKindHelp } from "./model";
 import { deliveryApi } from "@/features/delivery/api";
-import { canReadDeliverySettings, deliveryAreaUnavailable, deliveryPinRequired } from "@/features/delivery/model";
+import { customersApi } from "@/features/customers/api";
+import { canReadDeliverySettings, deliveryAreaUnavailable, deliveryCheckReason, deliveryPinRequired } from "@/features/delivery/model";
 import { qk } from "@/lib/api/queryKeys";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
 const MapPicker = lazy(() =>
@@ -70,7 +73,16 @@ export default function NewOrderPage() {
   const [lines, setLines] = useState<StaffLine[]>([]);
   const [picking, setPicking] = useState<MenuItemDto | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Q-05 (L3-10): a switch that would remove chosen food, or a
+  // branch switch (prices/menu are per branch), waits for staff to
+  // confirm — lines are never silently dropped or carried across.
+  const [pendingSwitch, setPendingSwitch] = useState<
+    | { kind: "channelType"; channel: string; orderType: string; dropped: string[] }
+    | { kind: "branch"; branchId: string; branchName: string }
+    | null
+  >(null);
   const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const idemKey = useRef<string>(newIdempotencyKey());
   const failedPayload = useRef<string | null>(null);
 
@@ -83,6 +95,17 @@ export default function NewOrderPage() {
     branchOptions.find((b) => b.id === branchId) ??
     branchOptions.find((b) => b.id === branchCtx.selectedBranchId) ??
     branchOptions[0];
+  // Q-05 review: while no branch was picked on this page, `branch`
+  // follows the shell-global BranchSelector — so once food is chosen,
+  // pin the branch the food came from. A shell switch after that
+  // must not silently carry the lines (per-branch menu/prices) to
+  // another branch; changing branch then goes through this page's
+  // own select + pending-switch warning below.
+  const derivedBranchId = branch?.id ?? "";
+  useEffect(() => {
+    if (lines.length > 0 && derivedBranchId && branchId !== derivedBranchId)
+      setBranchId(derivedBranchId);
+  }, [lines.length, derivedBranchId, branchId]);
   const menu = useQuery({
     queryKey: ["catalog", "published-menu", branch?.id ?? ""],
     queryFn: () => catalogApi.getPublishedMenu(branch!.id),
@@ -128,6 +151,7 @@ export default function NewOrderPage() {
   const subtotalPreview = lines.reduce((sum, l) => sum + (l.unitPrice ?? 0) * l.quantity, 0);
   const totalPreview = discountedPreview(subtotalPreview, discountType, discountValue);
   const isDelivery = orderType === "2";
+  const isWalkIn = orderType === "1";
   const deliveryOff = deliverySettings.data != null && !deliverySettings.data.enabled;
   // E-03/E-04: COD off or no live area = delivery cannot be taken,
   // said before staff compose an order the server will refuse.
@@ -139,6 +163,21 @@ export default function NewOrderPage() {
   const discProblem = can(PERM.ordersDiscount)
     ? discountProblem(discountType, discountValue, discountReason, subtotalPreview)
     : null;
+  // MVP-10 saved-address reuse: when a known customer's mobile is typed
+  // for a delivery order, offer their saved addresses (with pin) in one tap.
+  const canSeeCustomers =
+    can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
+  const savedCustomer = useQuery({
+    queryKey: ["orders", "customers", "by-phone", customerPhone.trim()],
+    queryFn: async () => {
+      const page = await customersApi.list(customerPhone.trim(), 1, branch?.id);
+      const match = page.items[0];
+      return match ? customersApi.get(match.id) : null;
+    },
+    enabled: canCreate && isDelivery && canSeeCustomers && isPakistaniMobile(customerPhone),
+    retry: false,
+    staleTime: 30_000,
+  });
   const phoneProblem =
     customerPhone.trim() && !isPakistaniMobile(customerPhone)
       ? "Write a Pakistani mobile number, like 0300 1234567."
@@ -150,15 +189,39 @@ export default function NewOrderPage() {
   ];
   const intentValid = paymentIntent === "" || intentOptions.some((o) => o.value === paymentIntent);
 
-  const changeChannelOrType = (nextChannel: string, nextType: string) => {
+  const applyChannelOrType = (nextChannel: string, nextType: string) => {
     setChannel(nextChannel);
     setOrderType(nextType);
-    // Lines chosen under the old channel/type may no longer be offered.
     setLines((ls) => ls.filter((l) => itemEligible(l, nextChannel, nextType)));
+    setPaymentIntent("");
+    setPendingSwitch(null);
+  };
+  const changeChannelOrType = (nextChannel: string, nextType: string) => {
+    // Q-05: WhatsApp + Walk-in is not a real order kind.
+    if (!staffChannelTypeAllowed(nextChannel, nextType)) nextType = "0";
+    const dropped = linesDroppedBySwitch(lines, nextChannel, nextType);
+    if (dropped.length > 0) {
+      setPendingSwitch({ kind: "channelType", channel: nextChannel, orderType: nextType, dropped });
+      return;
+    }
+    applyChannelOrType(nextChannel, nextType);
+  };
+  const changeBranch = (nextBranchId: string) => {
+    if (nextBranchId === branch?.id) return;
+    if (lines.length > 0) {
+      const target = branchOptions.find((b) => b.id === nextBranchId);
+      setPendingSwitch({ kind: "branch", branchId: nextBranchId, branchName: target?.name ?? "the other branch" });
+      return;
+    }
+    setBranchId(nextBranchId);
+    branchCtx.selectBranch(nextBranchId);
     setPaymentIntent("");
   };
 
   const addLine = (line: StaffLine) => {
+    // Pin at the first line (see derivedBranchId effect): the food
+    // belongs to the branch whose menu it was picked from.
+    if (branch) setBranchId(branch.id);
     setLines((ls) => {
       const key = staffLineKey(line);
       const existing = ls.find((l) => staffLineKey(l) === key);
@@ -188,8 +251,11 @@ export default function NewOrderPage() {
     !!branch &&
     !channelOffAtBranch &&
     lines.length > 0 &&
-    customerName.trim().length > 0 &&
-    isPakistaniMobile(customerPhone) &&
+    // Q-05: walk-in counter sale — name/mobile optional (a supplied
+    // mobile must still be a real one).
+    (isWalkIn
+      ? customerPhone.trim() === "" || isPakistaniMobile(customerPhone)
+      : customerName.trim().length > 0 && isPakistaniMobile(customerPhone)) &&
     (!isDelivery || deliveryAddress.trim().length > 0) &&
     !pinMissing &&
     !deliveryOutOfArea &&
@@ -231,6 +297,7 @@ export default function NewOrderPage() {
     setBusy(true);
     try {
       const created = await ordersApi.create({ ...payload, idempotencyKey: idemKey.current });
+      setSubmitted(true);
       idemKey.current = newIdempotencyKey();
       failedPayload.current = null;
       navigate(`/app/orders/${created.id}`);
@@ -241,6 +308,12 @@ export default function NewOrderPage() {
       setBusy(false);
     }
   };
+
+  // MVP-21 (L8-18): leaving mid-order loses the typed order — warn first.
+  // Hook must run before the early returns below (rules of hooks).
+  const unsavedDialog = useUnsavedGuard(
+    !submitted && !busy && (lines.length > 0 || !!customerName || !!customerPhone || !!deliveryAddress || !!notes),
+  );
 
   if (!canCreate)
     return (
@@ -269,6 +342,8 @@ export default function NewOrderPage() {
   return (
     <div>
       <PageHeader title="New order" subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
+      <ShowMeHow section="new-order" />
+      {unsavedDialog}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
       {menuNotPublished ? (
@@ -312,7 +387,7 @@ export default function NewOrderPage() {
 
         <section className="rounded-card border border-line bg-surface p-4" aria-label="Order details">
           <Field label="Branch" htmlFor="noBranch">
-            <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
+            <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => changeBranch(e.target.value)}>
               {branchOptions.map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
               ))}
@@ -329,22 +404,85 @@ export default function NewOrderPage() {
             </Field>
             <Field label="Order kind" htmlFor="noType">
               <Select id="noType" value={orderType} onChange={(e) => changeChannelOrType(channel, e.target.value)}>
-                <option value="0" disabled={branch ? !branch.takeawayEnabled : false}>Takeaway (collect)</option>
-                <option value="1" disabled={branch ? !branch.takeawayEnabled : false}>Walk-in</option>
+                <option value="0" disabled={branch ? !branch.takeawayEnabled : false}>Takeaway (collect later)</option>
+                <option value="1" disabled={(branch ? !branch.takeawayEnabled : false) || channel === "2"}>
+                  Walk-in (here now){channel === "2" ? " — not for WhatsApp" : ""}
+                </option>
                 <option value="2" disabled={deliveryUnavailable}>
                   Delivery{deliveryOff ? " (off at this branch)" : deliveryCodOff ? " (cash on delivery is off)" : deliveryNoArea ? " (no delivery area is on)" : ""}
                 </option>
               </Select>
             </Field>
           </div>
-          <Field label="Customer name" htmlFor="noName">
+          <p className="mb-3 text-sm text-muted">{staffOrderKindHelp(orderType)}</p>
+          {pendingSwitch ? (
+            <div className="mb-3 rounded-control border border-warning/60 bg-warning/10 p-3" role="alert">
+              <p className="text-sm font-medium">
+                {pendingSwitch.kind === "branch"
+                  ? `Changing to ${pendingSwitch.branchName} will remove the ${lines.length} chosen ${lines.length === 1 ? "item" : "items"} — food and prices are per branch, so choose again there.`
+                  : `This change will remove: ${pendingSwitch.dropped.join(", ")}. That food is not offered for this kind of order.`}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="lg" className="min-h-touch sm:min-h-[38px]" variant="outline" onClick={() => setPendingSwitch(null)}>
+                  Keep my food
+                </Button>
+                <Button
+                  size="lg"
+                  className="min-h-touch sm:min-h-[38px]"
+                  onClick={() => {
+                    if (pendingSwitch.kind === "branch") {
+                      setLines([]);
+                      setPaymentIntent("");
+                      setPin({ latitude: null, longitude: null });
+                      setBranchId(pendingSwitch.branchId);
+                      branchCtx.selectBranch(pendingSwitch.branchId);
+                      setPendingSwitch(null);
+                    } else {
+                      applyChannelOrType(pendingSwitch.channel, pendingSwitch.orderType);
+                    }
+                  }}
+                >
+                  {pendingSwitch.kind === "branch" ? "Change branch and remove" : "Switch and remove"}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <Field label="Customer name" htmlFor="noName" optional={isWalkIn} helper={isWalkIn ? "Optional for walk-in — leave blank for a counter guest." : undefined}>
             <Input id="noName" value={customerName} maxLength={160} onChange={(e) => setCustomerName(e.target.value)} autoComplete="name" />
           </Field>
-          <Field label="Customer mobile" htmlFor="noPhone" helper={phoneProblem ?? "For example: 0300 1234567"}>
+          <Field label="Customer mobile" htmlFor="noPhone" optional={isWalkIn} helper={phoneProblem ?? (isWalkIn ? "Optional for walk-in. For example: 0300 1234567" : "For example: 0300 1234567")}>
             <Input id="noPhone" type="tel" inputMode="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} autoComplete="tel" aria-invalid={!!phoneProblem} />
           </Field>
           {isDelivery ? (
             <>
+              {savedCustomer.data && savedCustomer.data.addresses.length > 0 ? (
+                <div className="mb-3 rounded-control bg-brand-soft/60 p-3">
+                  <p className="mb-2 text-sm font-semibold">
+                    Saved address{savedCustomer.data.addresses.length === 1 ? "" : "es"} for {savedCustomer.data.displayName}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {savedCustomer.data.addresses.map((a) => (
+                      <Button
+                        key={a.id}
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        onClick={() => {
+                          setDeliveryAddress(a.addressText);
+                          setDeliveryInstructions(a.deliveryInstructions ?? "");
+                          if (a.latitude != null && a.longitude != null)
+                            setPin({ latitude: a.latitude, longitude: a.longitude });
+                          if (!customerName.trim() && savedCustomer.data) setCustomerName(savedCustomer.data.displayName);
+                        }}
+                      >
+                        Use: {a.addressText.length > 48 ? `${a.addressText.slice(0, 48)}…` : a.addressText}
+                        {a.isDefault ? " (usual)" : ""}
+                        {a.latitude != null ? " · pin saved" : ""}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <Field label="Delivery address" htmlFor="noAddress">
                 <Input id="noAddress" value={deliveryAddress} maxLength={1000} onChange={(e) => setDeliveryAddress(e.target.value)} autoComplete="street-address" />
               </Field>
@@ -400,8 +538,7 @@ export default function NewOrderPage() {
                     </p>
                   ) : (
                     <p className="mt-1 text-sm font-medium text-warning" role="alert">
-                      {deliveryCheck.data.message ||
-                        "This place is outside the delivery area, so this order cannot be saved as delivery."}
+                      {deliveryCheckReason(deliveryCheck.data)}
                     </p>
                   )
                 ) : deliveryCheck.isError ? (
@@ -497,7 +634,7 @@ export default function NewOrderPage() {
           </Button>
           {!canSave && !busy ? (
             <p className="mt-2 text-sm text-muted">
-              To save: choose food, write the customer&apos;s name and mobile
+              To save: choose food{isWalkIn ? "" : ", write the customer's name and mobile"}
               {isDelivery ? ", the delivery address" : ""}
               {pinMissing ? ", mark the delivery place on the map" : ""}
               {channelOffAtBranch ? ". This kind of order is turned off at the chosen branch — pick another branch or kind" : ""}

@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { RequireTenant, TenantShell } from "./shells";
+import { RequireTenant } from "./shells";
+import { TenantShell } from "./shell/TenantShell";
 import { setTenantSession } from "@/lib/auth/session";
 
 const mockState = vi.hoisted(() => ({ tenantsMeFails: false }));
@@ -91,7 +92,12 @@ describe("tenant auth guard", () => {
     renderAt("/app/orders");
     // /access/me cannot run until /tenants/me answers: the guard must
     // surface the tenants error with a retry instead of loading forever.
-    expect(await screen.findByText("Your businesses could not be loaded.")).toBeInTheDocument();
+    // MVP-21: a 5xx detail is never shown verbatim — plain words plus
+    // the error code as the support reference.
+    expect(
+      await screen.findByText(/Something went wrong on our side\..*server\.busy/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Your businesses could not be loaded.")).not.toBeInTheDocument();
     expect(screen.queryByText("Orders body")).not.toBeInTheDocument();
     mockState.tenantsMeFails = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

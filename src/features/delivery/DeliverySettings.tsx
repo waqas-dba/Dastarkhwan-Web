@@ -16,6 +16,7 @@ import { GeoConcepts } from "@/features/store-admin/GeoConcepts";
 import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
+import { currencyLabel } from "@/lib/format";
 
 /**
  * Delivery settings for one branch (whole-business store.manage):
@@ -235,7 +236,7 @@ function BranchDeliverySettings({
       ) : null}
 
       <div className="mt-3 max-w-sm">
-        <Field label="Delivery fee (Rs)" htmlFor="deliveryFee" helper="Charged on every delivery order.">
+        <Field label={`Delivery fee (${currencyLabel()})`} htmlFor="deliveryFee" helper="Charged on every delivery order.">
           <Input
             id="deliveryFee"
             type="number"

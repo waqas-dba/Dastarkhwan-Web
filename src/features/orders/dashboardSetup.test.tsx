@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   menuItems: [{ id: "item1", productId: "p1", sectionId: "sec1" }] as unknown[],
   hoursError: false,
   deliveryError: false,
+  readiness: null as null | Record<string, unknown>,
 }));
 
 const completeBranch = (extra: Record<string, unknown> = {}) => ({
@@ -69,6 +70,8 @@ vi.mock("@/lib/auth/useSession", () => ({
 
 vi.mock("@/lib/auth/session", () => ({
   getSessionTenantId: () => "t1",
+  getTenantSession: () => null,
+  onSessionStartedObserved: () => () => {},
 }));
 
 vi.mock("@/lib/branch/BranchContext", () => ({
@@ -145,6 +148,17 @@ vi.mock("@/features/catalog/api", () => ({
   },
 }));
 
+vi.mock("@/features/onboarding/api", () => ({
+  onboardingApi: {
+    status: vi.fn(async () => ({
+      stage: "ready",
+      emailConfirmed: true,
+      tenants: [],
+      readiness: state.readiness,
+    })),
+  },
+}));
+
 vi.mock("@/features/catalog/PlanMenuNote", () => ({
   useMenuPlanBlocked: () => false,
 }));
@@ -206,6 +220,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     state.menuItems = [{ id: "item1", productId: "p1", sectionId: "sec1" }];
     state.hoursError = false;
     state.deliveryError = false;
+    state.readiness = null;
   });
 
   it("ready shop sees no setup card", async () => {
@@ -264,6 +279,32 @@ describe("dashboard Continue setup (UX-003)", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+  });
+
+  it("MVP-02: backend readiness drives the card over local derivation", async () => {
+    // Local facts look ready, but the backend says the menu leg is
+    // missing (e.g. no sellable item) — the card must follow readiness.
+    state.readiness = {
+      tenantId: "t1",
+      scope: "tenant",
+      setupComplete: false,
+      nextStep: "menu.sellable_item",
+      requirements: [
+        {
+          key: "menu.sellable_item",
+          state: "missing",
+          label: "Add a food customers can order",
+          missingCodes: [],
+        },
+      ],
+      warnings: [],
+      branches: [],
+    };
+    renderDashboard();
+    expect(
+      await screen.findByText(/Step 8 of 9 — Your first food is next/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Next: Add a food customers can order/)).toBeInTheDocument();
   });
 
   it("MF1: failed delivery read never nags a ready shop", async () => {

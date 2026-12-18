@@ -26,7 +26,7 @@ export function Field({
   children: ReactNode;
 }) {
   const describedBy =
-    [helper && !error ? `${htmlFor}-help` : null, error ? `${htmlFor}-error` : null]
+    [helper ? `${htmlFor}-help` : null, error ? `${htmlFor}-error` : null]
       .filter(Boolean)
       .join(" ") || undefined;
   const control = isValidElement(children)
@@ -42,7 +42,7 @@ export function Field({
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
       {control}
-      {helper && !error ? (
+      {helper ? (
         <p id={`${htmlFor}-help`} className="mt-1 text-[13px] text-muted">
           {helper}
         </p>
@@ -111,9 +111,31 @@ export function problemMessage(err: unknown): string {
       return "The menu is not published yet. Publish the menu first, then try again.";
     if (err.code === "concurrency_failure" || err.code.endsWith(".concurrency_failure"))
       return "That was already done. Please check the page again.";
+    // OB-09: a validation answer names every bad field in one
+    // round-trip — show them all, not just the first (detail).
+    const messages = [...new Set(err.fieldErrors.map((e) => e.message))];
+    if (messages.length > 1) return messages.join(" ");
+    // MVP-21 (L8-17): server faults and technical-looking detail never
+    // reach staff verbatim — plain words plus the code as the support
+    // reference. Ordinary 4xx detail is already plain backend copy.
+    const technical = /exception|stack trace|sql|npgsql|system\.|at [A-Z][\w.]+\(/i.test(err.detail);
+    if (err.status >= 500 || technical)
+      return `Something went wrong on our side. Please try again. If it keeps happening, tell support this reference: ${err.code}`;
     return err.detail || "Something went wrong. Please try again.";
   }
   return "Something went wrong. Please try again.";
+}
+
+/** MVP-21 (L8-20): shown when a polling board's refresh fails but older
+ *  data is still on screen — staff must know it may be stale. Render
+ *  only while the query is in error; recovery removes it. */
+export function StaleDataBanner({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <p className="mb-3 rounded-control border border-warning/50 bg-warning-soft px-3 py-2 text-sm font-medium text-ink" role="alert">
+      This list could not be refreshed — it may be out of date. Check your connection; it will update by itself when the server answers again.
+    </p>
+  );
 }
 
 export function ErrorState({

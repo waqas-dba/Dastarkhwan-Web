@@ -156,9 +156,13 @@ beforeEach(() => {
 describe("Branch prices publish scope (F-3)", () => {
   it("a branch-food price republishes only the selected menu, never other menus", async () => {
     renderPage(<BranchPricingPage />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Set a different price for Burger at Main" }),
-    );
+    const setPrice = await screen.findByRole("button", {
+      name: "Set a different price for Burger at Main",
+    });
+    // The price button stays disabled until the branch overrides have
+    // loaded (editing earlier would seed from the wrong price).
+    await waitFor(() => expect(setPrice).toBeEnabled());
+    fireEvent.click(setPrice);
     fireEvent.change(screen.getByLabelText("Different price for Burger at Main, in rupees"), {
       target: { value: "500" },
     });
@@ -188,11 +192,13 @@ describe("Branch prices publish scope (F-3)", () => {
       },
     ]);
     renderPage(<BranchPricingPage />);
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Set a different extra price for Cheese at Main",
-      }),
-    );
+    const setExtraPrice = await screen.findByRole("button", {
+      name: "Set a different extra price for Cheese at Main",
+    });
+    // Disabled until the branch choice-price overrides load; clicking
+    // earlier is a no-op and the price input never opens.
+    await waitFor(() => expect(setExtraPrice).toBeEnabled());
+    fireEvent.click(setExtraPrice);
     fireEvent.change(
       screen.getByLabelText("Different extra price for Cheese at Main, in rupees"),
       { target: { value: "80" } },

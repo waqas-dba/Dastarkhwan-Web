@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { router } from "./router";
 
 /** F-04 guard: every literal internal link/navigate target in src must
  *  match a real route in router.tsx (no dead destinations like /app/menu). */
@@ -56,5 +57,24 @@ describe("internal link destinations (F-04)", () => {
       }
     }
     expect(dead).toEqual([]);
+  });
+});
+
+/** FA-FE-02: a failed lazy chunk on any top-level route (onboarding and
+ *  platform login were the gaps) must land on the shared reload page,
+ *  never a blank screen. */
+describe("top-level route error elements (FA-FE-02)", () => {
+  // router.routes is typed agnostic (no errorElement); the runtime
+  // objects carry it.
+  const routes = router.routes as Array<{ path?: string; errorElement?: unknown }>;
+
+  it("every top-level route has an errorElement", () => {
+    const missing = routes.filter((route) => !route.errorElement).map((route) => route.path ?? "(shell)");
+    expect(missing).toEqual([]);
+  });
+
+  it.each(["/onboarding", "/platform/login"])("%s has an errorElement", (path) => {
+    const route = routes.find((r) => r.path === path);
+    expect(route?.errorElement).toBeTruthy();
   });
 });

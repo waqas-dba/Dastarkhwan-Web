@@ -16,6 +16,7 @@ import {
   type SessionKind,
 } from "@/lib/auth/session";
 import { ThemeProvider } from "@/lib/theme/theme";
+import { ApiProblem } from "@/lib/api/problem";
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
@@ -23,7 +24,16 @@ import { ThemeProvider } from "@/lib/theme/theme";
 function makeClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: 2, staleTime: 5_000, refetchOnWindowFocus: false },
+      queries: {
+        // MVP-21 (L8-16): a refusal the server already decided
+        // (400/401/403/404/409/422) will not change by asking again —
+        // retry only transient failures, at most twice.
+        retry: (failureCount, error) =>
+          failureCount < 2
+          && !(error instanceof ApiProblem
+            && [400, 401, 403, 404, 409, 422].includes(error.status)),
+        staleTime: 5_000, refetchOnWindowFocus: false,
+      },
       mutations: { retry: 0 },
     },
   });

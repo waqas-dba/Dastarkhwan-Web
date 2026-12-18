@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { RequireTenant, TenantShell } from "./shells";
+import { RequireTenant } from "./shells";
+import { TenantShell } from "./shell/TenantShell";
 import { AppProviders, clearAllCachedData } from "./providers";
 import { setPlatformToken, setTenantSession } from "@/lib/auth/session";
 

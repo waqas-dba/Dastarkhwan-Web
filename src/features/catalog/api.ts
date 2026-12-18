@@ -1,6 +1,8 @@
 import { apiDownload, apiRequest } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 import { isArchivedMenu, menusToRepublish, publishFailureMessage } from "./menuLogic";
+import { ImportSendError, MAX_IMPORT_ROWS, planImportChunks } from "./importLogic";
+import { ApiProblem } from "@/lib/api/problem";
 
 export type DiscountType = "Percentage" | "FixedAmount";
 
@@ -76,6 +78,14 @@ export interface ModifierGroupDto {
   assignedProducts?: AssignedProductDto[];
 }
 /** A different extra price for one add-on choice at one branch. */
+export interface BranchVariantOverrideDto {
+  id?: string;
+  variantId: string;
+  productId: string;
+  branchId: string;
+  price: number;
+  concurrencyStamp?: string | null;
+}
 export interface BranchModifierOverrideDto {
   id?: string;
   modifierId: string;
@@ -288,6 +298,8 @@ export interface ImportRow {
   prepNotes?: string | null;
   /** Non-blocking row warnings from staging (H-3); absent on old backends. */
   warnings?: string[] | null;
+  entityKind?: string;
+  entity?: ImportStageRow["entity"];
 }
 export interface BulkOperationResult {
   requested: number;
@@ -389,8 +401,25 @@ export interface ImportRowWrite {
   imageUrl: string | null;
   modifierGroups: ImportModifierGroupSpec[] | null;
   prepNotes: string | null;
+  /** CTO-02: sent back so a review edit never wipes the row's kind/legs. */
+  entityKind?: string;
+  entity?: ImportStageRow["entity"];
 }
 export interface ImportStageRow {
+  entityKind?: string;
+  entity?: {
+    components?: { productName: string; quantity: number }[];
+    discountEnabled?: boolean;
+    discountType?: string | null;
+    discountValue?: number | null;
+    /** CTO-02 universal importer legs (category/group/assignment/branch). */
+    displayOrder?: number | null;
+    isActive?: boolean | null;
+    groupName?: string | null;
+    branchCode?: string | null;
+    branchName?: string | null;
+    isAvailable?: boolean | null;
+  } | null;
   sheetName: string;
   sectionName: string | null;
   productName: string | null;
@@ -408,6 +437,30 @@ export interface ReorderWrite {
   concurrencyStamp?: string | null;
 }
 
+/** OB-08 composite first-food (onboarding Step 8): ensure group +
+ *  create product + place it, one call. idempotencyKey is one per form
+ *  attempt, kept across retries/reloads of that attempt — replaying it
+ *  returns the same ids with replayed=true and creates nothing. */
+export interface FirstFoodWrite {
+  idempotencyKey: string;
+  sectionName: string;
+  productName: string;
+  description?: string | null;
+  price?: number | null;
+  imageUrl?: string | null;
+  dineIn: boolean;
+  takeaway: boolean;
+  whatsAppOrdering: boolean;
+  delivery: boolean;
+}
+export interface FirstFoodResult {
+  menuId: string;
+  section: MenuSectionDto;
+  product: ProductDto;
+  item: MenuItemDto;
+  replayed: boolean;
+}
+
 const base = "/catalog";
 
 export const catalogApi = {
@@ -423,6 +476,8 @@ export const catalogApi = {
     return apiRequest(`${base}/products?${qs.toString()}`).then(toPage<ProductDto>);
   },
   createProduct: (body: ProductWrite) => apiRequest<ProductDto>(`${base}/products`, { method: "POST", body }),
+  createFirstFood: (body: FirstFoodWrite) =>
+    apiRequest<FirstFoodResult>(`${base}/first-food`, { method: "POST", body }),
   updateProduct: (id: string, body: ProductWrite) =>
     apiRequest<ProductDto>(`${base}/products/${id}`, { method: "PUT", body }),
   getProductDetail: (id: string) => apiRequest<ProductDetail>(`${base}/products/${id}/detail`),
@@ -493,6 +548,14 @@ export const catalogApi = {
     apiRequest(`${base}/branches/${branchId}/modifiers/${modifierId}/price`, { method: "PUT", body: { priceDelta } }),
   clearBranchModifierPrice: (branchId: string, modifierId: string) =>
     apiRequest(`${base}/branches/${branchId}/modifiers/${modifierId}/price`, { method: "DELETE" }),
+
+  /* Different price for one size at one branch (Q-09). */
+  listBranchVariantOverrides: (branchId: string) =>
+    apiRequest<BranchVariantOverrideDto[]>(`${base}/branches/${branchId}/variant-overrides`),
+  setBranchVariantPrice: (branchId: string, variantId: string, price: number) =>
+    apiRequest(`${base}/branches/${branchId}/variants/${variantId}/price`, { method: "PUT", body: { price } }),
+  clearBranchVariantPrice: (branchId: string, variantId: string) =>
+    apiRequest(`${base}/branches/${branchId}/variants/${variantId}/price`, { method: "DELETE" }),
 
   getDefaultMenu: () => apiRequest<MenuDto>(`${base}/menus/default`),
   listMenus: (page = 1): Promise<Page<MenuDto>> =>
@@ -599,8 +662,93 @@ export const catalogApi = {
   bulkPrices: (body: BulkPricesWrite) =>
     apiRequest<BulkOperationResult>(`${base}/bulk/prices`, { method: "POST", body }),
 
-  stageRows: (body: { sourceLabel: string | null; rows: ImportStageRow[] }) =>
-    apiRequest<ImportSessionDetail>(`${base}/import/rows`, { method: "POST", body }),
+  /**
+   * Send the mapped list for checking, in bounded parts (CTO-01): the file
+   * was read on this device (up to 10 MB / 10,000 rows), but each request
+   * body must stay under the server's 1 MB ceiling, so a large list travels
+   * as several parts — the first starts the staged list, the rest append.
+   * Size truth is checked BEFORE the first part is sent (row cap, and any
+   * single row too big for one part). If a later part fails, the half-sent
+   * list is thrown away and the owner is told plainly — a partial list is
+   * never presented as ready to check. The full review list is read back
+   * once at the end.
+   */
+  stageRows: async (
+    body: { sourceLabel: string | null; rows: ImportStageRow[] },
+    onProgress?: (sentRows: number, totalRows: number, waiting?: boolean) => void,
+    // Test seam: the per-minute write-limit wait between part retries.
+    rateLimitWaitMs: number = 15_000,
+  ): Promise<ImportSessionDetail> => {
+    if (body.rows.length > MAX_IMPORT_ROWS) {
+      throw new ImportSendError(
+        `That list has ${body.rows.length.toLocaleString()} rows — please split it into smaller lists of at most ${MAX_IMPORT_ROWS.toLocaleString()} rows. Nothing has been sent yet.`,
+      );
+    }
+    const chunks = planImportChunks(body.rows);
+    if (chunks.length === 0) {
+      throw new ImportSendError("That list has no rows to send. Please choose a file with foods in it.");
+    }
+    // Parts count against the server's per-minute write limit (20/min):
+    // ordinary lists are a handful of parts, but a fat-row list can need
+    // more. A 429 part is waited out and retried (bounded: ~75s per part,
+    // past one full window) instead of discarding the whole send.
+    let sent = 0;
+    const sendPart = async <T,>(send: () => Promise<T>): Promise<T> => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await send();
+        } catch (e) {
+          if (!(e instanceof ApiProblem) || e.status !== 429 || attempt >= 5) throw e;
+          onProgress?.(sent, body.rows.length, true);
+          await new Promise((resolve) => setTimeout(resolve, rateLimitWaitMs));
+        }
+      }
+    };
+    // CTO-03 idempotency: one send key per send attempt, one part key
+    // per part, generated ONCE here so every retry of a part (429 wait,
+    // lost response) replays the same key and the server answers the
+    // already-staged list/part instead of duplicating it.
+    const sendKey =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `send-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const first = await sendPart(() =>
+      apiRequest<ImportSessionDetail>(`${base}/import/rows`, {
+        method: "POST",
+        body: { sourceLabel: body.sourceLabel, rows: chunks[0], partKey: `${sendKey}:0` },
+      }),
+    );
+    sent = chunks[0]?.length ?? 0;
+    onProgress?.(sent, body.rows.length);
+    if (chunks.length === 1) return first;
+    try {
+      let partIndex = 0;
+      for (const chunk of chunks.slice(1)) {
+        partIndex += 1;
+        const partKey = `${sendKey}:${partIndex}`;
+        await sendPart(() =>
+          apiRequest(`${base}/import/${first.session.id}/rows`, {
+            method: "POST",
+            body: { sourceLabel: body.sourceLabel, rows: chunk, partKey },
+          }),
+        );
+        sent += chunk.length;
+        onProgress?.(sent, body.rows.length);
+      }
+      return await apiRequest<ImportSessionDetail>(`${base}/import/${first.session.id}`);
+    } catch (e) {
+      // Best-effort throwaway of the half-sent list; if that also fails the
+      // staged list simply expires server-side and is never shown as ready
+      // (its id is not remembered anywhere on this device).
+      try {
+        await apiRequest(`${base}/import/${first.session.id}`, { method: "DELETE" });
+      } catch { /* expiry is the backstop */ }
+      const cause = e instanceof Error && e.message ? ` (${e.message})` : "";
+      throw new ImportSendError(
+        `Sending stopped part-way${cause}. The half-sent list was thrown away and nothing was added to your menu — please send the list again.`,
+      );
+    }
+  },
   stageCsvFile: async (file: File): Promise<ImportSessionDetail> => {
     const form = new FormData();
     form.append("file", file);
@@ -609,8 +757,11 @@ export const catalogApi = {
   getImportSession: (id: string) => apiRequest<ImportSessionDetail>(`${base}/import/${id}`),
   updateImportRow: (sessionId: string, rowId: string, body: ImportRowWrite) =>
     apiRequest<ImportRow>(`${base}/import/${sessionId}/rows/${rowId}`, { method: "PUT", body }),
-  confirmImport: (sessionId: string, targetMenuId: string | null) =>
-    apiRequest<ImportConfirmResult>(`${base}/import/${sessionId}/confirm`, { method: "POST", body: { targetMenuId } }),
+  confirmImport: (sessionId: string, targetMenuId: string | null, orderedRowIds?: string[]) =>
+    apiRequest<ImportConfirmResult>(`${base}/import/${sessionId}/confirm`, {
+      method: "POST",
+      body: { targetMenuId, ...(orderedRowIds && orderedRowIds.length > 0 ? { orderedRowIds } : {}) },
+    }),
   discardImport: (sessionId: string) => apiRequest(`${base}/import/${sessionId}`, { method: "DELETE" }),
 };
 

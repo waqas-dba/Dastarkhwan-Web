@@ -28,7 +28,7 @@ import { subscriptionApi } from "@/features/subscription/api";
 import { formatDate } from "@/lib/format";
 import { domainsApi, type DomainDto, type DomainVerification } from "./api";
 import { DomainStatusBadge } from "./DomainStatusBadge";
-import { domainServingView, domainStatusView, normalizeHost } from "./status";
+import { domainOwnershipView, domainServingView, domainStatusView, normalizeHost } from "./status";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
 
@@ -328,6 +328,19 @@ function DomainCard({
         </span>
       </div>
       <p className="mt-1 text-sm text-muted">{view.hint}</p>
+      {(() => {
+        const ownership = domainOwnershipView(d);
+        return ownership ? (
+          <p className="mt-1 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
+            {ownership.text}
+          </p>
+        ) : d.lastOwnershipCheckAtUtc && view.key !== "waiting" ? (
+          <p className="mt-1 text-sm text-muted">
+            Ownership last checked {formatDate(d.lastOwnershipCheckAtUtc)} — we re-check it from
+            time to time, and you can press Check now any time.
+          </p>
+        ) : null;
+      })()}
       {view.key === "waiting" && d.pendingExpiresAtUtc ? (
         <p className="mt-1 text-sm font-medium text-warning" role="note">
           Finish by {formatDate(d.pendingExpiresAtUtc)} — if the proof line is not found by
@@ -398,6 +411,11 @@ function DomainCard({
                 <SearchCheck className="h-5 w-5" aria-hidden /> Check now
               </Button>
             </>
+          ) : null}
+          {view.key === "ready" || view.key === "live" ? (
+            <Button variant="outline" disabled={busy} onClick={onVerify}>
+              <SearchCheck className="h-5 w-5" aria-hidden /> Check now
+            </Button>
           ) : null}
           {(view.key === "ready" || view.key === "live") && !d.isPrimary ? (
             <Button variant="outline" disabled={busy} onClick={onPrimary}>

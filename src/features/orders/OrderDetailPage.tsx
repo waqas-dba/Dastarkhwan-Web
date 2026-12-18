@@ -24,8 +24,11 @@ import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, PAYMENT_INTENT } from "@/
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ordersApi } from "./api";
+import { DealComponentsLine } from "./DealComponents";
+import SuspiciousPanel from "./SuspiciousPanel";
 import { codState, codStatusName } from "./cod";
 import { PaymentForm } from "./PaymentForm";
+import { AmendOrder } from "./AmendOrder";
 import {
   CANCEL_REASONS,
   REFUSE_REASONS,
@@ -43,6 +46,7 @@ import {
   type FinishOrderLike,
   type FinishStepResult,
 } from "./finish";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 interface NextAction {
   to: number;
@@ -360,7 +364,7 @@ export default function OrderDetailPage() {
       </Link>
       <PageHeader
         title={`Order ${o.orderNumber}`}
-        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}`}
+        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.branchName ? ` · ${o.branchName}` : ""}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
         action={
           <Link to={`/app/orders/${o.id}/receipt`}>
             <Button variant="outline">
@@ -369,6 +373,7 @@ export default function OrderDetailPage() {
           </Link>
         }
       />
+      <ShowMeHow section="orders" />
       <div className="mb-4 flex flex-wrap gap-2">
         <OrderStatusBadge status={o.status} />
         <PaymentStatusBadge status={o.paymentStatus} />
@@ -393,11 +398,7 @@ export default function OrderDetailPage() {
           ) : null}
         </div>
       ) : null}
-      {o.isPossibleDuplicate ? (
-        <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
-          Maybe a repeat order — please check before cooking.
-        </p>
-      ) : null}
+      <SuspiciousPanel order={o} canReview={canUpdate} />
       {o.discountApprovalExercised ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="note">
           Large discount — approved at order time
@@ -573,7 +574,7 @@ export default function OrderDetailPage() {
                 }
               </p>
               <p className="mb-3 text-sm text-muted">
-                {o.assignedRiderUserId ? "A rider is assigned." : "No rider yet."}
+                {o.riderName ? `Rider: ${o.riderName}.` : o.assignedRiderUserId ? "A rider is assigned." : "No rider yet."}
                 {o.dispatchedAtUtc ? ` Sent out ${formatDateTime(o.dispatchedAtUtc)}.` : ""}
                 {o.deliveredAtUtc ? ` Delivered ${formatDateTime(o.deliveredAtUtc)}.` : ""}{" "}
                 Rider and delivery steps are managed in the Delivery area.
@@ -762,6 +763,10 @@ export default function OrderDetailPage() {
           </section>
         </div>
 
+        {canUpdate && ["PendingConfirmation", "Confirmed", "Preparing"].includes(statusName)
+          && o.amountPaid - o.amountRefunded <= 0 ? (
+          <div className="lg:col-span-2"><AmendOrder order={o} onDone={() => void refresh()} /></div>
+        ) : null}
         <section className="rounded-card border border-line bg-surface p-4 lg:col-span-2" aria-label="Items">
           <h2 className="mb-3 text-base font-semibold">Items</h2>
           <ul className="divide-y divide-line">
@@ -774,6 +779,7 @@ export default function OrderDetailPage() {
                   </span>
                   <bdi className="font-semibold">{pkr(item.lineTotal)}</bdi>
                 </div>
+                <DealComponentsLine item={item} mode="contents" />
                 {item.modifiers.length > 0 ? (
                   <p className="text-sm text-muted">
                     {item.modifiers.map((m) => `${m.modifierName}${m.priceDelta > 0 ? ` (+${pkr(m.priceDelta)})` : ""}`).join(", ")}
@@ -817,6 +823,9 @@ export default function OrderDetailPage() {
               <span className="font-semibold">To pay:</span>{" "}
               {{ CashAtCounter: "cash at the counter", CashOnDelivery: "cash on delivery", ManualTransfer: "bank transfer" }[enumName(o.paymentIntent, PAYMENT_INTENT)] ?? enumName(o.paymentIntent, PAYMENT_INTENT)}
             </p>
+          ) : null}
+          {o.deliveryZoneName ? (
+            <p className="mt-2 text-sm"><span className="font-semibold">Delivery area:</span> {o.deliveryZoneName}</p>
           ) : null}
           {o.deliveryDistanceKm != null ? (
             <p className="mt-2 text-sm"><span className="font-semibold">Delivery distance:</span> {o.deliveryDistanceKm} km</p>

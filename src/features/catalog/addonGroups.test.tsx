@@ -125,7 +125,21 @@ describe("shared group logic", () => {
   });
 
   it("search and filters find groups by name, choice and food", () => {
-    const groups = [group({}), group({ id: "g2", name: "Extra cheese", isActive: false, assignedProducts: [] })];
+    // g2 needs its own choices: without the override it inherits the
+    // fixture's Coke/Sprite modifiers, so a "coke" search rightly
+    // matches both groups.
+    const groups = [
+      group({}),
+      group({
+        id: "g2",
+        name: "Extra cheese",
+        isActive: false,
+        assignedProducts: [],
+        modifiers: [
+          { id: "m3", groupId: "g2", name: "Cheese slice", priceDelta: 50, displayOrder: 0, isActive: true },
+        ],
+      }),
+    ];
     expect(filterAddonGroups(groups, "coke", "all").map((g) => g.id)).toEqual(["g1"]);
     expect(filterAddonGroups(groups, "zinger", "all").map((g) => g.id)).toEqual(["g1"]);
     expect(filterAddonGroups(groups, "", "off").map((g) => g.id)).toEqual(["g2"]);

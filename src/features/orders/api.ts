@@ -1,6 +1,7 @@
 import { apiRequest, apiRequestWithHeaders } from "@/lib/api/client";
 import { toPage, type Page } from "@/lib/utils";
 import type { CodPaymentDto } from "./cod";
+import type { SuspiciousReview } from "./suspicious";
 
 export type { CodPaymentDto };
 
@@ -23,6 +24,12 @@ export interface OrderSummary {
   concurrencyStamp?: string | null;
   /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
   tableName?: string | null;
+  /** MVP-04 suspicious-order queue: reason codes + matched order +
+   *  whether the order still waits in Needs check. */
+  suspiciousReasons?: string[] | null;
+  suspiciousMatchedOrderNumber?: string | null;
+  needsSuspiciousCheck?: boolean;
+  branchName?: string | null;
 }
 
 export interface OrderChanges {
@@ -43,6 +50,12 @@ export interface OrderItem {
   notes?: string | null;
   modifiers: { modifierId: string; modifierName: string; priceDelta: number }[];
   prepNotes?: string | null;
+  /** Deal line (MVP-07): the frozen order-time composition snapshot the
+   *  backend projects on staff detail, kitchen queue and staff receipt —
+   *  component name + quantity PER deal, as sold. Later deal edits or
+   *  deletes never rewrite it. Null/empty on a standard line. */
+  isDeal?: boolean;
+  dealComponents?: { componentName: string; quantity: number }[] | null;
 }
 export interface OrderDetail extends OrderSummary {
   tenantId: string;
@@ -104,8 +117,17 @@ export interface OrderDetail extends OrderSummary {
   deliveryLatitude?: number | null;
   deliveryLongitude?: number | null;
   deliveryDistanceKm?: number | null;
+  /** Q-14 (L6-06): matched delivery-area name snapshotted at placement. */
+  deliveryZoneName?: string | null;
   dispatchedAtUtc?: string | null;
   deliveredAtUtc?: string | null;
+  /** MVP-04: matched earlier order + recorded check history. */
+  suspiciousMatchedOrderId?: string | null;
+  suspiciousReviews?: SuspiciousReview[] | null;
+  branchName?: string | null;
+  acceptedByName?: string | null;
+  riderName?: string | null;
+  waiterName?: string | null;
 }
 export interface KitchenOrder {
   id: string;
@@ -142,6 +164,7 @@ export interface OrderNotification {
   isPossibleDuplicate?: boolean;
   /** Dine-in table name (e.g. "Table 4"); null/absent otherwise. */
   tableName?: string | null;
+  branchName?: string | null;
 }
 export interface ReceiptDto {
   orderId: string;
@@ -188,6 +211,8 @@ export interface OrderFilters {
   channel?: string;
   orderType?: string;
   paymentStatus?: string;
+  /** MVP-04: true = only the Needs-check queue. */
+  needsCheck?: boolean;
   branchId?: string;
   search?: string;
   fromUtc?: string;
@@ -205,6 +230,8 @@ export interface OrderStatusCounts {
   completed: number;
   rejected: number;
   cancelled: number;
+  /** MVP-04 live Needs-check queue size. */
+  needsCheck?: number;
 }
 
 export const ordersApi = {
@@ -226,6 +253,7 @@ export const ordersApi = {
     if (f.channel) qs.set("channel", f.channel);
     if (f.orderType) qs.set("orderType", f.orderType);
     if (f.paymentStatus) qs.set("paymentStatus", f.paymentStatus);
+    if (f.needsCheck) qs.set("needsCheck", "true");
     if (f.branchId) qs.set("branchId", f.branchId);
     if (f.search) qs.set("search", f.search);
     if (f.fromUtc) qs.set("fromUtc", f.fromUtc);
@@ -233,8 +261,16 @@ export const ordersApi = {
     return apiRequest(`${base}?${qs.toString()}`).then(toPage<OrderSummary>);
   },
   get: (id: string) => apiRequest<OrderDetail>(`${base}/${id}`),
+  /** MVP-04: record a suspicious-order check. Never changes status. */
+  reviewSuspicious: (id: string, outcome: number, note: string | null) =>
+    apiRequest<OrderDetail>(`${base}/${id}/suspicious-review`, {
+      method: "POST",
+      body: { outcome, note },
+    }),
   receipt: (id: string) => apiRequest<ReceiptDto>(`${base}/${id}/receipt`),
   create: (body: Record<string, unknown>) => apiRequest<OrderDetail>(base, { method: "POST", body }),
+  amend: (id: string, body: Record<string, unknown>) =>
+    apiRequest<OrderDetail>(`${base}/${id}/amend`, { method: "POST", body }),
   transition: (id: string, targetStatus: number, reason: string | null, stamp?: string) =>
     apiRequest<OrderDetail>(`${base}/${id}/transition`, {
       method: "POST",
@@ -312,10 +348,10 @@ export const ordersApi = {
   refund: (id: string, body: { amount: number; method: number; idempotencyKey: string; reference: string | null }) =>
     apiRequest<OrderDetail>(`${base}/${id}/payments/refund`, { method: "POST", body }),
   kitchenQueue: (branchId: string) => apiRequest<KitchenQueue>(`${base}/kitchen/queue?branchId=${branchId}`),
-  notifications: (page = 1): Promise<Page<OrderNotification>> =>
-    apiRequest(`${base}/notifications?page=${page}&pageSize=50`).then(toPage<OrderNotification>),
-  unreadCount: async (): Promise<number> => {
-    const raw = (await apiRequest<unknown>(`${base}/notifications/unread-count`)) as Record<string, unknown> | number;
+  notifications: (page = 1, branchId?: string): Promise<Page<OrderNotification>> =>
+    apiRequest(`${base}/notifications?page=${page}&pageSize=50${branchId ? `&branchId=${branchId}` : ""}`).then(toPage<OrderNotification>),
+  unreadCount: async (branchId?: string): Promise<number> => {
+    const raw = (await apiRequest<unknown>(`${base}/notifications/unread-count${branchId ? `?branchId=${branchId}` : ""}`)) as Record<string, unknown> | number;
     if (typeof raw === "number") return raw;
     return Number(raw?.count ?? raw?.unreadCount ?? 0);
   },

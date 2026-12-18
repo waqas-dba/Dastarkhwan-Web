@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Button } from "./button";
@@ -56,5 +58,22 @@ describe("density breakpoint (UX-021)", () => {
     expect(el.className).toContain("min-h-touch");
     expect(el.className).toContain("lg:min-h-control");
     expect(el.className).not.toMatch(/(sm|md):min-h-/);
+  });
+
+  it("FA-FE-01/E-18: no storefront control shrinks below 44px before lg", () => {
+    const dir = path.resolve(__dirname, "../../features/storefront");
+    const offenders: string[] = [];
+    for (const file of readdirSync(dir)) {
+      if (!file.endsWith(".tsx") || file.includes(".test.")) continue;
+      const src = readFileSync(path.join(dir, file), "utf8");
+      // 130px/160px card media heights are not targets; only the
+      // 38-40px control shrinks breach the floor at 640-1023px.
+      if (/(sm|md):min-[hw]-(10|\[38px\]|\[40px\])/.test(src)) offenders.push(file);
+    }
+    expect(offenders).toEqual([]);
+    // Safety-net floor covers the storefront shell too.
+    const css = readFileSync(path.resolve(__dirname, "../../index.css"), "utf8");
+    expect(css).toContain(".storefront-shell");
+    expect(css).toMatch(/max-width: 1023\.98px[\s\S]*min-height: 44px/);
   });
 });

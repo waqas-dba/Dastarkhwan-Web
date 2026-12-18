@@ -8,9 +8,11 @@ import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
 
-/** Back-compat: the tenant shell lives in src/app/shell/ (Complete
- *  Management shell program); existing imports keep working. */
-export { TenantShell } from "./shell/TenantShell";
+/** E-15: TenantShell is deliberately NOT re-exported here. This
+ *  module is in the entry chunk every customer downloads; a static
+ *  re-export pulled the whole tenant shell (nav, order alerts,
+ *  branch context, subscription banner) into first load. The router
+ *  lazy-loads it for /app only. */
 export { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
 
 /** Marketing/public shell — header and footer. */
@@ -157,6 +159,10 @@ export function AuthShell() {
 export function StorefrontShell() {
   return (
     <div className="storefront-shell min-h-screen bg-warm text-ink">
+      {/* Q-12h (L9-12): first tab stop jumps past header + tabs. */}
+      <a href="#main-content" className="sf-skip-link">
+        Skip to main content
+      </a>
       <Outlet />
     </div>
   );
@@ -224,18 +230,20 @@ export function LoadingFallback() {
   );
 }
 
-/** Router error element: a failed lazy chunk after a new deploy gets a
- *  friendly "new version, reload" state instead of a blank screen. */
+/** Router error element (FA-FE-02, shared by every top-level route):
+ *  a failed lazy chunk after a new deploy gets a plain-words
+ *  "new version, reload" state instead of a blank screen. Compact
+ *  spacing; the reload button keeps the 44px touch target. */
 export function RouteErrorPage() {
   return (
-    <div className="mx-auto max-w-md px-4 py-16 text-center">
-      <h1 className="mb-2 text-xl font-semibold">Something went wrong</h1>
-      <p className="mb-5 text-muted">
+    <div className="mx-auto max-w-md px-4 py-8 text-center">
+      <h1 className="mb-1.5 text-lg font-semibold">Something went wrong</h1>
+      <p className="mb-4 text-muted">
         A new version of Dastarkhwan may have just been released. Reloading the page usually fixes this.
       </p>
       <button
         type="button"
-        className="min-h-touch rounded-control bg-brand px-5 font-semibold text-on-brand"
+        className="min-h-touch rounded-control bg-brand px-4 font-semibold text-on-brand"
         onClick={() => window.location.reload()}
       >
         Reload the page

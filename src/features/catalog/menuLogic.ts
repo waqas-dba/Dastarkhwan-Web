@@ -1318,6 +1318,10 @@ export function previewCardPrice(opts: {
   atBranch?: boolean;
   displayPrice?: number | null;
   discount?: DiscountDraft | null;
+  /** MVP-12: branch choice-price overrides already loaded. When the
+   *  branch has NONE, the usual must-pick minimum is exact there too
+   *  and is included; with overrides present it stays a plain note. */
+  branchChoiceOverrideCount?: number;
 }): PreviewCardPrice | null {
   const sharedLeg = opts.sized ? (opts.variantFromPrice ?? null) : (opts.legPrice ?? null);
   const baseLeg = opts.sized ? sharedLeg : (opts.branchPrice ?? opts.legPrice ?? null);
@@ -1326,7 +1330,8 @@ export function previewCardPrice(opts: {
     opts.displayPrice != null && sharedLeg != null && Number.isFinite(opts.displayPrice)
       ? Math.max(0, Math.round((opts.displayPrice - sharedLeg) * 100) / 100)
       : 0;
-  const mustPickExtraAtBranch = !!opts.atBranch && mustPickMin > 0;
+  const mustPickExtraAtBranch =
+    !!opts.atBranch && mustPickMin > 0 && (opts.branchChoiceOverrideCount ?? 1) > 0;
   const includedMustPick = mustPickExtraAtBranch ? 0 : mustPickMin;
   const total = previewFoodPrice({
     basePrice: baseLeg,

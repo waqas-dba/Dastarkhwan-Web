@@ -107,3 +107,29 @@ export function domainServingView(
   }
   return { serving: true, reason: null };
 }
+
+/** Q-08 (L4-07): ownership revalidation warning. The proof line is
+ *  re-checked over time; absent proof starts a 7-day grace (mirrors
+ *  the backend) during which the address still opens the shop, then
+ *  it stops until the proof is seen again. Null = no warning. */
+export function domainOwnershipView(
+  domain: { ownershipCheckFailedSinceUtc?: string | null } | null | undefined,
+  now: Date = new Date(),
+): { level: "warning" | "lapsed"; text: string } | null {
+  const since = domain?.ownershipCheckFailedSinceUtc;
+  if (!since) return null;
+  const sinceMs = Date.parse(since);
+  if (!Number.isFinite(sinceMs)) return null;
+  const graceEnd = sinceMs + 7 * 24 * 60 * 60 * 1000;
+  if (now.getTime() >= graceEnd) {
+    return {
+      level: "lapsed",
+      text: "We can no longer find the proof line for this address, so it has stopped opening your shop. Add the proof line again where you bought the address, then press Check now. Your free /s/ address keeps working.",
+    };
+  }
+  const daysLeft = Math.max(1, Math.ceil((graceEnd - now.getTime()) / (24 * 60 * 60 * 1000)));
+  return {
+    level: "warning",
+    text: `We can no longer find the proof line for this address. It will keep opening your shop for about ${daysLeft} more ${daysLeft === 1 ? "day" : "days"} — add the proof line again where you bought the address, then press Check now.`,
+  };
+}

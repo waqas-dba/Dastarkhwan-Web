@@ -261,28 +261,32 @@ export function FaqPage() {
 }
 
 export function ContactPage() {
-  const hasPhoneChannels = Boolean(SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp);
+  const hasAnyChannel = Boolean(
+    SUPPORT_CONTACT.email || SUPPORT_CONTACT.phone || SUPPORT_CONTACT.whatsApp,
+  );
   return (
     <div className="max-w-xl">
       <div className="marketing-page-head">
         <p className="marketing-eyebrow">Contact</p>
         <h1>Talk to us</h1>
         <p>
-          {hasPhoneChannels
+          {hasAnyChannel
             ? "Reach the Dastarkhwan team in whichever way is easiest for you:"
-            : "Email is the way to reach the Dastarkhwan team right now. Write to us and we will reply to your email."}
+            : "Already have an account? Sign in and use Plan & bills or the Guide inside your account for help."}
         </p>
       </div>
       <ul className="mb-6 space-y-3">
-        <li>
-          <a className="marketing-channel" href={`mailto:${SUPPORT_CONTACT.email}`}>
-            <Mail aria-hidden />
-            <span>
-              <span className="block font-bold">Email</span>
-              <bdi className="text-brand">{SUPPORT_CONTACT.email}</bdi>
-            </span>
-          </a>
-        </li>
+        {SUPPORT_CONTACT.email ? (
+          <li>
+            <a className="marketing-channel" href={`mailto:${SUPPORT_CONTACT.email}`}>
+              <Mail aria-hidden />
+              <span>
+                <span className="block font-bold">Email</span>
+                <bdi className="text-brand">{SUPPORT_CONTACT.email}</bdi>
+              </span>
+            </a>
+          </li>
+        ) : null}
         {SUPPORT_CONTACT.phone ? (
           <li>
             <a className="marketing-channel" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
@@ -451,17 +455,22 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
         <section>
           <h2 className="mb-2 text-lg font-semibold text-ink">Contact us</h2>
           <p className="text-muted">
-            Questions about {kind === "privacy" ? "your information" : "these terms"}? Email us at{" "}
-            <a className="font-semibold text-brand underline" href={`mailto:${SUPPORT_CONTACT.email}`}>
-              <bdi>{SUPPORT_CONTACT.email}</bdi>
-            </a>
-            {SUPPORT_CONTACT.phone ? (
+            Questions about {kind === "privacy" ? "your information" : "these terms"}?
+            {SUPPORT_CONTACT.email ? (
               <>
-                {" "}
-                or call <bdi className="font-semibold text-ink">{SUPPORT_CONTACT.phone}</bdi>
+                {" "}Email us at{" "}
+                <a className="font-semibold text-brand underline" href={`mailto:${SUPPORT_CONTACT.email}`}>
+                  <bdi>{SUPPORT_CONTACT.email}</bdi>
+                </a>
+                .
               </>
-            ) : null}
-            .
+            ) : SUPPORT_CONTACT.phone ? (
+              <>
+                {" "}Call <bdi className="font-semibold text-ink">{SUPPORT_CONTACT.phone}</bdi>.
+              </>
+            ) : (
+              " Sign in to your account and use Plan & bills or the Guide inside your account for help."
+            )}
           </p>
         </section>
       </div>

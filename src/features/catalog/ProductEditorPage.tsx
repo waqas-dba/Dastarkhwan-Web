@@ -18,6 +18,7 @@ import {
   publishAffectedMenusForProduct,
   publishOutcomeNote,
   type MenuItemDto,
+  type VariantDto,
 } from "./api";
 import {
   buildOverridePayload,
@@ -37,7 +38,9 @@ import { DealBadge, DealComponentsEditor, DeleteProductDialog, DescriptionField,
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
+import { BranchSizePriceRows } from "./BranchSizePrices";
 import { ModifierGroupsEditor, VariantsEditor, type OnChanged } from "./VariantsExtrasEditor";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * One food: name/photo/usual price, sizes, extras.
@@ -101,6 +104,10 @@ export default function ProductEditorPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // MVP-13: a new food/deal creation remembers what already succeeded,
+  // so a retry after a lost response finishes the remaining steps
+  // instead of creating a second food.
+  const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; deactivated: boolean } | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
@@ -271,21 +278,35 @@ export default function ProductEditorPage() {
     });
     try {
       if (isNew) {
-        const created = await catalogApi.createProduct(body);
-        if (isDeal && !selling) await catalogApi.deactivateProduct(created.id);
+        // Retry-safe: reuse the food a previous attempt already made
+        // (updating it with the current form), never create a duplicate.
+        let createdId = createdRef.current?.productId;
+        if (createdId) {
+          await catalogApi.updateProduct(createdId, body);
+        } else {
+          const created = await catalogApi.createProduct(body);
+          createdId = created.id;
+          createdRef.current = { productId: createdId, sectionId: null, placed: false, deactivated: false };
+        }
+        const progress = createdRef.current!;
+        if (isDeal && !selling && !progress.deactivated) {
+          await catalogApi.deactivateProduct(createdId);
+          progress.deactivated = true;
+        }
         // Put it on the main menu in its group straight away.
         const menuId = defaultMenu.data?.id;
-        if (menuId) {
-          let sectionId = newGroupId;
-          if (newGroupName !== null) {
+        if (menuId && !progress.placed) {
+          let sectionId = progress.sectionId ?? newGroupId;
+          if (newGroupName !== null && !progress.sectionId) {
             const section = await catalogApi.createSection(menuId, {
               name: newGroupName.trim(),
               displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
             });
             sectionId = section.id;
+            progress.sectionId = sectionId;
           }
           await catalogApi.addItem(menuId, {
-            productId: created.id,
+            productId: createdId,
             sectionId,
             price: null,
             description: null,
@@ -296,7 +317,9 @@ export default function ProductEditorPage() {
             whatsAppOrdering: true,
             delivery: true,
           });
+          progress.placed = true;
         }
+        const created = { id: createdId };
         loadedForm.current = JSON.stringify(form);
         loadedDiscount.current = JSON.stringify(discount);
         loadedComponents.current = JSON.stringify(dealComponents);
@@ -316,7 +339,13 @@ export default function ProductEditorPage() {
         await afterChange(isDeal ? "Deal saved." : "Food saved.", true);
       }
     } catch (e) {
-      setErr(isConcurrencyConflict(e) ? CONFLICT_MESSAGE : problemMessage(e));
+      setErr(
+        createdRef.current && isNew
+          ? `${problemMessage(e)} Your ${isDeal ? "deal" : "food"} was already made — tap Save again to finish putting it on the menu. It will not be made twice.`
+          : isConcurrencyConflict(e)
+            ? CONFLICT_MESSAGE
+            : problemMessage(e),
+      );
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -350,6 +379,7 @@ export default function ProductEditorPage() {
         title={isNew ? (isDeal ? "Add a deal" : "Add a food") : isDeal ? "Change deal" : "Change food"}
         subtitle={isDeal ? "Foods sold together for one price." : undefined}
       />
+      <ShowMeHow section="product-form" />
       {isDeal && detail.data ? (
         <p className="mb-2"><DealBadge product={detail.data.product} /></p>
       ) : null}
@@ -492,6 +522,7 @@ export default function ProductEditorPage() {
               foodPrice={detail.data.product.basePrice ?? null}
               saveFirst={dirty}
               hasSizes={detail.data.variants.some((v) => v.isActive)}
+              sizes={detail.data.variants}
               canManage={canManage}
               onChanged={afterChange}
             />
@@ -577,6 +608,7 @@ export function WhereSold({
   foodPrice = null,
   saveFirst = false,
   hasSizes = false,
+  sizes = [],
   canManage,
   onChanged,
 }: {
@@ -587,9 +619,10 @@ export function WhereSold({
   foodPrice?: number | null;
   /** Unsaved edits above: save before clearing a menu-only price. */
   saveFirst?: boolean;
-  /** Active sizes price this food; a branch price cannot change what
-   *  customers pay (the size price wins), so it is disabled here. */
+  /** Active sizes price this food; the single branch price is disabled
+   *  and each size carries its own branch price instead (Q-09). */
   hasSizes?: boolean;
+  sizes?: VariantDto[];
   canManage: boolean;
   onChanged: OnChanged;
 }) {
@@ -843,7 +876,7 @@ export function WhereSold({
                     ? " Branches this menu does not show at are not listed."
                     : ""}
                   {hasSizes
-                    ? " This food has sizes: customer pays the size price, the same at every branch — only sold-here can differ."
+                    ? " This food has sizes: customer pays the size price. Set a different price for a size at a branch below; sold-here can differ too."
                     : ""}
                 </p>
                 {!overridesReady ? <p className="text-sm text-muted">Loading branch prices…</p> : null}
@@ -951,6 +984,19 @@ export function WhereSold({
                               : "Same one price here."}
                           </p>
                         )}
+                        {hasSizes && sizes.length > 0 ? (
+                          <div className="mt-3">
+                            <BranchSizePriceRows
+                              productName={productName}
+                              sizes={sizes}
+                              branches={[branch]}
+                              currency={item.currency ?? currency}
+                              canManage={canManage}
+                              ready={overridesReady && !busy}
+                              act={(fn, ok) => act(fn, ok)}
+                            />
+                          </div>
+                        ) : null}
                       </li>
                     );
                   })}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canDownloadOrdersCsv,
   dateRangeWindow,
   dineInTableLabel,
   dineInVerificationOutcomeLabel,
@@ -9,6 +10,9 @@ import {
   fulfillmentLabel,
   isPakistaniMobile,
   itemEligible,
+  linesDroppedBySwitch,
+  staffChannelTypeAllowed,
+  staffOrderKindHelp,
   orderChannelLabel,
   orderTypeLabel,
   paymentStatusLabel,
@@ -108,5 +112,43 @@ describe("zonedDayWindow", () => {
       fromUtc: "2026-11-30T19:00:00.000Z",
       toUtc: "2026-12-01T19:00:00.000Z",
     });
+  });
+});
+
+describe("orders CSV download gate (MVP-06)", () => {
+  const withPerms = (...perms: string[]) => (p: string) => perms.includes(p);
+  it("hides the download from waiter/kitchen (see orders only)", () => {
+    expect(canDownloadOrdersCsv(withPerms("orders.view", "orders.create", "orders.update"))).toBe(false);
+    expect(canDownloadOrdersCsv(withPerms("orders.view", "kitchen.view", "kitchen.update"))).toBe(false);
+  });
+  it("shows it to cashier (billing.view) and manager (tenants.members.read)", () => {
+    expect(canDownloadOrdersCsv(withPerms("orders.view", "billing.view"))).toBe(true);
+    expect(canDownloadOrdersCsv(withPerms("orders.view", "tenants.members.read"))).toBe(true);
+  });
+  it("still needs see-orders itself", () => {
+    expect(canDownloadOrdersCsv(withPerms("billing.view"))).toBe(false);
+    expect(canDownloadOrdersCsv(withPerms())).toBe(false);
+  });
+});
+
+describe("Q-05 staff order-kind clarity + line safety", () => {
+  it("explains walk-in vs takeaway plainly", () => {
+    expect(staffOrderKindHelp("1")).toMatch(/here now/);
+    expect(staffOrderKindHelp("1")).toMatch(/optional/);
+    expect(staffOrderKindHelp("0")).toMatch(/collect later/);
+  });
+  it("forbids WhatsApp + walk-in only", () => {
+    expect(staffChannelTypeAllowed("2", "1")).toBe(false);
+    expect(staffChannelTypeAllowed("2", "0")).toBe(true);
+    expect(staffChannelTypeAllowed("1", "1")).toBe(true);
+  });
+  it("names lines a switch would drop", () => {
+    const lines = [
+      { name: "Burger", takeaway: true, delivery: false, whatsAppOrdering: true, dineIn: true },
+      { name: "Shake", takeaway: true, delivery: true, whatsAppOrdering: false, dineIn: true },
+    ];
+    expect(linesDroppedBySwitch(lines, "2", "0")).toEqual(["Shake"]);
+    expect(linesDroppedBySwitch(lines, "1", "2")).toEqual(["Burger"]);
+    expect(linesDroppedBySwitch(lines, "1", "0")).toEqual([]);
   });
 });

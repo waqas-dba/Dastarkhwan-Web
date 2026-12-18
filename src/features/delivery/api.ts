@@ -103,6 +103,8 @@ export interface DeliveryBoardItem {
   deliveryInstructions: string | null;
   deliveryLatitude: number | null;
   deliveryLongitude: number | null;
+  /** Q-14 (L6-06): matched delivery-area name snapshotted at placement. */
+  deliveryZoneName?: string | null;
   total: number;
   currency: string;
   deliveryCharge: number;

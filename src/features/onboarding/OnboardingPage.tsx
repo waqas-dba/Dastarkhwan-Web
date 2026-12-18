@@ -11,7 +11,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { sendVerification, switchTenant } from "@/features/auth/api";
 import { BUSINESS_TYPES, enumIndex } from "@/lib/enums";
 import { enumName } from "@/lib/utils";
-import { storeApi } from "@/features/store-admin/api";
+import { storeApi, tenantApi } from "@/features/store-admin/api";
 import { catalogApi, productWriteBody, type ProductDto } from "@/features/catalog/api";
 import { subscriptionApi } from "@/features/subscription/api";
 import { usePlanGate } from "@/features/subscription/gate";
@@ -27,11 +27,24 @@ import {
   ONBOARDING_STEP_NAMES,
   deriveResumeStep,
   finishLegs,
+  isSuspended,
+  readinessResumeStep,
+  setupProgress,
   lifecycleState,
   mainBranch,
   type ResumeFacts,
 } from "./resume";
-import { useHasTenantScope, useTenantSession } from "@/lib/auth/useSession";
+import {
+  clearDraft,
+  draftKey,
+  draftedFields,
+  firstFoodKeyFor,
+  loadDraft,
+  saveDraft,
+  type OnboardingDraft,
+} from "./draft";
+import { useHasTenantScope, usePermissions, useTenantSession } from "@/lib/auth/useSession";
+import { ShowMeHow, TutorialProvider } from "@/features/tutorials/Tutorials";
 import {
   firstItemPriceError,
   isPlausiblePhone,
@@ -73,6 +86,26 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
+/** Doc 03 §8/§11: the tutorial provider mounts in the wizard too, so
+ * each step gets its contextual "Show me how" entry in place — but the
+ * welcome NEVER auto-opens over setup (first welcome is the first
+ * /app landing after onboarding). */
+export default function OnboardingPage() {
+  const { user } = useTenantSession();
+  const { can, canTenant } = usePermissions();
+  return (
+    <TutorialProvider
+      portal="tenant"
+      identityKey={`${user?.id ?? "user"}:${getSessionTenantId() ?? ""}`}
+      can={can}
+      canTenant={canTenant}
+      welcomeEnabled={false}
+    >
+      <OnboardingWizard />
+    </TutorialProvider>
+  );
+}
+
 /**
  * Onboarding wizard — one meaningful task per step, each step saves before
  * moving on. There is no draft API: completed steps are real saved records,
@@ -87,7 +120,7 @@ function slugify(name: string): string {
  * keeps an entitled plan as-is; step 8 reuses the
  * product it already created and skips re-adding it to the menu).
  */
-export default function OnboardingPage() {
+function OnboardingWizard() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: ["onboarding", "status"], queryFn: onboardingApi.status });
@@ -163,46 +196,75 @@ export default function OnboardingPage() {
       return copy;
     });
 
-  // form state
-  const [businessName, setBusinessName] = useState("");
-  const [storeName, setStoreName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [businessType, setBusinessType] = useState("");
-  const [phone, setPhone] = useState("");
-  const [whatsApp, setWhatsApp] = useState("");
-  const [sameAsMine, setSameAsMine] = useState(true);
-  const [branchName, setBranchName] = useState("Main Branch");
-  const [city, setCity] = useState("");
-  const [district, setDistrict] = useState("");
-  const [province, setProvince] = useState("");
-  const [street, setStreet] = useState("");
-  const [openTime, setOpenTime] = useState("09:00");
-  const [closeTime, setCloseTime] = useState("23:00");
-  const [channels, setChannels] = useState({ takeaway: true, delivery: false, dineIn: false, whatsApp: false });
+  // MVP-03: device-local draft of unsaved typing, restored on mount so
+  // a reload/close mid-step loses nothing. Keyed by account (the wizard
+  // serves the owner's one setup); drafted fields win over server
+  // prefill below, saved records remain the resume/progress truth.
+  const draftStorageKey = draftKey(getTenantSession()?.user.id);
+  const initialDraft = useRef<OnboardingDraft | null>(null);
+  if (initialDraft.current === null) initialDraft.current = loadDraft(draftStorageKey);
+  const draft = initialDraft.current;
+  const drafted = useRef(draftedFields(draft));
+  // Baseline = defaults, then saved-record prefill as it lands. Only
+  // fields differing from baseline are written back to the draft, so
+  // prefilled server values never become a stale "draft" that could
+  // overwrite a newer edit made in management.
+  const baseline = useRef<OnboardingDraft>({
+    businessName: "", storeName: "", slug: "", businessType: "", phone: "",
+    whatsApp: "", sameAsMine: true, branchName: "Main Branch", city: "",
+    district: "", province: "", street: "", openTime: "09:00",
+    closeTime: "23:00",
+    channels: { takeaway: true, delivery: false, dineIn: false, whatsApp: false },
+    pin: { latitude: null, longitude: null, radiusKm: null },
+    deliveryRadius: "", deliveryFee: "", itemName: "", itemPrice: "",
+    itemGroup: "Menu",
+  });
+  const firstFoodAttempt = useRef<{ key: string; fingerprint: string } | null>(
+    draft.firstFoodKey && draft.firstFoodFingerprint
+      ? { key: draft.firstFoodKey, fingerprint: draft.firstFoodFingerprint }
+      : null,
+  );
+
+  // form state (draft-restored where the owner had typed)
+  const [businessName, setBusinessName] = useState(draft.businessName ?? "");
+  const [storeName, setStoreName] = useState(draft.storeName ?? "");
+  const [slug, setSlug] = useState(draft.slug ?? "");
+  const [businessType, setBusinessType] = useState(draft.businessType ?? "");
+  const [phone, setPhone] = useState(draft.phone ?? "");
+  const [whatsApp, setWhatsApp] = useState(draft.whatsApp ?? "");
+  const [sameAsMine, setSameAsMine] = useState(draft.sameAsMine ?? true);
+  const [branchName, setBranchName] = useState(draft.branchName ?? "Main Branch");
+  const [city, setCity] = useState(draft.city ?? "");
+  const [district, setDistrict] = useState(draft.district ?? "");
+  const [province, setProvince] = useState(draft.province ?? "");
+  const [street, setStreet] = useState(draft.street ?? "");
+  const [openTime, setOpenTime] = useState(draft.openTime ?? "09:00");
+  const [closeTime, setCloseTime] = useState(draft.closeTime ?? "23:00");
+  const [channels, setChannels] = useState(
+    draft.channels ?? { takeaway: true, delivery: false, dineIn: false, whatsApp: false },
+  );
   // Completeness-before-public (backend store.incomplete): the branch pin
   // and, when delivery is on, a delivery distance are REQUIRED before the
   // branch may open — the wizard collects both instead of letting the
   // finish step fail on pieces it never asked for.
-  const [pin, setPin] = useState<{ latitude: number | null; longitude: number | null; radiusKm: number | null }>({
-    latitude: null,
-    longitude: null,
-    radiusKm: null,
-  });
+  const [pin, setPin] = useState<{ latitude: number | null; longitude: number | null; radiusKm: number | null }>(
+    draft.pin ?? { latitude: null, longitude: null, radiusKm: null },
+  );
   // Step 5 map editor (UX-006): opened only on the owner's tap, so
   // location permission is asked only from "Locate me" inside it.
   const [mapOpen, setMapOpen] = useState(false);
   const [mapBusy, setMapBusy] = useState(false);
   const [mapCenter, setMapCenter] = useState<LatLng | null>(null);
   const [mapNote, setMapNote] = useState<string | null>(null);
-  const [deliveryRadius, setDeliveryRadius] = useState("");
-  const [deliveryFee, setDeliveryFee] = useState("");
-  const [itemName, setItemName] = useState("");
-  const [itemPrice, setItemPrice] = useState("");
+  const [deliveryRadius, setDeliveryRadius] = useState(draft.deliveryRadius ?? "");
+  const [deliveryFee, setDeliveryFee] = useState(draft.deliveryFee ?? "");
+  const [itemName, setItemName] = useState(draft.itemName ?? "");
+  const [itemPrice, setItemPrice] = useState(draft.itemPrice ?? "");
   // Step 8 group (UX-001): every food needs a group on the menu — the
   // backend refuses a placement without one. Prefilled with a plain
   // default the owner can change; an existing group name replaces it
   // on prefill below.
-  const [itemGroup, setItemGroup] = useState("Menu");
+  const [itemGroup, setItemGroup] = useState(draft.itemGroup ?? "Menu");
   // A food created by an earlier Step 8 attempt but never placed on the
   // menu (reload/retry): found on resume so retrying reuses it instead
   // of creating a duplicate.
@@ -212,7 +274,11 @@ export default function OnboardingPage() {
   // of wiping them with nulls (MF3).
   const [adoptedProduct, setAdoptedProduct] = useState<ProductDto | null>(null);
   // Fields the owner has typed in: adoption never overwrites typing.
-  const itemTouched = useRef({ name: false, price: false, group: false });
+  const itemTouched = useRef({
+    name: drafted.current.has("itemName"),
+    price: drafted.current.has("itemPrice"),
+    group: drafted.current.has("itemGroup"),
+  });
   // The product created by step 7 in this session: if a later call in the
   // step fails and the user retries, reuse it instead of adding a duplicate.
   const [createdItemId, setCreatedItemId] = useState<string | null>(null);
@@ -224,6 +290,33 @@ export default function OnboardingPage() {
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const bootstrapAttemptedFor = useRef<string | null>(null);
+
+  // MVP-03: persist unsaved typing (fields differing from the
+  // saved-record baseline) so Back, Finish-later, reload and close
+  // all keep it. The first-food attempt key rides along (OB-08).
+  useEffect(() => {
+    const current: OnboardingDraft = {
+      businessName, storeName, slug, businessType, phone, whatsApp,
+      sameAsMine, branchName, city, district, province, street,
+      openTime, closeTime, channels, pin, deliveryRadius, deliveryFee,
+      itemName, itemPrice, itemGroup,
+    };
+    const diff: OnboardingDraft = {};
+    for (const key of Object.keys(current) as (keyof OnboardingDraft)[]) {
+      if (JSON.stringify(current[key]) !== JSON.stringify(baseline.current[key]))
+        (diff as Record<string, unknown>)[key] = current[key];
+    }
+    if (firstFoodAttempt.current) {
+      diff.firstFoodKey = firstFoodAttempt.current.key;
+      diff.firstFoodFingerprint = firstFoodAttempt.current.fingerprint;
+    }
+    saveDraft(draftStorageKey, diff);
+  }, [
+    draftStorageKey, businessName, storeName, slug, businessType, phone,
+    whatsApp, sameAsMine, branchName, city, district, province, street,
+    openTime, closeTime, channels, pin, deliveryRadius, deliveryFee,
+    itemName, itemPrice, itemGroup,
+  ]);
 
   // The business this wizard works on: the preferred one when the user
   // owns it, else their first owned business. A staff member of someone
@@ -291,15 +384,23 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!prefilled.current.business && existingBusiness) {
       prefilled.current.business = true;
-      setBusinessName(existingBusiness.name);
+      baseline.current.businessName = existingBusiness.name;
+      // MVP-03: an unsaved name edit in the draft wins over prefill.
+      if (!drafted.current.has("businessName")) setBusinessName(existingBusiness.name);
     }
   }, [existingBusiness]);
   useEffect(() => {
     if (!prefilled.current.store && store.data) {
       prefilled.current.store = true;
-      setStoreName(store.data.name);
-      setSlug(store.data.slug);
-      if (store.data.businessType != null) {
+      baseline.current.storeName = store.data.name;
+      baseline.current.slug = store.data.slug;
+      baseline.current.businessType =
+        store.data.businessType != null
+          ? enumName(store.data.businessType, BUSINESS_TYPES)
+          : "";
+      if (!drafted.current.has("storeName")) setStoreName(store.data.name);
+      if (!drafted.current.has("slug")) setSlug(store.data.slug);
+      if (!drafted.current.has("businessType") && store.data.businessType != null) {
         setBusinessType(enumName(store.data.businessType, BUSINESS_TYPES));
       }
     }
@@ -308,17 +409,23 @@ export default function OnboardingPage() {
     if (!prefilled.current.contacts && store.data) {
       prefilled.current.contacts = true;
       const myMobile = getTenantSession()?.user.mobile ?? "";
+      baseline.current.phone = store.data.phone ?? myMobile;
+      baseline.current.sameAsMine = store.data.phone
+        ? !!myMobile && store.data.phone === myMobile
+        : true;
+      baseline.current.whatsApp = store.data.whatsAppNumber ?? "";
       if (store.data.phone) {
-        setPhone(store.data.phone);
-        setSameAsMine(!!myMobile && store.data.phone === myMobile);
+        if (!drafted.current.has("phone")) setPhone(store.data.phone);
+        if (!drafted.current.has("sameAsMine"))
+          setSameAsMine(!!myMobile && store.data.phone === myMobile);
       } else if (myMobile) {
         // "Same as my own mobile number" starts ON: prefill the shop's own
         // copy from the registration number (still editable, stored
         // separately — changing one later never changes the other).
-        setPhone(myMobile);
-        setSameAsMine(true);
+        if (!drafted.current.has("phone")) setPhone(myMobile);
+        if (!drafted.current.has("sameAsMine")) setSameAsMine(true);
       }
-      setWhatsApp(store.data.whatsAppNumber ?? "");
+      if (!drafted.current.has("whatsApp")) setWhatsApp(store.data.whatsAppNumber ?? "");
     }
   }, [store.data]);
 
@@ -340,35 +447,71 @@ export default function OnboardingPage() {
   useEffect(() => {
     if (!prefilled.current.branch && branch) {
       prefilled.current.branch = true;
-      setBranchName(branch.name);
       const a = branch.address ?? {};
-      setCity(a.city ?? "");
-      setDistrict(a.district ?? "");
-      setProvince(a.province ?? "");
-      setStreet(a.street ?? "");
-      // Channels too: without this, re-entering step 6 showed the defaults
-      // (takeaway only) and Save silently turned saved channels off.
-      setPin({
+      baseline.current.branchName = branch.name;
+      baseline.current.city = a.city ?? "";
+      baseline.current.district = a.district ?? "";
+      baseline.current.province = a.province ?? "";
+      baseline.current.street = a.street ?? "";
+      baseline.current.pin = {
         latitude: branch.latitude ?? null,
         longitude: branch.longitude ?? null,
-        radiusKm: null,
-      });
-      setChannels((c) => ({
-        ...c,
+        radiusKm: baseline.current.pin?.radiusKm ?? null,
+      };
+      baseline.current.channels = {
+        ...(baseline.current.channels ?? {
+          takeaway: true, delivery: false, dineIn: false, whatsApp: false,
+        }),
         takeaway: branch.takeawayEnabled,
         dineIn: branch.dineInEnabled,
         whatsApp: branch.whatsAppOrderingEnabled,
-      }));
+      };
+      if (!drafted.current.has("branchName")) setBranchName(branch.name);
+      if (!drafted.current.has("city")) setCity(a.city ?? "");
+      if (!drafted.current.has("district")) setDistrict(a.district ?? "");
+      if (!drafted.current.has("province")) setProvince(a.province ?? "");
+      if (!drafted.current.has("street")) setStreet(a.street ?? "");
+      // Channels too: without this, re-entering step 6 showed the defaults
+      // (takeaway only) and Save silently turned saved channels off.
+      if (!drafted.current.has("pin"))
+        setPin((p) => ({
+          latitude: branch.latitude ?? null,
+          longitude: branch.longitude ?? null,
+          radiusKm: p.radiusKm,
+        }));
+      if (!drafted.current.has("channels"))
+        setChannels((c) => ({
+          ...c,
+          takeaway: branch.takeawayEnabled,
+          dineIn: branch.dineInEnabled,
+          whatsApp: branch.whatsAppOrderingEnabled,
+        }));
     }
   }, [branch]);
   useEffect(() => {
     if (prefilled.current.delivery || !deliverySettings.data) return;
     prefilled.current.delivery = true;
     const d = deliverySettings.data;
-    setChannels((c) => ({ ...c, delivery: d.enabled }));
-    setDeliveryRadius(d.deliveryRadiusKm == null ? "" : String(d.deliveryRadiusKm));
-    setDeliveryFee(d.deliveryFeeAmount == null ? "" : String(d.deliveryFeeAmount));
-    setPin((pin) => ({ ...pin, radiusKm: d.deliveryRadiusKm ?? null }));
+    baseline.current.channels = {
+      ...(baseline.current.channels ?? {
+        takeaway: true, delivery: false, dineIn: false, whatsApp: false,
+      }),
+      delivery: d.enabled,
+    };
+    baseline.current.deliveryRadius =
+      d.deliveryRadiusKm == null ? "" : String(d.deliveryRadiusKm);
+    baseline.current.deliveryFee =
+      d.deliveryFeeAmount == null ? "" : String(d.deliveryFeeAmount);
+    if (baseline.current.pin)
+      baseline.current.pin = { ...baseline.current.pin, radiusKm: d.deliveryRadiusKm ?? null };
+    if (!drafted.current.has("channels"))
+      setChannels((c) => ({ ...c, delivery: d.enabled }));
+    if (!drafted.current.has("deliveryRadius"))
+      setDeliveryRadius(d.deliveryRadiusKm == null ? "" : String(d.deliveryRadiusKm));
+    if (!drafted.current.has("deliveryFee"))
+      setDeliveryFee(d.deliveryFeeAmount == null ? "" : String(d.deliveryFeeAmount));
+    if (!drafted.current.has("pin"))
+      setPin((pin) => ({ ...pin, radiusKm: d.deliveryRadiusKm ?? null }));
   }, [deliverySettings.data]);
   // Hours likewise: show the saved first interval, not the 09:00–23:00
   // defaults, so Back → Save cannot silently overwrite real hours.
@@ -380,8 +523,11 @@ export default function OnboardingPage() {
     if (first) {
       const open = first.opensAt.slice(0, 5);
       const close = first.closesAt.slice(0, 5);
-      setOpenTime(open);
-      setCloseTime(close);
+      baseline.current.openTime = open;
+      baseline.current.closeTime = close;
+      // MVP-03: unsaved hours typing in the draft wins over prefill.
+      if (!drafted.current.has("openTime")) setOpenTime(open);
+      if (!drafted.current.has("closeTime")) setCloseTime(close);
       prefilledTimes.current = { open, close };
     }
   }, [hours.data]);
@@ -494,11 +640,16 @@ export default function OnboardingPage() {
     if (tenants.length > 0 && ownedTenants.length === 0) return; // staff screen below
     if (needsBootstrap) return; // wait for the scoped token before reading store state
     if (store.isLoading) return;
-    // One derivation for wizard resume, the dashboard Continue-setup
-    // card and PlanStep Continue (UX-003): contacts before plan, main
-    // branch legs, menu live, truthful ready. "unknown" waits for the
-    // read that has not settled yet; ready lands on the finish step.
-    const result = deriveResumeStep(resumeFacts());
+    // OB-03: the backend's derived readiness is the authority when it
+    // answers for this business — resume lands on its nextStep without
+    // re-deriving completeness here. Older backends / partial scope
+    // fall back to the one local derivation (UX-003): contacts before
+    // plan, main branch legs, menu live, truthful ready. "unknown"
+    // waits for the read that has not settled yet; ready lands on the
+    // finish step.
+    const result =
+      readinessResumeStep(status.data.readiness, existingBusiness?.id) ??
+      deriveResumeStep(resumeFacts());
     if (result.kind === "step") setStep(result.step);
     else if (result.kind === "ready") setStep(9);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -618,6 +769,10 @@ export default function OnboardingPage() {
 
   if (step === null) return <SkeletonPage />;
 
+  // MVP-03: progress counts completed legs (backend readiness when it
+  // answers, else saved-record facts) — never the step on screen.
+  const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts());
+
   return (
     <div className="mx-auto w-full max-w-xl">
       <div className="mb-6">
@@ -626,17 +781,19 @@ export default function OnboardingPage() {
             Step {step} of {TOTAL_STEPS}
             <span className="font-normal text-muted"> — {STEP_NAMES[step - 1]}</span>
           </span>
-          <span className="text-sm text-muted">{Math.round((step / TOTAL_STEPS) * 100)}% done</span>
+          <span className="text-sm text-muted">
+            {progress.doneCount} of {progress.totalCount} setup things done · {progress.percent}%
+          </span>
         </div>
         <div
           className="h-2.5 rounded-full bg-line"
           role="progressbar"
-          aria-label={`Setup progress: step ${step} of ${TOTAL_STEPS}, ${STEP_NAMES[step - 1]}`}
-          aria-valuemin={1}
-          aria-valuemax={TOTAL_STEPS}
-          aria-valuenow={step}
+          aria-label={`Setup progress: ${progress.doneCount} of ${progress.totalCount} setup things done, step ${step} of ${TOTAL_STEPS}, ${STEP_NAMES[step - 1]}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress.percent}
         >
-          <div className="h-2.5 rounded-full bg-brand transition-all" style={{ width: `${(step / TOTAL_STEPS) * 100}%` }} />
+          <div className="h-2.5 rounded-full bg-brand transition-all" style={{ width: `${progress.percent}%` }} />
         </div>
         <ol className="mt-3 flex items-center gap-1" aria-label="Setup steps">
           {STEP_NAMES.map((name, i) => (
@@ -645,21 +802,23 @@ export default function OnboardingPage() {
               aria-current={i + 1 === step ? "step" : undefined}
               title={name}
               className={
-                i + 1 < step
+                progress.doneSteps.has(i + 1)
                   ? "flex h-7 w-7 items-center justify-center rounded-full bg-brand text-on-brand"
                   : i + 1 === step
                     ? "flex h-7 w-7 items-center justify-center rounded-full border-2 border-brand bg-brand-soft text-sm font-bold text-brand-deep"
                     : "flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-sm font-semibold text-muted"
               }
             >
-              {i + 1 < step ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : i + 1}
-              <span className="sr-only">{name}{i + 1 < step ? " (done)" : ""}</span>
+              {progress.doneSteps.has(i + 1) ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : i + 1}
+              <span className="sr-only">{name}{progress.doneSteps.has(i + 1) ? " (done)" : ""}</span>
             </li>
           ))}
         </ol>
+        <ShowMeHow section={`onboarding-${step}`} />
         {step < TOTAL_STEPS ? (
           <p className="mt-3 text-sm text-muted">
-            Everything you saved so far stays saved.{" "}
+            Everything you saved so far stays saved, and what you typed on this step is kept on
+            this device if you leave and come back.{" "}
             <button
               type="button"
               className="inline-flex min-h-touch items-center font-semibold text-brand underline"
@@ -667,7 +826,7 @@ export default function OnboardingPage() {
             >
               Finish later
             </button>{" "}
-            — this step is only saved when you press Continue.
+            — this step is only saved to your shop when you press Continue.
           </p>
         ) : null}
       </div>
@@ -710,7 +869,18 @@ export default function OnboardingPage() {
                 return;
               }
               if (existingBusiness) {
-                setStep(2);
+                // MVP-03: a name edit here is SAVED (tenant rename),
+                // never silently discarded; a refusal is shown plainly
+                // and the wizard stays on this step.
+                if (businessName.trim() === existingBusiness.name) {
+                  setStep(2);
+                  return;
+                }
+                void next(async () => {
+                  await tenantApi.updateTenant(existingBusiness.id, businessName.trim());
+                  baseline.current.businessName = businessName.trim();
+                  await queryClient.invalidateQueries({ queryKey: ["onboarding", "status"] });
+                }, 2);
                 return;
               }
               void next(async () => {
@@ -1342,8 +1512,11 @@ export default function OnboardingPage() {
                 if (channels.delivery && deliverySettings.data?.deliveryAreaType !== "polygon") {
                   if (!deliveryRadius.trim() || !Number.isFinite(radius) || radius <= 0)
                     errs.obRadius = "Please write how far you deliver, like 5 km.";
-                  else if (radius > 20000)
-                    errs.obRadius = "The delivery distance cannot be more than 20,000 km.";
+                  // MVP-10: same cap the backend enforces
+                  // (Delivery:MaxZoneRadiusMeters, default 100 km);
+                  // a larger already-saved distance may be kept.
+                  else if (radius > Math.max(100, deliverySettings.data?.deliveryRadiusKm ?? 0))
+                    errs.obRadius = "The delivery distance cannot be more than 100 km.";
                   else if (!/^\d+(\.\d{1,2})?$/.test(deliveryRadius.trim()))
                     errs.obRadius = "Write the distance as a number, like 5 or 5.5.";
                 }
@@ -1507,6 +1680,53 @@ export default function OnboardingPage() {
             void next(
               async () => {
                 if (skip || !itemName.trim()) return;
+                // OB-08/MVP-02: a fresh first food goes through the
+                // idempotent composite (ensure group + create + place
+                // in one call). The attempt key is kept in the draft
+                // with its payload fingerprint, so a retry after a
+                // lost response or reload replays the same food
+                // instead of duplicating it; edited details mint a
+                // fresh key. An adopted unplaced food (created by an
+                // older attempt) keeps the reuse path below.
+                if (!createdItemId) {
+                  const fingerprint = JSON.stringify({
+                    sectionName: itemGroup.trim(),
+                    productName: itemName.trim(),
+                    price: Number(itemPrice),
+                    ...flags,
+                  });
+                  const key = firstFoodKeyFor(
+                    firstFoodAttempt.current
+                      ? {
+                          firstFoodKey: firstFoodAttempt.current.key,
+                          firstFoodFingerprint: firstFoodAttempt.current.fingerprint,
+                        }
+                      : {},
+                    fingerprint,
+                  );
+                  firstFoodAttempt.current = { key, fingerprint };
+                  saveDraft(draftStorageKey, {
+                    ...loadDraft(draftStorageKey),
+                    firstFoodKey: key,
+                    firstFoodFingerprint: fingerprint,
+                  });
+                  const created = await catalogApi.createFirstFood({
+                    idempotencyKey: key,
+                    sectionName: itemGroup.trim(),
+                    productName: itemName.trim(),
+                    price: Number(itemPrice),
+                    dineIn: flags.dineIn,
+                    takeaway: flags.takeaway,
+                    whatsAppOrdering: flags.whatsAppOrdering,
+                    delivery: flags.delivery,
+                  });
+                  setCreatedItemId(created.product.id);
+                  setAdoptedProduct(created.product);
+                  stage = "placed";
+                  await catalogApi.publishMenu(created.menuId);
+                  await queryClient.invalidateQueries({ queryKey: ["catalog", "menus"] });
+                  return;
+                }
                 // Reuse the product if a previous attempt already
                 // created it — in this session, or found unplaced on
                 // resume after a reload. Never add it twice.
@@ -1637,7 +1857,10 @@ export default function OnboardingPage() {
         <FinishStep
           slug={store.data?.slug ?? slug}
           onStep={(n) => setStep(n)}
-          onGo={() => navigate("/app", { replace: true })}
+          onGo={() => {
+            clearDraft(draftStorageKey);
+            navigate("/app", { replace: true });
+          }}
         />
       ) : null}
     </div>
@@ -1858,12 +2081,18 @@ function FinishStep({
     try {
       const freshBranches = await storeApi.listBranches();
       const main = mainBranch(freshBranches.items);
+      // MVP-02: a paused (suspended) branch/store turns back on from
+      // here — Step 9 is an exit, never a loop.
       if (main && lifecycleState(main.status) === "draft") {
         await storeApi.branchLifecycle(main.id, "activate");
+      } else if (main && isSuspended(main.status)) {
+        await storeApi.branchLifecycle(main.id, "reactivate");
       }
       let freshStore = await storeApi.getStore();
       if (lifecycleState(freshStore.status) === "draft") {
         freshStore = await storeApi.lifecycle("activate");
+      } else if (isSuspended(freshStore.status)) {
+        freshStore = await storeApi.lifecycle("reactivate");
       }
       if (!freshStore.isPublic) {
         await storeApi.updateProfile({
@@ -2091,6 +2320,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const plans = useQuery({ queryKey: ["subscription", "plans"], queryFn: subscriptionApi.plans });
   const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
   const [selected, setSelected] = useState<string | null>(null);
+  const [startTrial, setStartTrial] = useState(false); // MVP-18 opt-in
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -2125,7 +2355,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
     setNotice(null);
     try {
       if (!current) {
-        const created = await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, true);
+        const created = await subscriptionApi.choosePlan(chosen.publishedVersionId, cycle, startTrial);
         if (created.trialAlreadyUsed) {
           setNotice(
             "Your shop already had its free trial, so there is no trial this time — your shop opens after your payment is checked and confirmed under “Plan & bills”.",
@@ -2347,7 +2577,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
                     {trialDays > 0 && current?.trialAlreadyUsed
                       ? `Your shop already had its free trial, so payment is due first: ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}, starting when we confirm your payment.`
                       : trialDays > 0
-                        ? `Free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
+                        ? `You can tick below to start free for ${trialDays} days first — no payment now. After that, ${money(price, plan.currency)} every ${cycle === 1 ? "year" : "month"}.`
                         : "No free trial — your shop opens after your first payment is confirmed."}
                   </span>
                   {/* Ways to order, stated plainly on the card
@@ -2402,6 +2632,12 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
           </div>
         </>
       )}
+      {chosen && !current && (chosen.trialDays ?? 0) > 0 ? (
+        <label className="mt-4 flex min-h-touch items-center gap-2 text-base">
+          <input type="checkbox" checked={startTrial} onChange={(e) => setStartTrial(e.target.checked)} />
+          Start my free {chosen.trialDays}-day trial now (no payment today)
+        </label>
+      ) : null}
       <div className="mt-5 flex flex-wrap gap-2">
         <Button size="lg" variant="outline" onClick={onBack}>
           Back

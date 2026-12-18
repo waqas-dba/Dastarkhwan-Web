@@ -32,6 +32,7 @@ export function SearchableSelect({
   loading,
   emptyText = "No match found.",
   listLabel,
+  autoComplete = "off",
 }: {
   id: string;
   label?: string;
@@ -43,9 +44,13 @@ export function SearchableSelect({
   loading?: boolean;
   emptyText?: string;
   listLabel?: string;
+  /** Q-13e (L9-17): city pickers pass address-level2 so autofill helps. */
+  autoComplete?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  // Q-13a (L9-08): null = not typing yet — the selected label stays
+  // visible on focus until the first keystroke replaces it.
+  const [query, setQuery] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -53,7 +58,7 @@ export function SearchableSelect({
 
   const selected = options.find((o) => o.value === value) ?? null;
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = (query ?? "").trim().toLowerCase();
     if (!q) return options;
     return options.filter(
       (o) => o.label.toLowerCase().includes(q) || (o.sub ?? "").toLowerCase().includes(q),
@@ -63,7 +68,13 @@ export function SearchableSelect({
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(e.target as Node)) {
+        setOpen(false);
+        // Q-13 review fix: abandon the typed filter like Escape/Tab
+        // do — the field must show the selected label again, not a
+        // stale half-typed query the customer never picked.
+        setQuery(null);
+      }
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
@@ -100,7 +111,7 @@ export function SearchableSelect({
   const pick = (option: SearchableOption) => {
     if (option.disabled) return;
     onChange(option.value);
-    setQuery("");
+    setQuery(null);
     setOpen(false);
   };
 
@@ -122,12 +133,16 @@ export function SearchableSelect({
       e.preventDefault();
       e.stopPropagation();
       setOpen(false);
-      setQuery("");
+      setQuery(null);
     } else if (e.key === "Tab" && open) {
       // Focus is leaving the combobox: close, never strand an open
       // listbox behind the next field.
       setOpen(false);
-      setQuery("");
+      setQuery(null);
+    } else if ((e.key === "Home" || e.key === "End") && open) {
+      e.preventDefault();
+      const idx = e.key === "Home" ? firstEnabled() : stepEnabled(0, -1);
+      if (idx >= 0) setHighlight(idx);
     }
   };
 
@@ -155,12 +170,15 @@ export function SearchableSelect({
               ? optionId(highlight)
               : undefined
           }
-          autoComplete="off"
+          autoComplete={autoComplete}
+          enterKeyHint="search"
           disabled={disabled || loading}
-          value={open ? query : (selected?.label ?? "")}
+          value={query ?? (selected?.label ?? "")}
           placeholder={loading ? "Loading…" : placeholder}
-          onFocus={() => {
-            setQuery("");
+          onFocus={(e) => {
+            // Keep the selected text visible (and selected, so typing
+            // replaces it) instead of blanking the field on focus.
+            e.currentTarget.select();
             const selectedIndex = options.findIndex((o) => o.value === value && !o.disabled);
             setHighlight(
               selectedIndex >= 0 ? selectedIndex : options.findIndex((o) => !o.disabled),
@@ -186,6 +204,14 @@ export function SearchableSelect({
           aria-hidden
         />
       </div>
+      {/* Q-13a: polite result count — SR users hear how many match. */}
+      <p role="status" className="sr-only">
+        {open && !disabled
+          ? filtered.length === 0
+            ? emptyText
+            : `${filtered.length} ${filtered.length === 1 ? "choice" : "choices"}`
+          : ""}
+      </p>
       {open && !disabled ? (
         <div
           ref={listRef}

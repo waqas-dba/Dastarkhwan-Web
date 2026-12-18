@@ -1,5 +1,6 @@
 import type { BranchDto, DayHours, StoreDto } from "@/features/store-admin/api";
 import type { DeliverySettings } from "@/features/delivery/api";
+import type { OnboardingReadiness } from "./api";
 
 /** Plain step names, shared by the wizard progress bar and the dashboard
  *  "Continue setup — Step N of 9" card so both always say the same thing. */
@@ -272,7 +273,9 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
       title: "Shop open to customers",
       detail: openOk
         ? "Your shop and main branch are open, and customers can see you online."
-        : "Your shop is not open to customers yet. Open it when every step above is done.",
+        : isSuspended(store?.status) || isSuspended(branch?.status)
+          ? "Your shop is paused (suspended), so customers cannot order. When every step above is done, press Open my shop to turn it back on."
+          : "Your shop is not open to customers yet. Open it when every step above is done.",
       fixStep: null,
       actionLabel: "Open my shop",
     },
@@ -283,4 +286,155 @@ export function finishLegs(facts: ResumeFacts): FinishLeg[] {
  *  and the dashboard may stop showing Continue setup for. */
 export function isReady(facts: ResumeFacts): boolean {
   return deriveResumeStep(facts).kind === "ready";
+}
+
+/**
+ * OB-03: map the backend's derived readiness to a wizard step. The
+ * backend is the authority when it answers for THIS business in tenant
+ * scope — the wizard then stops re-deriving completeness from module
+ * reads (the drift OB-03 exists to remove). Anything else (older
+ * backend, branch-partial scope, a different tenant, an unknown
+ * nextStep) returns null and the caller falls back to deriveResumeStep.
+ */
+const READINESS_STEP: Record<string, number> = {
+  "business.created": 1,
+  "store.created": 2,
+  "store.contact": 3,
+  "plan.entitled": 4,
+  "branch.exists": 5,
+  "branch.address": 5,
+  "branch.pin": 5,
+  "branch.contact": 5,
+  "branch.hours": 6,
+  "branch.channel": 7,
+  "branch.delivery_coverage": 7,
+  "branch.payment_method": 7,
+  "menu.category": 8,
+  "menu.sellable_item": 8,
+  "menu.published": 9,
+  "store.active": 9,
+  "branch.active": 9,
+  "storefront.visible": 9,
+};
+
+export function readinessResumeStep(
+  readiness: OnboardingReadiness | null | undefined,
+  businessId: string | null | undefined,
+): ResumeResult | null {
+  if (!readiness || readiness.scope !== "tenant") return null;
+  // No business yet: readiness describes the account leg only.
+  if (!businessId) {
+    return readiness.nextStep === "business.created" ? step(1) : null;
+  }
+  if (readiness.tenantId !== businessId) return null;
+  if (readiness.nextStep == null) {
+    // Setup complete (activation legs satisfied too, or only trading
+    // legs remain): land on the finish step, which says ready truthfully.
+    return readiness.setupComplete ? { kind: "ready" } : null;
+  }
+  const mapped = READINESS_STEP[readiness.nextStep];
+  return mapped ? step(mapped) : null;
+}
+
+/** Suspended lifecycle (store/branch status 2): paused by the owner or
+ *  platform — Step 9 must offer reactivation, never loop (MVP-02). */
+export function isSuspended(status: string | number | undefined): boolean {
+  return status === 2 || status === "Suspended";
+}
+
+export interface SetupProgress {
+  /** Wizard steps whose legs are all satisfied (saved-record truth,
+   *  never "steps before the one on screen"). */
+  doneSteps: ReadonlySet<number>;
+  /** Completed legs / applicable legs, 0–100. */
+  percent: number;
+  doneCount: number;
+  totalCount: number;
+}
+
+const REQUIREMENT_STEP: Record<string, number> = {
+  "business.created": 1,
+  "store.created": 2,
+  "store.contact": 3,
+  "plan.entitled": 4,
+  "branch.exists": 5,
+  "branch.address": 5,
+  "branch.pin": 5,
+  "branch.contact": 5,
+  "branch.hours": 6,
+  "branch.channel": 7,
+  "branch.delivery_coverage": 7,
+  "branch.payment_method": 7,
+  "menu.category": 8,
+  "menu.sellable_item": 8,
+  "menu.published": 9,
+  "store.active": 9,
+  "branch.active": 9,
+  "storefront.visible": 9,
+};
+
+/**
+ * MVP-03: progress from completed legs, not step number — going Back
+ * to step 2 of a nearly-finished shop must not claim "22% done", and
+ * landing on step 9 with legs missing must not claim 100%. Backend
+ * readiness (OB-03) is the authority when it answers for this
+ * business; otherwise the same saved-record facts resume uses.
+ * not_applicable legs (e.g. delivery coverage with delivery off) and
+ * the account/trading legs never count against setup progress.
+ */
+export function setupProgress(
+  readiness: OnboardingReadiness | null | undefined,
+  businessId: string | null | undefined,
+  facts: ResumeFacts,
+): SetupProgress {
+  if (readiness && readiness.scope === "tenant" && (!businessId || readiness.tenantId === businessId)) {
+    const legs = readiness.requirements.filter(
+      (r) => REQUIREMENT_STEP[r.key] !== undefined && r.state !== "not_applicable",
+    );
+    if (legs.length > 0) {
+      const done = legs.filter((r) => r.state === "satisfied");
+      const byStep = new Map<number, boolean>();
+      for (const leg of legs) {
+        const stepNo = REQUIREMENT_STEP[leg.key]!;
+        byStep.set(stepNo, (byStep.get(stepNo) ?? true) && leg.state === "satisfied");
+      }
+      return {
+        doneSteps: new Set([...byStep].filter(([, ok]) => ok).map(([n]) => n)),
+        percent: Math.round((done.length / legs.length) * 100),
+        doneCount: done.length,
+        totalCount: legs.length,
+      };
+    }
+  }
+  const branch = mainBranch(facts.branches ?? []);
+  const branchStep =
+    branch && facts.weekly !== undefined && facts.delivery !== undefined
+      ? firstIncompleteBranchStep(branch, facts.weekly, facts.delivery)
+      : undefined;
+  const stepDone: Record<number, boolean> = {
+    1: facts.hasBusiness === true,
+    2: !!facts.store,
+    3: !!facts.store && (!!facts.store.phone?.trim() || !!facts.store.whatsAppNumber?.trim()),
+    4: facts.entitled === true,
+    5: !!branch && branchAddressComplete(branch),
+    6: !!branch && branchStep !== undefined && branchStep !== 5 && branchStep !== 6,
+    7: !!branch && branchStep === null,
+    8: !!facts.menu && facts.menu.itemCount > 0,
+    9:
+      !!facts.menu?.isPublished &&
+      !!facts.store &&
+      lifecycleState(facts.store.status) === "active" &&
+      facts.store.isPublic === true &&
+      !!branch &&
+      lifecycleState(branch.status) === "active",
+  };
+  const doneSteps = new Set(
+    Object.entries(stepDone).filter(([, ok]) => ok).map(([n]) => Number(n)),
+  );
+  return {
+    doneSteps,
+    percent: Math.round((doneSteps.size / 9) * 100),
+    doneCount: doneSteps.size,
+    totalCount: 9,
+  };
 }

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, StaleDataBanner, SuccessNote, problemMessage } from "@/components/shared";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { elapsedLabel } from "@/lib/format";
 import { enumName } from "@/lib/utils";
@@ -15,6 +15,8 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
+import { DealComponentsLine } from "./DealComponents";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 
 /**
@@ -119,6 +121,7 @@ export default function KitchenPage() {
         <h1 className="flex items-center gap-2 text-title">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
         </h1>
+          <ShowMeHow section="kitchen" />
         {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
           <Select
             aria-label="Branch"
@@ -156,7 +159,8 @@ export default function KitchenPage() {
           />
         </div>
       ) : null}
-      {queue.isError ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
+      <StaleDataBanner show={queue.isError && !!queue.data} />
+      {queue.isError && !queue.data ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
       {activeBranch && queue.isLoading ? (
         <p role="status" className="rounded-card bg-white/10 p-8 text-center text-xl">Loading kitchen orders…</p>
       ) : null}
@@ -228,6 +232,7 @@ export default function KitchenPage() {
                   <li key={item.id}>
                     <bdi className="font-bold">{item.quantity} ×</bdi> {item.productName}
                     {item.variantName ? ` (${item.variantName})` : ""}
+                    <DealComponentsLine item={item} mode="cook" />
                     {item.modifiers.length > 0 ? (
                       <span className="block ps-6 text-base text-muted">{item.modifiers.map((m) => m.modifierName).join(", ")}</span>
                     ) : null}

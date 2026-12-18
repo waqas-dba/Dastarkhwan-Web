@@ -129,13 +129,15 @@ test("validation before submit: short password and bad identifier stay on the fi
   await expect(page.getByText(/at least 10 characters/i).first()).toBeVisible();
 });
 
-test("axe: no critical violations on home, login, storefront", async ({ page }) => {
+test("axe: no serious or critical violations on home, login, storefront", async ({ page }) => {
   await mockApi(page, state([]));
   for (const path of ["/", "/login", "/s/shop"]) {
     await page.goto(path);
     await page.waitForTimeout(500);
     const results = await new AxeBuilder({ page }).analyze();
-    const critical = results.violations.filter((v) => v.impact === "critical");
+    const critical = results.violations.filter(
+      (v) => v.impact === "critical" || v.impact === "serious",
+    );
     expect(critical, `${path}: ${critical.map((v) => v.id).join(",")}`).toEqual([]);
   }
 });

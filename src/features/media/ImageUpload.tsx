@@ -13,7 +13,10 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
  *  back to the original file on any failure; proofs (documents) are
  *  never touched. */
 async function downscaleImage(file: File, purpose: UploadPurpose): Promise<File> {
-  if (purpose === "payment-proof" || !file.type.startsWith("image/") || file.size < 600_000) return file;
+  // Q-15a (L10-05): dimension decides, not bytes — a 590 KB 4000px
+  // photo previously shipped as-is to a 360px thumbnail. The server
+  // also generates 320/640/1200 WebP variants at upload.
+  if (purpose === "payment-proof" || !file.type.startsWith("image/")) return file;
   try {
     const bitmap = await createImageBitmap(file);
     const max = 1600;
@@ -25,6 +28,11 @@ async function downscaleImage(file: File, purpose: UploadPurpose): Promise<File>
     const ctx = canvas.getContext("2d");
     if (!ctx) return file;
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    // WebP where the browser encodes it; JPEG fallback otherwise
+    // (an unsupported type silently yields PNG, so check blob.type).
+    const webp = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/webp", 0.85));
+    if (webp && webp.type === "image/webp")
+      return new File([webp], file.name.replace(/\.[^.]+$/, ".webp"), { type: "image/webp" });
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
     return blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file;
   } catch {

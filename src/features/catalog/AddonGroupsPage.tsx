@@ -31,6 +31,7 @@ import {
 } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Add-on groups (2026-12-16): one group of choices (like "Drink choice"
@@ -101,6 +102,36 @@ export default function AddonGroupsPage() {
 
   const assignedIds = (g: ModifierGroupDto) => (g.assignedProducts ?? []).map((p) => p.productId);
 
+  // MVP-13: the owner controls the global group order (the order groups
+  // appear in). Only offered on the unfiltered list, so a move always
+  // swaps with the real neighbour.
+  const orderedGroups = sortByDisplayOrder(groups.data ?? []);
+  const canReorderGroups = canManage && search.trim() === "" && filter === "all";
+  const moveGroupGlobal = (group: ModifierGroupDto, dir: -1 | 1) => {
+    const plan = planMove(orderedGroups, group.id, dir);
+    if (!plan) return;
+    const byId = new Map(orderedGroups.map((g) => [g.id, g]));
+    const affected = [...new Set(plan.updates.flatMap((u) => assignedIds(byId.get(u.id) as ModifierGroupDto)))];
+    void act(
+      async () => {
+        for (const u of plan.updates) {
+          const target = byId.get(u.id);
+          if (target)
+            await catalogApi.updateModifierGroupStore(u.id, {
+              name: target.name,
+              isRequired: target.isRequired,
+              minSelections: target.minSelections,
+              maxSelections: target.maxSelections,
+              displayOrder: u.displayOrder,
+              concurrencyStamp: target.concurrencyStamp ?? null,
+            });
+        }
+      },
+      "Group order changed.",
+      affected,
+    );
+  };
+
   return (
     <div>
       <PageHeader
@@ -114,6 +145,7 @@ export default function AddonGroupsPage() {
           ) : undefined
         }
       />
+      <ShowMeHow section="addon-groups" />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
         <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
@@ -232,6 +264,16 @@ export default function AddonGroupsPage() {
                 </span>
                 {canManage ? (
                   <span className="flex flex-wrap gap-1.5">
+                    {canReorderGroups ? (
+                      <>
+                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[0]?.id === g.id} aria-label={`Move group ${g.name} up`} onClick={() => moveGroupGlobal(g, -1)}>
+                          <ArrowUp className="h-4 w-4" aria-hidden />
+                        </Button>
+                        <Button size="compact" variant="ghost" className="min-w-touch sm:min-w-10" disabled={busy || orderedGroups[orderedGroups.length - 1]?.id === g.id} aria-label={`Move group ${g.name} down`} onClick={() => moveGroupGlobal(g, 1)}>
+                          <ArrowDown className="h-4 w-4" aria-hidden />
+                        </Button>
+                      </>
+                    ) : null}
                     <Button
                       size="compact"
                       variant="outline"

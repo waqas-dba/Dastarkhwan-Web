@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import MenuBuilderPage from "./MenuBuilderPage";
@@ -194,7 +194,10 @@ describe("sold-out switch + publish bar", () => {
     // Check first, then confirm in the dialog.
     expect(await screen.findByText(/No problems found/)).toBeInTheDocument();
     expect(state.publishCheck).toHaveBeenCalledWith("m1");
-    fireEvent.click(screen.getByRole("button", { name: "Put live now" }));
+    // The page header carries its own "Put live now" behind the modal;
+    // confirm inside the publish-check dialog.
+    const dialog = screen.getByRole("dialog", { name: "Put this menu live?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Put live now" }));
     await waitFor(() => expect(state.publishMenu).toHaveBeenCalledWith("m1", "stamp"));
   });
 

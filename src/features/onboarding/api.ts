@@ -1,10 +1,50 @@
 import { apiRequest } from "@/lib/api/client";
 
+/** OB-03 derived readiness (additive on /onboarding/status): the backend
+ *  computes setup state fresh from module data — no stored step, no
+ *  client-trusted progress. setupComplete and tradingNow are separate
+ *  verdicts (closed at night never un-completes setup); both are null in
+ *  branch_partial scope. Older backends omit readiness entirely. */
+export interface OnboardingRequirement {
+  key: string;
+  state: "satisfied" | "missing" | "pending_review" | "not_applicable" | "blocked" | string;
+  label: string;
+  missingCodes: string[];
+  detail?: string | null;
+}
+
+export interface OnboardingReadiness {
+  tenantId?: string | null;
+  tenantStatus?: string | null;
+  scope: "tenant" | "branch_partial" | string;
+  setupComplete?: boolean | null;
+  tradingNow?: boolean | null;
+  nextStep?: string | null;
+  requirements: OnboardingRequirement[];
+  warnings: { code: string; message: string }[];
+  plan?: {
+    entitled: boolean;
+    effectiveStatus?: string | null;
+    state?: string | null;
+    invoiceOutstanding?: boolean | null;
+    paymentPendingReview?: boolean | null;
+  } | null;
+  branches: {
+    branchId: string;
+    name: string;
+    isMain: boolean;
+    status: string;
+    missingCodes: string[];
+    channels?: { channel: string; configured: boolean; isOpen: boolean; isEligible: boolean }[] | null;
+  }[];
+}
+
 export interface OnboardingStatus {
   stage: string;
   emailConfirmed: boolean;
   preferredTenantId?: string | null;
   tenants: { id: string; name: string; status: string | number; isOwner: boolean }[];
+  readiness?: OnboardingReadiness | null;
 }
 
 /** POST /onboarding/business response. There is NO user object — the caller

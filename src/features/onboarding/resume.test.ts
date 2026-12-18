@@ -255,3 +255,123 @@ describe("finishLegs unknown reads (MF1)", () => {
     }
   });
 });
+
+import { readinessResumeStep } from "./resume";
+import type { OnboardingReadiness } from "./api";
+
+describe("readinessResumeStep (OB-03 backend-derived resume)", () => {
+  const readiness = (extra: Partial<OnboardingReadiness> = {}): OnboardingReadiness => ({
+    tenantId: "t1",
+    tenantStatus: "Active",
+    scope: "tenant",
+    setupComplete: false,
+    tradingNow: false,
+    nextStep: "store.created",
+    requirements: [],
+    warnings: [],
+    plan: null,
+    branches: [],
+    ...extra,
+  });
+
+  it("maps nextStep to the wizard step", () => {
+    expect(readinessResumeStep(readiness(), "t1")).toEqual({ kind: "step", step: 2 });
+    expect(readinessResumeStep(readiness({ nextStep: "plan.entitled" }), "t1"))
+      .toEqual({ kind: "step", step: 4 });
+    expect(readinessResumeStep(readiness({ nextStep: "branch.hours" }), "t1"))
+      .toEqual({ kind: "step", step: 6 });
+    expect(readinessResumeStep(readiness({ nextStep: "menu.published" }), "t1"))
+      .toEqual({ kind: "step", step: 9 });
+  });
+
+  it("setup complete with no next step is ready", () => {
+    expect(readinessResumeStep(
+      readiness({ nextStep: null, setupComplete: true, tradingNow: false }), "t1"))
+      .toEqual({ kind: "ready" });
+  });
+
+  it("falls back (null) for absent, partial-scope, or foreign-tenant readiness", () => {
+    expect(readinessResumeStep(null, "t1")).toBeNull();
+    expect(readinessResumeStep(undefined, "t1")).toBeNull();
+    expect(readinessResumeStep(readiness({ scope: "branch_partial" }), "t1")).toBeNull();
+    expect(readinessResumeStep(readiness(), "other-tenant")).toBeNull();
+    expect(readinessResumeStep(readiness({ nextStep: "something.new" }), "t1")).toBeNull();
+  });
+
+  it("no business yet lands on step 1", () => {
+    expect(readinessResumeStep(
+      readiness({ tenantId: null, nextStep: "business.created" }), undefined))
+      .toEqual({ kind: "step", step: 1 });
+  });
+});
+
+import { isSuspended, setupProgress } from "./resume";
+
+describe("setupProgress (MVP-03: completed legs, not step number)", () => {
+  const facts = (extra: Partial<ResumeFacts> = {}): ResumeFacts => ({
+    hasBusiness: true,
+    store: { phone: "0300", whatsAppNumber: null, status: "Draft", isPublic: false },
+    entitled: true,
+    branches: [],
+    weekly: undefined,
+    delivery: undefined,
+    menu: undefined,
+    ...extra,
+  });
+  const readiness = (requirements: OnboardingReadiness["requirements"]): OnboardingReadiness => ({
+    tenantId: "t1",
+    scope: "tenant",
+    setupComplete: false,
+    nextStep: "branch.exists",
+    requirements,
+    warnings: [],
+    branches: [],
+  });
+  const req = (key: string, state: string) => ({ key, state, label: key, missingCodes: [] });
+
+  it("counts satisfied readiness legs, ignoring not-applicable and trading legs", () => {
+    const p = setupProgress(
+      readiness([
+        req("account.verified", "satisfied"),
+        req("business.created", "satisfied"),
+        req("store.created", "satisfied"),
+        req("store.contact", "satisfied"),
+        req("plan.entitled", "satisfied"),
+        req("branch.exists", "missing"),
+        req("branch.delivery_coverage", "not_applicable"),
+        req("ordering.eligible", "missing"),
+      ]),
+      "t1",
+      facts(),
+    );
+    expect(p.doneCount).toBe(4);
+    expect(p.totalCount).toBe(5);
+    expect(p.percent).toBe(80);
+    expect([...p.doneSteps].sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("falls back to saved-record facts without readiness", () => {
+    const p = setupProgress(null, "t1", facts());
+    expect([...p.doneSteps].sort()).toEqual([1, 2, 3, 4]);
+    expect(p.percent).toBe(44);
+  });
+
+  it("foreign-tenant readiness never drives progress", () => {
+    const p = setupProgress(
+      readiness([req("business.created", "satisfied")]),
+      "other",
+      facts({ hasBusiness: false, store: null, entitled: false }),
+    );
+    expect(p.doneCount).toBe(0);
+  });
+});
+
+describe("isSuspended (MVP-02 Step 9 exit)", () => {
+  it("recognizes suspended store/branch in both enum forms", () => {
+    expect(isSuspended(2)).toBe(true);
+    expect(isSuspended("Suspended")).toBe(true);
+    expect(isSuspended(1)).toBe(false);
+    expect(isSuspended("Draft")).toBe(false);
+    expect(isSuspended(undefined)).toBe(false);
+  });
+});

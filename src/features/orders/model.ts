@@ -3,6 +3,7 @@
 
 import { enumName } from "@/lib/utils";
 import { FULFILLMENT_STATUS, ORDER_CHANNEL, ORDER_TYPE, PAYMENT_STATUS } from "@/lib/enums";
+import { PERM } from "@/lib/permissions";
 
 /** Plain words for backend enum values — staff never see raw enum names
  *  like "WalkIn" or "AwaitingDispatch". Unknown values pass through. */
@@ -193,6 +194,37 @@ export interface ChannelFlags {
 /** Which menu flag governs a staff order, mirroring backend channel legs:
  *  WhatsApp channel → whatsAppOrdering; Delivery type → delivery (and the
  *  backend additionally checks delivery applicability); otherwise takeaway. */
+/** Q-05 (L3-09): the Walk-in / Takeaway distinction in plain words.
+ *  Walk-in = customer is here now, handed the food now (counter sale;
+ *  name/mobile optional). Takeaway = ordered ahead, collects later
+ *  (name/mobile needed so staff can reach them). Same food, same
+ *  prices — the difference is when the customer gets it. */
+export function staffOrderKindHelp(orderType: string): string {
+  switch (orderType) {
+    case "1":
+      return "Walk-in: the customer is here now and takes the food now. Name and mobile are optional.";
+    case "2":
+      return "Delivery: the food goes to the customer's address. Name, mobile and address are needed.";
+    default:
+      return "Takeaway: the customer will collect later. Name and mobile are needed so you can reach them.";
+  }
+}
+
+/** Q-05 (L3-09): a WhatsApp order arrives by message, so it cannot
+ *  be a walk-in (customer standing at the counter). */
+export function staffChannelTypeAllowed(channel: string, orderType: string): boolean {
+  return !(channel === "2" && orderType === "1");
+}
+
+/** Q-05 (L3-10): names of chosen lines a channel/type switch would
+ *  remove, so staff are warned BEFORE anything is dropped — never
+ *  a silent loss. */
+export function linesDroppedBySwitch<T extends ChannelFlags & { name: string }>(
+  lines: T[], channel: string, orderType: string,
+): string[] {
+  return lines.filter((l) => !itemEligible(l, channel, orderType)).map((l) => l.name);
+}
+
 export function itemEligible(item: ChannelFlags, channel: string, orderType: string): boolean {
   if (orderType === "2" && !item.delivery) return false;
   if (channel === "2") return item.whatsAppOrdering;
@@ -237,4 +269,14 @@ export function dateRangeWindow(fromDate: string, toDate: string): { fromUtc?: s
   if (fromDate) out.fromUtc = zonedDayWindow(new Date(`${fromDate}T12:00:00Z`)).fromUtc;
   if (toDate) out.toUtc = zonedDayWindow(new Date(`${toDate}T12:00:00Z`)).toUtc;
   return out;
+}
+
+/** Orders CSV download ("Save a copy") gate — mirrors the server exactly
+ *  (MVP-06): the file carries customer names, phone numbers and amounts,
+ *  so it needs the same permission as sales reports — see orders AND
+ *  (see customers/reports OR see team members). Waiter/kitchen jobs hold
+ *  only "see orders", so the button stays hidden for them; the server
+ *  refuses a direct request either way. */
+export function canDownloadOrdersCsv(can: (permission: string) => boolean): boolean {
+  return can(PERM.ordersView) && (can(PERM.billingView) || can(PERM.tenantsMembersRead));
 }

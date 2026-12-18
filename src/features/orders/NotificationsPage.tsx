@@ -8,6 +8,7 @@ import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components
 import { formatDateTime, pkr } from "@/lib/format";
 import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const PAGE_SIZE = 50;
 
@@ -59,13 +60,14 @@ export default function NotificationsPage() {
     <div>
       <PageHeader
         title="Order alerts"
-        subtitle="Orders that arrived and orders that were cancelled."
+        subtitle="New, cancelled, rejected and ready orders, rider and cash alerts."
         action={
           <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }
       />
+      <ShowMeHow section="alerts" />
       {markError ? (
         <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
           {markError}
@@ -76,7 +78,15 @@ export default function NotificationsPage() {
       ) : (
         <ul className="space-y-2">
           {items.map((n) => {
-            const isCancel = Number(n.kind) === 1;
+            const kind = Number(n.kind);
+            const isCancel = kind === 1 || kind === 2 || kind === 5;
+            const headline =
+              kind === 1 ? `Order ${n.orderNumber} was cancelled`
+              : kind === 2 ? `Order ${n.orderNumber} was rejected`
+              : kind === 3 ? `Order ${n.orderNumber} is ready`
+              : kind === 4 ? `Rider assigned for order ${n.orderNumber}`
+              : kind === 5 ? `Cash collection failed for order ${n.orderNumber}`
+              : `New order ${n.orderNumber}${dineInTableLabel(n) ? ` — ${dineInTableLabel(n)}` : ""} — ${pkr(n.total)}`;
             return (
               <li key={n.id}>
                 <Link
@@ -91,15 +101,14 @@ export default function NotificationsPage() {
                   )}
                   <span className="flex-1">
                     <span className="block text-base font-semibold">
-                      {isCancel
-                        ? `Order ${n.orderNumber} was cancelled`
-                        : `New order ${n.orderNumber}${dineInTableLabel(n) ? ` — ${dineInTableLabel(n)}` : ""} — ${pkr(n.total)}`}
+                      {headline}
                     </span>
                     {n.isPossibleDuplicate ? (
                       <span className="block text-base font-medium text-warning">Maybe a repeat order — please check</span>
                     ) : null}
                     <span className="text-base text-muted">
                       {formatDateTime(n.createdAtUtc)}
+                      {n.branchName ? ` · ${n.branchName}` : ""}
                       {n.channel != null ? ` · ${orderChannelLabel(n.channel)}` : ""}
                       {dineInTableLabel(n)
                         ? ` · ${dineInTableLabel(n)}`

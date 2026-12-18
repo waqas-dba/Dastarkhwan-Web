@@ -29,6 +29,11 @@ export interface DomainDto {
   verifiedAtUtc?: string | null;
   /** Pending registrations expire (7 days); null once verified/active. */
   pendingExpiresAtUtc?: string | null;
+  /** Q-08 serving truth + ownership revalidation (additive). */
+  isServing?: boolean;
+  notServingReason?: string | null;
+  lastOwnershipCheckAtUtc?: string | null;
+  ownershipCheckFailedSinceUtc?: string | null;
 }
 
 /** POST /store/domains response — the one and only sight of the TXT proof. */

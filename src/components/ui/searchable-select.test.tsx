@@ -28,12 +28,15 @@ describe("SearchableSelect (§17)", () => {
     const input = screen.getByLabelText("City");
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "zzz" } });
-    expect(screen.getByText("No city found.")).toBeTruthy();
+    expect(screen.getAllByText("No city found.").length).toBeGreaterThan(0);
     fireEvent.change(input, { target: { value: "mir" } });
     expect(screen.queryByRole("option", { name: /Lahore/ })).toBeNull();
     fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
     expect((input as HTMLInputElement).value).toBe("Mirpur");
     fireEvent.focus(input);
+    // Q-13a: selected text stays visible until typing; count announced.
+    expect((input as HTMLInputElement).value).toBe("Mirpur");
+    expect(screen.getByText("3 choices")).toBeTruthy();
     expect(screen.getByRole("option", { name: /Mirpur/ })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -66,6 +69,31 @@ describe("SearchableSelect (§17)", () => {
     fireEvent.focus(input);
     fireEvent.keyDown(input, { key: "Tab" });
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("outside click closes AND clears the typed query, restoring the selected label (Q-13 review)", () => {
+    render(
+      <>
+        <Harness />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const input = screen.getByLabelText("City") as HTMLInputElement;
+    fireEvent.focus(input);
+    fireEvent.click(screen.getByRole("option", { name: /Mirpur/ }));
+    expect(input.value).toBe("Mirpur");
+    // Type a filter, then click away without picking: the stale
+    // query must not stay in the field (Escape/Tab already cleared).
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "lah" } });
+    expect(input.value).toBe("lah");
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.value).toBe("Mirpur");
+    // Reopening shows the full list again, not the abandoned filter.
+    fireEvent.focus(input);
+    expect(screen.getByText("3 choices")).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Lahore/ })).toBeTruthy();
   });
 
   it("disabled until enabled (branch before city)", () => {

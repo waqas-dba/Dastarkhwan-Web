@@ -21,35 +21,34 @@ async function seedLocation(page: Page) {
   });
 }
 
-test("confirmed location: sticky Delivery|Pickup + branch visible", async ({ page }) => {
+test("confirmed location: header location button, no Delivery|Pickup strip", async ({ page }) => {
+  // Q-13j (L9-26): rewritten — the sticky Delivery|Pickup strip was
+  // removed on the owner's order (2026-12-15); method/branch live in
+  // the header location button + location popup. The old spec still
+  // expected the strip and could never pass.
   await mockApi(page, state());
   await seedLocation(page);
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto("/s/shop");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  const delivery = page.getByRole("button", { name: "Delivery — We bring it to your home" });
-  const pickup = page.getByRole("button", { name: "Pickup — You come and take it" });
-  const branch = page.getByRole("button", { name: /Branch Main/ });
-  await expect(delivery).toBeVisible();
-  await expect(pickup).toBeVisible();
-  await expect(branch).toBeVisible();
-  await expect(delivery).toHaveAttribute("aria-pressed", "true");
-  await expect(pickup).toHaveAttribute("aria-pressed", "false");
-  // 44px+ touch targets on every strip control.
-  for (const control of [delivery, pickup, branch]) {
-    const box = await control.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-  }
-  // Sticky: scroll deep into the page, the strip stays pinned at the top.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await expect(delivery).toBeVisible();
-  const stuck = await delivery.boundingBox();
-  expect(stuck?.y ?? 999).toBeLessThan(80);
-  // Switching on the strip switches the confirmed method, same branch.
-  await pickup.click();
-  await expect(pickup).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: /Ordering: Pickup · Main/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delivery — We bring it to your home" }),
+  ).toHaveCount(0);
+  const location = page
+    .getByRole("button", { name: /Ordering: Delivery · Main/ })
+    .first();
+  await expect(location).toBeVisible();
+  const box = await location.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // Changing method happens in the popup, same branch.
+  await location.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: /Pickup/ }).click();
+  await page.getByRole("button", { name: /Open Store|Continue/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Ordering: Pickup · Main/ }).first(),
+  ).toBeVisible();
 });
 
 test("sold-out item is shown and cannot be added", async ({ page }) => {

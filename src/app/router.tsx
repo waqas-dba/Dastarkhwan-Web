@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
-import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell, TenantShell } from "./shells";
+import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
 import { storeTabRedirect } from "@/features/store-admin/storeTabs";
 
@@ -39,11 +39,11 @@ const StorefrontPage = lazy(() => import("@/features/storefront/StorefrontPage")
 const CheckoutPage = lazy(() => import("@/features/storefront/CheckoutPage"));
 const OrderStatusPage = lazy(() => import("@/features/storefront/OrderStatusPage"));
 const TablePage = lazy(() => import("@/features/storefront/TablePage"));
-const ShopHoursPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopHoursPage");
 const ShopContactPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopContactPage");
 const ShopBranchesPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopBranchesPage");
 
-// Tenant workspace
+// Tenant workspace (E-15: shell lazy too — customers never download it)
+const TenantShell = lazyDefault(() => import("./shell/TenantShell"), "TenantShell");
 const OnboardingPage = lazy(() => import("@/features/onboarding/OnboardingPage"));
 const DashboardPage = lazy(() => import("@/features/orders/DashboardPage"));
 const OrdersPage = lazy(() => import("@/features/orders/OrdersPage"));
@@ -94,6 +94,7 @@ const PlatformAudit = lazy(() => import("@/features/platform/AuditPage"));
 const PlatformOperations = lazy(() => import("@/features/platform/OperationsPage"));
 const PlatformErasure = lazy(() => import("@/features/platform/ErasurePage"));
 const PlatformDomains = lazy(() => import("@/features/platform/DomainsPage"));
+const PlatformGuidePage = lazy(() => import("@/features/platform/PlatformGuidePage"));
 
 /** Duplicate tables alias canonicalised: /app/tables/:sessionId (legacy
  *  deep links) redirects to /app/tables/sessions/:sessionId, preserving
@@ -154,10 +155,10 @@ export const router = createBrowserRouter([
       // (backend D-146B); keep the old API-shaped path landing on the
       // shop too, for any already-printed material.
       { path: "/s/:slug/branches/:branchCode", element: wrap(<StorefrontPage />) },
-      // Separate shop info pages (owner directive 2026-12-15). The
-      // legacy /s/:slug/branches/:branchCode alias above keeps working:
-      // it has one more segment than /s/:slug/branches.
-      { path: "/s/:slug/hours", element: wrap(<ShopHoursPage />) },
+      // Separate shop info pages (Contact/Branches). No hours page:
+      // opening hours live in the View Hours popup (owner 2026-12-17).
+      // The legacy /s/:slug/branches/:branchCode alias above keeps
+      // working: it has one more segment than /s/:slug/branches.
       { path: "/s/:slug/contact", element: wrap(<ShopContactPage />) },
       { path: "/s/:slug/branches", element: wrap(<ShopBranchesPage />) },
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
@@ -170,6 +171,9 @@ export const router = createBrowserRouter([
   },
   {
     path: "/onboarding",
+    // FA-FE-02: every top-level route carries the shared error page, so
+    // a failed lazy chunk here never leaves a blank screen.
+    errorElement: <RouteErrorPage />,
     element: (
       <RequireTenant>
         <div className="min-h-screen bg-warm px-4 py-8">{wrap(<OnboardingPage />)}</div>
@@ -180,9 +184,7 @@ export const router = createBrowserRouter([
     path: "/app",
     errorElement: <RouteErrorPage />,
     element: (
-      <RequireTenant>
-        <TenantShell />
-      </RequireTenant>
+      <RequireTenant>{wrap(<TenantShell />)}</RequireTenant>
     ),
     children: [
       { index: true, handle: { group: "Overview" }, element: wrap(<DashboardPage />) },
@@ -224,7 +226,7 @@ export const router = createBrowserRouter([
       { path: "*", element: <NotFoundPage home="/app" /> },
     ],
   },
-  { path: "/platform/login", element: wrap(<PlatformLoginPage />) },
+  { path: "/platform/login", errorElement: <RouteErrorPage />, element: wrap(<PlatformLoginPage />) },
   {
     path: "/platform",
     errorElement: <RouteErrorPage />,
@@ -245,11 +247,12 @@ export const router = createBrowserRouter([
       { path: "audit", element: wrap(<PlatformAudit />) },
       { path: "operations", element: wrap(<PlatformOperations />) },
       { path: "erasure", element: wrap(<PlatformErasure />) },
+      { path: "guide", element: wrap(<PlatformGuidePage />) },
       { path: "*", element: <NotFoundPage home="/platform" /> },
     ],
   },
-  { path: "/home", element: <Navigate to="/" replace /> },
-  { path: "*", element: <NotFoundPage /> },
+  { path: "/home", errorElement: <RouteErrorPage />, element: <Navigate to="/" replace /> },
+  { path: "*", errorElement: <RouteErrorPage />, element: <NotFoundPage /> },
 ], {
   // Opt into React Router v7 behaviours now (owner saw the future-flag
   // console warning 2026-12-15): navigation state updates wrapped in

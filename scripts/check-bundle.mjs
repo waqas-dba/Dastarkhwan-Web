@@ -7,7 +7,11 @@ import { gzipSync } from "node:zlib";
 import path from "node:path";
 
 const BUDGETS = [
-  { name: "entry+vendor (first load)", match: /^(index|vendor-)/, maxGzipKb: 260 },
+  // E-15: customer first load. Tenant shell split out 2026-12-17:
+  // measured 166.1 -> 143.4 KB gzip; budget tightened from 260 so the
+  // tenant shell (or any management code) cannot creep back in.
+  { name: "entry+vendor (customer first load)", match: /^(index|vendor-)/, maxGzipKb: 170 },
+  { name: "storefront menu chunk", match: /^StorefrontPage-/, maxGzipKb: 16 },
   { name: "any single chunk", match: /.*/, maxGzipKb: 320 },
 ];
 const dir = path.resolve("dist/assets");

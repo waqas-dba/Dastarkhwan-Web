@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { ApiProblem } from "@/lib/api/problem";
@@ -20,7 +20,10 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi, type OrderFilters } from "./api";
 import { usePlanGate } from "@/features/subscription/gate";
-import { dateRangeWindow, dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
+import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
+import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
+import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const TABS = [
   { label: "All", status: "" },
@@ -37,7 +40,7 @@ const TABS = [
  *  box are always visible, so they are not counted as hidden filters. */
 const EXTRA_FILTER_KEYS = ["branchId", "channel", "orderType", "paymentStatus", "from", "to"] as const;
 /** Every URL parameter that narrows the list (used for the empty state). */
-const ALL_FILTER_KEYS = ["status", "search", ...EXTRA_FILTER_KEYS] as const;
+const ALL_FILTER_KEYS = ["status", "search", "needsCheck", ...EXTRA_FILTER_KEYS] as const;
 
 export default function OrdersPage() {
   const { can } = usePermissions();
@@ -75,6 +78,7 @@ export default function OrdersPage() {
     channel: params.get("channel") ?? undefined,
     orderType: params.get("orderType") ?? undefined,
     paymentStatus: params.get("paymentStatus") ?? undefined,
+    needsCheck: params.get("needsCheck") === "1" || undefined,
     branchId: effectiveBranchId || undefined,
     search: params.get("search") ?? undefined,
     fromUtc: range.fromUtc,
@@ -136,7 +140,9 @@ export default function OrdersPage() {
       setExportErr(
         e instanceof ApiProblem && e.code === "orders.export_limit_exceeded"
           ? "Too many orders to download at once (over 10,000). Choose a smaller time period or tighter filters, then try again."
-          : problemMessage(e),
+          : e instanceof ApiProblem && e.code === "orders.validation"
+            ? "Choose dates within one year, with the To date not before the From date, then try again."
+            : problemMessage(e),
       );
       return;
     }
@@ -155,15 +161,22 @@ export default function OrdersPage() {
         subtitle="Tap an order to see it and take action."
         action={
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => void exportCsv()}>
-              <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
-            </Button>
+            {/* MVP-06: the CSV carries customer names, phones and amounts,
+                so it follows the sales-reports permission — hidden (never
+                shown disabled) for waiter/kitchen jobs; the server refuses
+                a direct request either way. */}
+            {canDownloadOrdersCsv(can) ? (
+              <Button variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => void exportCsv()}>
+                <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
+              </Button>
+            ) : null}
             {/* No page-level New order button (owner, 2026-12-17): the
                 shell owns the one persistent action — header on desktop,
                 centre of the phone bottom bar. */}
           </div>
         }
       />
+      <ShowMeHow section="orders" />
       {planBlocked && can(PERM.ordersCreate) ? (
         <p id="new-order-plan-note" className="mb-3 text-sm font-medium text-warning" role="note">
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.
@@ -184,7 +197,7 @@ export default function OrdersPage() {
         <div className="relative min-w-0 flex-1">
           <Search className="absolute start-3 top-3.5 h-5 w-5 text-muted" aria-hidden />
           <Input
-            aria-label="Search by order number or phone"
+            aria-label="Search by order number, phone, customer name or table"
             placeholder="Order number or phone…"
             inputMode="search"
             autoComplete="off"
@@ -197,6 +210,14 @@ export default function OrdersPage() {
             onBlur={() => setParam("search", search)}
           />
         </div>
+        <Button
+          variant={params.get("needsCheck") === "1" ? "primary" : "outline"}
+          className="min-h-touch sm:min-h-[38px]"
+          aria-pressed={params.get("needsCheck") === "1"}
+          onClick={() => setParam("needsCheck", params.get("needsCheck") === "1" ? "" : "1")}
+        >
+          Needs check
+        </Button>
         <Button
           variant="outline"
           className="min-h-touch sm:min-h-[38px]"
@@ -263,7 +284,8 @@ export default function OrdersPage() {
       {exportErr ? <div className="mb-4"><ErrorState message={exportErr} /></div> : null}
       <TabPanel idPrefix="orders" value={params.get("status") || "all"}>
       {orders.isLoading ? <SkeletonPage /> : null}
-      {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
+      <StaleDataBanner show={orders.isError && !!orders.data} />
+      {orders.isError && !orders.data ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
       {orders.data && orders.data.items.length === 0 ? (
         hasAnyFilter ? (
           <EmptyState
@@ -342,12 +364,26 @@ export default function OrdersPage() {
                 <span className="font-bold text-ink">
                   {dineInTableLabel(o) ?? orderTypeLabel(o.orderType)}
                 </span>{" "}
-                · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)}
+                · {orderChannelLabel(o.channel)} · {formatDateTime(o.createdAtUtc)} · {ageLabel(o.createdAtUtc)}
+                {o.branchName ? ` · ${o.branchName}` : ""}
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <OrderStatusBadge status={o.status} />
                 <PaymentStatusBadge status={o.paymentStatus} />
                 <FulfillmentBadge status={o.fulfillmentStatus} />
+                {isEscalated(o) ? (
+                  <span className="text-base font-bold text-danger" role="alert">
+                    Waiting too long — not accepted for over {unacceptedThresholdMinutes()} minutes
+                  </span>
+                ) : null}
+                {o.needsSuspiciousCheck ? (
+                  <span className="text-base font-semibold text-warning">
+                    Needs check — {suspiciousReasonsOf(o).map(suspiciousReasonLabel).join("; ")}
+                    {o.suspiciousMatchedOrderNumber
+                      ? ` (earlier order ${o.suspiciousMatchedOrderNumber})`
+                      : ""}
+                  </span>
+                ) : null}
                 {o.amountPaid > 0 && o.amountPaid < o.total ? (
                   <span className="text-base font-medium text-warning">{pkr(o.amountPaid)} paid so far</span>
                 ) : null}

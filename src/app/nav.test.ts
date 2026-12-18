@@ -213,7 +213,7 @@ describe("branch-only access (2026-12-12)", () => {
     // R-03: branch tenants.members.read opens branch Reports, never the
     // whole-business Customers book.
     expect(labels).toContain("Reports");
-    expect(labels).not.toContain("Customers");
+    expect(labels).toContain("Customers");
   });
   it("direct URLs follow the same rule", () => {
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/store/branches/x/people"))).toBe(true);
@@ -223,8 +223,8 @@ describe("branch-only access (2026-12-12)", () => {
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/menu/builder"))).toBe(false);
     for (const path of ["/app/menu/addons", "/app/menu/deals", "/app/menu/branch-prices", "/app/menu/preview", "/app/menu/import"])
       expect(requirementMet(branchEffective, noTenant, routeRequirement(path)), path).toBe(false);
-    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers"))).toBe(false);
-    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers/abc"))).toBe(false);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers"))).toBe(true);
+    expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/customers/abc"))).toBe(true);
     expect(requirementMet(branchEffective, noTenant, routeRequirement("/app/reports"))).toBe(true);
   });
 });

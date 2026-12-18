@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
@@ -12,9 +12,11 @@ import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { customersApi } from "./api";
 import type { OrderSummary } from "@/features/orders/api";
 import type { CustomerAddress } from "./api";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Who may see the customer book. The server enforces this same rule:
@@ -36,8 +38,14 @@ const CUSTOMERS_GATE_COPY =
   "The customer book is shown only to the owner, managers and cashiers, because it holds customer names, phone numbers and addresses. Your job can see orders, but not this list. Ask the owner or a manager if you need a customer's details.";
 
 export function CustomersPage() {
-  const { canTenant } = usePermissions();
-  const allowed = canSeeCustomers(canTenant);
+  const { can } = usePermissions();
+  // MVP-09: branch staff (branch-scope orders.view + members.read) see
+  // their branch's customers; the server narrows the list.
+  const allowed = canSeeCustomers(can);
+  const branchCtx = useBranch();
+  const branchId = branchCtx.isBranchOnly
+    ? (branchCtx.selectedBranchId ?? branchCtx.branches[0]?.branchId)
+    : undefined;
   // Filters + master–detail selection live in the URL, so Back and
   // refresh restore the exact list view (canonical detail route
   // /app/customers/:id unchanged; phone taps navigate straight there).
@@ -65,8 +73,8 @@ export function CustomersPage() {
     setParams(next, options);
   };
   const customers = useQuery({
-    queryKey: ["orders", "customers", search, page],
-    queryFn: () => customersApi.list(search, page),
+    queryKey: ["orders", "customers", search, page, branchId ?? ""],
+    queryFn: () => customersApi.list(search, page, branchId),
     enabled: allowed,
   });
   if (!allowed)
@@ -78,7 +86,8 @@ export function CustomersPage() {
     );
   return (
     <div>
-      <PageHeader title="Customers" subtitle="People who have ordered from you. Shown only to the owner, managers and cashiers." />
+      <PageHeader title="Customers" subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from you. Shown only to the owner, managers and cashiers."} />
+      <ShowMeHow section="customers" />
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input
@@ -176,9 +185,10 @@ export function CustomersPage() {
 
 export function CustomerDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canTenant } = usePermissions();
-  const allowed = canSeeCustomers(canTenant);
+  const { can, canTenant } = usePermissions();
+  const allowed = canSeeCustomers(can);
   // Customer writes are whole-business only on the server (tenant-scope
   // orders.update): a branch-only grant must not offer edits that 403.
   const canEdit = canTenant(PERM.ordersUpdate);
@@ -205,6 +215,15 @@ export function CustomerDetailPage() {
   const [editInstructions, setEditInstructions] = useState("");
   const [editDefault, setEditDefault] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [mergeSearch, setMergeSearch] = useState("");
+  const [mergeTarget, setMergeTarget] = useState("");
+  const [confirmDanger, setConfirmDanger] = useState<"delete" | "erase" | null>(null);
+  const mergeCandidates = useQuery({
+    queryKey: ["orders", "customers", "merge", mergeSearch],
+    queryFn: () => customersApi.list(mergeSearch, 1),
+    enabled: allowed && canEdit && mergeSearch.trim().length >= 3,
+  });
 
   if (!allowed)
     return (
@@ -271,6 +290,7 @@ export function CustomerDetailPage() {
                 {a.addressText}
                 {a.isDefault ? <span className="ms-2 font-semibold text-brand">Usual address</span> : null}
                 {a.deliveryInstructions ? <span className="block text-muted">{a.deliveryInstructions}</span> : null}
+                {a.latitude != null && a.longitude != null ? <span className="block text-sm text-muted">Map pin saved with this address</span> : null}
                 {canEdit && editing?.id !== a.id ? (
                   <span className="mt-1 flex flex-wrap gap-1">
                     <Button
@@ -433,6 +453,115 @@ export function CustomerDetailPage() {
           ) : null}
         </section>
       </div>
+      {canEdit ? (
+        <section className="mt-4 rounded-card border border-line bg-surface p-4" aria-label="Fix this customer">
+          <h2 className="mb-1 text-base font-semibold">Fix this customer</h2>
+          <p className="mb-3 text-sm text-muted">
+            For duplicate records and wrong numbers. Old orders keep the name and number they were placed with.
+          </p>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div>
+              <Field label="Correct phone number" htmlFor="cPhone">
+                <Input id="cPhone" inputMode="tel" placeholder={c.normalizedPhone} value={phoneDraft} onChange={(e) => setPhoneDraft(e.target.value)} />
+              </Field>
+              <Button
+                variant="outline"
+                disabled={!phoneDraft.trim()}
+                onClick={() =>
+                  void customersApi.correctPhone(id, phoneDraft.trim())
+                    .then(async () => { setPhoneDraft(""); setMsg("Phone number corrected."); await queryClient.invalidateQueries({ queryKey: ["orders", "customers"] }); })
+                    .catch((e: unknown) => setErr(problemMessage(e)))
+                }
+              >
+                Save corrected number
+              </Button>
+              <div className="mt-4">
+                <Field label="Same person twice? Find the other record" htmlFor="cMergeSearch" helper="Search by name or phone, then merge it into this customer. Their orders and addresses move here.">
+                  <Input id="cMergeSearch" value={mergeSearch} onChange={(e) => { setMergeSearch(e.target.value); setMergeTarget(""); }} placeholder="Search name or phone…" />
+                </Field>
+                {(mergeCandidates.data?.items ?? []).filter((x) => x.id !== id).length > 0 ? (
+                  <>
+                    <Field label="Merge this record into the customer above" htmlFor="cMergePick">
+                      <Select id="cMergePick" value={mergeTarget} onChange={(e) => setMergeTarget(e.target.value)}>
+                        <option value="">Choose the duplicate…</option>
+                        {(mergeCandidates.data?.items ?? []).filter((x) => x.id !== id).map((x) => (
+                          <option key={x.id} value={x.id}>{x.displayName} · {x.normalizedPhone} · {x.orderCount} orders</option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Button
+                      variant="outline"
+                      disabled={!mergeTarget}
+                      onClick={() =>
+                        void customersApi.merge(id, mergeTarget)
+                          .then(async () => { setMergeSearch(""); setMergeTarget(""); setMsg("Merged. All their orders and addresses are now under this customer."); await queryClient.invalidateQueries({ queryKey: ["orders", "customers"] }); })
+                          .catch((e: unknown) => setErr(problemMessage(e)))
+                      }
+                    >
+                      Merge into this customer
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-sm font-semibold">Privacy</p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    void customersApi.exportCustomer(id)
+                      .then((data) => {
+                        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = `customer-${c.normalizedPhone.replace(/[^0-9]/g, "")}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        setMsg("Customer details downloaded.");
+                      })
+                      .catch((e: unknown) => setErr(problemMessage(e)))
+                  }
+                >
+                  Download their details
+                </Button>
+                <Button variant="ghost" className="text-danger" onClick={() => setConfirmDanger("delete")}>
+                  Delete this record
+                </Button>
+                <Button variant="ghost" className="text-danger" onClick={() => setConfirmDanger("erase")}>
+                  Erase their personal details
+                </Button>
+              </div>
+              {confirmDanger ? (
+                <div className="mt-3 rounded-control border border-danger/50 p-3" role="alert">
+                  <p className="mb-2 text-sm font-medium">
+                    {confirmDanger === "delete"
+                      ? "Delete this customer record and its saved addresses? Their old orders stay, without this record."
+                      : "Erase their name, phone, notes and addresses everywhere, including old orders? Money and order history stay for your accounts. This cannot be undone."}
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="destructive"
+                      onClick={() =>
+                        void (confirmDanger === "delete" ? customersApi.deleteCustomer(id) : customersApi.erase(id))
+                          .then(async () => {
+                            await queryClient.invalidateQueries({ queryKey: ["orders", "customers"] });
+                            navigate("/app/customers");
+                          })
+                          .catch((e: unknown) => setErr(problemMessage(e)))
+                      }
+                    >
+                      {confirmDanger === "delete" ? "Yes, delete" : "Yes, erase"}
+                    </Button>
+                    <Button variant="ghost" onClick={() => setConfirmDanger(null)}>Keep</Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

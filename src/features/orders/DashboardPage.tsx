@@ -23,7 +23,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, pkr } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { isEscalated } from "./urgency";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
 import { useHasTenantScope, useMyTenants, usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -41,11 +41,14 @@ import {
   deriveResumeStep,
   firstIncompleteBranchStep,
   mainBranch,
+  readinessResumeStep,
 } from "@/features/onboarding/resume";
+import { onboardingApi } from "@/features/onboarding/api";
 import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
 import { REFUSE_REASONS, ReasonPicker, composeReason, reasonReady } from "./ReasonPicker";
 import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -118,6 +121,14 @@ export default function DashboardPage() {
     queryFn: catalogApi.getDefaultMenu,
     enabled: canSeeShopCard && can(PERM.catalogView),
   });
+  // MVP-02/OB-03: the backend's derived readiness is the Continue-setup
+  // authority when it answers; the local derivation below is only the
+  // older-backend fallback, so dashboard and wizard cannot disagree.
+  const onboardingStatus = useQuery({
+    queryKey: ["onboarding", "status"],
+    queryFn: onboardingApi.status,
+    retry: false,
+  });
   // Continue-setup derivation facts (UX-003): the same resume
   // derivation the wizard uses, so stopping at any step 1-9 shows the
   // correct next step here instead of the card vanishing after step 2.
@@ -160,7 +171,7 @@ export default function DashboardPage() {
   });
   const unread = useQuery({
     queryKey: ["orders", "notifications", "unread"],
-    queryFn: ordersApi.unreadCount,
+    queryFn: () => ordersApi.unreadCount(scopeBranchId),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
   });
@@ -288,9 +299,13 @@ export default function DashboardPage() {
     myTenants.isSuccess &&
     (myTenants.data.length === 0 ||
       myTenants.data.some((t) => t.isOwner && (!scopedTenantId || t.tenantId === scopedTenantId)));
+  const ownerBusinessId = myTenants.data?.find(
+    (t) => t.isOwner && (!scopedTenantId || t.tenantId === scopedTenantId),
+  )?.tenantId;
   const setupResult =
     ownerSetup && (noTenantYet || canSeeShopCard)
-      ? deriveResumeStep({
+      ? (readinessResumeStep(onboardingStatus.data?.readiness, ownerBusinessId) ??
+        deriveResumeStep({
           hasBusiness: myTenants.data.some((t) => t.isOwner),
           store:
             store.data ??
@@ -319,9 +334,15 @@ export default function DashboardPage() {
                   isPublished: setupMenuDetail.data.menu.isPublished,
                 }
               : undefined,
-        })
+        }))
       : ({ kind: "unknown" } as const);
   const setupStep = setupResult.kind === "step" ? setupResult.step : null;
+  const readinessNextLabel =
+    onboardingStatus.data?.readiness?.nextStep != null
+      ? onboardingStatus.data.readiness.requirements.find(
+          (r) => r.key === onboardingStatus.data!.readiness!.nextStep,
+        )?.label
+      : undefined;
   const onboardingIncomplete = setupStep !== null;
   const menuNotLive =
     canSeeShopCard && !!menu.data && !menu.data.isPublished && setupStep === null;
@@ -334,6 +355,7 @@ export default function DashboardPage() {
     value,
   });
   const newCount = newOrders.data?.totalCount;
+  const escalatedCount = (newOrders.data?.items ?? []).filter((o) => isEscalated(o)).length;
   const s = (summary.data ?? {}) as Record<string, unknown>;
   const kitchenTo = can(PERM.kitchenView) ? "/app/kitchen" : null;
   // Sold-out shortcut follows the route rules exactly: the builder needs
@@ -364,6 +386,7 @@ export default function DashboardPage() {
       <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-ink text-title">Today</h1>
+          <ShowMeHow section="home" />
           {selectedBranch ? (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
               <span className="font-medium text-ink">{selectedBranch.name}</span>
@@ -392,8 +415,9 @@ export default function DashboardPage() {
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete && setupStep !== null ? (
               <li>
-                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]} is next. A few
-                steps are left before customers can order.
+                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]} is next.
+                {readinessNextLabel ? ` Next: ${readinessNextLabel}.` : ""} A few steps are
+                left before customers can order.
               </li>
             ) : null}
             {menuNotLive ? <li>Your menu is not live yet — customers cannot see it.</li> : null}
@@ -452,6 +476,11 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <>
+                  {escalatedCount > 0 ? (
+                    <p className="mb-3 bg-danger/10 px-3 py-2 text-base font-bold text-danger rounded-control" role="alert">
+                      {escalatedCount} order(s) waiting too long to be accepted — please answer them now.
+                    </p>
+                  ) : null}
                   {!canAnswer ? (
                     <p className="mb-3 bg-brand-soft px-3 py-2 text-base font-medium text-brand-deep rounded-control" role="note">
                       You can see new orders, but your job does not include accepting or
@@ -606,6 +635,15 @@ export default function DashboardPage() {
                   );
                 })}
               </div>
+              {(counts.data?.needsCheck ?? 0) > 0 ? (
+                <Link
+                  to={`/app/orders?needsCheck=1${branchParam}`}
+                  className="mt-2 flex min-h-touch items-center rounded-control bg-warning/10 px-3 py-2 text-base font-semibold text-ink sm:min-h-[38px]"
+                >
+                  {counts.data!.needsCheck} order{counts.data!.needsCheck === 1 ? "" : "s"} need
+                  {counts.data!.needsCheck === 1 ? "s" : ""} a check before cooking — tap to see them
+                </Link>
+              ) : null}
               {counts.isError ? (
                 <p className="mt-2 text-base text-muted" role="note">
                   Some counts could not be loaded.{" "}

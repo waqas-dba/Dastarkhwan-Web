@@ -151,6 +151,7 @@ function item(extra: Record<string, unknown> = {}) {
     customerName: "Ali",
     customerPhone: "03001234567",
     deliveryAddress: "House 4, Main Road",
+    deliveryZoneName: "City centre",
     deliveryInstructions: "Ring twice",
     deliveryLatitude: 31.51,
     deliveryLongitude: 74.31,
@@ -205,6 +206,9 @@ describe("delivery board", () => {
     expect(screen.getByRole("tab", { name: /Ready to send \(1\)/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /On its way \(1\)/ })).toBeInTheDocument();
     expect(screen.getByText(/House 4, Main Road/)).toBeInTheDocument();
+    // Q-14 (L6-06): matched delivery area named on the board card.
+    expect(screen.getByText(/Delivery area:/)).toBeInTheDocument();
+    expect(screen.getByText(/City centre/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /03001234567/ }).getAttribute("href")).toBe(
       "tel:03001234567",
     );

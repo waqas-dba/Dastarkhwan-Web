@@ -57,10 +57,9 @@ import { storeWorkspaceRequirement } from "@/features/store-admin/storeTabs";
  *   offerable in role editors, so sales reports and the customer book stay
  *   away from waiters and kitchen staff. Direct URLs are guarded by
  *   the same rule, so the screens are unreachable, not just unlisted.
- *   Customers is tenantOnly (R-03): the customer directory is whole-business
- *   only on the backend, so a branch job's tenants.members.read must not
- *   show it. Reports stay on the effective set — branch-restricted reports
- *   work for a branch manager.
+ *   MVP-09: Customers is branch-visible like Reports — branch staff see
+ *   only their branch's customers (server-narrowed); book-wide writes
+ *   stay tenant-wide on the backend and in the page.
  */
 export interface PermissionRequirement {
   /** At least one of these must be held. */
@@ -99,7 +98,6 @@ export function meetsRequirement(
 const CUSTOMERS: PermissionRequirement = {
   allOf: [PERM.ordersView],
   anyOf: [PERM.billingView, PERM.tenantsMembersRead],
-  tenantOnly: true,
 };
 const REPORTS: PermissionRequirement = {
   allOf: [PERM.ordersView],

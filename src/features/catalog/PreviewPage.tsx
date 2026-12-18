@@ -31,6 +31,7 @@ import {
 import { PlanMenuNote } from "./PlanMenuNote";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
+import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Preview (2026-12-16): the DRAFT menu as a customer would see it,
@@ -75,6 +76,14 @@ export default function PreviewPage() {
     enabled: !!effectiveBranchId,
   });
   const [openItemId, setOpenItemId] = useState<string | null>(null);
+  // MVP-12: preview one way of ordering at a time, like customers see.
+  const [channel, setChannel] = useState<"all" | "delivery" | "takeaway" | "dineIn" | "whatsApp">("all");
+  const inChannel = (i: MenuItemDto) =>
+    channel === "all" ? true
+    : channel === "delivery" ? i.delivery
+    : channel === "takeaway" ? i.takeaway
+    : channel === "dineIn" ? i.dineIn
+    : i.whatsAppOrdering;
 
   const productById = useMemo(() => {
     const map = new Map<string, ProductDto>();
@@ -90,7 +99,7 @@ export default function PreviewPage() {
   const sections = sortByDisplayOrder(detail.data?.sections ?? []).filter((s) => s.isActive);
   const itemsOf = (sectionId: string | null) =>
     sortByDisplayOrder((detail.data?.items ?? []).filter((i) => (i.sectionId ?? null) === sectionId)).filter(
-      (i) => i.productIsActive,
+      (i) => i.productIsActive && inChannel(i),
     );
   const openItem = (detail.data?.items ?? []).find((i) => i.id === openItemId) ?? null;
   const jumpTo = (id: string) =>
@@ -109,6 +118,7 @@ export default function PreviewPage() {
           </Link>
         }
       />
+      <ShowMeHow section="preview" />
       <PlanMenuNote />
       <div
         role="status"
@@ -214,6 +224,37 @@ export default function PreviewPage() {
           </div>
         ) : null}
       </div>
+      <div className="mb-4">
+        <p className="mb-1 text-sm font-medium" id="previewChannelLabel">Show foods for</p>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="previewChannelLabel">
+          {(
+            [
+              ["all", "Everything"],
+              ["delivery", "Delivery"],
+              ["takeaway", "Takeaway"],
+              ["dineIn", "Dine-in"],
+              ["whatsApp", "WhatsApp"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={channel === value}
+              onClick={() => setChannel(value)}
+              className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                channel === value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {channel !== "all" ? (
+          <p className="mt-1 text-sm text-muted" role="status">
+            Only foods offered for {channel === "dineIn" ? "dine-in" : channel} are shown, like customers see.
+          </p>
+        ) : null}
+      </div>
       {branch && detail.data && detail.data.branchIds.length > 0 && !detail.data.branchIds.includes(branch.id) ? (
         <p className="mb-4 rounded-card border border-warning/50 bg-warning/10 p-3" role="status">
           This menu is not shown at {branch.name}. You are still seeing its foods and that branch's
@@ -293,6 +334,7 @@ export default function PreviewPage() {
                       branch={branch}
                       branchPrice={overrideOf(item.id)?.price ?? null}
                       soldHere={overrideOf(item.id)?.isAvailable ?? true}
+                      branchChoiceOverrideCount={choiceOverrides.data?.length}
                       onOpen={() => setOpenItemId(item.id)}
                     />
                   ))}
@@ -346,6 +388,7 @@ function PreviewCard({
   branch,
   branchPrice,
   soldHere,
+  branchChoiceOverrideCount,
   onOpen,
 }: {
   item: MenuItemDto;
@@ -353,6 +396,7 @@ function PreviewCard({
   branch?: BranchSummaryDto;
   branchPrice: number | null;
   soldHere: boolean;
+  branchChoiceOverrideCount?: number;
   onOpen: () => void;
 }) {
   const legPrice = builderPriceLeg(item, product?.basePrice);
@@ -368,6 +412,7 @@ function PreviewCard({
     atBranch: !!branch,
     displayPrice: builderDisplayPrice(item, product?.basePrice),
     discount: discountDraftOf(product),
+    branchChoiceOverrideCount,
   });
   const soldOut = !item.isAvailable;
   return (
@@ -619,7 +664,11 @@ function PreviewFoodDialog({
       </div>
 
       <div className="rounded-card border border-line bg-brand-soft/50 p-3" role="status">
-        {needsSize ? (
+        {!item.isAvailable ? (
+          <p className="text-base font-semibold">Sold out — customers cannot order this right now, so there is no total to show.</p>
+        ) : branch && !soldHere ? (
+          <p className="text-base font-semibold">Not sold at {branch.name} — customers there cannot order this, so there is no total to show.</p>
+        ) : needsSize ? (
           <p className="text-base font-semibold">Pick a size to see the price.</p>
         ) : unitPrice == null ? (
           <p className="text-base font-semibold">No price yet — this food cannot be sold until it has a price or sizes.</p>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { TenantShell } from "./shells";
+import { TenantShell } from "./shell/TenantShell";
 import { setTenantSession } from "@/lib/auth/session";
 
 const state = vi.hoisted(() => ({ permissions: [] as string[] }));
@@ -86,8 +86,10 @@ describe("TenantShell mobile More menu (G1)", () => {
     state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
     renderShell();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    // Sidebar + More share one collapsed-group state.
-    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(2);
+    // Sidebar + More share one collapsed-group state. While the More
+    // sheet is open the sidebar behind it is inert (Q-12h), so only
+    // the sheet's own Guide link is reachable.
+    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(1);
     const settingsHeaders = screen.getAllByRole("button", { name: "Settings group" });
     const moreSettings = settingsHeaders[settingsHeaders.length - 1]!;
     expect(moreSettings.getAttribute("aria-expanded")).toBe("true");
@@ -107,9 +109,9 @@ describe("TenantShell mobile More menu (G1)", () => {
     const reopened = screen.getAllByRole("button", { name: "Settings group" });
     expect(reopened[reopened.length - 1]!.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
-    // Expand again from the header.
+    // Expand again from the header (sidebar still inert behind More).
     fireEvent.click(reopened[reopened.length - 1]!);
-    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(2);
+    expect((await screen.findAllByRole("link", { name: "Guide" })).length).toBe(1);
   });
 
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {
