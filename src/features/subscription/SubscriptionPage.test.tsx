@@ -139,7 +139,10 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });
+  setTenantSession({
+    accessToken: `x.${btoa(JSON.stringify({ tenant_id: "t1" }))}.y`,
+    user: { id: "u1", email: "a@b.c" },
+  });
   state.permissions = ["subscription.view", "subscription.manage", "subscription.payments.submit"];
   state.current = null;
   state.currentError = null;

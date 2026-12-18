@@ -37,6 +37,8 @@ const state = vi.hoisted(() => ({
   detailFails: false,
   accessKnown: true,
   storeCalls: 0,
+  selectedBranchId: "b1",
+  unreadCalls: [] as (string | undefined)[],
 }));
 
 vi.mock("@/lib/auth/useSession", () => ({
@@ -61,7 +63,7 @@ vi.mock("@/lib/branch/BranchContext", () => ({
       { branchId: "b1", name: "Main Branch", status: state.branchStatus, isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
     ],
     selectedBranch: { branchId: "b1", name: "Main Branch", status: state.branchStatus, isMain: true, accessLevel: "tenant", roles: [], permissions: [] },
-    selectedBranchId: "b1",
+    selectedBranchId: state.selectedBranchId,
     selectBranch: vi.fn(),
     hasTenantWideAccess: true,
     isBranchOnly: false,
@@ -95,7 +97,10 @@ vi.mock("./api", () => ({
       state.countsCalls.push(branchId);
       return { pendingConfirmation: 1, confirmed: 4, preparing: 5, ready: 6, completed: 7, rejected: 0, cancelled: 0 };
     }),
-    unreadCount: vi.fn(async () => 1),
+    unreadCount: vi.fn(async (branchId?: string) => {
+      state.unreadCalls.push(branchId);
+      return branchId === "b2" ? 7 : 1;
+    }),
     summary: (...args: unknown[]) => state.summary(...(args as [])),
   },
 }));
@@ -161,6 +166,8 @@ beforeEach(() => {
   state.detailFails = false;
   state.accessKnown = true;
   state.storeCalls = 0;
+  state.selectedBranchId = "b1";
+  state.unreadCalls = [];
 });
 
 describe("Today home", () => {
@@ -330,5 +337,25 @@ describe("Today home", () => {
     expect(screen.queryByRole("button", { name: "Accept order A-101" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refuse order A-101" })).not.toBeInTheDocument();
     expect(screen.getByText(/does not include accepting or refusing/)).toBeInTheDocument();
+  });
+});
+
+describe("Today unread alerts branch scope (regression hardening)", () => {
+  it("switching branch refetches the unread count for that branch, never stale cache", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/app"]}>
+          <DashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    expect(await screen.findByText(/Order alerts not seen yet:/)).toBeInTheDocument();
+    await waitFor(() => expect(state.unreadCalls).toContain("b1"));
+    state.selectedBranchId = "b2";
+    rerender(tree());
+    await waitFor(() => expect(state.unreadCalls).toContain("b2"));
+    expect(await screen.findByText("7")).toBeInTheDocument();
   });
 });

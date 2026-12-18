@@ -3,12 +3,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-const notifications = vi.fn(async (..._args: unknown[]) => ({
+const branchState = vi.hoisted(() => ({ selectedBranchId: null as string | null }));
+vi.mock("@/lib/branch/BranchContext", () => ({
+  useBranch: () => ({ selectedBranchId: branchState.selectedBranchId }),
+}));
+
+const notifications = vi.fn(async (...args: unknown[]) => ({
   items: [
     {
       id: "n1",
       orderId: "o1",
-      orderNumber: "DK-1",
+      orderNumber: args[1] ? `DK-${String(args[1])}` : "DK-1",
       kind: 0,
       orderType: 3,
       tableName: "Table 4",
@@ -36,6 +41,7 @@ import NotificationsPage from "./NotificationsPage";
 
 describe("order alerts mark-all", () => {
   afterEach(() => {
+    branchState.selectedBranchId = null;
     vi.clearAllMocks();
     vi.unstubAllGlobals();
   });
@@ -72,4 +78,26 @@ describe("order alerts mark-all", () => {
     expect(await screen.findByText(/Could not mark as seen\. Please try again\./)).toBeTruthy();
   });
 
+});
+
+describe("order alerts branch scope (regression hardening)", () => {
+  it("switching branch refetches that branch's alerts instead of serving stale cache", async () => {
+    branchState.selectedBranchId = "b1";
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <NotificationsPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    expect(await screen.findByText(/New order DK-b1/)).toBeTruthy();
+    expect(notifications).toHaveBeenCalledWith(1, "b1");
+    branchState.selectedBranchId = "b2";
+    rerender(tree());
+    expect(await screen.findByText(/New order DK-b2/)).toBeTruthy();
+    expect(notifications).toHaveBeenCalledWith(1, "b2");
+    expect(screen.queryByText(/New order DK-b1/)).toBeNull();
+  });
 });

@@ -213,6 +213,19 @@ describe("welcome semantics", () => {
     await waitFor(() => expect(screen.queryByText("Welcome to Dastarkhwan")).toBeNull());
   });
 
+  it("a failed state GET never auto-opens the welcome (unknown server state)", async () => {
+    const { api } = fakeApi({ welcomeState: "unseen" });
+    api.get = vi.fn(async () => {
+      throw new Error("state read failed");
+    });
+    renderProvider(api, { welcome: true, children: <p>home</p> });
+    expect(await screen.findByText("home")).toBeInTheDocument();
+    // Give the failed read + welcome effect every chance to fire.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByText("Welcome to Dastarkhwan")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("remind in the future does not show; remind due shows; Start learning opens first relevant", async () => {
     expect(welcomeDue({ ...DEFAULT_STATE, welcomeState: "remind", welcomeRemindAfterUtc: new Date(Date.now() + 86400000).toISOString() })).toBe(false);
     expect(welcomeDue({ ...DEFAULT_STATE, welcomeState: "remind", welcomeRemindAfterUtc: new Date(Date.now() - 1000).toISOString() })).toBe(true);

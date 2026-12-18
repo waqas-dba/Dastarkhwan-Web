@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CheckCheck, OctagonX } from "lucide-react";
@@ -9,6 +9,8 @@ import { formatDateTime, pkr } from "@/lib/format";
 import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
 import { ShowMeHow } from "@/features/tutorials/Tutorials";
+import { useBranch } from "@/lib/branch/BranchContext";
+import { qk } from "@/lib/api/queryKeys";
 
 const PAGE_SIZE = 50;
 
@@ -19,7 +21,14 @@ const PAGE_SIZE = 50;
  *  (one call, idempotent) — never a page walk of single mark-reads. */
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
+  // Same working-branch scope as the shell badge and dashboard count:
+  // explicit branchId in the read AND in the key, so switching branch
+  // never shows the previous branch's alerts from cache.
+  const { selectedBranchId } = useBranch();
   const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [selectedBranchId]);
   const [marking, setMarking] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
   const markOne = async (id: string) => {
@@ -31,8 +40,8 @@ export default function NotificationsPage() {
     }
   };
   const list = useQuery({
-    queryKey: ["orders", "notifications", page],
-    queryFn: () => ordersApi.notifications(page),
+    queryKey: qk.notifications(page, selectedBranchId),
+    queryFn: () => ordersApi.notifications(page, selectedBranchId ?? undefined),
   });
 
   const markAll = async () => {

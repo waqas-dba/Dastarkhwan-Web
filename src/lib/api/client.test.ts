@@ -882,3 +882,36 @@ describe("Q-17 (L12-04): empty/null success is a plain retryable error", () => {
     await expect(client.apiRequest("/orders/1", { method: "DELETE" })).resolves.toBeUndefined();
   });
 });
+
+describe("non-JSON success is a network error, never data (regression hardening)", () => {
+  it("HTML 200 (SPA/proxy fallback) rejects instead of reading as empty data", async () => {
+    stubFetch(
+      () =>
+        new Response("<!doctype html><html><body>app</body></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+    );
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+      status: 0,
+      code: "network.invalid_response",
+    });
+  });
+
+  it("plain-text 200 rejects by default; responseType text opts in explicitly", async () => {
+    stubFetch(() => new Response("plain answer", { status: 200 }));
+    await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+      code: "network.invalid_response",
+    });
+    await expect(
+      client.apiRequest<string>("/orders", { responseType: "text" }),
+    ).resolves.toBe("plain answer");
+  });
+
+  it("a bare JSON string still parses (MFA enrollment token shape)", async () => {
+    stubFetch(() => jsonResponse(200, "token-value"));
+    await expect(client.apiRequest<string>("/platform/users/u1/mfa/enrollment-token")).resolves.toBe(
+      "token-value",
+    );
+  });
+});

@@ -182,10 +182,16 @@ export function effectivePermissions(
 export function usePermissions() {
   const tenant = useCurrentTenant();
   const { isSignedIn } = useTenantSession();
+  const hasScope = useHasTenantScope();
   const selectedBranchId = useSyncExternalStore(subscribeBranch, getSelectedBranchId);
   const query = useQuery({
     queryKey: qk.accessMe(tenant?.tenantId ?? null),
-    enabled: isSignedIn && !!tenant,
+    // Tenant-scoped like useMyBranches: firing /access/me on the
+    // unscoped sign-in/refresh token only answers 400
+    // access.scope_required and poisons the query as errored before
+    // the TenantShell bootstrap switch lands. Wait for the scope;
+    // the session subscription re-renders and the query starts then.
+    enabled: isSignedIn && hasScope && !!tenant,
     queryFn: async () => {
       const raw = (await apiRequest<Record<string, unknown>>("/access/me")) ?? {};
       if (import.meta.env.DEV && !Array.isArray(raw.permissions))
@@ -234,7 +240,10 @@ export function usePermissions() {
     canAll,
     effectivePermissions: effective,
     selectedBranchId,
-    isLoading: query.isLoading,
+    // Access is still unanswered while the bootstrap scope is pending
+    // (query disabled, so isLoading alone reads false and pages would
+    // render their no-permission state for a person who has access).
+    isLoading: query.isLoading || (isSignedIn && !!tenant && !hasScope && !query.data),
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,

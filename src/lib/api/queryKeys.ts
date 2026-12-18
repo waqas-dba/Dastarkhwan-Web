@@ -19,7 +19,11 @@ export const qk = {
   orders: (filters: string) => ["orders", "list", filters] as const,
   order: (id: string) => ["orders", id] as const,
   kitchenQueue: (branchId: string) => ["orders", "kitchen", branchId] as const,
-  notifications: ["orders", "notifications"] as const,
+  // Branch is part of the key: the list/unread reads are filtered to
+  // the working branch (explicit branchId, and X-Branch-Id besides),
+  // so a branch switch must not serve the previous branch's alerts.
+  notifications: (page: number, branchId?: string | null) =>
+    ["orders", "notifications", branchId ?? "all", page] as const,
   deliveryBoard: (branchId: string) => ["delivery", "board", branchId] as const,
   deliverySettings: (branchId: string) => ["delivery", "settings", branchId] as const,
   deliveryZones: (branchId: string) => ["delivery", "zones", branchId] as const,
@@ -27,7 +31,8 @@ export const qk = {
   dineInVerification: (branchId: string) =>
     ["store", "branches", branchId, "dine-in-verification"] as const,
   deliveryOrder: (id: string) => ["delivery", "orders", id] as const,
-  unreadCount: ["orders", "notifications", "unread"] as const,
+  unreadCount: (branchId?: string | null) =>
+    ["orders", "notifications", "unread", branchId ?? "all"] as const,
   sessions: (branchId: string) => ["orders", "table-sessions", branchId] as const,
   session: (id: string) => ["orders", "table-sessions", id] as const,
   customers: (search: string, page: number) => ["orders", "customers", search, page] as const,

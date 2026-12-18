@@ -10,6 +10,11 @@ const state = vi.hoisted(() => ({ permissions: [] as string[] }));
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string) => {
     if (path === "/tenants/me") return [{ tenantId: "t1", name: "Test Foods", isOwner: true, isDefault: true }];
+    if (path === "/identity/auth/switch-tenant")
+      return {
+        accessToken: `x.${btoa(JSON.stringify({ tenant_id: "t1" }))}.y`,
+        user: { id: "u1", email: "a@b.c" },
+      };
     if (path === "/access/me")
       return { isMember: true, isOwner: true, permissions: state.permissions, roles: ["Owner"] };
     if (path === "/orders/notifications/unread-count") return 0;

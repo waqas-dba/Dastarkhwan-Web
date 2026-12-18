@@ -13,6 +13,11 @@ vi.mock("@/lib/api/client", () => ({
     if (path === "/tenants/me") {
       return [{ tenantId: "t1", name: "Test Foods", isOwner: false, isDefault: true }];
     }
+    if (path === "/identity/auth/switch-tenant")
+      return {
+        accessToken: `x.${btoa(JSON.stringify({ tenant_id: "t1" }))}.y`,
+        user: { id: "u1", email: "a@b.c" },
+      };
     if (path === "/access/me") {
       return { isMember: true, isOwner: false, permissions: ["orders.view"], roles: ["Cashier"] };
     }

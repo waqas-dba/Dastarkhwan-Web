@@ -207,7 +207,12 @@ function TutorialProviderInner({
   );
 
   // Server state is truth; cache only paints first. A failed read keeps
-  // the cache/default and never blocks the shell.
+  // the cache/default and never blocks the shell — and never marks the
+  // state loaded: the welcome auto-open below trusts `loaded` to mean
+  // the server actually answered. On a failed GET the default state
+  // reads "unseen", so opening then would inert the page with a
+  // welcome the person may already have dismissed (and whose dismiss
+  // PUT would fail the same way, repeating it next session).
   useEffect(() => {
     let alive = true;
     setLoaded(false);
@@ -221,7 +226,8 @@ function TutorialProviderInner({
         setLoaded(true);
       })
       .catch(() => {
-        if (alive) setLoaded(true);
+        // Stay unloaded: no welcome auto-open on unknown server state.
+        // Contextual "Show me how" and the Guide still work from cache.
       });
     return () => {
       alive = false;

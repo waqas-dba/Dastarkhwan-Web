@@ -39,6 +39,14 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
    *  or JSON-null success body is a plain retryable error, never
    *  undefined query data or a white screen. */
   allowNull?: boolean;
+  /** Opt in ONLY where the endpoint genuinely answers plain text.
+   *  Default "json": a non-JSON success body (SPA HTML fallback, a
+   *  proxy error page served as 200) is a plain retryable network
+   *  error, never handed to callers as data — as data it silently
+   *  read as empty lists/navigation. Audited 2026-12-18: no current
+   *  caller answers plain text (the MFA enrollment token is a bare
+   *  JSON string; file downloads go through apiDownload). */
+  responseType?: "json" | "text";
 }
 
 /** Refresh outcome, distinguished because callers must react differently:
@@ -509,7 +517,7 @@ export async function apiRequestWithHeaders<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<{ data: T; headers: Headers }> {
-  const { body, auth = "tenant", noRefreshRetry, timeoutMs, allowNull, headers, ...rest } = options;
+  const { body, auth = "tenant", noRefreshRetry, timeoutMs, allowNull, responseType, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
   // Custom header on every call: the CSRF guard the cookie session flow
   // requires — cookie-based refresh/logout demand this exact header, and a
@@ -597,13 +605,18 @@ export async function apiRequestWithHeaders<T>(
     if (allowNull) return { data: null as T, headers: res.headers };
     throw emptySuccess();
   }
+  if (responseType === "text") return { data: text as T, headers: res.headers };
   try {
     const data = JSON.parse(text) as T;
     if (data === null && !allowNull) throw emptySuccess();
     return { data, headers: res.headers };
   } catch (err) {
     if (err instanceof ApiProblem) throw err;
-    return { data: text as T, headers: res.headers };
+    throw new ApiProblem(
+      0,
+      "network.invalid_response",
+      "The shop did not answer properly. Please try again.",
+    );
   }
 }
 

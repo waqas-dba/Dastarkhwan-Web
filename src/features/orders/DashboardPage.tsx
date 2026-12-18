@@ -170,7 +170,7 @@ export default function DashboardPage() {
     retry: false,
   });
   const unread = useQuery({
-    queryKey: ["orders", "notifications", "unread"],
+    queryKey: qk.unreadCount(scopeBranchId),
     queryFn: () => ordersApi.unreadCount(scopeBranchId),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),

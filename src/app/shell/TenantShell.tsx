@@ -11,6 +11,7 @@ import { getSessionTenantId } from "@/lib/auth/session";
 import { useMyTenants, usePermissions, useTenantSession } from "@/lib/auth/useSession";
 import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
+import { qk } from "@/lib/api/queryKeys";
 import { clearAllCachedData, resetAllCachedData } from "../providers";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
@@ -431,6 +432,9 @@ export function TenantShell() {
   );
 }
 
+/** Automatic bootstrap switch retries before the manual Try again. */
+const BOOTSTRAP_RETRY_DELAYS_MS = [400, 1_200, 3_000];
+
 function TenantShellInner() {
   useFocusMainOnRouteChange();
   const navigate = useNavigate();
@@ -448,28 +452,82 @@ function TenantShellInner() {
   const { isSignedIn, accessToken, user } = useTenantSession();
   const myTenants = useMyTenants();
   const switchAttemptedFor = useRef<string | null>(null);
+  // A failed switch must not strand the workspace empty and silent:
+  // retry automatically with backoff, then show a plain error with a
+  // manual Try again (main render below). Clearing the attempt guard
+  // alone never re-ran the effect — nothing it depended on changed.
+  const [bootstrapFailure, setBootstrapFailure] = useState<{
+    key: string;
+    failures: number;
+    error: unknown;
+    exhausted: boolean;
+  } | null>(null);
+  const [bootstrapNonce, setBootstrapNonce] = useState(0);
+  const bootstrapTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(bootstrapTimer.current), []);
+  const bootstrapTarget =
+    myTenants.data?.find((x) => x.isDefault) ?? myTenants.data?.[0];
+  const bootstrapKey = bootstrapTarget?.tenantId
+    ? `${user?.id ?? ""}:${bootstrapTarget.tenantId}:${accessToken ?? ""}`
+    : null;
+  // A new token/user/target supersedes any pending backoff retry.
+  useEffect(() => {
+    window.clearTimeout(bootstrapTimer.current);
+  }, [bootstrapKey]);
   useEffect(() => {
     if (!isSignedIn || getSessionTenantId()) return;
-    const tenants = myTenants.data;
-    if (!tenants || tenants.length === 0) return;
-    const target = tenants.find((x) => x.isDefault) ?? tenants[0];
-    if (!target?.tenantId) return;
+    const target = bootstrapTarget;
+    if (!target?.tenantId || !bootstrapKey) return;
     // Re-key the attempt guard by the CURRENT token (AUTH-FE-02): a
     // silent refresh un-scopes the token, and the guard that only
     // remembered the tenant id blocked re-scoping forever — the
     // workspace stayed unscoped until reload/re-login. A fresh
-    // unscoped token is a fresh attempt; the same token never loops.
-    const attemptKey = `${user?.id ?? ""}:${target.tenantId}:${accessToken ?? ""}`;
-    if (switchAttemptedFor.current === attemptKey) return;
-    switchAttemptedFor.current = attemptKey;
+    // unscoped token is a fresh attempt; the same token only retries
+    // via the backoff timer / manual Try again (nonce), never loops.
+    const attemptId = `${bootstrapKey}:${bootstrapNonce}`;
+    if (switchAttemptedFor.current === attemptId) return;
+    switchAttemptedFor.current = attemptId;
+    const failures =
+      bootstrapFailure?.key === bootstrapKey ? bootstrapFailure.failures : 0;
     void switchTenant(target.tenantId)
-      .then(() => resetAllCachedData(queryClient))
-      .catch(() => {
-        if (switchAttemptedFor.current === attemptKey) switchAttemptedFor.current = null;
+      .then(() => {
+        // A switch that answers without a tenant claim leaves the
+        // workspace just as stranded: count it as a failed attempt.
+        if (!getSessionTenantId()) throw new Error("switch-tenant returned an unscoped token");
+        setBootstrapFailure(null);
+        resetAllCachedData(queryClient);
+      })
+      .catch((error: unknown) => {
+        const nextFailures = failures + 1;
+        const exhausted = nextFailures > BOOTSTRAP_RETRY_DELAYS_MS.length;
+        setBootstrapFailure({ key: bootstrapKey, failures: nextFailures, error, exhausted });
+        if (!exhausted) {
+          window.clearTimeout(bootstrapTimer.current);
+          bootstrapTimer.current = window.setTimeout(
+            () => setBootstrapNonce((n) => n + 1),
+            BOOTSTRAP_RETRY_DELAYS_MS[failures],
+          );
+        }
       });
-  }, [isSignedIn, accessToken, user?.id, myTenants.data, queryClient]);
+    // bootstrapFailure is read for the failure count of THIS key; its
+    // change alone must not re-attempt (the attemptId guard stops it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSignedIn, accessToken, user?.id, bootstrapTarget, bootstrapKey, bootstrapNonce, queryClient]);
+  const retryBootstrap = () => {
+    window.clearTimeout(bootstrapTimer.current);
+    setBootstrapFailure(null);
+    setBootstrapNonce((n) => n + 1);
+  };
+  // Signed in, has a business, token not scoped yet: the workspace
+  // cannot answer anything truthfully until the switch lands.
+  const bootstrapPending =
+    isSignedIn && !getSessionTenantId() && !!bootstrapTarget?.tenantId;
+  const bootstrapExhausted =
+    bootstrapPending &&
+    bootstrapFailure?.key === bootstrapKey &&
+    bootstrapFailure.exhausted;
   const unread = useQuery({
-    queryKey: ["orders", "notifications", "unread", branchCtx.selectedBranchId ?? "all"],
+    queryKey: qk.unreadCount(branchCtx.selectedBranchId),
     queryFn: () => ordersApi.unreadCount(branchCtx.selectedBranchId ?? undefined),
     enabled: can(PERM.ordersView),
     refetchInterval: visibleRefetchInterval(30_000),
@@ -908,7 +966,14 @@ function TenantShellInner() {
           ) : null}
         </header>
         <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-6 md:pb-6 md:pt-4">
-          {guardLoading ? (
+          {bootstrapExhausted && !location.pathname.startsWith("/app/settings") ? (
+            <ErrorState
+              message={`We could not open your business. ${problemMessage(bootstrapFailure?.error)}`}
+              onRetry={retryBootstrap}
+            />
+          ) : bootstrapPending && !location.pathname.startsWith("/app/settings") ? (
+            <SkeletonPage />
+          ) : guardLoading ? (
             <SkeletonPage />
           ) : guardError ? (
             <ErrorState
