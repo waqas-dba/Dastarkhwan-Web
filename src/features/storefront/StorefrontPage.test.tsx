@@ -653,7 +653,9 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
-    expect(screen.getByText(/Dine-in only at Main/)).toBeTruthy();
+    // findBy, not getBy: the dine-in banner resolves on its own
+    // query and can land after the menu text under suite load.
+    expect(await screen.findByText(/Dine-in only at Main/)).toBeTruthy();
     expect(screen.getByText(/scan the QR code on your table/)).toBeTruthy();
     const add = screen.getByRole("button", { name: "Order at your table — Zinger Burger" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);

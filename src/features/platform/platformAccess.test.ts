@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   P,
+  PLATFORM_SECTIONS,
   UNENFORCED_PERMISSIONS,
   firstAllowedPath,
   isEnforcedPermission,
@@ -57,6 +58,21 @@ describe("platform scope nav (six sections)", () => {
     expect(platformLegacyRedirect("/platform/erasure", "")).toBe("/platform/settings?view=erasure");
     expect(platformLegacyRedirect("/platform/tenants", "")).toBeNull();
     expect(platformLegacyRedirect("/platform/money", "")).toBeNull();
+  });
+
+  it("split redirect table cannot drift from PLATFORM_SECTIONS", () => {
+    // platformLegacyRedirect.ts carries a compact copy of the
+    // legacy mapping so the entry chunk stays inside its bundle
+    // budget; every legacyPath in the section table must redirect
+    // exactly where the section/view definitions say.
+    for (const section of PLATFORM_SECTIONS) {
+      section.views.forEach((view, index) => {
+        if (!view.legacyPath) return;
+        const expected =
+          index === 0 ? section.to : `${section.to}?view=${view.key}`;
+        expect(platformLegacyRedirect(view.legacyPath, "")).toBe(expected);
+      });
+    }
   });
 });
 

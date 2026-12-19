@@ -11,14 +11,23 @@ import "@fontsource/inter/latin-800.css";
 import "./index.css";
 import { AppProviders } from "./app/providers";
 import { router } from "./app/router";
+import { ErrorBoundary } from "./app/ErrorBoundary";
+import { installGlobalErrorHandlers } from "./lib/errorReporting";
+
+// OPS-03: capture async errors React cannot see, from first paint.
+installGlobalErrorHandlers();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("Root element missing");
 
 ReactDOM.createRoot(rootEl).render(
   <React.StrictMode>
-    <AppProviders>
-      <RouterProvider router={router} />
-    </AppProviders>
+    {/* Root boundary (OPS-03): last resort if providers/shell/router
+        crash — plain words + reload, never a white screen. */}
+    <ErrorBoundary>
+      <AppProviders>
+        <RouterProvider router={router} />
+      </AppProviders>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

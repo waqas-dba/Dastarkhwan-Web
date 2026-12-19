@@ -2,8 +2,9 @@ import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
-import { storeTabRedirect } from "@/features/store-admin/storeTabs";
-import { platformLegacyRedirect } from "@/features/platform/platformAccess";
+import { storeTabRedirect } from "@/features/store-admin/storeTabRedirect";
+import { platformLegacyRedirect } from "@/features/platform/platformLegacyRedirect";
+import { RouteErrorBoundary } from "./ErrorBoundary";
 
 const lazyDefault = <T extends Record<string, unknown>>(
   loader: () => Promise<T>,
@@ -90,7 +91,14 @@ function TableSessionAlias() {
   return <Navigate to={`/app/tables/sessions/${sessionId}${location.search}`} replace />;
 }
 
-const wrap = (el: React.ReactNode) => <Suspense fallback={<LoadingFallback />}>{el}</Suspense>;
+// Route-level error boundary (OPS-03) around every page: a page
+// crash shows plain words + Try again inside its shell instead of
+// white-screening the app; navigating away clears the failure.
+const wrap = (el: React.ReactNode) => (
+  <RouteErrorBoundary>
+    <Suspense fallback={<LoadingFallback />}>{el}</Suspense>
+  </RouteErrorBoundary>
+);
 
 /** Old store route → its Shop workspace tab, preserving deep-link
  *  params (branchId). The shell guard has already applied the old

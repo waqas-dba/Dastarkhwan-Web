@@ -1,6 +1,10 @@
 import { PERM } from "@/lib/permissions";
 import type { PermissionRequirement } from "@/app/nav";
 
+// Old-route redirect lives in storeTabRedirect.ts so the entry-chunk
+// router does not drag this tab table into customer first load.
+export { storeTabRedirect, TAX_SETTINGS_URL } from "./storeTabRedirect";
+
 /**
  * Store workspace (B2, UX-011/025/027/030 partial): the seven old store
  * routes live as tabs of one workspace at /app/store?tab=…. This module is
@@ -95,39 +99,6 @@ export function storeTab(key: string | null | undefined): StoreTab | null {
 /** Canonical workspace URL for a tab (extra params like branchId kept). */
 export function storeTabUrl(key: StoreTabKey, extra?: Record<string, string>): string {
   const params = new URLSearchParams({ tab: key, ...(extra ?? {}) });
-  return `/app/store?${params.toString()}`;
-}
-
-/**
- * Old store routes → workspace tab. Every old route redirects (never
- * 404s); other query params (branchId on tables/orders deep links) are
- * preserved. Returns null for paths that are not old store routes —
- * including /app/store itself and branch detail routes.
- */
-const OLD_STORE_ROUTES: Record<string, StoreTabKey> = {
-  // Branches canonical home is the Shop tab (owner-approved); the old
-  // standalone list route redirects there, preserving query context.
-  // Branch detail routes (/app/store/branches/:id/…) stay canonical.
-  "/app/store/branches": "branches",
-  "/app/store/details": "details",
-  "/app/store/online": "online",
-  "/app/store/storefront": "look",
-  "/app/store/domains": "domain",
-  "/app/store/tables-qr": "tables-qr",
-};
-
-/** Tax & charges moved to Settings > My shop (admin IA); branch payment
- *  ways stayed on the branch page. Old tab/route land on the tax home. */
-export const TAX_SETTINGS_URL = "/app/settings?section=shop";
-
-export function storeTabRedirect(pathname: string, search: string): string | null {
-  if (pathname === "/app/store/orders-payments") return TAX_SETTINGS_URL;
-  const tab = OLD_STORE_ROUTES[pathname];
-  if (!tab) return null;
-  const incoming = new URLSearchParams(search);
-  incoming.delete("tab");
-  const params = new URLSearchParams({ tab });
-  incoming.forEach((value, key) => params.append(key, value));
   return `/app/store?${params.toString()}`;
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Outlet, useLocation, useRouteError } from "react-router-dom";
 import { Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { probeTenantSession } from "@/lib/api/client";
@@ -8,6 +8,8 @@ import { useTenantSession } from "@/lib/auth/useSession";
 import { SkeletonPage, SlowLoadingNote } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
+import { CrashFallback } from "./ErrorBoundary";
+import { reportClientError } from "@/lib/errorReporting";
 
 /** E-15: TenantShell is deliberately NOT re-exported here. This
  *  module is in the entry chunk every customer downloads; a static
@@ -274,25 +276,17 @@ export function LoadingFallback() {
 }
 
 /** Router error element (FA-FE-02, shared by every top-level route):
- *  a failed lazy chunk after a new deploy gets a plain-words
- *  "new version, reload" state instead of a blank screen. Compact
- *  spacing; the reload button keeps the 44px touch target. */
+ *  errors the router itself catches (failed lazy chunk, loader/render
+ *  throw outside a route boundary). Reports through the telemetry
+ *  hook (OPS-03) and shows the shared crash state, whose copy
+ *  distinguishes a stale-chunk "new version" failure from a page
+ *  crash — neither is blamed on the server or the connection. */
 export function RouteErrorPage() {
-  return (
-    <div className="mx-auto max-w-md px-4 py-8 text-center">
-      <h1 className="mb-1.5 text-lg font-semibold">Something went wrong</h1>
-      <p className="mb-4 text-muted">
-        A new version of Dastarkhwan may have just been released. Reloading the page usually fixes this.
-      </p>
-      <button
-        type="button"
-        className="min-h-touch rounded-control bg-brand px-4 font-semibold text-on-brand"
-        onClick={() => window.location.reload()}
-      >
-        Reload the page
-      </button>
-    </div>
-  );
+  const error = useRouteError();
+  useEffect(() => {
+    reportClientError("route", error);
+  }, [error]);
+  return <CrashFallback error={error} />;
 }
 
 export function NotFoundPage({ home = "/" }: { home?: string }) {

@@ -39,6 +39,11 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api/client";
 import { getPlatformToken } from "@/lib/auth/session";
 
+// Old-route redirect lives in platformLegacyRedirect.ts so the
+// entry-chunk router does not drag PLATFORM_SECTIONS into customer
+// first load. The test pins that table against PLATFORM_SECTIONS.
+export { platformLegacyRedirect } from "./platformLegacyRedirect";
+
 export const P = {
   tenantsPlatform: "tenants.platform",
   tenantsCreate: "tenants.create",
@@ -185,23 +190,6 @@ export function platformViewUrl(section: PlatformSection, viewKey: string): stri
   return viewKey === section.views[0]!.key
     ? section.to
     : `${section.to}?view=${encodeURIComponent(viewKey)}`;
-}
-
-/** Old route → canonical section+view, preserving other query params.
- *  Returns null for paths that are not legacy platform routes. */
-export function platformLegacyRedirect(pathname: string, search: string): string | null {
-  for (const section of PLATFORM_SECTIONS) {
-    const view = section.views.find((v) => v.legacyPath === pathname);
-    if (!view) continue;
-    const incoming = new URLSearchParams(search);
-    incoming.delete("view");
-    const params = new URLSearchParams();
-    if (view.key !== section.views[0]!.key) params.set("view", view.key);
-    incoming.forEach((value, key) => params.append(key, value));
-    const qs = params.toString();
-    return qs ? `${section.to}?${qs}` : section.to;
-  }
-  return null;
 }
 
 /**
