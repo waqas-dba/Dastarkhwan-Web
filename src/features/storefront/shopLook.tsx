@@ -1,6 +1,6 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Clock, Globe, MapPin, MessageCircle } from "lucide-react";
+import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
 import {
@@ -10,8 +10,7 @@ import {
   type StorefrontConfig,
   type StorefrontSectionKey,
 } from "@/features/storefront-theme/theme";
-import { whatsAppLink } from "./api";
-import { branchLabel, CallLink, DirectionsLink, directionsUrl, formatIntervalTime, fullAddress, OpenDot, selectedBranchFirst, ShopLogo, statusLineOf, telHref, todayHoursLabel, upcomingSpecialLabel } from "./shopInfo";
+import { formatIntervalTime, OpenDot, ShopLogo, statusLineOf, todayHoursLabel, upcomingSpecialLabel } from "./shopInfo";
 import { weeklyHoursOf } from "./orderType";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
@@ -86,123 +85,24 @@ export function journeyHeaderStyle(
   };
 }
 
-/** E-12: ONE footer for every shop page (menu, Hours/Contact/Branches,
- *  checkout, order status, table) — selected-branch address, Call that
- *  dials the configured PHONE (WhatsApp number only as last fallback,
- *  and WhatsApp itself as its own separate link), today's status +
- *  Opening hours, About/Contact, and Privacy/Terms reachable from the
- *  shop. Every fact hides when unconfigured; nothing is invented.
- *  Privacy/Terms are same-host routes (default recorded for custom
- *  domains — the platform legal pages, draft banner intact). */
-export function ShopFooter({
-  profile,
-  branch,
-  menuSections,
-}: {
-  profile: StoreProfile | null | undefined;
-  branch?: PublicBranch | null;
-  /** Menu-page shortcuts, kept where the menu itself is on the page. */
-  menuSections?: { label: string; href: string }[];
-}) {
+/** Compact shared footer. Store facts stay in the selected-location control
+ * and hero; Contact remains reachable without repeating details on the menu. */
+export function ShopFooter({ profile }: { profile: StoreProfile | null | undefined }) {
   if (!profile) return null;
-  const slug = profile.slug;
-  const address = fullAddress(branch ?? undefined);
-  const callPhone =
-    branch?.phone ?? profile.phone ?? branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
-  const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
-  const status = branch ? statusLineOf(branch) : null;
-  const hasAbout = Boolean(profile.descriptionFull?.trim() || profile.descriptionShort?.trim());
-  const linkClass =
-    "inline-flex min-h-touch items-center gap-1.5 rounded-control px-2 text-sm font-bold underline-offset-4 transition hover:underline";
+  const linkClass = "inline-flex min-h-touch items-center rounded-control px-2 text-sm font-bold underline-offset-4 hover:underline";
   return (
-    <footer className="sf-shop-footer mt-8">
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-7">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <ShopLogo
-              logoUrl={profile.logoUrl}
-              name={profile.name}
-              className="h-11 w-11 shrink-0 rounded-card object-cover ring-1 ring-white/20"
-              fallbackClassName="flex h-11 w-11 shrink-0 items-center justify-center rounded-card bg-white/15 text-lg font-extrabold"
-            />
-            <div className="min-w-0">
-              <p className="truncate text-lg font-extrabold tracking-tight">{profile.name}</p>
-              {profile.descriptionShort ? (
-                <p className="truncate text-sm text-white/90">{profile.descriptionShort}</p>
-              ) : null}
-            </div>
-          </div>
-          {menuSections && menuSections.length > 0 ? (
-            <nav
-              className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              aria-label="Menu shortcuts"
-            >
-              {menuSections.map((section) => (
-                <a key={section.href} href={section.href} className={`${linkClass} shrink-0 whitespace-nowrap px-3`}>
-                  {section.label}
-                </a>
-              ))}
-            </nav>
-          ) : null}
+    <footer className="sf-shop-footer mt-6">
+      <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+        <div className="flex min-w-0 items-center gap-2">
+          <ShopLogo logoUrl={profile.logoUrl} name={profile.name} className="h-8 w-8 shrink-0 rounded-card object-cover ring-1 ring-white/20" fallbackClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-card bg-white/15 text-sm font-extrabold" />
+          <p className="truncate text-sm font-extrabold">{profile.name}</p>
         </div>
-
-        <div className="mt-4 flex flex-col gap-1 text-sm text-white/95">
-          {address ? (
-            <p className="flex items-start gap-2">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>
-                {branch ? <span className="font-bold text-white">{branch.name} · </span> : null}
-                {address}
-              </span>
-            </p>
-          ) : null}
-          {status ? (
-            <p className="flex items-center gap-2">
-              <Clock className="h-4 w-4 shrink-0" aria-hidden />
-              <span>{status}</span>
-            </p>
-          ) : null}
-        </div>
-
-        <nav className="mt-2 flex flex-wrap items-center gap-x-1" aria-label="Shop">
-          {callPhone ? (
-            <a href={telHref(callPhone) ?? undefined} className={linkClass}>
-              Call {callPhone}
-            </a>
-          ) : null}
-          {wa ? (
-            <a href={wa} target="_blank" rel="noreferrer" className={linkClass}>
-              <MessageCircle className="h-4 w-4" aria-hidden /> Message on WhatsApp
-            </a>
-          ) : null}
-          {branch ? <ViewHoursButton branch={branch} className={linkClass} /> : null}
-          {directionsUrl(branch) ? (
-            <a href={directionsUrl(branch) ?? undefined} target="_blank" rel="noreferrer" className={linkClass}>
-              Directions
-            </a>
-          ) : null}
-          {hasAbout ? (
-            <Link to={`/s/${slug}#shop-about`} className={linkClass}>
-              About
-            </Link>
-          ) : null}
-          <Link to={`/s/${slug}/contact`} className={linkClass}>
-            Contact
-          </Link>
-          <Link to="/privacy" className={linkClass}>
-            Privacy
-          </Link>
-          <Link to="/terms" className={linkClass}>
-            Terms
-          </Link>
+        <nav className="flex flex-wrap items-center gap-x-1" aria-label="Shop information">
+          <Link to={`/s/${profile.slug}/contact`} className={linkClass}>Contact</Link>
+          <Link to="/privacy" className={linkClass}>Privacy</Link>
+          <Link to="/terms" className={linkClass}>Terms</Link>
         </nav>
-
-        <div className="mt-4 flex flex-col items-center justify-between gap-1 border-t border-white/15 pt-4 text-sm text-white/85 sm:flex-row">
-          <p>© {new Date().getFullYear()} {profile.name}</p>
-          <p>
-            Powered by <span className="font-bold text-white">Dastarkhwan</span>
-          </p>
-        </div>
+        <p className="text-xs text-white/85">© {new Date().getFullYear()} {profile.name} · Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
       </div>
     </footer>
   );
@@ -211,12 +111,10 @@ export function ShopFooter({
 /** Journey pages (checkout / status / table) use the same one footer. */
 export function ShopJourneyFooter({
   profile,
-  branch,
 }: {
   profile: StoreProfile | null | undefined;
-  branch?: PublicBranch | null;
 }) {
-  return <ShopFooter profile={profile} branch={branch} />;
+  return <ShopFooter profile={profile} />;
 }
 
 function SectionCard({
@@ -309,187 +207,63 @@ export function WeeklyHours({ branch }: { branch: PublicBranch }) {
   );
 }
 
-/** "View hours" trigger + compact popup. Hides when the branch
+/** Hero hours trigger + compact popup. Hides when the branch
  *  publishes no hours truth at all (configured-only). */
 export function ViewHoursButton({
   branch,
   className,
+  label = "Opening hours",
 }: {
   branch: PublicBranch;
   className?: string;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   if (!branch.availability && !branch.weeklyHours) return null;
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)}>
-        View hours
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        className={className}
+        onClick={() => {
+          const root = triggerRef.current?.closest(".sf-root");
+          setPortalTarget(root instanceof HTMLElement ? root : document.body);
+          setOpen(true);
+        }}
+      >
+        {label}
       </button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Opening hours" size="sm" compact>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Opening Hours" size="sm" compact mobileSheet portalTarget={portalTarget}>
         <WeeklyHours branch={branch} />
       </Dialog>
     </>
   );
 }
 
-function HoursSection({ branch }: { branch: PublicBranch }) {
-  const status = statusLineOf(branch);
-  if (!status && !branch.weeklyHours) return null;
-  // Compact status + View Hours popup only — no timetable on the page
-  // (owner 2026-12-17 20:03).
-  return (
-    <SectionCard id="shop-hours" title="Opening hours">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {status ? (
-          <p className="flex items-center gap-2 text-base font-bold text-ink">
-            {branch.availability ? <OpenDot open={branch.availability.isOpen} /> : null}
-            <Clock className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-            {status}
-            <span className="font-medium text-muted">· {branch.name}</span>
-          </p>
-        ) : null}
-        <ViewHoursButton
-          branch={branch}
-          className="inline-flex min-h-touch items-center rounded-control border border-strong bg-surface px-4 text-base font-extrabold text-ink transition hover:bg-brand-soft"
-        />
-      </div>
-    </SectionCard>
-  );
-}
-
-function BranchesSection({
-  slug,
-  branches,
-  currentCode,
-}: {
-  slug: string;
-  branches: PublicBranch[];
-  currentCode?: string | null;
-}) {
-  if (branches.length === 0) return null;
-  return (
-    <SectionCard id="shop-branches" title="Our branches">
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {selectedBranchFirst(branches, currentCode).map((b) => {
-          const current = b.code === currentCode;
-          const status = statusLineOf(b);
-          return (
-            <li key={b.code}>
-              <Link
-                to={`/s/${slug}/b/${b.code}`}
-                aria-current={current ? "page" : undefined}
-                className={cn(
-                  "flex min-h-touch flex-col justify-center gap-0.5 rounded-card border px-4 py-3 transition active:scale-[0.99]",
-                  current
-                    ? "border-brand bg-brand-soft"
-                    : "border-line bg-surface hover:border-brand",
-                )}
-              >
-                <span className="flex items-center gap-2 text-base font-extrabold text-ink">
-                  <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-                  {branchLabel(b)}
-                </span>
-                {current ? (
-                  <span className="ps-7 text-sm font-bold text-brand-deep">You are looking at this branch</span>
-                ) : status ? (
-                  <span className="ps-7 text-sm font-medium text-muted">{status}</span>
-                ) : null}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </SectionCard>
-  );
-}
-
-function ContactSection({
-  profile,
-  branch,
-}: {
-  profile: StoreProfile;
-  branch?: PublicBranch;
-}) {
-  const address = fullAddress(branch);
-  // Same fallback as the journey footer: branch number first, then the
-  // shop's own — a branch with no phone must not hide the shop's.
-  const phone = branch?.phone ?? profile.phone ?? null;
-  const wa = whatsAppLink(branch?.whatsAppNumber ?? profile.whatsAppNumber);
-  if (!address && !phone && !wa && !profile.websiteUrl) return null;
-  return (
-    <SectionCard id="shop-contact" title="Find us">
-      {address ? (
-        <p className="flex items-start gap-2 text-base text-ink">
-          <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-          <span>
-            {branch ? <span className="block font-bold">{branch.name}</span> : null}
-            {address}
-          </span>
-        </p>
-      ) : null}
-      {profile.websiteUrl ? (
-        <p className="mt-2">
-          <a
-            href={profile.websiteUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-touch items-center gap-2 text-base font-bold text-brand-deep underline"
-          >
-            <Globe className="h-5 w-5" aria-hidden /> {profile.websiteUrl.replace(/^https?:\/\//, "")}
-          </a>
-        </p>
-      ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <CallLink phone={phone} className="min-h-touch lg:min-h-10 px-5" />
-        <DirectionsLink branch={branch} className="min-h-touch lg:min-h-10 px-5" />
-        {wa ? (
-          <a
-            href={wa}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-h-touch lg:min-h-10 items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden /> WhatsApp us
-          </a>
-        ) : null}
-      </div>
-    </SectionCard>
-  );
-}
-
-/**
- * The non-menu shop sections in the owner's published order. The menu
- * section itself is rendered by the shop page (it owns cart/location
- * state); this renders about/hours/branches/contact around it via the
- * `menu` slot so sectionOrder is honoured as one sequence.
- */
+/** Render menu and optional About in the saved order. The location gate and
+ * location control remain the sole branch-selection experience. */
 export function ShopSections({
   config,
-  slug,
   profile,
-  branch,
-  branches,
   menu,
 }: {
   config: StorefrontConfig;
-  slug: string;
   profile: StoreProfile;
-  branch?: PublicBranch;
-  branches: PublicBranch[];
   menu: ReactNode;
 }) {
-  const renderers: Record<StorefrontSectionKey, ReactNode> = {
+  const renderers: Partial<Record<StorefrontSectionKey, ReactNode>> = {
     menu,
     about: <AboutSection profile={profile} />,
-    hours: branch ? <HoursSection branch={branch} /> : null,
-    branches: <BranchesSection slug={slug} branches={branches} currentCode={branch?.code} />,
-    contact: <ContactSection profile={profile} branch={branch} />,
   };
   return (
     <>
-      {orderedSections(config).map((key) => (
+      {orderedSections(config).filter((key) => key === "menu" || key === "about").map((key) => (
         <div key={key} data-shop-section-order={key}>
-          {renderers[key]}
+          {renderers[key] ?? null}
         </div>
       ))}
     </>

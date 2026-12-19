@@ -46,17 +46,13 @@ describe("ThemePreview truth", () => {
     expect(container.querySelector("[data-preview-cover-strip]")).toBeNull();
   });
 
-  it("WhatsApp is a white outline button; accent is the cart-count badge", () => {
+  it("accent is reserved for the cart-count badge", () => {
     const { container } = render(
       <ThemePreview
         config={cfg({ primaryColor: "maroon", accentColor: "teal" })}
         storeName="Shop"
       />,
     );
-    const whatsApp = container.querySelector("[data-preview-whatsapp]") as HTMLElement;
-    expect(whatsApp.className).toContain("bg-white");
-    expect(whatsApp.className).toContain("border");
-    expect(whatsApp.style.backgroundColor).toBe("");
     const badge = container.querySelector("[data-preview-accent-badge]") as HTMLElement;
     expect(badge.style.backgroundColor).toBe("rgb(15, 118, 110)"); // teal accent
   });
@@ -86,8 +82,14 @@ describe("ThemePreview truth", () => {
     expect(root.className).toContain("bg-white");
     expect(root.style.colorScheme).toBe("light");
     expect(container.querySelector('[data-preview-section="hours"]')).toBeNull();
-    // Q-11: status always shows; showHours hides the timetable only.
+    expect(container.querySelector('[data-preview-section="branches"]')).toBeNull();
+    expect(container.querySelector('[data-preview-section="contact"]')).toBeNull();
     expect(screen.getByText(/Open now/)).toBeTruthy();
-    expect(screen.getByText("Find us")).toBeTruthy();
+    expect(screen.queryByText("Opening hours")).toBeNull();
+  });
+
+  it("shows the hours action in the hero when enabled", () => {
+    render(<ThemePreview config={cfg({ showHours: true })} storeName="Shop" />);
+    expect(screen.getAllByText("Opening hours").length).toBeGreaterThan(0);
   });
 });

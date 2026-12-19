@@ -1,9 +1,6 @@
 import {
   Clock,
   Image as ImageIcon,
-  MapPin,
-  MessageCircle,
-  Phone,
   ShoppingBasket,
   ShoppingCart,
   Store,
@@ -13,8 +10,8 @@ import { orderedSections, themeTokens, type StorefrontConfig } from "./theme";
 /**
  * Live miniature storefront rendered from the DRAFT config. Phone-shaped on
  * desktop; on a phone it simply takes the full width of its column. Pure
- * presentational — colours come from themeTokens, sections from
- * orderedSections, exactly like the real storefront.
+ * presentational — colours come from themeTokens and only menu/About
+ * content appears in the page; hours open from the hero action.
  *
  * It mirrors the real page at phone width (PS-05): menu items are list
  * rows with the photo tile on the end side in BOTH templates (Modern
@@ -39,8 +36,7 @@ export function ThemePreview({
   const muted = "#5f6f66";
   const line = "#e4e7ec";
 
-  // Q-11 (L7-14): preview tells the same truth — status always shows;
-  // showHours only hides the timetable/View Hours entry.
+  // The schedule action is in the hero, not a duplicate information card.
   const statusPill = (
     <span
       className="inline-flex items-center gap-1 rounded-control px-2 py-0.5 text-[10px] font-bold"
@@ -116,66 +112,6 @@ export function ThemePreview({
         </div>
       </div>
     ),
-    hours: (
-      <div className="px-3 py-2">
-        <p className="mb-1 text-[11px] font-bold" style={{ color: ink }}>
-          Opening hours
-        </p>
-        <p className="flex items-center gap-1.5 text-[11px]" style={{ color: ink }}>
-          <Clock className="h-3.5 w-3.5" style={{ color: tokens.primary }} aria-hidden />
-          <span className="font-semibold">Open now</span>
-          <span style={{ color: muted }}>· sample hours</span>
-        </p>
-      </div>
-    ),
-    branches: (
-      <div className="px-3 py-2">
-        <p className="mb-1 text-[11px] font-bold" style={{ color: ink }}>
-          Our branches
-        </p>
-        <div className="flex gap-1.5">
-          <span
-            className="rounded-control px-2 py-1 text-[10px] font-semibold text-white"
-            style={{ backgroundColor: tokens.primary }}
-          >
-            Sample branch
-          </span>
-          <span
-            className="rounded-control border bg-white px-2 py-1 text-[10px] font-semibold"
-            style={{ borderColor: line, color: ink }}
-          >
-            Another branch
-          </span>
-        </div>
-      </div>
-    ),
-    contact: (
-      <div className="px-3 py-2">
-        <p className="mb-1 text-[11px] font-bold" style={{ color: ink }}>
-          Find us
-        </p>
-        <p className="mb-1.5 flex items-center gap-1 text-[10px]" style={{ color: muted }}>
-          <MapPin className="h-3 w-3" aria-hidden /> Your shop address
-        </p>
-        {/* Real contact buttons are white with an outline — WhatsApp is
-            never filled with the accent colour. */}
-        <div className="flex gap-1.5">
-          <span
-            className="flex flex-1 items-center justify-center gap-1 rounded-control border bg-white py-1.5 text-[10px] font-extrabold"
-            style={{ borderColor: "#77847d", color: ink }}
-          >
-            <Phone className="h-3 w-3" aria-hidden /> Call us
-          </span>
-          <span
-            data-preview-whatsapp
-            className="flex flex-1 items-center justify-center gap-1 rounded-control border bg-white py-1.5 text-[10px] font-extrabold"
-            style={{ borderColor: "#77847d", color: ink }}
-          >
-            <MessageCircle className="h-3 w-3" aria-hidden /> WhatsApp us
-          </span>
-        </div>
-      </div>
-    ),
   };
 
   return (
@@ -227,7 +163,7 @@ export function ThemePreview({
             {config.showCover ? (
               <ImageIcon className="h-4 w-4 text-white/70" aria-hidden />
             ) : null}
-            {statusPill}
+            <div className="flex flex-wrap items-center gap-1">{statusPill}{config.showHours ? <span className="rounded-control px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: "rgb(16 22 19 / .55)", color: "#fff" }}><Clock className="me-1 inline h-3 w-3" aria-hidden />Opening hours</span> : null}</div>
             <p className="flex items-center gap-1.5 text-sm font-bold">
               <Store className="h-4 w-4" aria-hidden /> {name}
             </p>
@@ -248,7 +184,7 @@ export function ThemePreview({
               </div>
             ) : null}
             <div className="flex flex-col items-center gap-1 px-3 py-2.5 text-center">
-              {statusPill}
+              <div className="flex flex-wrap items-center justify-center gap-1">{statusPill}{config.showHours ? <span className="rounded-control px-2 py-0.5 text-[10px] font-bold" style={{ backgroundColor: tokens.soft, color: tokens.deep }}><Clock className="me-1 inline h-3 w-3" aria-hidden />Opening hours</span> : null}</div>
               <p
                 className="flex items-center justify-center gap-1.5 text-sm font-bold"
                 style={{ color: ink }}
@@ -262,7 +198,7 @@ export function ThemePreview({
           </>
         )}
         <div>
-          {orderedSections(config).map((key) => (
+          {orderedSections(config).filter((key) => key === "menu" || key === "about").map((key) => (
             <div
               key={key}
               data-preview-section={key}
@@ -296,10 +232,8 @@ export function ThemePreview({
         </div>
       </div>
       <figcaption className="mt-2 text-center text-sm text-muted">
-        Sample preview — the food, prices, hours and branches above are
-        examples, not your real menu. Customers will see your real shop
-        in these colours, with the information cards in this order around
-        the menu.
+        Sample preview — the food, prices and hours are examples. Customers
+        choose a city and branch before browsing, and open hours from the hero.
       </figcaption>
     </figure>
   );

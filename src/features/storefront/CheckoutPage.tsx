@@ -28,10 +28,10 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getBranches, getMenu, getOrderStatus, getProfile, placeOrder, firstPaintRetry } from "./api";
+import { getMenu, getOrderStatus, getProfile, placeOrder, firstPaintRetry } from "./api";
 import { orderStatusPath, stashOrderAccess, stashedAccessToken, stashedOrderPhone } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
-import { loadLocation, mergeBranches, saveLocation } from "./location";
+import { loadLocation, saveLocation } from "./location";
 import { visibleRefetchInterval } from "@/lib/polling";
 import {
   closeWhatsAppWindow,
@@ -2194,21 +2194,8 @@ function CheckoutInner({
     refetchOnWindowFocus: true,
   });
   const profile = profileQuery.data;
-  // Same one branch list as the shop page (endpoint, profile fallback)
-  // so the mandatory location gate validates against live branches.
-  const branchesQuery = useQuery({
-    queryKey: ["public", "branches", slug],
-    queryFn: ({ signal }) => getBranches(slug, signal),
-    retry: firstPaintRetry,
-    enabled: !!slug,
-    staleTime: 60_000,
-    // Q-01: live refresh while visible (60s) + on return to the tab,
-    // so open/closed, sold-out and prices never go stale on a page
-    // left open. TanStack pauses the interval in background tabs.
-    refetchInterval: visibleRefetchInterval(60_000),
-    refetchOnWindowFocus: true,
-  });
-  const branches = mergeBranches(branchesQuery.data, profile?.branches);
+  // The public profile already contains the authoritative branch list.
+  const branches = profile?.branches ?? [];
   const { branch, unknownBranch } = (() => {
     if (!profile) return { branch: undefined, unknownBranch: false };
     if (branchCode) return resolveBranch(branches, branchCode);
@@ -2358,7 +2345,7 @@ function CheckoutInner({
           </CartProvider>
         )}
       </div>
-      <ShopJourneyFooter profile={profile} branch={branch} />
+      <ShopJourneyFooter profile={profile} />
     </main>
   );
 
@@ -2372,9 +2359,9 @@ function CheckoutInner({
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading && branches.length === 0}
-      branchesError={branchesQuery.isError}
-      onRetryBranches={() => void branchesQuery.refetch()}
+      branchesLoading={false}
+      branchesError={false}
+      onRetryBranches={() => void profileQuery.refetch()}
       // Only an explicit ?branch= is required/preselected; without
       // it the saved branch (already resolved above) is the branch.
       requiredBranchCode={branchCode ? (branch?.code ?? null) : null}

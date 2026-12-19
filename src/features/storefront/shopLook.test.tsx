@@ -54,10 +54,7 @@ function renderSections(config: StorefrontConfig) {
     <MemoryRouter>
       <ShopSections
         config={config}
-        slug="shop"
         profile={profile}
-        branch={branch}
-        branches={[branch]}
         menu={<p>THE MENU</p>}
       />
     </MemoryRouter>,
@@ -65,35 +62,32 @@ function renderSections(config: StorefrontConfig) {
 }
 
 describe("published shop-look on the public shop", () => {
-  it("sections render in the owner's order, menu included", () => {
+  it("only renders the menu and optional About section in the saved order", () => {
     const { container } = renderSections(
       cfg({ sectionOrder: ["contact", "about", "menu", "hours", "branches"] }),
     );
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
     );
-    expect(order).toEqual(["contact", "about", "menu", "hours", "branches"]);
+    expect(order).toEqual(["about", "menu"]);
     expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
     expect(screen.getByText("THE MENU")).toBeTruthy();
-    // Hours section is compact status + View Hours; timetable is popup-only.
     expect(screen.queryByText(/9:00 am – 11:00 pm/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "View hours" }));
-    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
-    expect(screen.getByText("You are looking at this branch")).toBeTruthy();
+    expect(screen.queryByText("You are looking at this branch")).toBeNull();
   });
 
-  it("toggles hide about/hours/branches; menu and contact stay", () => {
+  it("toggles About while keeping the menu", () => {
     const { container } = renderSections(
       cfg({ showAbout: false, showHours: false, showBranches: false }),
     );
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
     );
-    expect(order).toEqual(["menu", "contact"]);
+    expect(order).toEqual(["menu"]);
     expect(screen.queryByText("Family recipes since 1998.")).toBeNull();
     expect(screen.queryByText("Opening hours")).toBeNull();
     expect(screen.queryByText("Our branches")).toBeNull();
-    expect(screen.getByText("Find us")).toBeTruthy();
+    expect(screen.queryByText("Find us")).toBeNull();
   });
 
   it("root props carry template + shop colours", () => {
@@ -223,10 +217,22 @@ describe("published shop-look on the public shop", () => {
     }
   });
 
-  it("showHours off hides View hours only, never the open status (Q-11)", () => {
+  it("showHours off hides the hero action but keeps the open status", () => {
     render(<ShopHero profile={profile} branch={branch} config={cfg({ showHours: false })} />);
     expect(screen.getByText(/Open now/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /view hours/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /opening hours/i })).toBeNull();
+  });
+  it("opens the responsive Opening Hours dialog from the hero", () => {
+    const { container } = render(
+      <main className="sf-root" {...shopLookRootProps(profile)}>
+        <ShopHero profile={profile} branch={branch} config={cfg({ showHours: true })} />
+      </main>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Opening hours" }));
+    expect(screen.getByRole("dialog", { name: "Opening Hours" })).toBeTruthy();
+    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /close/i })).toBeTruthy();
+    expect(screen.getByRole("dialog").parentElement?.parentElement).toBe(container.querySelector(".sf-root"));
   });
   it("classic hero with showCover but no cover renders no empty strip (L7)", () => {
     const { container } = render(
@@ -244,22 +250,20 @@ describe("published shop-look on the public shop", () => {
     expect(screen.getByRole("heading", { name: "Shop" })).toBeTruthy();
   });
 
-  it("contact section falls back to the shop phone when the branch has none (L7)", () => {
+  it("does not repeat branch contact details in the menu content", () => {
     const branchNoPhone: PublicBranch = { ...branch, phone: null, whatsAppNumber: null };
     render(
       <MemoryRouter>
         <ShopSections
           config={cfg()}
-          slug="shop"
           profile={{ ...profile, phone: "+923219876543", whatsAppNumber: null }}
-          branch={branchNoPhone}
-          branches={[branchNoPhone]}
           menu={<p>THE MENU</p>}
         />
       </MemoryRouter>,
     );
-    const call = screen.getByRole("link", { name: /Call us/ });
-    expect(call.getAttribute("href")).toBe("tel:+923219876543");
+    expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(screen.queryByText(/Cantt/)).toBeNull();
+    expect(branchNoPhone.code).toBe("main");
   });
 
   it("phone menu (portal on body) carries the shop colour, not default green", () => {
@@ -292,29 +296,15 @@ describe("published shop-look on the public shop", () => {
 });
 
 describe("E-12 one shop footer", () => {
-  it("address, Call dials phone (not WhatsApp), WhatsApp separate, hours/about/contact/legal", () => {
-    const b: PublicBranch = {
-      ...branch,
-      phone: "05827 123456",
-      whatsAppNumber: "+923009876543",
-    };
+  it("keeps only Contact and legal links without repeating branch facts", () => {
     render(
       <MemoryRouter>
-        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} branch={b} />
+        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/Main Bazaar Road/)).toBeTruthy();
-    const call = screen.getByRole("link", { name: /Call 05827 123456/ });
-    expect(call.getAttribute("href")).toBe("tel:05827123456");
-    const wa = screen.getByRole("link", { name: /Message on WhatsApp/ });
-    expect(wa.getAttribute("href")).toContain("923009876543");
-    // View Hours popup, not a page link (owner 2026-12-17 20:03).
-    fireEvent.click(screen.getByRole("button", { name: "View hours" }));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getAllByText(/9:00 am – 11:00 pm/).length).toBeGreaterThan(0);
-    // Q-12h: footer is inert behind the open popup; close it first.
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.getByRole("link", { name: "About" }).getAttribute("href")).toBe("/s/shop#shop-about");
+    expect(screen.queryByText(/Main Bazaar Road/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
     expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/s/shop/contact");
     expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
     expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("/terms");
@@ -323,15 +313,10 @@ describe("E-12 one shop footer", () => {
   it("unconfigured facts hide; no dead call/WhatsApp/about", () => {
     render(
       <MemoryRouter>
-        <ShopFooter
-          profile={{ ...profile, phone: null, whatsAppNumber: null, descriptionShort: null, descriptionFull: null }}
-          branch={{ ...branch, phone: null, whatsAppNumber: null, address: null, availability: null }}
-        />
+        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null, descriptionShort: null, descriptionFull: null }} />
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: "About" })).toBeNull();
     expect(screen.getByRole("link", { name: "Privacy" })).toBeTruthy();
   });
 });

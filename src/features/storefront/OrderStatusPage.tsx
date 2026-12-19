@@ -1096,7 +1096,7 @@ export default function OrderStatusPage() {
           </p>
         ) : null}
       </ConfirmDialog>
-      <ShopJourneyFooter profile={profile} branch={orderBranchProfile} />
+      <ShopJourneyFooter profile={profile} />
     </main>
   );
 }

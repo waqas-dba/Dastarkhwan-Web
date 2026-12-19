@@ -11,7 +11,6 @@ import {
   FileText,
   LayoutTemplate,
   Lock,
-  MapPin,
   Palette,
   Rows3,
   Save,
@@ -294,18 +293,14 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               />
               <SwitchRow
                 icon={<Clock className="h-5 w-5 text-brand" aria-hidden />}
-                label="Opening hours timetable — customers still see open or closed, always"
+                label="Show Opening Hours in the shop hero"
                 checked={draft.showHours}
                 disabled={!canManage}
                 onChange={(v) => patch({ showHours: v })}
               />
-              <SwitchRow
-                icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />}
-                label="Branch list section — customers can always pick their branch above the menu"
-                checked={draft.showBranches}
-                disabled={!canManage}
-                onChange={(v) => patch({ showBranches: v })}
-              />
+              <p className="px-3 py-2 text-sm text-muted">
+                Customers choose a city and branch before browsing. Branch selection is always available in the shop header.
+              </p>
             </div>
           </section>
 
@@ -315,13 +310,10 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
               <Rows3 className="h-5 w-5 text-brand" aria-hidden /> Order of information cards
             </h2>
             <p className="mb-3 text-sm text-muted">
-              The delivery/pickup choices always sit above the menu. Use the
-              up and down arrows to order the information cards around the
-              menu — cards above “Menu” in this list show before the food,
-              cards below it show after.
+              Arrange the menu and About section. Store hours open from the hero, and branch selection stays in the shop header.
             </p>
             <ul className="space-y-2">
-              {draft.sectionOrder.map((key, idx) => (
+              {draft.sectionOrder.filter((key) => key === "menu" || key === "about").map((key, idx, visibleOrder) => (
                 <li
                   key={key}
                   className="flex items-center justify-between gap-2 rounded-control border border-line px-3 py-1.5"
@@ -334,7 +326,10 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                       className="min-h-touch sm:min-h-[38px]"
                       disabled={!canManage || idx === 0}
                       aria-label={`Move ${SECTION_LABELS[key]} up`}
-                      onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "up") })}
+                      onClick={() => {
+                        const moved = moveSection(visibleOrder, key, "up");
+                        patch({ sectionOrder: [...moved, ...draft.sectionOrder.filter((item) => item !== "menu" && item !== "about")] });
+                      }}
                     >
                       <ArrowUp className="h-4 w-4" aria-hidden /> Up
                     </Button>
@@ -342,9 +337,12 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                       size="sm"
                       variant="outline"
                       className="min-h-touch sm:min-h-[38px]"
-                      disabled={!canManage || idx === draft.sectionOrder.length - 1}
+                      disabled={!canManage || idx === visibleOrder.length - 1}
                       aria-label={`Move ${SECTION_LABELS[key]} down`}
-                      onClick={() => patch({ sectionOrder: moveSection(draft.sectionOrder, key, "down") })}
+                      onClick={() => {
+                        const moved = moveSection(visibleOrder, key, "down");
+                        patch({ sectionOrder: [...moved, ...draft.sectionOrder.filter((item) => item !== "menu" && item !== "about")] });
+                      }}
                     >
                       <ArrowDown className="h-4 w-4" aria-hidden /> Down
                     </Button>

@@ -409,18 +409,16 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(root.getAttribute("data-template")).toBe("classic");
     expect(root.style.getPropertyValue("--sf-primary")).toBe("#7F1D2D");
     expect(container.querySelector('[data-shop-hero="classic"]')).toBeTruthy();
-    // Cover hidden as published; about before menu as ordered; hours/branches hidden.
+    // Cover hidden as published; about before menu as ordered. Hours use the hero popup.
     expect(container.querySelector('img[src="https://example.com/cover.jpg"]')).toBeNull();
     const order = [...container.querySelectorAll("[data-shop-section-order]")].map((el) =>
       el.getAttribute("data-shop-section-order"),
     );
-    expect(order).toEqual(["about", "menu", "contact"]);
+    expect(order).toEqual(["about", "menu"]);
     expect(screen.getByText("Family recipes since 1998.")).toBeTruthy();
-    // Hours SECTION hidden as published; no hours page/nav at all —
-    // footer View Hours popup only (owner 2026-12-17 20:03).
+    // The saved hours toggle hides the hero action.
     expect(screen.queryByRole("heading", { name: "Opening hours" })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Opening hours|Hours/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "View hours" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Opening hours" })).toBeNull();
     // No invented hero copy.
     expect(screen.queryByText(/Fresh food, delivered fast/)).toBeNull();
     expect(screen.queryByText(/satisfy every craving/)).toBeNull();

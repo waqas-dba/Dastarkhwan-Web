@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -215,6 +216,7 @@ export function Dialog({
   mobileSheet = false,
   dismissible = true,
   initialFocusContainer = false,
+  portalTarget,
 }: {
   open: boolean;
   onClose: () => void;
@@ -244,6 +246,8 @@ export function Dialog({
    *  Tab enters the first control) instead of jumping to a footer
    *  action — cart drawer, plain item sheet. */
   initialFocusContainer?: boolean;
+  /** Render outside clipping/stacking ancestors while retaining app theme vars. */
+  portalTarget?: HTMLElement | null;
 }) {
   void rounded;
   const ref = useRef<HTMLDivElement>(null);
@@ -252,7 +256,7 @@ export function Dialog({
 
   if (!open) return null;
   const effectiveSize: DialogSize = size ?? (wide ? "lg" : "md");
-  return (
+  const content = (
     // z-[60]: above the phone bottom bar (z-50) — a dialog whose footer
     // buttons sit under that bar is untappable on mobile.
     <div className={cn("fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4", mobileSheet && "items-end p-0 sm:items-center sm:p-4")} role="presentation">
@@ -333,4 +337,5 @@ export function Dialog({
       </div>
     </div>
   );
+  return portalTarget ? createPortal(content, portalTarget) : content;
 }

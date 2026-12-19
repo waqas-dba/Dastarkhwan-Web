@@ -14,10 +14,9 @@ import { ErrorState } from "@/components/shared";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
-import { getBranches, getProfile, whatsAppLink, firstPaintRetry } from "./api";
+import { getProfile, whatsAppLink, firstPaintRetry } from "./api";
 import { areaOf, branchLabel, CallLink, DirectionsLink, directionsUrl, fullAddress, OpenDot, selectedBranchFirst, statusLineOf, telHref } from "./shopInfo";
 import { ShopFooter, shopLookRootProps } from "./shopLook";
-import { mergeBranches } from "./location";
 import { ShopNavbar, type InfoPageKey } from "./ShopHeader";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
@@ -29,7 +28,7 @@ import "./storefront.css";
 /**
  * Separate public shop pages: Contact us, and Branches search with a
  * map. Opening hours have NO page (owner 2026-12-17 20:03) — they
- * live in the shared View Hours popup on the menu and footer. All facts come
+ * live in the Opening Hours popup in the menu hero. All facts come
  * from the same public profile/branches payloads the shop page uses —
  * nothing is invented, and missing data is said plainly instead of showing
  * dead buttons. Plain words, big tap targets, icon + word labels.
@@ -48,24 +47,9 @@ function useShop(slug: string) {
     refetchInterval: visibleRefetchInterval(60_000),
     refetchOnWindowFocus: true,
   });
-  const branchesQuery = useQuery({
-    queryKey: ["public", "branches", slug],
-    queryFn: ({ signal }) => getBranches(slug, signal),
-    retry: firstPaintRetry,
-    enabled: !!slug,
-    staleTime: 60_000,
-    // Q-01: live refresh while visible (60s) + on return to the tab,
-    // so open/closed, sold-out and prices never go stale on a page
-    // left open. TanStack pauses the interval in background tabs.
-    refetchInterval: visibleRefetchInterval(60_000),
-    refetchOnWindowFocus: true,
-  });
   const profile = profileQuery.data;
-  const branches = useMemo(
-    () => mergeBranches(branchesQuery.data, profile?.branches),
-    [branchesQuery.data, profile],
-  );
-  return { profileQuery, branchesQuery, profile, branches };
+  const branches = profile?.branches ?? [];
+  return { profileQuery, profile, branches };
 }
 
 function ShopInfoShell({
@@ -79,7 +63,7 @@ function ShopInfoShell({
 }) {
   const { slug = "" } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { profileQuery, branchesQuery, profile, branches } = useShop(slug);
+  const { profileQuery, profile, branches } = useShop(slug);
   const [locationOpen, setLocationOpen] = useState(false);
   // Q-12h (L9-12): per-shop page title, restored on leave.
   const shopName = profile?.name;
@@ -149,9 +133,9 @@ function ShopInfoShell({
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading && branches.length === 0}
-      branchesError={branchesQuery.isError}
-      onRetryBranches={() => void branchesQuery.refetch()}
+      branchesLoading={false}
+      branchesError={false}
+      onRetryBranches={() => void profileQuery.refetch()}
       onConfirmed={(location) => setSaved(location)}
     >
       {() => (
@@ -163,10 +147,7 @@ function ShopInfoShell({
       </div>
       {/* E-12: the same one shop footer as the menu page, with the
           customer's saved branch facts (main branch before a pick). */}
-      <ShopFooter
-        profile={profile}
-        branch={savedBranch ?? branches.find((b) => b.isMain) ?? branches[0]}
-      />
+      <ShopFooter profile={profile} />
       <LocationSheet
         open={locationOpen}
         shopName={profile.name}

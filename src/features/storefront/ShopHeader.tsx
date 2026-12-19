@@ -4,7 +4,7 @@ import { ChevronDown, Clock, MapPin, Menu as MenuIcon, MessageCircle, ShoppingCa
 import { Link } from "react-router-dom";
 import type { StorefrontConfig } from "@/features/storefront-theme/theme";
 import { cn } from "@/lib/utils";
-import { areaOf, heroStatusText, OpenDot, ShopLogo } from "./shopInfo";
+import { heroStatusText, OpenDot, ShopLogo } from "./shopInfo";
 import { shopLookRootProps, ViewHoursButton } from "./shopLook";
 import type { PublicBranch, StoreProfile } from "./types";
 import "./storefront.css";
@@ -357,10 +357,8 @@ export function ShopNavbar({
 
 /**
  * Hero, in the owner's published template. Only shop-provided words:
- * the shop's own short description, its name, and real branch facts
- * (open state when hours are shown, branch area). Nothing is invented —
- * a shop that wrote no description gets its name and facts, never a
- * delivery/quality promise it never made.
+ * the shop's name, short description, current open state, and the hours
+ * action. Branch and method stay in the selected-location control.
  *
  * Modern: name + description over the cover (or the themed panel when
  * the cover is hidden/absent). Classic: cover strip, then a centred
@@ -381,12 +379,12 @@ export function ShopHero({
   const [coverFailed, setCoverFailed] = useState(false);
   const coverUrl = config.showCover && !coverFailed ? profile.coverUrl : null;
   const description = profile.descriptionShort?.trim() || null;
-  const area = areaOf(branch);
-  // Q-11 (L7-14): showHours governs the timetable/View Hours entry
+  // showHours governs the Opening Hours hero action
   // only — the open/closed status itself is never hideable.
   const showStatus = !!branch?.availability;
-  const statusPill = showStatus && branch ? (
+  const statusPill = branch && (showStatus || (config.showHours && !!branch.weeklyHours)) ? (
     <span className="inline-flex flex-wrap items-center gap-2">
+    {showStatus ? (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-badge px-3 py-1 text-sm font-bold",
@@ -398,11 +396,13 @@ export function ShopHero({
       <OpenDot open={!!branch?.availability?.isOpen} />
       {heroStatusText(branch)}
     </span>
-      {/* Owner 2026-12-17 20:03: hours in the shared View Hours popup
+    ) : null}
+      {/* Hours open in a compact hero popup
           from the menu hero — no timetable page/nav. */}
       {config.showHours ? (
       <ViewHoursButton
         branch={branch}
+        label="Opening hours"
         className={cn(
           "inline-flex min-h-touch items-center rounded-badge px-3 py-1 text-sm font-bold underline-offset-4 transition hover:underline",
           config.template === "modern" ? "bg-black/70 text-white" : "bg-brand-soft text-brand-deep",
@@ -411,7 +411,6 @@ export function ShopHero({
       ) : null}
     </span>
   ) : null;
-  const facts = [branch?.name, area].filter(Boolean).join(" · ");
 
   if (config.template === "classic") {
     return (
@@ -448,7 +447,6 @@ export function ShopHero({
           {description ? (
             <p className="max-w-2xl text-pretty text-base leading-relaxed text-muted md:text-lg">{description}</p>
           ) : null}
-          {facts ? <p className="text-sm font-semibold text-muted">{facts}</p> : null}
         </div>
       </div>
     );
@@ -500,7 +498,6 @@ export function ShopHero({
           {description ? (
             <p className="max-w-2xl text-pretty text-base leading-relaxed text-white md:text-lg">{description}</p>
           ) : null}
-          {facts ? <p className="text-sm font-semibold text-white">{facts}</p> : null}
         </div>
       </div>
     </div>

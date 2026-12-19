@@ -16,7 +16,7 @@ import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
-import { firstPaintRetry, getBranches, getMenu, getProfile } from "./api";
+import { firstPaintRetry, getMenu, getProfile } from "./api";
 import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
@@ -27,7 +27,6 @@ import {
   loadLocation,
   locationChannelName,
   locationMethodLabel,
-  mergeBranches,
   saveLocation,
   validateLocation,
   type SavedLocation,
@@ -524,10 +523,7 @@ function StorefrontInner({
 
         <ShopSections
           config={theme}
-          slug={slug}
           profile={profile}
-          branch={branch}
-          branches={branches}
           menu={
             <>
       {/* Sticky category tabs only. The Delivery | Pickup + branch
@@ -862,7 +858,7 @@ function StorefrontInner({
                             {/* Grid view wraps onto the next row when
                                 products exceed the row width (owner
                                 report 2026-12-15). */}
-                            <div className="grid grid-cols-2 gap-2 min-[480px]:gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                            <div className="grid grid-cols-1 gap-2 min-[430px]:grid-cols-2 min-[600px]:gap-3 md:grid-cols-3 xl:grid-cols-4">
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
@@ -941,11 +937,6 @@ function StorefrontInner({
 
       <ShopFooter
         profile={profile}
-        branch={branch}
-        menuSections={(menu?.sections ?? []).map((section, idx) => ({
-          label: section.name ?? "Menu",
-          href: `#menu-section-${idx}`,
-        }))}
       />
 
       <LocationSheet
@@ -1050,25 +1041,8 @@ export default function StorefrontPage() {
     refetchOnWindowFocus: true,
   });
   const profile = profileQuery.data;
-  // One branch source for the whole page: the dedicated public branches
-  // endpoint (no menu or other UI data). The profile's copy is only the
-  // fallback while it loads or if it fails.
-  const branchesQuery = useQuery({
-    queryKey: ["public", "branches", slug],
-    queryFn: ({ signal }) => getBranches(slug, signal),
-    retry: firstPaintRetry,
-    enabled: !!slug,
-    staleTime: 60_000,
-    // Q-01: live refresh while visible (60s) + on return to the tab,
-    // so open/closed, sold-out and prices never go stale on a page
-    // left open. TanStack pauses the interval in background tabs.
-    refetchInterval: visibleRefetchInterval(60_000),
-    refetchOnWindowFocus: true,
-  });
-  const branches = useMemo(
-    () => mergeBranches(branchesQuery.data, profile?.branches),
-    [branchesQuery.data, profile],
-  );
+  // The public profile already contains the authoritative branch list.
+  const branches = useMemo(() => profile?.branches ?? [], [profile?.branches]);
 
   // E-15 menu waterfall: a returning customer whose saved selection
   // already validates will pass the gate immediately, so start the
@@ -1164,9 +1138,9 @@ export default function StorefrontPage() {
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading && branches.length === 0}
-      branchesError={branchesQuery.isError}
-      onRetryBranches={() => void branchesQuery.refetch()}
+      branchesLoading={false}
+      branchesError={false}
+      onRetryBranches={() => void profileQuery.refetch()}
       // Only a branch named in the URL is "required" (preselect +
       // re-ask if it differs from the saved branch). The default
       // main branch on a plain /s/:slug visit must not preselect

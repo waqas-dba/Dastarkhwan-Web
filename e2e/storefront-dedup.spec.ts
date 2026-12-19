@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockApi, shopProfile, type MockState } from "./mockApi";
 
-/** Storefront truth journeys (mock API): one header, real footer facts,
- *  closed-shop honesty, screenshots. */
+/** Storefront truth journeys (mock API): focused menu, hero hours dialog,
+ *  location selection, closed-shop honesty, screenshots. */
 
 const SHOT_DIR = process.env.SCREENSHOT_DIR || "test-results/screenshots";
 
@@ -22,10 +22,8 @@ async function seedLocation(page: Page) {
 async function overrideProfile(page: Page, mutate: (profile: typeof shopProfile) => void) {
   const profile = structuredClone(shopProfile);
   mutate(profile);
-  // The page reads branches from the dedicated branches endpoint (the
-  // profile copy is only a fallback), so an override must serve both —
-  // profile-only left the branch open and the closed scenario never
-  // actually closed.
+  // Keep the obsolete endpoint response aligned in case another route
+  // uses it; storefront and checkout read branches from the profile.
   await page.route("**/s/shop/branches", async (route) => {
     return route.fulfill({
       status: 200,
@@ -43,7 +41,7 @@ async function overrideProfile(page: Page, mutate: (profile: typeof shopProfile)
   });
 }
 
-test("one header with working controls only; facts in sections, footer is identity", async ({ page }) => {
+test("focused menu, hero hours popup, and compact footer", async ({ page }) => {
   await mockApi(page, state());
   await seedLocation(page);
   await page.goto("/s/shop");
@@ -51,26 +49,60 @@ test("one header with working controls only; facts in sections, footer is identi
   await expect(page.getByRole("button", { name: /AI chat/ })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Track/ })).toHaveCount(0);
   await expect(page.locator("h1")).toHaveCount(1);
-  // Branch facts live in their sections, once each: about, hours with
-  // the open state, the branch list, and the find-us address.
+  // Menu content contains food and optional About only. Location choice
+  // remains in the header; hours are a hero action, with no duplicate card.
   const about = page.locator('[data-shop-section="about"]');
   await expect(about).toContainText("Family recipes since 1998.");
-  const hours = page.locator('[data-shop-section="hours"]');
-  await expect(hours).toContainText("Opening hours");
-  await expect(hours).toContainText("Open now");
-  const branches = page.locator('[data-shop-section="branches"]');
-  await expect(branches).toContainText("Main · Cantt, Mirpur");
-  const contact = page.locator('[data-shop-section="contact"]');
-  await expect(contact).toContainText("Find us");
-  await expect(contact).toContainText("Cantt, Mirpur");
-  // E-12 footer: identity + selected-branch address/status + powered-by,
-  // exactly one footer (facts configured-only, never invented).
+  await expect(page.locator('[data-shop-section="hours"]')).toHaveCount(0);
+  await expect(page.locator('[data-shop-section="branches"]')).toHaveCount(0);
+  await expect(page.locator('[data-shop-section="contact"]')).toHaveCount(0);
+  await page.screenshot({ path: `${SHOT_DIR}/storefront-menu-${page.viewportSize()?.width}.png`, fullPage: true });
+  const hoursButton = page.getByRole("button", { name: "Opening hours" });
+  await expect(hoursButton).toBeVisible();
+  await hoursButton.click();
+  await expect(page.getByRole("dialog", { name: "Opening Hours" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("Open now");
+  await page.screenshot({ path: `${SHOT_DIR}/opening-hours-${page.viewportSize()?.width}.png` });
+  await page.getByRole("button", { name: "Close" }).click();
+  // Exactly one compact footer with Contact and legal links.
   const footer = page.locator("footer");
   await expect(footer).toHaveCount(1);
   await expect(footer).toContainText("Shop");
-  await expect(footer).toContainText("Main · Cantt, Mirpur");
-  await expect(footer).toContainText("Open now");
+  await expect(footer).toContainText("Contact");
+  await expect(footer).not.toContainText("Cantt, Mirpur");
+  await expect(footer).not.toContainText("Open now");
   await expect(footer).toContainText("Powered by Dastarkhwan");
+});
+
+test("menu and Opening Hours dialog adapt from small mobile through wide desktop", async ({ page }) => {
+  await mockApi(page, state());
+  await seedLocation(page);
+  await page.goto("/s/shop");
+  await expect(page.getByText("Zinger Burger").first()).toBeVisible();
+
+  for (const width of [320, 375, 430, 600, 768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const pageWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(pageWidth, `page overflow at ${width}px`).toBeLessThanOrEqual(width);
+    const hoursButton = page.getByRole("button", { name: "Opening hours" });
+    await expect(hoursButton).toBeVisible();
+
+    if ([320, 768, 1440].includes(width)) {
+      await page.screenshot({ path: `${SHOT_DIR}/storefront-menu-${width}.png`, fullPage: true });
+    }
+
+    await hoursButton.click();
+    const dialog = page.getByRole("dialog", { name: "Opening Hours" });
+    await expect(dialog).toBeVisible();
+    const bounds = await dialog.boundingBox();
+    expect(bounds, `dialog missing at ${width}px`).not.toBeNull();
+    expect(bounds!.x, `dialog left clipped at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width, `dialog right clipped at ${width}px`).toBeLessThanOrEqual(width);
+    if ([320, 768, 1440].includes(width)) {
+      await page.screenshot({ path: `${SHOT_DIR}/opening-hours-${width}.png` });
+    }
+    await page.getByRole("button", { name: "Close" }).click();
+  }
 });
 
 test("screenshot: storefront 360px with sold-out item", async ({ page }) => {

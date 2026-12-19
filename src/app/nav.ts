@@ -15,7 +15,6 @@ import {
   LayoutGrid,
   ListTree,
   MapPin,
-  Menu as MenuIcon,
   Palette,
   PencilLine,
   Percent,
