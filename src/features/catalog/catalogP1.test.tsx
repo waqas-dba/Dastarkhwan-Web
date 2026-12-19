@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { money } from "@/lib/format";
 import { productWriteBody } from "./api";
@@ -8,6 +8,7 @@ import { useBusyGuard } from "./catalogUi";
 import MenuBuilderPage from "./MenuBuilderPage";
 import ImportPage from "./ImportPage";
 import { PutOnMenu } from "./PutOnMenu";
+import ProductEditorPage from "./ProductEditorPage";
 
 const state = vi.hoisted(() => ({
   listAllMenus: vi.fn(),
@@ -246,8 +247,9 @@ describe("put on my menu (FE-09)", () => {
     state.addItem.mockResolvedValue({});
     renderPage(<PutOnMenu productId="p1" productName="Burger" canManage />);
     const groupSelect = await screen.findByLabelText("Group");
-    await waitFor(() => expect(screen.getByRole("option", { name: "Burgers" })).toBeInTheDocument());
-    fireEvent.change(groupSelect, { target: { value: "s1" } });
+    // Long-list picker is searchable (§17): focus opens the list.
+    fireEvent.focus(groupSelect);
+    fireEvent.click(await screen.findByRole("option", { name: "Burgers" }));
     fireEvent.click(screen.getByRole("button", { name: /Put on my menu/ }));
     await waitFor(() =>
       expect(state.addItem).toHaveBeenCalledWith(
@@ -418,13 +420,72 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     fireEvent.change(document.getElementById("addFoodName")!, { target: { value: "Fries" } });
     fireEvent.change(document.getElementById("addFoodPrice")!, { target: { value: "200" } });
     fireEvent.click(screen.getByRole("button", { name: "Save food" }));
-    expect((await screen.findAllByText("Pick a group for this food, or make a new group.")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Write the new group's name, or pick a group above.")).length).toBeGreaterThan(0);
     expect(state.createProduct).not.toHaveBeenCalled();
     expect(state.addItem).not.toHaveBeenCalled();
-    // Make a new group, then save works and the food lands in that group.
-    fireEvent.click(screen.getByRole("button", { name: "+ New group" }));
+    // No groups yet: the new-group name box is already open. Name it,
+    // then save works and the food lands in that group.
     fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
     fireEvent.click(screen.getByRole("button", { name: "Save food" }));
     await waitFor(() => expect(state.addItem).toHaveBeenCalledWith("m1", expect.objectContaining({ productId: "p9", sectionId: "s9" })));
+  });
+});
+
+describe("new food/deal never reads saved before save", () => {
+  function renderEditor(path: string) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/app/menu/products/new" element={<ProductEditorPage />} />
+            <Route path="/app/menu/products/:id" element={<ProductEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue({ menu: menu(false), sections: [], items: [], branchIds: [] });
+  });
+
+  it("new food: pristine shows no saved claim, typed work shows unsaved", async () => {
+    renderEditor("/app/menu/products/new");
+    await screen.findByRole("heading", { name: "Add your food item" });
+    // Pristine, not yet persisted: no false "Food details saved." claim.
+    expect(screen.queryByText("Food details saved.")).toBeNull();
+    expect(screen.queryByText(/Unsaved Food details changes/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Fries" } });
+    expect(screen.getByText(/Unsaved Food details changes/)).toBeInTheDocument();
+    expect(screen.queryByText("Food details saved.")).toBeNull();
+  });
+
+  it("new deal: pristine shows no saved claim, typed work shows unsaved", async () => {
+    renderEditor("/app/menu/products/new?deal=1");
+    await screen.findByRole("heading", { name: "Add a deal" });
+    expect(screen.queryByText("Deal saved.")).toBeNull();
+    expect(screen.queryByText(/Unsaved Deal changes/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Deal name"), { target: { value: "Burger Deal" } });
+    expect(screen.getByText(/Unsaved Deal changes/)).toBeInTheDocument();
+    expect(screen.queryByText("Deal saved.")).toBeNull();
+  });
+
+  it("existing food with no edits truthfully reads saved", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.listMenusContainingProduct.mockResolvedValue([]);
+    state.getProductDetail.mockResolvedValue({
+      product: {
+        id: "p1", name: "Burger", description: null, imageUrl: null, basePrice: 450,
+        currency: "PKR", isActive: true, isDeal: false, dealComponents: [],
+        prepNotes: null, concurrencyStamp: "x",
+      },
+      variants: [],
+      modifierGroups: [],
+    });
+    renderEditor("/app/menu/products/p1");
+    await screen.findByRole("heading", { name: "Change food" });
+    expect(await screen.findByText("Food details saved.")).toBeInTheDocument();
   });
 });

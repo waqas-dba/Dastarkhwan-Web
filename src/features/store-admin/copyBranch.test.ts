@@ -39,6 +39,7 @@ describe("copyBranchSettings (MVP-03)", () => {
     expect(result).toEqual({
       copied: ["opening hours", "ways to order", "delivery fee"],
       failed: [],
+      skipped: [],
     });
     expect(d.updateHours).toHaveBeenCalledWith("new", [
       { day: 1, intervals: [{ opensAt: "09:00", closesAt: "23:00" }] },

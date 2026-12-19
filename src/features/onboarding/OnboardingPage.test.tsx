@@ -492,7 +492,7 @@ describe("onboarding wizard resume", () => {
   // --- A1/A2/A3 round (UX-001..005, UX-008, UX-038 partial) ---
 
   async function addAndFinish() {
-    const btn = await screen.findByRole("button", { name: "Add and finish" });
+    const btn = await screen.findByRole("button", { name: "Add and continue" });
     await waitFor(() => expect(btn).not.toBeDisabled());
     fireEvent.click(btn);
   }
@@ -849,7 +849,7 @@ describe("onboarding wizard resume", () => {
     state.productsError = true;
     renderWizard();
     expect(await screen.findByText(/could not check if you already started a food/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add and finish" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add and continue" })).toBeDisabled();
     state.productsError = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     // The successful retry adopts exactly like a first-try success:
@@ -957,7 +957,7 @@ describe("onboarding wizard resume", () => {
     completeBranchSetup();
     state.productsDelayMs = 400;
     renderWizard();
-    const btn = await screen.findByRole("button", { name: "Add and finish" });
+    const btn = await screen.findByRole("button", { name: "Add and continue" });
     expect(btn).toBeDisabled();
     expect(screen.getByText(/Checking if you already started a food/)).toBeInTheDocument();
     await waitFor(() => expect(btn).not.toBeDisabled());
@@ -974,7 +974,7 @@ describe("onboarding wizard resume", () => {
       target: { value: "My New Food" },
     });
     fireEvent.change(screen.getByLabelText(/Price/), { target: { value: "600" } });
-    const btn = screen.getByRole("button", { name: "Add and finish" });
+    const btn = screen.getByRole("button", { name: "Add and continue" });
     await waitFor(() => expect(btn).not.toBeDisabled());
     expect(screen.getByLabelText(/Item name/)).toHaveValue("My New Food");
     expect(screen.queryByText(/found the food you started last time/)).not.toBeInTheDocument();

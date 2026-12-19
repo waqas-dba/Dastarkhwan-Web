@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { problemMessage } from "@/components/shared";
+import { problemMessage, SectionCard } from "@/components/shared";
 import { ordersApi, type OrderDetail } from "./api";
 
 /** MVP-17 order correction: contact/address + line quantities, reason
@@ -20,14 +20,14 @@ export function AmendOrder({ order, onDone }: { order: OrderDetail; onDone: () =
 
   if (!open)
     return (
-      <section className="rounded-card border border-line bg-surface p-4" aria-label="Correct this order">
+      <SectionCard ariaLabel="Correct this order">
         <Button variant="outline" className="min-h-touch" onClick={() => setOpen(true)}>
           Correct this order
         </Button>
         <p className="mt-1 text-sm text-muted">
           Fix the name, phone, address or quantities before the order is ready and paid.
         </p>
-      </section>
+      </SectionCard>
     );
 
   const submit = async () => {
@@ -51,7 +51,7 @@ export function AmendOrder({ order, onDone }: { order: OrderDetail; onDone: () =
   };
 
   return (
-    <section className="rounded-card border border-line bg-surface p-4" aria-label="Correct this order">
+    <SectionCard ariaLabel="Correct this order">
       <h2 className="mb-2 text-base font-semibold">Correct this order</h2>
       <div className="grid gap-2">
         <label className="text-sm">Customer name
@@ -78,6 +78,6 @@ export function AmendOrder({ order, onDone }: { order: OrderDetail; onDone: () =
           <Button variant="outline" className="min-h-touch" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
         </div>
       </div>
-    </section>
+    </SectionCard>
   );
 }

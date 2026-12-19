@@ -431,7 +431,7 @@ describe("publish check dialog (2026-12-16)", () => {
     expect(screen.getByRole("button", { name: "Delete group Burgers" })).toBeInTheDocument();
     for (const label of ["Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export"]) {
       // Header links and the same links inside menu tools both render.
-      expect(screen.getAllByRole("button", { name: label }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThanOrEqual(1);
     }
     expect(screen.getByRole("navigation", { name: "Other menu screens" })).toBeInTheDocument();
     expect(

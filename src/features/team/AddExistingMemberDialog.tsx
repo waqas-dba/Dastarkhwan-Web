@@ -126,7 +126,22 @@ export function AddExistingMemberDialog({
   };
 
   return (
-    <Dialog open onClose={onClose} title={`Add existing employee to ${branchName}`} wide>
+    <Dialog open onClose={onClose} title={`Add existing employee to ${branchName}`} wide
+        footer={
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
+          Go back
+        </Button>
+        <Button
+          className="flex-1"
+          disabled={busy || !ready || !chosen || !chosenRole || usageBlocked}
+          onClick={save}
+        >
+          {busy ? "Please wait…" : `Add to ${branchName}`}
+        </Button>
+      </div>
+        }
+      >
       <p className="mb-3 text-sm text-muted">
         Choose someone who already works in this business. They will also work at {branchName} —
         their work at any other branch does not change. To add a brand-new person, use Add employee
@@ -200,7 +215,7 @@ export function AddExistingMemberDialog({
           )}
 
           <div className="mb-2">
-            <p className="mb-1 text-[13px] font-semibold text-ink">Job at {branchName}</p>
+            <p className="mb-1 text-label text-ink">Job at {branchName}</p>
             <div>
               {branchRoles.length === 0 ? (
                 <p className="text-sm text-muted">
@@ -259,18 +274,6 @@ export function AddExistingMemberDialog({
         </p>
       ) : null}
 
-      <div className="flex gap-2">
-        <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
-          Go back
-        </Button>
-        <Button
-          className="flex-1"
-          disabled={busy || !ready || !chosen || !chosenRole || usageBlocked}
-          onClick={save}
-        >
-          {busy ? "Please wait…" : `Add to ${branchName}`}
-        </Button>
-      </div>
     </Dialog>
   );
 }

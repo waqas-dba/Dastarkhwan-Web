@@ -70,7 +70,25 @@ export function ChangeBranchRolesDialog({
     !canOfferAssignmentManaging &&
     branchRoles.some((r) => selected.includes(r.id) && isAssignmentManagingRole(r));
   return (
-    <Dialog open onClose={onClose} title={`Job at ${branchName}`}>
+    <Dialog open onClose={onClose} title={`Job at ${branchName}`}
+        footer={
+      <Button
+        className="mt-4 w-full"
+        disabled={busy || !roles.isSuccess || holdsLockedAssignmentRole}
+        onClick={() => {
+          setBusy(true);
+          setErr(null);
+          void teamApi
+            .setBranchUserRoles(branchId, userId, selected)
+            .then(onSaved)
+            .catch((e: unknown) => setErr(problemMessage(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Please wait…" : "Save job"}
+      </Button>
+        }
+      >
       <p className="mb-3 text-sm text-muted">
         {personName} — tick every job they should have at this branch. It does not change their work
         at other branches.
@@ -119,21 +137,6 @@ export function ChangeBranchRolesDialog({
           change their job at this branch.
         </p>
       ) : null}
-      <Button
-        className="mt-4 w-full"
-        disabled={busy || !roles.isSuccess || holdsLockedAssignmentRole}
-        onClick={() => {
-          setBusy(true);
-          setErr(null);
-          void teamApi
-            .setBranchUserRoles(branchId, userId, selected)
-            .then(onSaved)
-            .catch((e: unknown) => setErr(problemMessage(e)))
-            .finally(() => setBusy(false));
-        }}
-      >
-        {busy ? "Please wait…" : "Save job"}
-      </Button>
     </Dialog>
   );
 }

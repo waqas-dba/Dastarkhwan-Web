@@ -13,7 +13,7 @@ import { logout, switchTenant } from "@/features/auth/api";
 import { ordersApi } from "@/features/orders/api";
 import { qk } from "@/lib/api/queryKeys";
 import { clearAllCachedData, resetAllCachedData } from "../providers";
-import { SkeletonPage } from "@/components/ui/misc";
+import { CountBadge, SkeletonPage } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import {
   activeNavGroup,
@@ -250,11 +250,7 @@ export function NavList({
       >
         <item.icon className="h-5 w-5 shrink-0" aria-hidden />
         <span className={cn("min-w-0 truncate", iconOnly && variant === "list" && "sr-only")}>{item.label}</span>
-        {badge ? (
-          <span className="ms-auto rounded-full bg-danger px-2 text-xs font-bold text-on-danger">
-            {unreadCount}
-          </span>
-        ) : null}
+        {badge ? <CountBadge count={unreadCount} className="ms-auto" /> : null}
       </Link>
     );
   };
@@ -395,9 +391,7 @@ export function NavList({
                 <GroupIcon className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0 truncate">{group}</span>
                 {!open && groupBadge ? (
-                  <span className="rounded-full bg-danger px-2 text-xs font-bold normal-case tracking-normal text-on-danger">
-                    {unreadCount}
-                  </span>
+                  <CountBadge count={unreadCount} className="normal-case tracking-normal" />
                 ) : null}
                 <ChevronRight
                   className={cn("ms-auto h-4 w-4 shrink-0 transition-transform", open && "rotate-90")}
@@ -675,9 +669,9 @@ function TenantShellInner() {
   // on every screen — not only where the selector changes the list.
   const showBranch = branchCtx.branches.length > 0;
   const workingBranchLabel = branchCtx.selectedBranch
-    ? `Working in: ${branchCtx.selectedBranch.name}`
+    ? `Working branch: ${branchCtx.selectedBranch.name}`
     : branchCtx.branches.length > 0
-      ? "Working in: All branches"
+      ? "Working branch: All branches"
       : null;
   // §16 standard behaviour: scroll-lock, focus trap, Escape, focus back.
   // focusContainer (F-1): opening More must not focus its search field
@@ -768,7 +762,7 @@ function TenantShellInner() {
       <aside
         className={cn(
           "workspace-sidebar sticky top-0 hidden h-screen w-[72px] shrink-0 flex-col border-e border-line bg-surface md:flex",
-          collapsed ? "lg:w-[72px]" : "lg:w-60",
+          collapsed ? "lg:w-[72px]" : "lg:w-64",
         )}
         aria-label="Main menu"
       >
@@ -904,7 +898,7 @@ function TenantShellInner() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
-          <div className="mx-auto flex h-12 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
+          <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
             <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
             {currentBusiness?.tenantName ? (
               <span className="hidden max-w-44 truncate text-sm font-semibold text-ink xl:block" title={currentBusiness.tenantName}>
@@ -915,7 +909,7 @@ function TenantShellInner() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Find a screen (Ctrl+K)"
-              className="ms-auto flex min-h-touch items-center gap-2 rounded-control border border-line px-3 text-sm text-muted hover:bg-brand-soft"
+              className="ms-auto flex min-h-touch items-center gap-2 rounded-control border border-line px-3 text-sm text-muted hover:bg-brand-soft lg:min-h-control"
             >
               <Search className="h-4 w-4" aria-hidden />
               <span className="hidden xl:inline">Find a screen</span>
@@ -927,21 +921,21 @@ function TenantShellInner() {
               </div>
             ) : null}
             {can(PERM.ordersCreate) ? (
-              <Link to="/app/orders/new" className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-brand px-3 text-sm font-semibold text-on-brand shadow-card transition hover:bg-brand-deep">
+              <Link to="/app/orders/new" className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-brand px-3 text-sm font-semibold text-on-brand shadow-card transition hover:bg-brand-deep lg:min-h-control">
                 <Plus className="h-4 w-4" aria-hidden /> New order
               </Link>
             ) : null}
             {can(PERM.ordersView) ? (
-              <Link to="/app/notifications" aria-label="Alerts" className="relative inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control px-2 text-sm font-semibold text-ink hover:bg-brand-soft">
+              <Link to="/app/notifications" aria-label={unreadCount > 0 ? `Alerts, ${unreadCount} unread` : "Alerts"} className="relative inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control px-2 text-sm font-semibold text-ink hover:bg-brand-soft lg:min-h-control">
                 <Bell className="h-5 w-5" aria-hidden />
                 <span className="hidden lg:inline">Alerts</span>
-                {unreadCount > 0 ? <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span> : null}
+                <CountBadge count={unreadCount} />
               </Link>
             ) : null}
           </div>
         </header>
         <header className="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
-          <div className="flex h-12 items-center justify-between gap-1 px-3">
+          <div className="flex h-14 items-center justify-between gap-1 px-3">
             <span className="flex min-w-0 items-center gap-2 font-bold text-brand-deep">
               <StoreIcon className="h-5 w-5 shrink-0" aria-hidden />
               <span className="truncate">{currentBusiness?.tenantName ?? "Dastarkhwan"}</span>
@@ -957,11 +951,9 @@ function TenantShellInner() {
               </button>
               <ThemeToggle className="[&_span]:hidden px-2" />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" aria-label="Alerts" className="relative inline-flex min-h-touch items-center gap-1 rounded-control px-2 text-sm font-semibold">
+                <Link to="/app/notifications" aria-label={unreadCount > 0 ? `Alerts, ${unreadCount} unread` : "Alerts"} className="relative inline-flex min-h-touch items-center gap-1 rounded-control px-2 text-sm font-semibold">
                   <Bell className="h-5 w-5" aria-hidden /> Alerts
-                  {unreadCount > 0 ? (
-                    <span className="rounded-full bg-danger px-1.5 text-xs font-bold text-on-danger">{unreadCount}</span>
-                  ) : null}
+                  <CountBadge count={unreadCount} />
                 </Link>
               ) : null}
             </div>
@@ -1075,7 +1067,7 @@ function TenantShellInner() {
               aria-modal="true"
               aria-label="More"
               tabIndex={-1}
-              className="max-h-[75vh] overflow-y-auto rounded-t-sheet border-t border-line bg-surface px-2 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-pop outline-none"
+              className="max-h-[75vh] overflow-y-auto rounded-t-sheet border-t border-line bg-surface px-2 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-pop outline-none"
             >
               {isLoading ? (
                 <p className="px-3 py-2 text-sm text-muted">Loading…</p>
@@ -1145,6 +1137,11 @@ function TenantShellInner() {
                   key={item.to}
                   to={item.to}
                   end={item.to === "/app"}
+                  aria-label={
+                    (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0
+                      ? `${item.label}, ${unreadCount} unread`
+                      : undefined
+                  }
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
@@ -1166,10 +1163,8 @@ function TenantShellInner() {
                     )}
                   >
                     <item.icon className={item.prominent ? "h-7 w-7" : "h-5 w-5"} aria-hidden />
-                    {(item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0 ? (
-                      <span className="absolute -end-0.5 -top-1 rounded-control bg-danger px-1.5 text-[10px] font-bold leading-4 text-on-danger">
-                        {unreadCount}
-                      </span>
+                    {item.to === "/app/orders" || item.to === "/app/notifications" ? (
+                      <CountBadge count={unreadCount} className="absolute -end-1 -top-1.5" />
                     ) : null}
                   </span>
                   <span className={cn("text-center leading-tight", item.prominent && isActive && "underline underline-offset-4")}>

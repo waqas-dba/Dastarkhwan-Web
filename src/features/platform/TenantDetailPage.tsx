@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, ScopeLabel } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -443,11 +443,11 @@ export default function TenantDetailPage() {
         <ArrowLeft className="h-4 w-4" aria-hidden /> All tenants
       </Link>
       <PageHeader
+        scope={`Platform · one business: ${tenant.name}`}
         title={tenant.name}
         subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
-      <div><ScopeLabel>Platform · one business: {tenant.name}</ScopeLabel></div>
       <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
         {canSubs || canLifecycle || canDeleteTenant
           ? "Action cards appear only where your role holds the matching admin permission — every action is checked again by the server."

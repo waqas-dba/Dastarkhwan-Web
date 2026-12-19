@@ -187,7 +187,7 @@ describe("Today home", () => {
     expect(screen.getByText("Delivery")).toBeInTheDocument();
     expect(await screen.findByText(/3 items/)).toBeInTheDocument();
     expect(screen.getByText(/1,450/)).toBeInTheDocument();
-    expect(screen.getByText("Main Branch")).toBeInTheDocument();
+    expect(screen.getByText(/Working branch: Main Branch/)).toBeInTheDocument();
     expect(screen.getByText("Open")).toBeInTheDocument();
   });
 
@@ -283,7 +283,7 @@ describe("Today home", () => {
   it("filters counts, list and sales to the selected branch named in the header", async () => {
     state.permissions = [...state.permissions, "billing.view"];
     renderToday();
-    expect(await screen.findByText("Main Branch")).toBeInTheDocument();
+    expect(await screen.findByText(/Working branch: Main Branch/)).toBeInTheDocument();
     await waitFor(() => expect(state.listCalls.length).toBeGreaterThan(0));
     expect(state.listCalls.every((f) => f.branchId === "b1")).toBe(true);
     await waitFor(() => expect(state.summary).toHaveBeenCalled());

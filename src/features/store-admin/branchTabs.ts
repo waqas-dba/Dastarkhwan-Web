@@ -45,7 +45,7 @@ export const BRANCH_TABS: BranchTab[] = [
   { key: "ways-to-order", label: "Ways to order" },
   { key: "delivery", label: "Delivery areas" },
   { key: "orders-payments", label: "Payment ways" },
-  { key: "tables-qr", label: "Tables & QR" },
+  { key: "tables-qr", label: "Table setup" },
   { key: "people", label: "Team at this branch" },
 ];
 

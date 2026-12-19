@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { Download, Eye } from "lucide-react";
+import { ChevronDown, Download, Eye } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
 import { storeApi } from "@/features/store-admin/api";
@@ -131,7 +131,7 @@ export function AvailabilitySwitch({
       }
       disabled={disabled || busy}
       onClick={onToggle}
-      className="flex min-h-touch items-center gap-2 rounded-card px-1.5 text-start disabled:opacity-50 sm:min-h-[38px]"
+      className="flex min-h-touch items-center gap-2 rounded-card px-1.5 text-start disabled:opacity-50 lg:min-h-control"
     >
       <span
         aria-hidden
@@ -281,5 +281,40 @@ export function ExportMenuButton({
     >
       <Download className="h-4 w-4 shrink-0" aria-hidden /> {busy ? "Saving copy…" : label}
     </Button>
+  );
+}
+
+/** Progressive disclosure wrapper (Essential / Helpful / Advanced) using native
+ *  <details> so keyboard and screen-reader behavior work out of the box. */
+export function OptionalDisclosure({
+  summary,
+  hint,
+  defaultOpen = false,
+  className = "",
+  children,
+}: {
+  summary: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      open={defaultOpen}
+      className={`group rounded-card border border-line bg-surface px-3 py-2 ${className}`}
+    >
+      <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink lg:min-h-9">
+        <span className="min-w-0">
+          {summary}
+          {hint ? <span className="ms-1.5 font-normal text-muted">{hint}</span> : null}
+        </span>
+        <ChevronDown
+          className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      <div className="pt-2.5">{children}</div>
+    </details>
   );
 }

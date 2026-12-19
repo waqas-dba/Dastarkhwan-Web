@@ -30,9 +30,14 @@ export interface StoreTab {
   key: StoreTabKey;
   label: string;
   requirement: PermissionRequirement;
-  /** Whole-shop scope banner applies (tables/orders tabs name their own
-   *  branch scope inside the tab instead). */
+  /** Whole-shop scope applies (branch tabs name their editing branch
+   *  inside the tab instead). */
   wholeShop: boolean;
+  /** Visible tab group (owner-approved grouping): Identity / Selling /
+   *  Branches / Business. */
+  group: "Identity" | "Selling" | "Branches" | "Business";
+  /** The ONE scope line the workspace header shows for this tab. */
+  scope: string;
 }
 
 const WHOLE_SHOP_MANAGE: PermissionRequirement = {
@@ -41,35 +46,47 @@ const WHOLE_SHOP_MANAGE: PermissionRequirement = {
 };
 
 export const STORE_TABS: StoreTab[] = [
-  { key: "overview", label: "Overview", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "details", label: "Profile", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "overview", label: "Overview", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Identity", scope: "Whole shop" },
+  { key: "details", label: "Profile", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Identity", scope: "Whole shop" },
   {
     key: "branches",
     label: "Branches",
     requirement: { allOf: [PERM.storeView] },
     wholeShop: false,
+    group: "Branches",
+    scope: "Branches you can see — open one to edit it",
   },
-  { key: "online", label: "Online shop", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "online", label: "Online shop", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Identity", scope: "Whole shop" },
   {
     // One home for delivery on/off + fee (branch delivery areas stay
     // on the branch page). Branch managers keep access via
     // branches.manage, exactly as the old branch Delivery tab allowed.
     key: "delivery",
-    label: "Delivery",
+    label: "Delivery on/off & fee",
     requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] },
     wholeShop: false,
+    group: "Selling",
+    scope: "Editing branch: one branch at a time",
   },
   {
     key: "tables-qr",
-    label: "Tables & QR",
+    label: "Table setup",
     requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] },
     wholeShop: false,
+    group: "Selling",
+    scope: "Editing branch: one branch at a time",
   },
-  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "business", label: "Business", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Identity", scope: "Whole shop" },
+  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Identity", scope: "Whole shop" },
+  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Selling", scope: "Whole shop — one boundary for every branch" },
+  { key: "business", label: "Business", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Business", scope: "Whole business" },
 ];
+
+const GROUP_ORDER = ["Identity", "Selling", "Branches", "Business"] as const;
+/** Tabs in visible group order (stable within a group). */
+export function groupedStoreTabs(tabs: StoreTab[]): StoreTab[] {
+  return [...tabs].sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
+}
 
 export function storeTab(key: string | null | undefined): StoreTab | null {
   return STORE_TABS.find((t) => t.key === key) ?? null;
@@ -85,9 +102,13 @@ export function storeTabUrl(key: StoreTabKey, extra?: Record<string, string>): s
  * Old store routes → workspace tab. Every old route redirects (never
  * 404s); other query params (branchId on tables/orders deep links) are
  * preserved. Returns null for paths that are not old store routes —
- * including /app/store itself and the kept /app/store/branches routes.
+ * including /app/store itself and branch detail routes.
  */
 const OLD_STORE_ROUTES: Record<string, StoreTabKey> = {
+  // Branches canonical home is the Shop tab (owner-approved); the old
+  // standalone list route redirects there, preserving query context.
+  // Branch detail routes (/app/store/branches/:id/…) stay canonical.
+  "/app/store/branches": "branches",
   "/app/store/details": "details",
   "/app/store/online": "online",
   "/app/store/storefront": "look",

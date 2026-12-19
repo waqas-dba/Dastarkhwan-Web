@@ -24,7 +24,8 @@ import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_STATUS } from "@/lib/enums";
  *  measured ≥6.5:1 in light and dark; storefront and print pin the light
  *  pairs. Distinct hues per stage: New amber, Accepted blue, Preparing
  *  orange, Ready green, Completed quiet warm grey, Refused red, Cancelled
- *  quiet cool grey. */
+ *  quiet cool grey. P2: one badge shape — same rounded-badge
+ *  geometry as ui Badge, never a pill. */
 const ORDER_LABELS: Record<string, { label: string; icon: LucideIcon; className: string }> = {
   PendingConfirmation: { label: "New — needs your answer", icon: BellRing, className: "bg-status-new-bg text-status-new" },
   Confirmed: { label: "Accepted", icon: ClipboardCheck, className: "bg-status-accepted-bg text-status-accepted" },
@@ -63,7 +64,7 @@ export function OrderStatusBadge({ status }: { status: unknown }) {
   const Icon = m.icon;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[13px] font-semibold ${m.className}`}
+      className={`inline-flex items-center gap-1 rounded-badge px-1.5 py-px text-xs font-semibold ${m.className}`}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
       {m.label}

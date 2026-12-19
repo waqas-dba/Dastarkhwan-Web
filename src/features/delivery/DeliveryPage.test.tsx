@@ -435,7 +435,7 @@ describe("delivery settings", () => {
     const fee = await screen.findByLabelText(/Delivery fee/);
     expect(screen.queryByRole("tab", { name: /Orders to deliver/ })).toBeNull();
     fireEvent.change(fee, { target: { value: "200" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save delivery settings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save delivery on\/off & fee/ }));
     await waitFor(() =>
       expect(state.calls).toContainEqual({
         path: "/delivery/branches/b1/settings",
@@ -451,7 +451,7 @@ describe("delivery settings", () => {
         },
       }),
     );
-    expect(await screen.findByText("Delivery settings saved.")).toBeInTheDocument();
+    expect(await screen.findByText("Delivery on/off & fee saved.")).toBeInTheDocument();
   });
 
   it("branch-only manager reaches own-branch settings without the whole-shop branch list", async () => {
@@ -491,7 +491,7 @@ describe("delivery settings", () => {
     renderPage("/app/delivery?tab=settings&branchId=b1");
     const fee = await screen.findByLabelText(/Delivery fee/);
     fireEvent.change(fee, { target: { value: "-5" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save delivery settings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Save delivery on\/off & fee/ }));
     expect(await screen.findByText(/delivery fee cannot be less than 0/)).toBeInTheDocument();
     expect(state.calls.some((c) => c.options?.method === "PUT")).toBe(false);
   });

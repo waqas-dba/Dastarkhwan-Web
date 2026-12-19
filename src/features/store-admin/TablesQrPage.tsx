@@ -9,7 +9,6 @@ import {
   ErrorState,
   Field,
   PageHeader,
-  ScopeBanner,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -100,12 +99,12 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
   if (options.length === 0 && (branches.isError || summaries.isError) && !can(PERM.storeView) && !can(PERM.catalogView))
     return (
       <div>
-        <PageHeader title="Tables & QR" subtitle="Set up table areas, tables and QR codes." />
+        <PageHeader title="Table setup" scope="Editing branch: branch list could not be read" subtitle="Set up table areas, tables and QR codes." />
         <p className="text-sm text-muted">
           Your sign-in can manage tables, but it cannot read the branch list, so table setup cannot
           open here. Ask the shop owner to add shop viewing to your role. Open tables and bills are
           on the{" "}
-          <Link className="font-semibold text-brand" to="/app/tables">Tables screen</Link>.
+          <Link className="font-semibold text-brand" to="/app/tables">Tables now screen</Link>.
         </p>
       </div>
     );
@@ -138,12 +137,13 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
     <div>
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
-          Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen.
+          Set up table areas, tables and QR codes. Open tables and bills are on the Tables now screen.
         </p>
       ) : (
         <PageHeader
-          title="Tables & QR"
-          subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
+          title="Table setup"
+          scope={`Editing branch: ${options.find((b) => b.id === branchId)?.name ?? "none found yet"}`}
+          subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables now screen."
         />
       )}
       {msg ? (
@@ -162,7 +162,7 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
       ) : (
         <>
           {!fixedBranchId && options.length > 1 ? (
-            <Field label="Branch you are working in" htmlFor="tablesBranch">
+            <Field label="Editing branch" htmlFor="tablesBranch">
               <Select id="tablesBranch" value={branchId} onChange={(e) => picker.pickBranch(e.target.value)}>
                 {options.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -175,7 +175,6 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           ) : null}
           {!fixedBranchId ? (
             <>
-              <ScopeBanner scope={options.find((b) => b.id === branchId)?.name ?? "this branch"} />
               <EditedBranchNote
                 editedId={branchId}
                 editedName={options.find((b) => b.id === branchId)?.name ?? "this branch"}

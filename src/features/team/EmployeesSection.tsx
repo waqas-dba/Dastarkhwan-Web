@@ -12,8 +12,7 @@ import {
   ErrorState,
   Field,
   SuccessNote,
-  problemMessage,
-} from "@/components/shared";
+  problemMessage, SectionCard, FilterBar, FilterField } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
 import { roleLabel } from "@/lib/rolePresentation";
 import { useBranch } from "@/lib/branch/BranchContext";
@@ -193,17 +192,17 @@ export function EmployeesSection({
 
   if (!canReadTenant && readableBranches.length === 0 && !branchCtx.isLoading) {
     return (
-      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Employees">
+      <SectionCard ariaLabel="Employees" className="mb-6">
         <EmptyState
           title="You cannot see employees"
           body="Your job does not include looking at employees. Ask the owner if you need this."
         />
-      </section>
+      </SectionCard>
     );
   }
 
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Employees">
+    <SectionCard ariaLabel="Employees" className="mb-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           <Users className="h-5 w-5 text-brand" aria-hidden /> Employees
@@ -254,19 +253,20 @@ export function EmployeesSection({
       ) : null}
 
       {!fixedBranchId && branches.length > 1 ? (
-        <div className="mb-3 flex flex-wrap gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+        <FilterBar label="Find employees">
+          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-[200px] flex-1">
+            <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
             <Input
-              aria-label="Find an employee"
+              id="employeesSearch"
               placeholder="Find by name, email or mobile…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="ps-10"
             />
-          </div>
+          </FilterField>
+          <FilterField label="Show employees at" htmlFor="employeesBranch">
           <Select
-            aria-label="Show employees at one branch"
+            id="employeesBranch"
             value={effectiveBranchId}
             onChange={(e) => setBranchFilter(e.target.value)}
             className="max-w-[220px]"
@@ -278,18 +278,21 @@ export function EmployeesSection({
               </option>
             ))}
           </Select>
-        </div>
+          </FilterField>
+        </FilterBar>
       ) : (
-        <div className="relative mb-3">
-          <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+        <FilterBar label="Find employees">
+          <FilterField label="Find an employee" htmlFor="employeesSearch" className="relative min-w-[200px] flex-1">
+          <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
-            aria-label="Find an employee"
+            id="employeesSearch"
             placeholder="Find by name, email or mobile…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="ps-10"
           />
-        </div>
+          </FilterField>
+        </FilterBar>
       )}
 
       <div className="mb-4 space-y-3">
@@ -383,7 +386,7 @@ export function EmployeesSection({
           onClose={() => setDetailFor(null)}
         />
       ) : null}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -701,7 +704,35 @@ function EditEmployeeDialog({
   const [err, setErr] = useState<string | null>(null);
   const name = memberLabel(employee);
   return (
-    <Dialog open onClose={onClose} title={`Edit ${name}`}>
+    <Dialog open onClose={onClose} title={`Edit ${name}`}
+        footer={
+      <Button
+        className="w-full"
+        disabled={busy}
+        onClick={() => {
+          const found = validateEmployeeEdit(employee, { displayName, mobile });
+          setErrors(found);
+          if (found.displayName || found.mobile) return;
+          setBusy(true);
+          setErr(null);
+          void employeeApi
+            .updateEmployee(
+              tenantId,
+              employee.userId,
+              employeeEditPayload(employee, { displayName, mobile }),
+            )
+            .then(async () => {
+              onClose();
+              await run(async () => undefined, "Employee details saved.");
+            })
+            .catch((e: unknown) => setErr(problemMessage(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Please wait…" : "Save changes"}
+      </Button>
+        }
+      >
       {err ? (
         <div className="mb-3">
           <ErrorState message={err} />
@@ -743,31 +774,6 @@ function EditEmployeeDialog({
       <p className="mb-3 text-sm text-muted">
         Email ({employee.email ?? "not shown"}) is used to sign in and cannot be changed here.
       </p>
-      <Button
-        className="w-full"
-        disabled={busy}
-        onClick={() => {
-          const found = validateEmployeeEdit(employee, { displayName, mobile });
-          setErrors(found);
-          if (found.displayName || found.mobile) return;
-          setBusy(true);
-          setErr(null);
-          void employeeApi
-            .updateEmployee(
-              tenantId,
-              employee.userId,
-              employeeEditPayload(employee, { displayName, mobile }),
-            )
-            .then(async () => {
-              onClose();
-              await run(async () => undefined, "Employee details saved.");
-            })
-            .catch((e: unknown) => setErr(problemMessage(e)))
-            .finally(() => setBusy(false));
-        }}
-      >
-        {busy ? "Please wait…" : "Save changes"}
-      </Button>
     </Dialog>
   );
 }
@@ -786,26 +792,9 @@ function ReissueLinkDialog({
   const [link, setLink] = useState<{ token: string; expiresAt: string | null } | null>(null);
   const name = memberLabel(employee);
   return (
-    <Dialog open onClose={onClose} title="New activation link" wide>
-      {err ? (
-        <div className="mb-3">
-          <ErrorState message={err} />
-        </div>
-      ) : null}
-      {link ? (
-        <ActivationShareStep
-          name={name}
-          mobile={employee.mobile}
-          token={link.token}
-          expiresAt={link.expiresAt}
-          onDone={onClose}
-        />
-      ) : (
-        <div>
-          <p className="mb-4 text-sm text-muted">
-            Make a new activation link for {name}? Any older link will stop working. The new link is
-            shown only once — copy it or send it on WhatsApp straight away.
-          </p>
+    <Dialog open onClose={onClose} title="New activation link" wide
+
+      footer={link ? undefined : (
           <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={onClose}>
               Go back
@@ -828,6 +817,27 @@ function ReissueLinkDialog({
               {busy ? "Please wait…" : "Make new link"}
             </Button>
           </div>
+      )}
+      >
+      {err ? (
+        <div className="mb-3">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+      {link ? (
+        <ActivationShareStep
+          name={name}
+          mobile={employee.mobile}
+          token={link.token}
+          expiresAt={link.expiresAt}
+          onDone={onClose}
+        />
+      ) : (
+        <div>
+          <p className="mb-4 text-sm text-muted">
+            Make a new activation link for {name}? Any older link will stop working. The new link is
+            shown only once — copy it or send it on WhatsApp straight away.
+          </p>
         </div>
       )}
     </Dialog>
@@ -880,18 +890,9 @@ function ActivateEmployeeDialog({
   const branchName = assignableBranches.find((b) => b.branchId === branchId)?.name;
 
   return (
-    <Dialog open onClose={onClose} title={`Activate ${name}`} wide>
-      {err ? (
-        <div className="mb-3">
-          <ErrorState message={err} />
-        </div>
-      ) : null}
-      {stage === "confirm" ? (
-        <div>
-          <p className="mb-4 text-sm text-muted">
-            {name} will be able to sign in to this business again. Their old branch jobs were taken
-            away when they were deactivated, so next you will choose their branch and job.
-          </p>
+    <Dialog open onClose={onClose} title={`Activate ${name}`} wide
+
+      footer={stage === "confirm" ? (
           <div className="flex gap-2">
             <Button variant="outline" className="flex-1" onClick={onClose}>
               Go back
@@ -912,13 +913,64 @@ function ActivateEmployeeDialog({
               {busy ? "Please wait…" : "Activate"}
             </Button>
           </div>
+      ) : (
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="flex-1"
+              disabled={busy}
+              onClick={() => {
+                onClose();
+                void run(
+                  async () => undefined,
+                  `${name} was activated. Give them a branch and job when you are ready.`,
+                );
+              }}
+            >
+              Finish without a job
+            </Button>
+            <Button
+              className="flex-1"
+              disabled={busy || !branchId || !roleId || usageBlocked}
+              onClick={() => {
+                setBusy(true);
+                setErr(null);
+                void teamApi
+                  .setBranchUserRoles(branchId, employee.userId, [roleId])
+                  .then(async () => {
+                    onClose();
+                    await run(
+                      async () => undefined,
+                      `${name} was activated and can work at ${branchName ?? "the branch"}.`,
+                    );
+                  })
+                  .catch((e: unknown) => setErr(problemMessage(e)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {busy ? "Please wait…" : "Save branch and job"}
+            </Button>
+          </div>
+      )}
+      >
+      {err ? (
+        <div className="mb-3">
+          <ErrorState message={err} />
+        </div>
+      ) : null}
+      {stage === "confirm" ? (
+        <div>
+          <p className="mb-4 text-sm text-muted">
+            {name} will be able to sign in to this business again. Their old branch jobs were taken
+            away when they were deactivated, so next you will choose their branch and job.
+          </p>
         </div>
       ) : (
         <div>
           <p className="mb-3 font-semibold">
             {name} is activated. Which branch and job should they have?
           </p>
-          <Field label="Branch" htmlFor="activate-branch">
+          <Field label="Branch for this job" htmlFor="activate-branch">
             <Select
               id="activate-branch"
               value={branchId}
@@ -961,43 +1013,6 @@ function ActivateEmployeeDialog({
               there yet. Choose another branch, or finish now and give them a job later.
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="flex-1"
-              disabled={busy}
-              onClick={() => {
-                onClose();
-                void run(
-                  async () => undefined,
-                  `${name} was activated. Give them a branch and job when you are ready.`,
-                );
-              }}
-            >
-              Finish without a job
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={busy || !branchId || !roleId || usageBlocked}
-              onClick={() => {
-                setBusy(true);
-                setErr(null);
-                void teamApi
-                  .setBranchUserRoles(branchId, employee.userId, [roleId])
-                  .then(async () => {
-                    onClose();
-                    await run(
-                      async () => undefined,
-                      `${name} was activated and can work at ${branchName ?? "the branch"}.`,
-                    );
-                  })
-                  .catch((e: unknown) => setErr(problemMessage(e)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? "Please wait…" : "Save branch and job"}
-            </Button>
-          </div>
         </div>
       )}
     </Dialog>

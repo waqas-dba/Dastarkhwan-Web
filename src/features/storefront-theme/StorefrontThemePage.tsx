@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, PageHeader, ScopeBanner, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { ApiProblem } from "@/lib/api/problem";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -214,7 +214,6 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
         }
       />
       )}
-      {embedded ? null : <ScopeBanner scope="shop" />}
       <p className="mb-4 text-sm text-muted">
         The cover picture and whether it shows are with your pictures in{" "}
         <Link className="font-semibold text-brand" to="/app/store?tab=details">

@@ -185,7 +185,7 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
   await signIn(page);
   // Admin IA: Tables & QR is a tab of the Shop workspace, one home.
   await expect(page.getByRole("heading", { name: "Shop", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Tables & QR" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Table setup" })).toHaveAttribute(
     "aria-selected",
     "true",
   );

@@ -600,23 +600,23 @@ function OnboardingWizard() {
     weekly: !branch
       ? []
       : hours.isError
-        ? undefined
+        ? []
         : hours.isFetched
           ? (hours.data?.weekly ?? [])
           : undefined,
     delivery: !branch
       ? null
       : deliverySettings.isError
-        ? undefined
+        ? null
         : deliverySettings.isFetched
           ? (deliverySettings.data ?? null)
           : undefined,
     menu: defaultMenu.isError
-      ? undefined
+      ? null
       : !defaultMenu.isFetched
         ? undefined
         : menuDetail.isError
-          ? undefined
+          ? { itemCount: 0, isPublished: false }
           : menuDetail.isFetched && menuDetail.data
             ? {
                 itemCount: menuDetail.data.items.length,
@@ -1967,7 +1967,7 @@ function FirstItemStep({
       ) : null}
       {foundItem ? (
         <p className="mb-4 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
-          We found the food you started last time. Check it below and press Add and finish —
+          We found the food you started last time. Check it below and press Add and continue —
           it will not be added twice.
         </p>
       ) : null}

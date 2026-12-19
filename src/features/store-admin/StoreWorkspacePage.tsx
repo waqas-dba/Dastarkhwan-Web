@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PERM } from "@/lib/permissions";
 import { requirementMet } from "@/app/nav";
 import { usePermissions } from "@/lib/auth/useSession";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { qk } from "@/lib/api/queryKeys";
 import { SkeletonPage } from "@/components/ui/misc";
 import {
@@ -11,8 +12,6 @@ import {
   ConfirmDialog,
   ErrorState,
   PageHeader,
-  ScopeBanner,
-  ScopeLabel,
   SectionCard,
   problemMessage,
 } from "@/components/shared";
@@ -21,6 +20,7 @@ import { storeApi } from "./api";
 import { BoundaryEditor } from "./BoundaryEditor";
 import { BusinessSettings } from "./BusinessSettings";
 import {
+  groupedStoreTabs,
   STORE_TABS,
   TAX_SETTINGS_URL,
   storeTab,
@@ -56,8 +56,9 @@ const TablesQrPage = lazy(() => import("./TablesQrPage"));
  */
 export default function StoreWorkspacePage() {
   const { can, canTenant } = usePermissions();
+  const branchCtx = useBranch();
   const [params, setParams] = useSearchParams();
-  const visibleTabs = STORE_TABS.filter((t) => requirementMet(can, canTenant, t.requirement));
+  const visibleTabs = groupedStoreTabs(STORE_TABS.filter((t) => requirementMet(can, canTenant, t.requirement)));
   const requested = storeTab(params.get("tab"));
   const active: StoreTabKey | null =
     requested?.key ?? (visibleTabs[0]?.key ?? null);
@@ -137,7 +138,7 @@ export default function StoreWorkspacePage() {
       case "boundary":
         return <BoundaryTab {...props} />;
       case "branches":
-        return <BranchesPage />;
+        return <BranchesPage embedded />;
       case "delivery":
         return (
           <DeliverySettings
@@ -155,14 +156,22 @@ export default function StoreWorkspacePage() {
   };
 
   const activeTab = STORE_TABS.find((t) => t.key === active);
+  const editingBranchId = params.get("branchId") ?? branchCtx.selectedBranchId;
+  const editingBranchName = editingBranchId
+    ? branchCtx.branches.find((b) => b.branchId === editingBranchId)?.name
+    : undefined;
+  const scope =
+    activeTab && !activeTab.wholeShop && editingBranchName && activeTab.key !== "branches"
+      ? `Editing branch: ${editingBranchName}`
+      : (activeTab?.scope ?? "Whole shop");
 
   return (
     <div>
       <PageHeader
         title="Shop"
         subtitle="Your whole shop in one place — pick a tab. Each tab saves on its own."
+        scope={scope}
       />
-      <ScopeLabel>Shop · whole shop, unless a tab names a branch</ScopeLabel>
       <Tabs
         idPrefix="store"
         label="Shop settings"
@@ -170,6 +179,7 @@ export default function StoreWorkspacePage() {
         className="mb-4"
         items={visibleTabs.map((tab) => ({
           value: tab.key,
+          group: tab.group,
           ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
           label: (
             <>
@@ -183,8 +193,6 @@ export default function StoreWorkspacePage() {
         value={active ?? visibleTabs[0]!.key}
         onChange={requestTab}
       />
-
-      {activeTab?.wholeShop ? <ScopeBanner scope="shop" /> : null}
 
       {!activeVisible ? (
         <AccessDeniedState />

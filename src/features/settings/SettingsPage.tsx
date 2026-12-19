@@ -4,10 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { Field, PageHeader, ErrorState, ScopeLabel, SectionCard, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
@@ -35,13 +36,26 @@ export default function SettingsPage() {
   // TenantShell's useOrderAlerts), so the sound setting shows only to
   // them — nobody else is offered a control that would do nothing.
   const { can, canTenant } = usePermissions();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canManageShop = canTenant(PERM.storeManage);
   const canSeePlan = canTenant(PERM.subscriptionView);
-  useEffect(() => {
-    if (searchParams.get("section") === "shop")
-      document.getElementById("shop-tax")?.scrollIntoView({ block: "start" });
-  }, [searchParams]);
+  // P1 section views: account / shop / plan are separate views, not
+  // one long mixed scroll. ?section=shop|plan deep links still land
+  // on the right view; a view the person may not see falls back to
+  // My account (permission-true, nothing removed).
+  const requestedSection = searchParams.get("section");
+  const section: "account" | "shop" | "plan" =
+    requestedSection === "shop" && canManageShop
+      ? "shop"
+      : requestedSection === "plan" && canSeePlan
+        ? "plan"
+        : "account";
+  const setSection = (next: "account" | "shop" | "plan") => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "account") params.delete("section");
+    else params.set("section", next);
+    setSearchParams(params, { replace: true });
+  };
   const receivesOrderAlerts = can(PERM.ordersView);
   const tenants = useMyTenants();
   const [currentPw, setCurrentPw] = useState("");
@@ -162,9 +176,25 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="My account, my shop and plan & bills — grouped, one door." />
-      <div><ScopeLabel>Settings · my account first, shop settings named</ScopeLabel></div>
-      <h2 className="mb-3 mt-2 text-base font-semibold text-ink">My account</h2>
+      <PageHeader
+        title="Settings"
+        subtitle="My account, my shop and plan & bills — grouped, one door."
+        scope={section === "account" ? "My account" : section === "shop" ? "Whole shop" : "Whole business"}
+      />
+      <Tabs
+        idPrefix="settings"
+        label="Settings sections"
+        variant="filled"
+        className="mb-4"
+        items={[
+          { value: "account" as const, label: "My account" },
+          ...(canManageShop ? [{ value: "shop" as const, label: "My shop" }] : []),
+          ...(canSeePlan ? [{ value: "plan" as const, label: "Plan & bills" }] : []),
+        ]}
+        value={section}
+        onChange={setSection}
+      />
+      <TabPanel idPrefix="settings" value={section}>
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -184,7 +214,10 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Your account">
+      {section === "account" ? (
+        <>
+          <h2 className="mb-3 text-base font-semibold text-ink">My account</h2>
+      <SectionCard ariaLabel="Your account" className="mb-6">
         <h2 className="mb-3 text-base font-semibold">Your account</h2>
         <dl className="space-y-1.5 text-base">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -193,7 +226,7 @@ export default function SettingsPage() {
               {nameDraft === null ? (
                 <>
                   <span>{account?.displayName ?? "—"}</span>
-                  <Button size="sm" variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => setNameDraft(account?.displayName ?? "")}>
+                  <Button size="sm" variant="outline" className="min-h-touch lg:min-h-control" onClick={() => setNameDraft(account?.displayName ?? "")}>
                     Change name
                   </Button>
                 </>
@@ -206,12 +239,13 @@ export default function SettingsPage() {
                     onChange={(e) => setNameDraft(e.target.value)}
                     className="w-56"
                   />
-                  <Button size="sm" className="min-h-touch sm:min-h-[38px]" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
+                  <Button size="sm" className="min-h-touch lg:min-h-control" disabled={nameBusy || !nameDraft.trim()} onClick={() => void doSaveName()}>
                     {nameBusy ? "Saving…" : "Save name"}
                   </Button>
-                  <Button size="sm" variant="ghost" className="min-h-touch sm:min-h-[38px]" disabled={nameBusy} onClick={() => setNameDraft(null)}>
+                  <Button size="sm" variant="ghost" className="min-h-touch lg:min-h-control" disabled={nameBusy} onClick={() => setNameDraft(null)}>
                     Cancel
                   </Button>
+                  <SaveStatus state={nameBusy ? "saving" : "unsaved"} what="Name" />
                 </>
               )}
             </dd>
@@ -244,16 +278,16 @@ export default function SettingsPage() {
             </Field>
           </div>
         ) : null}
-        <Button variant="outline" className="mt-2 min-h-touch sm:min-h-[38px]" onClick={() => void doLogout()}>
+        <Button variant="outline" className="mt-2 min-h-touch lg:min-h-control" onClick={() => void doLogout()}>
           <LogOut className="h-5 w-5" aria-hidden /> Sign out
         </Button>
-      </section>
+      </SectionCard>
 
       {receivesOrderAlerts ? <OrderSoundSection /> : null}
 
       <AppearanceSection />
 
-      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Password">
+      <SectionCard ariaLabel="Password" className="mb-6">
         <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
           <KeyRound className="h-5 w-5 text-brand" aria-hidden /> Change password
         </h2>
@@ -275,45 +309,9 @@ export default function SettingsPage() {
           For your safety, changing your password signs you out everywhere — this device too. You will sign in again
           with your new password.
         </p>
-      </section>
+      </SectionCard>
 
-      {canManageShop || canSeePlan ? (
-        <>
-          <h2 className="mb-3 mt-6 text-base font-semibold text-ink">My shop</h2>
-          {canManageShop ? (
-            <div id="shop-tax" className="scroll-mt-20">
-              <Suspense fallback={<SkeletonPage />}>
-                <OrdersPaymentsPage embedded mode="tax" />
-              </Suspense>
-              <p className="mb-4 text-sm text-muted">
-                Shop name, branches, delivery and tables are in{" "}
-                <Link className="font-semibold text-brand underline" to="/app/store">
-                  Shop
-                </Link>
-                .
-              </p>
-            </div>
-          ) : null}
-          {canSeePlan ? (
-            <>
-              <h2 className="mb-3 mt-6 text-base font-semibold text-ink">Plan &amp; bills</h2>
-              <SectionCard title="Your plan and bills">
-                <p className="mb-3 text-sm text-muted">
-                  Your plan, what it includes, bills and payments live in one place.
-                </p>
-                <Link
-                  className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-[38px]"
-                  to="/app/subscription"
-                >
-                  Open Plan &amp; bills
-                </Link>
-              </SectionCard>
-            </>
-          ) : null}
-        </>
-      ) : null}
-
-      <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Delete account">
+      <SectionCard ariaLabel="Delete account" variant="danger">
         <details open={deletionPending}>
         <summary className="flex min-h-touch cursor-pointer items-center gap-2 text-base font-semibold text-danger">
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
@@ -334,24 +332,53 @@ export default function SettingsPage() {
             </Button>
           </div>
         ) : null}
-        <Button variant="destructive" className="min-h-touch sm:min-h-[38px]" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
+        <Button variant="destructive" className="min-h-touch lg:min-h-control" onClick={() => { setDeletePw(""); setDeletePwError(null); setDeleteOpen(true); }}>
           <Trash2 className="h-5 w-5" aria-hidden /> Delete my account
         </Button>
         </details>
-      </section>
+      </SectionCard>
+        </>
+      ) : null}
+      {section === "shop" && canManageShop ? (
+        <>
+          <h2 className="mb-3 text-base font-semibold text-ink">My shop</h2>
+          <div id="shop-tax" className="scroll-mt-20">
+            <Suspense fallback={<SkeletonPage />}>
+              <OrdersPaymentsPage embedded mode="tax" />
+            </Suspense>
+            <p className="mb-4 text-sm text-muted">
+              Shop name, branches, delivery and tables are in{" "}
+              <Link className="font-semibold text-brand underline" to="/app/store">
+                Shop
+              </Link>
+              .
+            </p>
+          </div>
+        </>
+      ) : null}
+      {section === "plan" && canSeePlan ? (
+        <>
+          <h2 className="mb-3 text-base font-semibold text-ink">Plan &amp; bills</h2>
+          <SectionCard title="Your plan and bills">
+            <p className="mb-3 text-sm text-muted">
+              Your plan, what it includes, bills and payments live in one place.
+            </p>
+            <Link
+              className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control"
+              to="/app/subscription"
+            >
+              Open Plan &amp; bills
+            </Link>
+          </SectionCard>
+        </>
+      ) : null}
+      </TabPanel>
 
-      <Dialog open={deleteOpen} onClose={() => setDeleteOpen(false)} title="Ask to delete your account?">
-        <p className="mb-3 text-base text-ink">
-          Your account will be closed straight away and a deletion request will be sent. You
-          will be signed out now, on every device, and you will not be able to sign back in.
-          The Dastarkhwan team completes the deletion; you cannot undo this yourself.
-        </p>
-        <p className="mb-3 text-sm text-muted">
-          Write your password to prove it is really you asking.
-        </p>
-        <Field label="Your password" htmlFor="deletePw" error={deletePwError ?? undefined}>
-          <PasswordInput label="Your password" id="deletePw" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
-        </Field>
+      <Dialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Ask to delete your account?"
+        footer={
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" disabled={deleteBusy} onClick={() => setDeleteOpen(false)}>
             Keep my account
@@ -391,6 +418,19 @@ export default function SettingsPage() {
             {deleteBusy ? "Please wait…" : "Yes, delete my account"}
           </Button>
         </div>
+        }
+      >
+        <p className="mb-3 text-base text-ink">
+          Your account will be closed straight away and a deletion request will be sent. You
+          will be signed out now, on every device, and you will not be able to sign back in.
+          The Dastarkhwan team completes the deletion; you cannot undo this yourself.
+        </p>
+        <p className="mb-3 text-sm text-muted">
+          Write your password to prove it is really you asking.
+        </p>
+        <Field label="Your password" htmlFor="deletePw" error={deletePwError ?? undefined}>
+          <PasswordInput label="Your password" id="deletePw" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
+        </Field>
       </Dialog>
 
       <ConfirmDialog

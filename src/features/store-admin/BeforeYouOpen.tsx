@@ -58,7 +58,7 @@ export function BeforeYouOpen({
             {!item.done && !item.unknown && item.fixTab && onFixTab ? (
               <button
                 type="button"
-                className="min-h-touch sm:min-h-[38px] font-semibold text-brand"
+                className="min-h-touch lg:min-h-control font-semibold text-brand"
                 onClick={() => onFixTab(item.fixTab!)}
               >
                 Fix in “{item.fixTab}”

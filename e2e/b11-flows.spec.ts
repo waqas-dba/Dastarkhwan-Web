@@ -173,6 +173,8 @@ test("payment submit: unpaid bill, reference, tell us I paid (not confirmed yet)
     b11: world,
   });
   await loginTo(page, "/app/subscription");
+  // P1 real tabs: status/next-action first, pay form on its own tab.
+  await page.getByRole("tab", { name: "Pay a bill" }).click();
   await expect(page.getByText("PK00TEST123")).toBeVisible();
 
   const submit = page.getByRole("button", { name: "Tell us I paid" });
@@ -314,7 +316,7 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
   await page.getByLabel(/Item name/).fill("Chicken Burger");
   await expect(page.getByLabel(/^Group/)).toHaveValue("Menu");
   await page.getByLabel(/Price/).fill("450");
-  const addFinish = page.getByRole("button", { name: "Add and finish" });
+  const addFinish = page.getByRole("button", { name: "Add and continue" });
   await expect(addFinish).toBeEnabled();
   await addFinish.click();
 

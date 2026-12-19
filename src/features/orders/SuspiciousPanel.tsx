@@ -99,7 +99,7 @@ export default function SuspiciousPanel({
             maxLength={500}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="min-h-touch sm:min-h-[38px]"
+            className="min-h-touch lg:min-h-control"
           />
           <div className="flex flex-wrap gap-2">
             {SUSPICIOUS_OUTCOMES.map((o) => (
@@ -107,7 +107,7 @@ export default function SuspiciousPanel({
                 key={o.value}
                 size="sm"
                 variant="outline"
-                className="min-h-touch sm:min-h-[38px]"
+                className="min-h-touch lg:min-h-control"
                 disabled={reviewMut.isPending}
                 onClick={() => reviewMut.mutate(o.value)}
               >

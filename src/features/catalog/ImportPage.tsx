@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, FileSpreadsheet, Trash2, Upload } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage, SectionCard, JourneyBar, TableShell, thCls, tdCls, Pager } from "@/components/shared";
 import { money } from "@/lib/format";
 import { catalogApi, type ImportConfirmResult, type ImportSessionDetail } from "./api";
 import { ExportMenuButton } from "./catalogUi";
@@ -520,7 +521,6 @@ export default function ImportPage() {
     ? "That menu is already live: customers keep seeing the menu as it is now until you open the menu builder and tap “Put live now” after adding."
     : "That menu is not live yet: customers will not see these foods until you open the menu builder and tap “Put live now”.";
   const reviewRows = session?.rows ?? [];
-  const reviewPageCount = Math.max(1, Math.ceil(reviewRows.length / REVIEW_PAGE_SIZE));
   const reviewPageRows = reviewRows.slice((reviewPage - 1) * REVIEW_PAGE_SIZE, reviewPage * REVIEW_PAGE_SIZE);
 
   const targetMenuSelect = (
@@ -542,9 +542,18 @@ export default function ImportPage() {
     <div>
       <PageHeader
         title="Import / Export your menu"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle="Bring in a menu list, or save a copy."
       />
       <PlanMenuNote />
+      {/* P1 journey bar + import first: bringing a menu in is the main
+          job; saving a copy sits after the import flow below. */}
+      <JourneyBar
+        label="Import steps"
+        steps={["Choose file", "Which column is which", "Check your list", "Add to my menu"]}
+        current={session ? 2 : headers.length > 0 ? 1 : 0}
+        done={!!importResult && !session}
+      />
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -561,7 +570,7 @@ export default function ImportPage() {
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
       {importResult ? (
-        <section aria-label="Import result" className="mb-3 rounded-card border border-success/50 bg-surface p-3.5 sm:p-4">
+        <SectionCard ariaLabel="Import result" className="mb-3">
           <h2 className="mb-2 text-base font-semibold">Import finished</h2>
           <p className="mb-2">
             <span className="font-bold">{importResult.result.applied ?? 0} items added</span>
@@ -591,53 +600,9 @@ export default function ImportPage() {
               Hide this result
             </Button>
           </div>
-        </section>
+        </SectionCard>
       ) : null}
 
-      <section aria-label="Save a copy of your menu" className="mb-3 rounded-card border border-line bg-surface p-3.5 sm:p-4">
-        <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
-        <p className="mb-3 text-sm text-muted">
-          Download your menu as a file you can keep or open in Excel. It carries groups, foods,
-          prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts,
-          deals, branch prices and which foods are on or off do not come back when the file is
-          brought in again. (A file you make yourself can carry discount and deal columns —
-          see the starter file.)
-        </p>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Which menu?" htmlFor="exportMenuPick">
-            <Select
-              id="exportMenuPick"
-              value={exportMenuId}
-              disabled={menus.isLoading || menus.isError}
-              onChange={(e) => setExportMenuId(e.target.value)}
-              className="max-w-[260px]"
-            >
-              <option value="">Main menu</option>
-              {(menus.data ?? [])
-                .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
-                .map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-            </Select>
-          </Field>
-          <ExportMenuButton
-            menuId={exportMenuId || null}
-            disabled={menus.isLoading || menus.isError}
-            onDone={(message) => { setMsg(message); setErr(null); }}
-            onError={(message) => setErr(message)}
-          />
-        </div>
-        {menus.isLoading ? (
-          <p className="mt-2 text-sm text-muted" role="status">Loading your menus…</p>
-        ) : menus.isError ? (
-          <p className="mt-2 text-sm font-medium text-warning" role="alert">
-            Your menus could not be loaded, so a copy cannot be saved yet.{" "}
-            <button type="button" className="font-semibold underline" onClick={() => void menus.refetch()}>
-              Try again
-            </button>
-          </p>
-        ) : null}
-      </section>
 
       {!session ? (
         <>
@@ -745,12 +710,20 @@ export default function ImportPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 {FIELDS.map((f) => (
                   <Field key={f.key} label={f.label} htmlFor={`map-${f.key}`} optional={f.key !== "productName"}>
-                    <Select
+                    {/* Long list (every column in the file): searchable
+                        picker per §17; short lists stay plain Select. */}
+                    <SearchableSelect
                       id={`map-${f.key}`}
                       disabled={planBlocked}
                       value={mapping[f.key]}
-                      onChange={(e) => {
-                        const value = e.target.value;
+                      placeholder="Not in my file"
+                      emptyText="No column with that name."
+                      listLabel={`${f.label} column`}
+                      options={[
+                        { value: "", label: "Not in my file" },
+                        ...headers.map((h) => ({ value: h, label: h })),
+                      ]}
+                      onChange={(value) => {
                         setMapping((m) => {
                           const next = { ...m, [f.key]: value };
                           // One column cannot be two things at once.
@@ -760,12 +733,7 @@ export default function ImportPage() {
                           return next;
                         });
                       }}
-                    >
-                      <option value="">Not in my file</option>
-                      {headers.map((h) => (
-                        <option key={h} value={h}>{h}</option>
-                      ))}
-                    </Select>
+                    />
                   </Field>
                 ))}
               </div>
@@ -827,26 +795,25 @@ export default function ImportPage() {
                     ? ` This preview shows only the first 20 — all ${mapped.rows.length} are sent, and you check every row on the next screen before anything is added to your menu.`
                     : " You check every row on the next screen before anything is added to your menu."}
                 </p>
-              <div className="max-h-64 overflow-auto rounded-control border border-line">
-                <table className="w-full text-sm">
+              <TableShell caption="First rows in your file" maxHeightClassName="max-h-64 overflow-y-auto">
                   <thead>
-                    <tr className="bg-brand-soft text-start">
-                      <th className="p-2 text-start">Item</th>
-                      <th className="p-2 text-start">Group</th>
-                      <th className="p-2 text-start">Price</th>
-                      <th className="p-2 text-start">Sizes</th>
+                    <tr>
+                      <th scope="col" className={thCls}>Item</th>
+                      <th scope="col" className={thCls}>Group</th>
+                      <th scope="col" className={thCls}>Price</th>
+                      <th scope="col" className={thCls}>Sizes</th>
                     </tr>
                   </thead>
                   <tbody>
                     {mapped.rows.slice(0, 20).map((r, i) => (
                       <tr key={i} className="border-t border-line">
-                        <td className="p-2">{r.productName ?? <span className="text-warning">No name</span>}</td>
-                        <td className="p-2">{r.sectionName ?? "—"}</td>
-                        <td className="p-2">
+                        <td className={tdCls}>{r.productName ?? <span className="text-warning">No name</span>}</td>
+                        <td className={tdCls}>{r.sectionName ?? "—"}</td>
+                        <td className={tdCls}>
                           {r.price != null ? money(r.price) : "—"}
                           {r.priceIsFormula ? " (from a formula — please check)" : ""}
                         </td>
-                        <td className="p-2">
+                        <td className={tdCls}>
                           {r.variantCandidates.length > 0
                             ? r.variantCandidates.map((v) => `${v.columnName} ${v.price != null ? money(v.price) : ""}`).join(", ")
                             : "—"}
@@ -854,8 +821,7 @@ export default function ImportPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+              </TableShell>
               <div className="mt-4">{targetMenuSelect}</div>
               <Button size="lg" className="mt-2" disabled={busy || planBlocked || allMappedRows.length === 0 || (mapped.rows.length > 0 && !mapping.productName) || (sheetNames.length > 1 && chosenSheets.length === 0)} onClick={() => void sendRows()}>
                 <Upload className="h-5 w-5" aria-hidden />{" "}
@@ -935,6 +901,7 @@ export default function ImportPage() {
               return (
               <li key={r.id} className="rounded-control border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="block"><span className="mb-1 block text-label text-ink">Food name</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Food name"
@@ -945,6 +912,8 @@ export default function ImportPage() {
                       if (e.target.value !== r.productName) void updateRow(r.id, { productName: e.target.value }, r);
                     }}
                   />
+                  </label>
+                  <label className="block"><span className="mb-1 block text-label text-ink">Price</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Price"
@@ -963,6 +932,8 @@ export default function ImportPage() {
                       if (v !== r.price) void updateRow(r.id, { price: v }, r);
                     }}
                   />
+                  </label>
+                  <label className="block"><span className="mb-1 block text-label text-ink">Group</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Group"
@@ -976,6 +947,8 @@ export default function ImportPage() {
                       if (v !== (r.sectionName ?? null)) void updateRow(r.id, { sectionName: v }, r);
                     }}
                   />
+                  </label>
+                  <label className="block"><span className="mb-1 block text-label text-ink">Description</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Description"
@@ -988,6 +961,8 @@ export default function ImportPage() {
                       if (v !== (r.description ?? null)) void updateRow(r.id, { description: v }, r);
                     }}
                   />
+                  </label>
+                  <label className="block"><span className="mb-1 block text-label text-ink">Picture web address</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Picture web address"
@@ -1000,6 +975,8 @@ export default function ImportPage() {
                       if (v !== (r.imageUrl ?? null)) void updateRow(r.id, { imageUrl: v }, r);
                     }}
                   />
+                  </label>
+                  <label className="block"><span className="mb-1 block text-label text-ink">Kitchen note</span>
                   <Input
                     disabled={rowDisabled}
                     aria-label="Kitchen note"
@@ -1012,6 +989,7 @@ export default function ImportPage() {
                       if (v !== (r.prepNotes ?? null)) void updateRow(r.id, { prepNotes: v }, r);
                     }}
                   />
+                  </label>
                   {r.entityKind && r.entityKind !== "Product" ? (
                     <Badge tone="info">{ENTITY_KIND_LABELS[r.entityKind] ?? r.entityKind}</Badge>
                   ) : null}
@@ -1086,23 +1064,14 @@ export default function ImportPage() {
               );
             })}
           </ul>
-          {reviewPageCount > 1 ? (
-            <div className="mt-3 flex items-center justify-between">
-              <Button variant="outline" disabled={reviewPage <= 1} onClick={() => setReviewPage((pg) => pg - 1)}>
-                Previous
-              </Button>
-              <span className="text-sm text-muted">
-                Page {reviewPage} of {reviewPageCount} ({REVIEW_PAGE_SIZE} rows a page)
-              </span>
-              <Button
-                variant="outline"
-                disabled={reviewPage >= reviewPageCount}
-                onClick={() => setReviewPage((pg) => pg + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          ) : null}
+          <Pager
+            page={reviewPage}
+            pageSize={REVIEW_PAGE_SIZE}
+            totalCount={reviewRows.length}
+            shownCount={reviewPageRows.length}
+            noun="rows"
+            onPage={setReviewPage}
+          />
           <div className="mt-4">{targetMenuSelect}</div>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="lg" disabled={planBlocked || busy || bulkBusy} onClick={() => setConfirmOpen(true)}>
@@ -1139,6 +1108,50 @@ export default function ImportPage() {
           </div>
         </div>
       )}
+      <SectionCard ariaLabel="Save a copy of your menu" className="mb-3">
+        <h2 className="mb-1 text-base font-semibold">Save a copy of your menu</h2>
+        <p className="mb-3 text-sm text-muted">
+          Download your menu as a file you can keep or open in Excel. It carries groups, foods,
+          prices, sizes and extras. It is not a full backup — photos, kitchen notes, discounts,
+          deals, branch prices and which foods are on or off do not come back when the file is
+          brought in again. (A file you make yourself can carry discount and deal columns —
+          see the starter file.)
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Which menu?" htmlFor="exportMenuPick">
+            <Select
+              id="exportMenuPick"
+              value={exportMenuId}
+              disabled={menus.isLoading || menus.isError}
+              onChange={(e) => setExportMenuId(e.target.value)}
+              className="max-w-[260px]"
+            >
+              <option value="">Main menu</option>
+              {(menus.data ?? [])
+                .filter((m) => !m.isDefault && !isArchivedMenu(m.status))
+                .map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+            </Select>
+          </Field>
+          <ExportMenuButton
+            menuId={exportMenuId || null}
+            disabled={menus.isLoading || menus.isError}
+            onDone={(message) => { setMsg(message); setErr(null); }}
+            onError={(message) => setErr(message)}
+          />
+        </div>
+        {menus.isLoading ? (
+          <p className="mt-2 text-sm text-muted" role="status">Loading your menus…</p>
+        ) : menus.isError ? (
+          <p className="mt-2 text-sm font-medium text-warning" role="alert">
+            Your menus could not be loaded, so a copy cannot be saved yet.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void menus.refetch()}>
+              Try again
+            </button>
+          </p>
+        ) : null}
+      </SectionCard>
       <ConfirmDialog
         open={confirmOpen}
         title="Add these foods to your menu?"

@@ -6,7 +6,7 @@ import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { EmptyState, ErrorState, FilterBar, FilterField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import {
@@ -99,6 +99,7 @@ export default function DealsPage() {
     <div>
       <PageHeader
         title="Deals"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle="Foods sold together for one price."
         action={
           canManage ? (
@@ -117,19 +118,20 @@ export default function DealsPage() {
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-56">
-          <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+      <FilterBar label="Find deals">
+        <FilterField label="Find a deal" htmlFor="dealsSearch" className="relative min-w-[200px] flex-1">
+          <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
-            aria-label="Find a deal"
+            id="dealsSearch"
             placeholder="Find a deal…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="ps-10"
           />
-        </div>
+        </FilterField>
+        <FilterField label="Sort deals" htmlFor="dealsSort">
         <Select
-          aria-label="Sort deals"
+          id="dealsSort"
           value={sort}
           onChange={(e) => setSort(e.target.value)}
           className="max-w-[200px]"
@@ -138,7 +140,8 @@ export default function DealsPage() {
           <option value="priceAsc">Price: low to high</option>
           <option value="priceDesc">Price: high to low</option>
         </Select>
-      </div>
+        </FilterField>
+      </FilterBar>
 
       {allProducts.isError ? (
         <div className="mb-4">

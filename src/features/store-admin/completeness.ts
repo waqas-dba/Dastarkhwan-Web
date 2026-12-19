@@ -201,7 +201,7 @@ export function storeChecklist(
       label: "At least one branch added",
       done: branches.some((b) => enumName(b.status, STORE_STATUS) !== "Closed"),
       unknown: extras.branchesKnown === false,
-      fixHref: "/app/store/branches",
+      fixHref: "/app/store?tab=branches",
       fixLabel: "Go to branches",
     },
     {
@@ -209,7 +209,7 @@ export function storeChecklist(
       label: "At least one branch finished and open",
       done: branches.some((b) => enumName(b.status, STORE_STATUS) === "Active"),
       unknown: extras.branchesKnown === false,
-      fixHref: "/app/store/branches",
+      fixHref: "/app/store?tab=branches",
       fixLabel: "Finish and open a branch",
     },
   ];

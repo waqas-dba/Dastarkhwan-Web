@@ -111,18 +111,34 @@ export default function KitchenPage() {
     }
   };
 
+  const activeBranchName =
+    namedBranches.find((b) => b.id === activeBranch)?.name ??
+    (activeBranch
+      ? `Branch ${derivedBranchIds.indexOf(activeBranch) + 1} (…${activeBranch.slice(-6)})`
+      : null);
   const discovering = !canReadStore && (liveConfirmed.isLoading || livePreparing.isLoading);
   const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
 
   return (
     <div className="-m-4 min-h-screen bg-brand-fixed p-4 text-white sm:-m-6 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-title">
-          <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
-        </h1>
+        <div>
+          <h1 className="flex items-center gap-2 text-title">
+            <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
+          </h1>
+          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
+            {activeBranchName
+              ? `Working branch: ${activeBranchName}`
+              : discovering
+                ? "Working branch: finding your branch…"
+                : "Working branch: none found yet"}
+          </p>
+        </div>
         {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
+          <div>
+            <label htmlFor="kitchenBranch" className="mb-1 block text-sm font-semibold text-white">Working branch</label>
           <Select
-            aria-label="Branch"
+            id="kitchenBranch"
             value={activeBranch}
             onChange={(e) => chooseBranch(e.target.value)}
             className="min-h-touch sm:min-h-10 max-w-[240px] border-white/40 bg-brand-fixed text-white"
@@ -137,6 +153,7 @@ export default function KitchenPage() {
                   </option>
                 ))}
           </Select>
+          </div>
         ) : null}
       </div>
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}

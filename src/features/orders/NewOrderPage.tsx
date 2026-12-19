@@ -6,7 +6,7 @@ import { Minus, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, problemMessage, SectionCard } from "@/components/shared";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { pkr } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
@@ -317,7 +317,7 @@ export default function NewOrderPage() {
   if (!canCreate)
     return (
       <div>
-        <PageHeader title="New order" />
+        <PageHeader title="New order" scope={branchCtx.selectedBranch ? `Working branch: ${branchCtx.selectedBranch.name}` : "Working branch: chosen when you can take orders"} />
         <EmptyState
           title="You cannot take new orders with your current access"
           body="Taking a counter, phone or WhatsApp order needs the “create orders” permission. Ask the owner or manager to add it to your role, or ask a team member who has it to enter the order."
@@ -327,7 +327,7 @@ export default function NewOrderPage() {
   if (!canReadStore)
     return (
       <div>
-        <PageHeader title="New order" />
+        <PageHeader title="New order" scope={branchCtx.selectedBranch ? `Working branch: ${branchCtx.selectedBranch.name}` : "Working branch: chosen when you can take orders"} />
         <EmptyState
           title="Your access is missing a piece needed for order entry"
           body="This page needs to read your branches to take an order, and your role does not include that yet. Ask the owner or manager to complete your access."
@@ -340,7 +340,7 @@ export default function NewOrderPage() {
 
   return (
     <div>
-      <PageHeader title="New order" subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
+      <PageHeader title="New order" scope={branch ? `Working branch: ${branch.name}` : "Working branch: none found yet"} subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
       {unsavedDialog}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}
@@ -350,10 +350,10 @@ export default function NewOrderPage() {
         <div className="mb-4"><ErrorState message={problemMessage(menu.error)} onRetry={() => void menu.refetch()} /></div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Choose food">
+        <SectionCard ariaLabel="Choose food" className="mb-0">
           <div className="relative mb-3">
             <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
-            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touch sm:min-h-[38px] ps-10" />
+            <Input aria-label="Search food" placeholder="Search food…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-h-touch lg:min-h-control ps-10" />
           </div>
           <ul className="max-h-[480px] space-y-2 overflow-auto">
             {visibleItems.map((item) => (
@@ -362,7 +362,7 @@ export default function NewOrderPage() {
                   {item.productName}{" "}
                   <span className="text-sm text-muted">{(item.displayPrice ?? item.resolvedPrice) != null ? pkr((item.displayPrice ?? item.resolvedPrice) as number) : "Price by size"}</span>
                 </span>
-                <Button size="lg" className="min-h-touch sm:min-h-[38px] shrink-0" onClick={() => setPicking(item)}>
+                <Button size="lg" className="min-h-touch lg:min-h-control shrink-0" onClick={() => setPicking(item)}>
                   <Plus className="h-4 w-4" aria-hidden /> Add
                 </Button>
               </li>
@@ -381,10 +381,10 @@ export default function NewOrderPage() {
             prices. The final total is set when saved. Tap Add to choose size, extras, quantity
             and a note.
           </p>
-        </section>
+        </SectionCard>
 
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Order details">
-          <Field label="Branch" htmlFor="noBranch">
+        <SectionCard ariaLabel="Order details" className="mb-0">
+          <Field label="Working branch" htmlFor="noBranch">
             <Select id="noBranch" value={branch?.id ?? ""} disabled={branchCtx.isBranchOnly && branchOptions.length <= 1} onChange={(e) => changeBranch(e.target.value)}>
               {branchOptions.map((b) => (
                 <option key={b.id} value={b.id}>{b.name}</option>
@@ -421,12 +421,12 @@ export default function NewOrderPage() {
                   : `This change will remove: ${pendingSwitch.dropped.join(", ")}. That food is not offered for this kind of order.`}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button size="lg" className="min-h-touch sm:min-h-[38px]" variant="outline" onClick={() => setPendingSwitch(null)}>
+                <Button size="lg" className="min-h-touch lg:min-h-control" variant="outline" onClick={() => setPendingSwitch(null)}>
                   Keep my food
                 </Button>
                 <Button
                   size="lg"
-                  className="min-h-touch sm:min-h-[38px]"
+                  className="min-h-touch lg:min-h-control"
                   onClick={() => {
                     if (pendingSwitch.kind === "branch") {
                       setLines([]);
@@ -566,11 +566,11 @@ export default function NewOrderPage() {
                     <span className="text-sm text-muted"> {l.unitPrice != null ? pkr(l.unitPrice) : ""}</span>
                   </span>
                   <span className="flex items-center gap-1">
-                    <Button size="lg" className="min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
+                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label={`Less ${l.name}`} onClick={() => setQty(key, l.quantity - 1)}>
                       <Minus className="h-4 w-4" aria-hidden />
                     </Button>
                     <span className="min-w-[2ch] text-center font-semibold">{l.quantity}</span>
-                    <Button size="lg" className="min-h-touch sm:min-h-[38px] min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
+                    <Button size="lg" className="min-h-touch lg:min-h-control min-w-touch sm:min-w-10" variant="outline" aria-label={`More ${l.name}`} disabled={l.quantity >= 1000} onClick={() => setQty(key, l.quantity + 1)}>
                       <Plus className="h-4 w-4" aria-hidden />
                     </Button>
                   </span>
@@ -639,7 +639,7 @@ export default function NewOrderPage() {
               {!intentValid ? ". The payment choice is not accepted at this branch — choose another" : ""}.
             </p>
           ) : null}
-        </section>
+        </SectionCard>
       </div>
       {picking ? (
         <StaffLineDialog key={picking.id} item={picking} onClose={() => setPicking(null)} onAdd={addLine} />

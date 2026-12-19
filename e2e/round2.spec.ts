@@ -20,7 +20,7 @@ test("login persistence: reload + new browser context stay signed in; logout sig
   await expect(page).toHaveURL(/\/app\/delivery/);
   // Reload: silent cookie refresh, no credential ask.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Delivery" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Delivery orders" })).toBeVisible();
   await expect(page.getByLabel(/^Password/)).toHaveCount(0);
   // New browser context with the persistent profile (storageState):
   const storage = await page.context().storageState();
@@ -28,7 +28,7 @@ test("login persistence: reload + new browser context stay signed in; logout sig
   const page2 = await ctx2.newPage();
   await mockApi(page2, s);
   await page2.goto("/app/delivery");
-  await expect(page2.getByRole("heading", { name: "Delivery" })).toBeVisible();
+  await expect(page2.getByRole("heading", { name: "Delivery orders" })).toBeVisible();
   await expect(page2.getByLabel(/^Password/)).toHaveCount(0);
   await ctx2.close();
   // Logout: signed out, hint + cache cleared, guard returns to login.

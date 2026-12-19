@@ -127,6 +127,11 @@ function activeSub(over: Record<string, unknown> = {}) {
   };
 }
 
+/** P1 real tabs: status/next-action first, one job per tab. */
+async function openTab(name: string) {
+  fireEvent.click(await screen.findByRole("tab", { name }));
+}
+
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -216,6 +221,7 @@ describe("pay-form guard (G3)", () => {
     state.current = activeSub({ status: "Pending" });
     state.instructions = [];
     renderPage();
+    await openTab("Pay a bill");
     expect(await screen.findByText(/Payment details are not available right now/)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tell us I paid" })).not.toBeInTheDocument();
@@ -225,6 +231,7 @@ describe("pay-form guard (G3)", () => {
     state.current = activeSub({ status: "Pending" });
     state.instructionsError = new ApiProblem(500, "server.error", "Boom");
     renderPage();
+    await openTab("Pay a bill");
     expect(await screen.findByText(/could not load the payment details/i)).toBeInTheDocument();
     expect(screen.queryByLabelText("How did you pay?")).not.toBeInTheDocument();
   });
@@ -232,7 +239,7 @@ describe("pay-form guard (G3)", () => {
   it("with account details the form shows, with a copy button for the number", async () => {
     state.current = activeSub({ status: "Pending" });
     renderPage();
-    fireEvent.click(await screen.findByRole("tab", { name: /Pay a bill/ }));
+    await openTab("Pay a bill");
     expect(await screen.findByLabelText("How did you pay?")).toBeInTheDocument();
     expect(screen.getByText("PK00TEST123")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy Bank transfer account number/ })).toBeInTheDocument();
@@ -246,7 +253,7 @@ describe("withdraw a payment waiting for checking", () => {
       { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: 0, submittedAtUtc: iso(0) },
     ]);
     renderPage();
-    fireEvent.click(await screen.findByRole("tab", { name: /Bills & history/ }));
+    await openTab("Payments");
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw this payment" }));
     expect(await screen.findByText("Withdraw this payment?")).toBeInTheDocument();
     expect(screen.getByText(/bill stays unpaid/i)).toBeInTheDocument();
@@ -263,6 +270,7 @@ describe("withdraw a payment waiting for checking", () => {
       { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: 0, submittedAtUtc: iso(0) },
     ]);
     renderPage();
+    await openTab("Payments");
     expect(await screen.findByText("Waiting for checking")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Withdraw this payment" })).not.toBeInTheDocument();
   });
@@ -301,6 +309,7 @@ describe("withdraw change / undo cancellation", () => {
     expect(await screen.findByText(/Your plan cancels on/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Keep my plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel my plan" })).not.toBeInTheDocument();
+    await openTab("Pay a bill");
     expect(screen.getByText(/Ask the shop owner to pay bills/)).toBeInTheDocument();
   });
 });
@@ -315,7 +324,7 @@ describe("lists never masquerade loading as empty (G2/G5)", () => {
     }));
     state.invoices = { items: bills, totalCount: 25, page: 1, pageSize: 20 };
     renderPage();
-    fireEvent.click(await screen.findByRole("tab", { name: /Bills & history/ }));
+    await openTab("Bills");
     // All pages fetched (derivations see every row); rendering slices.
     expect(await screen.findByRole("button", { name: "Show more bills" })).toBeInTheDocument();
     expect(screen.getByText("Showing 20 of 25")).toBeInTheDocument();
@@ -490,20 +499,25 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     ]);
     renderPage();
     expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
-    // Sections that do not depend on the current plan still render.
+    // Sections that do not depend on the current plan still render,
+    // one tab at a time; Pay a bill is the landing tab.
     expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Bills & history/ }));
+    await openTab("Bills");
     expect(await screen.findByText("DK-9")).toBeInTheDocument();
+    await openTab("Payments");
     expect(screen.getByText(/REF9/)).toBeInTheDocument();
     // Nothing implies there is no plan.
     expect(screen.queryByText("Your shop has no plan yet")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Choose Growth" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Choose a plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "My plan" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your plan:/)).not.toBeInTheDocument();
     // Retry recovers the full page.
     state.currentError = null;
     state.current = activeSub();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    fireEvent.click(screen.getByRole("tab", { name: /Overview & plan/ }));
+    expect(await screen.findByRole("tab", { name: "My plan" })).toBeInTheDocument();
+    await openTab("My plan");
     expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
   });

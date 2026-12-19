@@ -229,11 +229,11 @@ export function BranchSelector({ compact = false }: { compact?: boolean }) {
   return (
     <div className={compact ? "min-w-0 flex-1" : "px-2 py-1"}>
       <label htmlFor={compact ? "branch-select-mobile" : "branch-select"} className="sr-only">
-        Branch you are working in
+        Working branch
       </label>
       <Select
         id={compact ? "branch-select-mobile" : "branch-select"}
-        aria-label="Branch you are working in"
+        aria-label="Working branch"
         value={selectedBranchId ?? ""}
         onChange={(e) => selectBranch(e.target.value || null)}
         className="w-full"

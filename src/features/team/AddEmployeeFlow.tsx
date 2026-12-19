@@ -133,7 +133,17 @@ export function AddEmployeeDialog({
   if (result) {
     const name = result.employee.displayName?.trim() || displayName.trim();
     return (
-      <Dialog open onClose={onClose} title="Employee added" wide>
+      <Dialog open onClose={onClose} title="Employee added" wide
+
+      footer={result.activationToken ? undefined : (
+            <Button
+              className="w-full"
+              onClick={() => onFinished(`${name} was added at ${branch?.name ?? "the branch"}.`)}
+            >
+              Done
+            </Button>
+      )}
+      >
         {result.activationToken ? (
           <ActivationShareStep
             name={name}
@@ -156,12 +166,6 @@ export function AddEmployeeDialog({
               needed — they sign in with the email or mobile and password they already have. Please
               tell them they can start.
             </p>
-            <Button
-              className="w-full"
-              onClick={() => onFinished(`${name} was added at ${branch?.name ?? "the branch"}.`)}
-            >
-              Done
-            </Button>
           </div>
         )}
       </Dialog>
@@ -169,7 +173,54 @@ export function AddEmployeeDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Add employee" wide>
+    <Dialog open onClose={onClose} title="Add employee" wide
+
+      footer={step === 0 ? (
+          <Button
+            className="w-full"
+            disabled={!branchId || usageBlocked}
+            onClick={() => setStep(1)}
+          >
+            Continue
+          </Button>
+      ) : step === 1 ? (
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setStep(0)}>
+              Back
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={() => {
+                if (detailsOk()) setStep(2);
+              }}
+            >
+              Continue
+            </Button>
+          </div>
+      ) : step === 2 ? (
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => setStep(1)}>
+              Back
+            </Button>
+            <Button className="flex-1" disabled={!roleId} onClick={() => setStep(3)}>
+              Continue
+            </Button>
+          </div>
+      ) : (
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" disabled={busy} onClick={() => setStep(2)}>
+              Back
+            </Button>
+            <Button
+              className="flex-1"
+              disabled={busy || !roleId || usageBlocked}
+              onClick={() => void create()}
+            >
+              {busy ? "Please wait…" : "Add employee"}
+            </Button>
+          </div>
+      )}
+      >
       <ol className="mb-4 flex flex-wrap gap-1" aria-label="Add employee steps">
         {STEPS.map((label, i) => (
           <li
@@ -239,13 +290,6 @@ export function AddEmployeeDialog({
               </span>
             </div>
           ) : null}
-          <Button
-            className="w-full"
-            disabled={!branchId || usageBlocked}
-            onClick={() => setStep(1)}
-          >
-            Continue
-          </Button>
         </div>
       ) : null}
 
@@ -294,19 +338,6 @@ export function AddEmployeeDialog({
               onChange={(e) => setMobile(e.target.value)}
             />
           </Field>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => setStep(0)}>
-              Back
-            </Button>
-            <Button
-              className="flex-1"
-              onClick={() => {
-                if (detailsOk()) setStep(2);
-              }}
-            >
-              Continue
-            </Button>
-          </div>
         </div>
       ) : null}
 
@@ -357,14 +388,6 @@ export function AddEmployeeDialog({
               );
             })}
           </ul>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => setStep(1)}>
-              Back
-            </Button>
-            <Button className="flex-1" disabled={!roleId} onClick={() => setStep(3)}>
-              Continue
-            </Button>
-          </div>
         </div>
       ) : null}
 
@@ -391,18 +414,6 @@ export function AddEmployeeDialog({
               now.
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" disabled={busy} onClick={() => setStep(2)}>
-              Back
-            </Button>
-            <Button
-              className="flex-1"
-              disabled={busy || !roleId || usageBlocked}
-              onClick={() => void create()}
-            >
-              {busy ? "Please wait…" : "Add employee"}
-            </Button>
-          </div>
         </div>
       ) : null}
     </Dialog>

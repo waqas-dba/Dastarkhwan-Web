@@ -6,7 +6,7 @@ import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, TableShell, thCls, tdCls, Pager, FilterBar, FilterField } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
@@ -192,6 +192,7 @@ export default function ProductsPage() {
     <div>
       <PageHeader
         title="Your foods"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle="Everything you sell."
         action={
           <div className="flex flex-wrap gap-2">
@@ -234,10 +235,11 @@ export default function ProductsPage() {
         </p>
       ) : null}
       <div className="mb-2"><SeeAsCustomerLink /></div>
-      <div className="relative mb-2">
-        <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+      <FilterBar label="Find foods">
+        <FilterField label="Find a food" htmlFor="productsSearch" className="relative min-w-[200px] flex-1">
+        <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
         <Input
-          aria-label="Find a food"
+          id="productsSearch"
           placeholder="Find a food…"
           value={search}
           onChange={(e) => {
@@ -246,9 +248,10 @@ export default function ProductsPage() {
           }}
           className="ps-10"
         />
-      </div>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <div className="flex gap-1" role="group" aria-label="Show foods">
+        </FilterField>
+        <div>
+          <p className="mb-1 text-label text-ink" id="productsShowLabel">Show</p>
+          <div className="flex gap-1" role="group" aria-labelledby="productsShowLabel">
           {[
             { value: "", label: "All foods" },
             { value: "selling", label: "Selling" },
@@ -259,7 +262,7 @@ export default function ProductsPage() {
               type="button"
               aria-pressed={statusFilter === chip.value}
               onClick={() => setParam("status", chip.value)}
-              className={`min-h-touch rounded-control border px-3 text-sm sm:min-h-9 font-bold transition active:scale-95 ${
+              className={`min-h-touch rounded-control border px-3 text-sm lg:min-h-button font-bold transition active:scale-95 ${
                 statusFilter === chip.value
                   ? "border-brand bg-brand text-on-brand"
                   : "border-line bg-surface text-ink"
@@ -268,9 +271,11 @@ export default function ProductsPage() {
               {chip.label}
             </button>
           ))}
+          </div>
         </div>
+        <FilterField label="Sort foods" htmlFor="productsSort">
         <Select
-          aria-label="Sort foods"
+          id="productsSort"
           value={sort}
           onChange={(e) => setParam("sort", e.target.value === "name" ? "" : e.target.value)}
           className="min-h-touch max-w-[200px]"
@@ -279,7 +284,10 @@ export default function ProductsPage() {
           <option value="priceAsc">Price: low to high</option>
           <option value="priceDesc">Price: high to low</option>
         </Select>
-        <div className="ms-auto flex gap-1" role="group" aria-label="View">
+        </FilterField>
+        <div className="ms-auto">
+          <p className="mb-1 text-label text-ink" id="productsViewLabel">View</p>
+          <div className="flex gap-1" role="group" aria-labelledby="productsViewLabel">
           {(
             [
               { value: "list" as const, label: "List view", Icon: List },
@@ -300,8 +308,9 @@ export default function ProductsPage() {
               <Icon className="h-5 w-5" aria-hidden />
             </button>
           ))}
+          </div>
         </div>
-      </div>
+      </FilterBar>
       {menus.isError ? (
         <div className="mb-4">
           <ErrorState message="Your menus could not be loaded, so saving a copy may miss some menus." onRetry={() => void menus.refetch()} />
@@ -407,20 +416,19 @@ export default function ProductsPage() {
           ))}
         </ul>
       ) : view === "table" ? (
-        <div className="overflow-x-auto rounded-card border border-line bg-surface">
-          <table className="w-full min-w-[560px] text-start">
+        <TableShell caption="Your foods">
             <thead>
-              <tr className="border-b border-line text-muted">
-                <th className="px-3 py-2 text-start font-bold">Food</th>
-                <th className="px-3 py-2 text-start font-bold">Price</th>
-                <th className="px-3 py-2 text-start font-bold">Selling?</th>
-                <th className="px-3 py-2 text-start font-bold">Actions</th>
+              <tr className="border-b border-line">
+                <th scope="col" className={thCls}>Food</th>
+                <th scope="col" className={thCls}>Price</th>
+                <th scope="col" className={thCls}>Selling?</th>
+                <th scope="col" className={thCls}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {(products.data?.items ?? []).map((p) => (
                 <tr key={p.id} className={`border-b border-line last:border-0 ${p.isActive ? "" : "opacity-75"}`}>
-                  <td className="px-3 py-2">
+                  <td className={tdCls}>
                     <Link to={`/app/menu/products/${p.id}`} className="flex min-h-touch items-center gap-2 font-bold text-ink">
                       {p.imageUrl ? (
                         <img src={resolveMediaUrl(p.imageUrl) ?? undefined} alt="" className="h-10 w-10 rounded-control object-cover" loading="lazy" decoding="async" width={40} height={40}  referrerPolicy="no-referrer"/>
@@ -429,12 +437,12 @@ export default function ProductsPage() {
                     </Link>
                     {p.description ? <span className="line-clamp-1 text-sm text-muted">{p.description}</span> : null}
                   </td>
-                  <td className="px-3 py-2 text-muted">
+                  <td className={`${tdCls} text-muted`}>
                     {p.basePrice != null ? money(p.basePrice, p.currency) : p.variantFromPrice != null ? `From ${money(p.variantFromPrice, p.currency)}` : "By sizes"}
                     <SizesAddonsSummary p={p} />
                   </td>
-                  <td className="px-3 py-2">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
-                  <td className="px-3 py-2">
+                  <td className={tdCls}>{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
+                  <td className={tdCls}>
                     <span className="flex flex-wrap gap-1">
                       <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "min-h-touch" })}>
                         {canManage ? "Change" : "View"}
@@ -449,8 +457,7 @@ export default function ProductsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </TableShell>
       ) : (
       <ul className="space-y-3">
         {(products.data?.items ?? []).map((p) => (
@@ -507,18 +514,15 @@ export default function ProductsPage() {
         ))}
       </ul>
       )}
-      {products.data && products.data.totalCount > products.data.pageSize ? (
-        <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-          <span className="text-sm text-muted">Page {page}</span>
-          <Button
-            variant="outline"
-            disabled={page * products.data.pageSize >= products.data.totalCount}
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </Button>
-        </div>
+      {products.data ? (
+        <Pager
+          page={page}
+          pageSize={products.data.pageSize}
+          totalCount={products.data.totalCount}
+          shownCount={products.data.items.length}
+          noun="foods"
+          onPage={setPage}
+        />
       ) : null}
       <DeleteProductDialog
         product={deleteTarget}

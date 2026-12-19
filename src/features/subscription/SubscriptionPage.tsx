@@ -5,9 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
-import { Tabs } from "@/components/ui/tabs";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, ScopeLabel, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage, SectionCard } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -66,7 +66,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       <Button
         size="sm"
         variant="outline"
-        className="min-h-touch sm:min-h-[38px]"
+        className="min-h-touch lg:min-h-control"
         aria-label={`Copy ${label}`}
         onClick={() => {
           void (async () => {
@@ -198,6 +198,8 @@ export default function SubscriptionPage() {
     queryFn: subscriptionApi.history,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
+  // P1 real tabs (was anchor chips): status + next action stay above
+  // the tabs; each tab is one job. Panel CTAs switch tabs.
   const audit = useQuery({
     queryKey: qk.subscriptionAudit,
     queryFn: subscriptionApi.audit,
@@ -344,33 +346,34 @@ export default function SubscriptionPage() {
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
-  type SubTab = "overview" | "pay" | "history";
+  // One tab state, in the URL (deep-linkable, Back works): the five
+  // one-job tabs. "overview" is the old name for the plan tab and is
+  // still accepted so saved links keep working.
+  type SubTab = "plan" | "pay" | "bills" | "payments" | "history";
   const rawTab = searchParams.get("tab");
-  const activeTab: SubTab =
-    rawTab === "pay" || rawTab === "history" || rawTab === "overview"
+  const tab: SubTab =
+    rawTab === "pay" || rawTab === "bills" || rawTab === "payments" || rawTab === "history"
       ? rawTab
-      : currentLoadError
-        ? "pay"
-        : "overview";
-  const setTab = (tab: SubTab) => {
-    const next = new URLSearchParams(searchParams);
-    if (tab === "overview") next.delete("tab");
-    else next.set("tab", tab);
-    setSearchParams(next, { replace: true });
+      : "plan";
+  const setTab = (next: SubTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "plan") params.delete("tab");
+    else params.set("tab", next);
+    setSearchParams(params, { replace: true });
   };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
     else if (action === "choose-plan" || action === "view-plans") {
-      setTab("overview");
+      setTab("plan");
       setTimeout(() => scrollTo(noSubscription ? "choose-plan" : "change-plan"), 0);
     } else if (action === "how-to-pay" || action === "tell-again") {
       setTab("pay");
       setTimeout(() => scrollTo("how-to-pay"), 0);
     } else if (action === "see-payment") {
-      setTab("history");
+      setTab("payments");
       setTimeout(() => scrollTo("payments"), 0);
     } else if (action === "view-plan") {
-      setTab("overview");
+      setTab("plan");
       setTimeout(() => scrollTo("your-plan"), 0);
     }
   };
@@ -462,7 +465,7 @@ export default function SubscriptionPage() {
   };
 
   const alertsSection = (
-    <section className="mb-6 rounded-card border border-warning/50 bg-warning/10 p-4" aria-label="Important messages">
+    <SectionCard ariaLabel="Important messages" variant="warning" className="mb-6">
       <h2 className="mb-2 flex items-center gap-2 font-semibold text-warning">
         <BellRing className="h-5 w-5" aria-hidden /> Important messages
       </h2>
@@ -523,7 +526,7 @@ export default function SubscriptionPage() {
           </ul>
           {readAlerts.length > 0 ? (
             <details className="mt-3">
-              <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-sm font-medium">
+              <summary className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-sm font-medium">
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
@@ -551,11 +554,11 @@ export default function SubscriptionPage() {
           />
         </>
       )}
-    </section>
+    </SectionCard>
   );
 
   const choosePlanSection = (
-    <section id="choose-plan" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Choose your plan">
+    <SectionCard ariaLabel="Choose your plan" id="choose-plan" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">Choose your plan</h2>
       <p className="mb-3 text-sm text-muted">
         Your shop does not have an active plan right now. Choose a plan below — if it starts with a
@@ -567,7 +570,7 @@ export default function SubscriptionPage() {
           {cycleToggle}
           {planCards("choose")}
           {allPlans.some((p) => p.trialDays) && !trialAlreadyUsed ? (
-            <label className="flex min-h-touch sm:min-h-[38px] items-center gap-2 text-sm">
+            <label className="flex min-h-touch lg:min-h-control items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="h-5 w-5 shrink-0"
@@ -606,11 +609,11 @@ export default function SubscriptionPage() {
           <p className="text-sm text-muted">Ask the shop owner to choose a plan — your job does not include managing the plan.</p>
         </div>
       )}
-    </section>
+    </SectionCard>
   );
 
   const planSection = sub ? (
-    <section id="your-plan" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Your plan">
+    <SectionCard ariaLabel="Your plan" id="your-plan" className="scroll-mt-20">
       <h2 className="mb-2 break-words text-base font-semibold">Your plan: {sub.planName}</h2>
       <dl className="space-y-1 text-base">
         <div className="flex flex-wrap items-center justify-between gap-x-3">
@@ -764,12 +767,12 @@ export default function SubscriptionPage() {
           ) : null}
         </div>
       ) : null}
-    </section>
+    </SectionCard>
   ) : null;
 
   const changePlanSection =
     sub && canChangePlan(displaySubscriptionStatus(sub)) && !sub.cancelAtUtc ? (
-      <section id="change-plan" className="mt-4 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Change your plan">
+      <SectionCard ariaLabel="Change your plan" id="change-plan" className="mt-4 scroll-mt-20">
         <h2 className="mb-2 text-base font-semibold">Change your plan</h2>
         <p className="mb-3 text-sm text-muted">
           A change starts when your current paid time ends
@@ -788,11 +791,11 @@ export default function SubscriptionPage() {
           <p className="mb-3 text-sm text-warning">No other plan can be chosen right now. Please contact Dastarkhwan if you need to change.</p>
         ) : null}
         {planCards("change")}
-      </section>
+      </SectionCard>
     ) : null;
 
   const howToPaySection = (
-    <section id="how-to-pay" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="How to pay">
+    <SectionCard ariaLabel="How to pay" id="how-to-pay" className="scroll-mt-20">
       <h2 className="mb-2 text-base font-semibold">How to pay your bill</h2>
       {instructions.isLoading ? (
         <SectionSkeleton label="payment details" />
@@ -939,7 +942,7 @@ export default function SubscriptionPage() {
           </Button>
         </>
       )}
-    </section>
+    </SectionCard>
   );
 
   const confirmConfig = (() => {
@@ -1074,19 +1077,38 @@ export default function SubscriptionPage() {
     };
   })();
 
+  const effectiveTab = currentLoadError && tab === "plan" ? "pay" : tab;
+
   return (
     <div>
-      <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
-      <div><ScopeLabel>Plan &amp; bills · whole business</ScopeLabel></div>
+      <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." scope="Whole business" />
+      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
+      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
+      {panelSettling ? (
+        <SectionCard ariaLabel="Loading your plan status" role="status" className="mb-4">
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="mt-2 h-5 w-3/4" />
+        </SectionCard>
+      ) : (
+        <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
+      )}
+      {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
+
       <Tabs
-        idPrefix="sub"
+        idPrefix="plan-bills"
         label="Plan and bills sections"
         variant="filled"
         className="mb-4"
         items={[
-          { value: "overview" as SubTab, label: "Overview & plan" },
+          // Tabs match rendered sections only: while the current plan
+          // failed to load, neither My plan nor Choose a plan is shown.
+          ...(sub
+            ? [{ value: "plan" as const, label: "My plan" }]
+            : currentLoadError
+              ? []
+              : [{ value: "plan" as const, label: "Choose a plan" }]),
           {
-            value: "pay" as SubTab,
+            value: "pay" as const,
             label: (
               <>
                 Pay a bill
@@ -1097,40 +1119,28 @@ export default function SubscriptionPage() {
             ),
             ariaLabel: unpaidInvoices.length > 0 ? `Pay a bill (${unpaidInvoices.length} open)` : "Pay a bill",
           },
-          { value: "history" as SubTab, label: "Bills & history" },
+          { value: "bills" as const, label: "Bills" },
+          { value: "payments" as const, label: "Payments" },
+          { value: "history" as const, label: "History" },
         ]}
-        value={activeTab}
+        value={effectiveTab}
         onChange={setTab}
       />
-      {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
-      {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
-      {panelSettling ? (
-        <div role="status" aria-label="Loading your plan status" className="mb-4 rounded-card border border-line bg-surface p-4">
-          <Skeleton className="h-6 w-1/2" />
-          <Skeleton className="mt-2 h-5 w-3/4" />
-        </div>
-      ) : (
-        <SubscriptionStatusPanel panel={panel} contactHref={contactHref} onCta={onPanelCta} />
-      )}
-      {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
-
-      <div role="tabpanel" id="sub-panel-overview" aria-labelledby="sub-tab-overview" hidden={activeTab !== "overview"} className="space-y-4">
-        {currentLoadError ? null : sub ? (
+      <TabPanel idPrefix="plan-bills" value={effectiveTab}>
+      {effectiveTab === "plan" ? (
+        sub ? (
           <>
             {planSection}
             {changePlanSection}
           </>
         ) : (
           choosePlanSection
-        )}
-      </div>
+        )
+      ) : null}
+      {effectiveTab === "pay" ? howToPaySection : null}
 
-      <div role="tabpanel" id="sub-panel-pay" aria-labelledby="sub-tab-pay" hidden={activeTab !== "pay"}>
-        {howToPaySection}
-      </div>
-
-      <div role="tabpanel" id="sub-panel-history" aria-labelledby="sub-tab-history" hidden={activeTab !== "history"}>
-      <section id="bills" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Bills">
+      {effectiveTab === "bills" ? (
+      <SectionCard ariaLabel="Bills" id="bills">
         <h2 className="mb-3 text-base font-semibold">Bills</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
@@ -1177,9 +1187,11 @@ export default function SubscriptionPage() {
             />
           </>
         )}
-      </section>
+      </SectionCard>
 
-      <section id="payments" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Payments you told us about">
+      ) : null}
+      {effectiveTab === "payments" ? (
+      <SectionCard ariaLabel="Payments you told us about" id="payments">
         <h2 className="mb-3 text-base font-semibold">Payments</h2>
         {payments.isLoading ? (
           <SectionSkeleton label="payments" />
@@ -1242,16 +1254,18 @@ export default function SubscriptionPage() {
             />
           </>
         )}
-      </section>
+      </SectionCard>
 
-      {/* G11: one collapsed History — past plan episodes and what happened,
-          in plain words. No "audit" jargon; a backend reason is labelled
+      ) : null}
+      {/* G11: History tab — past plan episodes and what happened, in
+          plain words. No "audit" jargon; a backend reason is labelled
           as a note from our team. */}
-      <section id="history" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="History">
+      {effectiveTab === "history" ? (
+      <SectionCard ariaLabel="History" id="history">
         <details
           onToggle={(e) => setHistoryOpen((e.target as HTMLDetailsElement).open)}
         >
-          <summary className="flex min-h-touch sm:min-h-[38px] cursor-pointer items-center text-base font-semibold">
+          <summary className="flex min-h-touch lg:min-h-control cursor-pointer items-center text-base font-semibold">
             History
           </summary>
           <p className="mb-3 text-sm text-muted">Your past plans, and everything recorded about your plan — payments checked, changes made, and when.</p>
@@ -1313,20 +1327,21 @@ export default function SubscriptionPage() {
             </>
           )}
         </details>
-      </section>
-      </div>
+      </SectionCard>
+      ) : null}
+      </TabPanel>
 
       {supportAvailable ? (
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">
           Need help with your plan or a bill?
           {SUPPORT_CONTACT.phone ? (
-            <a className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
+            <a className="inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand underline" href={`tel:${SUPPORT_CONTACT.phone.replace(/\s/g, "")}`}>
               Call <bdi>{SUPPORT_CONTACT.phone}</bdi>
             </a>
           ) : null}
           {SUPPORT_CONTACT.whatsApp ? (
             <a
-              className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline"
+              className="inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand underline"
               href={`https://wa.me/${SUPPORT_CONTACT.whatsApp}`}
               target="_blank"
               rel="noreferrer"
@@ -1336,7 +1351,7 @@ export default function SubscriptionPage() {
           ) : null}
           {SUPPORT_CONTACT.email ? (
             <a
-              className="inline-flex min-h-touch sm:min-h-[38px] items-center break-all font-semibold text-brand underline"
+              className="inline-flex min-h-touch lg:min-h-control items-center break-all font-semibold text-brand underline"
               href={`mailto:${SUPPORT_CONTACT.email}`}
             >
               Email <bdi>{SUPPORT_CONTACT.email}</bdi>

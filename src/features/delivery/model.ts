@@ -146,7 +146,7 @@ export function deliveryCheckReason(
   switch (check.reasonCode) {
     case "no_delivery_area":
     case "delivery_area_not_set":
-      return "This branch has no delivery area turned on, so delivery orders cannot be saved. Turn on a delivery area in Delivery settings, or save this as pickup.";
+      return "This branch has no delivery area turned on, so delivery orders cannot be saved. Turn on a delivery area on the branch Delivery areas tab, or save this as pickup.";
     case "out_of_area":
       return "This place is outside the delivery area, so this order cannot be saved as delivery. Check the pin, or save it as pickup.";
     case "pin_required":

@@ -227,7 +227,7 @@ describe("picker agreement component (same hook in all three pickers)", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const picker = await screen.findByLabelText(/Branch you are working in/i);
+    const picker = await screen.findByLabelText(/Editing branch/i);
     expect((picker as HTMLSelectElement).value).toBe("b2");
     expect(fx.selectBranch).toHaveBeenCalledWith("b2");
     fireEvent.change(picker, { target: { value: "b1" } });
@@ -239,8 +239,8 @@ describe("branch workspace component", () => {
   it("edited ≠ working: plain banner + switch action; editing branch always named", async () => {
     fx.working = { branchId: "b2", name: "Second" };
     renderBranch("/app/store/branches/b1/basics");
-    expect(await screen.findByText(/You are editing:/)).toBeInTheDocument();
-    expect(screen.getByText(/You are working in/)).toBeInTheDocument();
+    expect(await screen.findByText(/Editing branch: Main only/)).toBeInTheDocument();
+    expect(screen.getByText(/Working branch:/)).toBeInTheDocument();
     expect(screen.getByText(/orders and kitchen still show Second/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Work in Main instead/i }));
     expect(fx.selectBranch).toHaveBeenCalledWith("b1");
@@ -248,7 +248,7 @@ describe("branch workspace component", () => {
 
   it("edited = working: no divergence banner", async () => {
     renderBranch("/app/store/branches/b1/basics");
-    await screen.findByText(/You are editing:/);
+    await screen.findByText(/Editing branch: Main only/);
     expect(screen.queryByRole("button", { name: /Work in Main instead/i })).toBeNull();
     expect(screen.queryByText(/orders and kitchen still show/)).toBeNull();
   });
@@ -272,11 +272,11 @@ describe("branch workspace component", () => {
     renderBranch("/app/store/branches/b1/payment");
     expect(await screen.findByText(/How customers can pay at this branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/orders-payments");
-    expect(screen.queryByLabelText(/Branch you are working in/i)).toBeNull();
+    expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     // Whole-shop tax is NOT here any more — it lives in Settings.
     expect(screen.queryByText(/This changes your whole shop/i)).toBeNull();
     expect(screen.queryByLabelText(/Tax percent/i)).toBeNull();
-    expect(screen.getByText(/Only for Main/i)).toBeInTheDocument();
+    expect(screen.getByText(/Editing branch: Main only/i)).toBeInTheDocument();
   });
 
   it("staff direct URL to a hidden tab lands on Basics; hidden tabs are not rendered", async () => {
@@ -287,7 +287,7 @@ describe("branch workspace component", () => {
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
     expect(screen.queryByRole("tab", { name: /^Delivery/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Payment ways/i })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Tables & QR/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Table setup/i })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Team at this branch/i })).toBeNull();
   });
 
@@ -317,7 +317,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     const router = createMemoryRouter(
       [
         { path: "/app/store/branches/:branchId/:section?", element: <><BranchDetailPage /><LocationProbe /></> },
-        { path: "/app/store/branches", element: <p>All branches list</p> },
+        { path: "/app/store", element: <p>All branches list</p> },
       ],
       { initialEntries: ["/app/store/branches/b1/basics"] },
     );
@@ -353,7 +353,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const counter = await screen.findByRole("switch", { name: /Cash at the counter/i });
     fireEvent.click(counter); // A: counter off (unsaved), delivery on
-    const picker = screen.getByLabelText(/Branch you are working in/i) as HTMLSelectElement;
+    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: "b2" } });
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(screen.getByText(/unsaved payment ways for Main/i)).toBeInTheDocument();
@@ -363,7 +363,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     const counterB = await screen.findByRole("switch", { name: /Cash at the counter/i });
     expect(counterB.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("switch", { name: /Cash when the order arrives/i }).getAttribute("aria-checked")).toBe("false");
-    expect((screen.getByLabelText(/Branch you are working in/i) as HTMLSelectElement).value).toBe("b2");
+    expect((screen.getByLabelText(/Editing branch/i) as HTMLSelectElement).value).toBe("b2");
   });
 
   it("delivery fee dirty: picker switch held, fee kept on cancel", async () => {
@@ -377,7 +377,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const fee = await screen.findByLabelText(/Delivery fee/i);
     fireEvent.change(fee, { target: { value: "999" } });
-    const picker = screen.getByLabelText(/Branch you are working in/i) as HTMLSelectElement;
+    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: "b2" } });
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(picker.value).toBe("b1");
@@ -396,7 +396,7 @@ describe("fix cycle 1: dirty guard + picker switch protection", () => {
     );
     const lifetime = await screen.findByLabelText(/How long a table stays open/i);
     fireEvent.change(lifetime, { target: { value: "48" } });
-    const picker = screen.getByLabelText(/Branch you are working in/i) as HTMLSelectElement;
+    const picker = screen.getByLabelText(/Editing branch/i) as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: "b2" } });
     expect(await screen.findByText(/Switch branch without saving/i)).toBeInTheDocument();
     expect(picker.value).toBe("b1");

@@ -21,7 +21,7 @@ import {
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, PageHeader, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { elapsedLabel, pkr } from "@/lib/format";
 import { isEscalated } from "./urgency";
 import { OrderStatusBadge } from "@/components/shared/StatusBadge";
@@ -398,34 +398,31 @@ export default function DashboardPage() {
     : null;
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
-      <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-ink text-title">Today</h1>
-          {selectedBranch ? (
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
-              <span className="font-medium text-ink">{selectedBranch.name}</span>
+    <div>
+      {/* No page-level New order button here (owner, 2026-12-17): the
+          shell owns the one persistent action. */}
+      <PageHeader
+        title="Today"
+        scope={
+          selectedBranch ? (
+            <>
+              Working branch: {selectedBranch.name}
               {selectedBranch.status && branchWords ? (
                 <Badge tone={branchWords.tone}>{branchWords.label}</Badge>
               ) : null}
-            </p>
+            </>
           ) : branchCtx.hasTenantWideAccess && branchCtx.branches.length > 1 ? (
-            <p className="mt-1 text-base text-muted">All branches</p>
+            "Working branch: All branches"
           ) : store.data?.name ? (
-            <p className="mt-1 text-base text-muted">{store.data.name}</p>
-          ) : null}
-        </div>
-        {/* No page-level New order button here (owner, 2026-12-17): the
-            shell owns the one persistent action — header on desktop,
-            centre of the phone bottom bar — visible on every screen.
-            A second identical button on Today only repeats it. */}
-      </header>
+            `Whole shop: ${store.data.name}`
+          ) : (
+            "Whole shop"
+          )
+        }
+      />
 
       {onboardingIncomplete || menuNotLive ? (
-        <section
-          aria-label="Finish setting up"
-          className="mb-3 border border-warning/50 bg-warning/10 px-4 py-3 rounded-card"
-        >
+        <SectionCard ariaLabel="Finish setting up" variant="warning" className="mb-3">
           <h2 className="mb-2 text-base font-bold">Finish setting up your restaurant</h2>
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete && setupStep !== null ? (
@@ -451,11 +448,11 @@ export default function DashboardPage() {
               </Link>
             ) : null}
           </div>
-        </section>
+        </SectionCard>
       ) : null}
 
       {noWorkAssigned ? (
-        <section aria-label="No work assigned" className="mb-3 border border-line bg-surface px-4 py-3 rounded-card">
+        <SectionCard ariaLabel="No work assigned" className="mb-3">
           <h2 className="text-base font-bold">No work is assigned to your account yet</h2>
           <p className="mt-1 text-base text-muted">
             Your sign-in worked, but this business has not given your account any job yet, so
@@ -466,7 +463,7 @@ export default function DashboardPage() {
           <Button variant="outline" className="mt-2 min-h-touch" onClick={() => void refetchAccess()}>
             Try again
           </Button>
-        </section>
+        </SectionCard>
       ) : null}
 
       {msg ? (
@@ -533,7 +530,7 @@ export default function DashboardPage() {
                         >
                           <Link
                             to={`/app/orders/${o.id}`}
-                            className="block min-h-touch sm:min-h-[38px]"
+                            className="block min-h-touch lg:min-h-control"
                             aria-label={`Open order ${o.orderNumber}`}
                           >
                             <span className="flex flex-wrap items-baseline justify-between gap-2">
@@ -602,7 +599,7 @@ export default function DashboardPage() {
                                     answered yet.{" "}
                                     <button
                                       type="button"
-                                      className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
+                                      className="font-semibold text-brand underline min-h-touch lg:min-h-control"
                                       onClick={() => void detail?.refetch()}
                                     >
                                       Try again
@@ -622,7 +619,7 @@ export default function DashboardPage() {
                   </ul>
                   <Link
                     to={`/app/orders?status=0${branchParam}`}
-                    className="mt-2.5 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch sm:min-h-[38px] rounded-control"
+                    className="mt-2.5 flex items-center justify-center gap-1 border border-strong bg-surface px-4 text-base font-semibold text-brand min-h-touch lg:min-h-control rounded-control"
                   >
                     {newCount > answerable.length
                       ? `Showing ${answerable.length} of ${newCount} new orders — see all`
@@ -658,7 +655,7 @@ export default function DashboardPage() {
                       <span className="text-[28px] font-extrabold leading-none">
                         {shownCount(c.loading, c.failed, c.value)}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-0.5 whitespace-nowrap sm:gap-1 text-[13px] font-semibold text-muted sm:text-sm">
+                      <span className="mt-1.5 flex items-center gap-0.5 whitespace-nowrap sm:gap-1 text-label text-muted sm:text-sm">
                         <tile.icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden /> {tile.label}
                       </span>
                     </Link>
@@ -668,7 +665,7 @@ export default function DashboardPage() {
               {(counts.data?.needsCheck ?? 0) > 0 ? (
                 <Link
                   to={`/app/orders?needsCheck=1${branchParam}`}
-                  className="mt-2 flex min-h-touch items-center rounded-control bg-warning/10 px-3 py-2 text-base font-semibold text-ink sm:min-h-[38px]"
+                  className="mt-2 flex min-h-touch items-center rounded-control bg-warning/10 px-3 py-2 text-base font-semibold text-ink lg:min-h-control"
                 >
                   {counts.data!.needsCheck} order{counts.data!.needsCheck === 1 ? "" : "s"} need
                   {counts.data!.needsCheck === 1 ? "s" : ""} a check before cooking — tap to see them
@@ -679,7 +676,7 @@ export default function DashboardPage() {
                   Some counts could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
+                    className="font-semibold text-brand underline min-h-touch lg:min-h-control"
                     onClick={() => void counts.refetch()}
                   >
                     Try again
@@ -710,16 +707,13 @@ export default function DashboardPage() {
           ) : null}
 
           {canSeeSales ? (
-            <section
-              aria-label="Today's money"
-              className="border border-line bg-surface px-4 py-3 rounded-card"
-            >
+            <SectionCard ariaLabel="Today's money">
               {summary.isError ? (
                 <p className="text-base" role="alert">
                   Today&apos;s sales could not be loaded.{" "}
                   <button
                     type="button"
-                    className="font-semibold text-brand underline min-h-touch sm:min-h-[38px]"
+                    className="font-semibold text-brand underline min-h-touch lg:min-h-control"
                     onClick={() => void summary.refetch()}
                   >
                     Try again
@@ -746,14 +740,11 @@ export default function DashboardPage() {
                   Today so far: …
                 </p>
               )}
-            </section>
+            </SectionCard>
           ) : null}
 
           {canSeeShopCard ? (
-            <section
-              aria-label="Your shop"
-              className="border border-line bg-surface px-4 py-3 rounded-card"
-            >
+            <SectionCard ariaLabel="Your shop">
               {storeNotSetUp ? (
                 <>
                   <p className="flex items-center gap-2 text-base font-bold">
@@ -803,14 +794,14 @@ export default function DashboardPage() {
                       href={`/s/${store.data.slug}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-1 flex items-center font-semibold text-brand min-h-touch sm:min-h-[38px]"
+                      className="mt-1 flex items-center font-semibold text-brand min-h-touch lg:min-h-control"
                     >
                       See my shop as customers see it
                     </a>
                   ) : null}
                 </>
               )}
-            </section>
+            </SectionCard>
           ) : null}
 
           {can(PERM.ordersView) ? (
@@ -866,26 +857,8 @@ export default function DashboardPage() {
           }
         }}
         title={refusing ? `Refuse order ${refusing.orderNumber}?` : "Refuse order?"}
-      >
-        <p className="mb-3 text-base">
-          This order will be refused and will not be cooked. Please say why — a reason is
-          required.
-        </p>
-        {err ? (
-          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
-            {err}
-          </p>
-        ) : null}
-        <ReasonPicker
-          reasons={REFUSE_REASONS}
-          choice={refuseChoice}
-          onChoice={setRefuseChoice}
-          note={refuseText}
-          onNote={setRefuseText}
-          noteId="refuse-reason-text"
-          groupLabel="Reason for refusing"
-          disabled={busyId !== null}
-        />
+        footer={
+        <>
         <div className="mt-4 flex gap-2">
           <Button
             variant="outline"
@@ -927,6 +900,28 @@ export default function DashboardPage() {
             Loading order details before refusing — wait a moment.
           </p>
         ) : null}
+        </>
+        }
+      >
+        <p className="mb-3 text-base">
+          This order will be refused and will not be cooked. Please say why — a reason is
+          required.
+        </p>
+        {err ? (
+          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
+            {err}
+          </p>
+        ) : null}
+        <ReasonPicker
+          reasons={REFUSE_REASONS}
+          choice={refuseChoice}
+          onChoice={setRefuseChoice}
+          note={refuseText}
+          onNote={setRefuseText}
+          noteId="refuse-reason-text"
+          groupLabel="Reason for refusing"
+          disabled={busyId !== null}
+        />
       </Dialog>
     </div>
   );

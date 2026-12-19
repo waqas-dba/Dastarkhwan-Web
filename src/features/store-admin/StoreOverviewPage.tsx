@@ -11,7 +11,6 @@ import {
   ConfirmDialog,
   ErrorState,
   PageHeader,
-  ScopeBanner,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -37,7 +36,7 @@ const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
  * I fix?" — readiness first, then branch summary and shortcuts. No invented
  * KPIs: every fact comes from the store/branch/plan/menu reads.
  */
-export default function StoreOverviewPage({ embedded }: StoreTabPageProps = {}) {
+export default function StoreOverviewPage({ embedded = false }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -148,6 +147,8 @@ export default function StoreOverviewPage({ embedded }: StoreTabPageProps = {}) 
   return (
     <div>
       <PageHeader
+        embedded={embedded}
+        scope={embedded ? undefined : "Whole shop"}
         title={s.name}
         subtitle={
           statusWords.key === "closed-forever"
@@ -164,7 +165,6 @@ export default function StoreOverviewPage({ embedded }: StoreTabPageProps = {}) 
           ) : undefined
         }
       />
-      {!embedded ? <ScopeBanner scope="shop" /> : null}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>

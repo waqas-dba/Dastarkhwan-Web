@@ -45,7 +45,7 @@ describe("mobile bottom bar tabs", () => {
 
   it("kitchen staff get Kitchen in the prominent centre slot, then Delivery fills", () => {
     const bar = tabs(KITCHEN);
-    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Kitchen", "Delivery"]);
+    expect(bar.map((i) => i.label)).toEqual(["Today", "Orders", "Kitchen", "Delivery orders"]);
     expect(bar[2]?.prominent).toBe(true);
     expect(bar).toHaveLength(4);
   });

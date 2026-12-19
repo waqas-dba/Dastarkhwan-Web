@@ -5,7 +5,7 @@ import { PERM } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import {
@@ -135,11 +135,12 @@ export default function AddonGroupsPage() {
     <div>
       <PageHeader
         title="Add-on groups"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle="Choice groups used by many foods."
         action={
           canManage ? (
             <Button size="compact" onClick={() => { setCreating((v) => !v); setEditingId(null); }}>
-              <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add group
+              <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
             </Button>
           ) : undefined
         }
@@ -189,7 +190,7 @@ export default function AddonGroupsPage() {
             type="button"
             aria-pressed={filter === chip.value}
             onClick={() => setFilter(chip.value)}
-            className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+            className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
               filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
             }`}
           >
@@ -674,6 +675,12 @@ function CreateGroupPanel({
           {busy ? "Saving…" : "Save group"}
         </Button>
         <Button size="compact" variant="ghost" onClick={() => (dirty ? setConfirmClose(true) : onClose())}>Go back</Button>
+        {/* A new group is not persisted until save succeeds (then this
+            panel closes), so it must never read "saved" here: pristine
+            shows no status, typed work shows unsaved, saving shows saving. */}
+        {busy || dirty ? (
+          <SaveStatus state={busy ? "saving" : "unsaved"} what="Group" />
+        ) : null}
       </div>
       {unsavedDialog}
       <ConfirmDialog
@@ -823,6 +830,7 @@ function EditGroupPanel({
           {busy ? "Saving…" : "Save group"}
         </Button>
         <Button size="compact" variant="ghost" onClick={() => (dirty ? setConfirmClose(true) : onClose())}>Go back</Button>
+        <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Group" />
       </div>
       {unsavedDialog}
       <ConfirmDialog

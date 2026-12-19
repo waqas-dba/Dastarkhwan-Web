@@ -42,11 +42,11 @@ vi.mock("@/features/auth/api", () => ({
   updateProfile: vi.fn(),
 }));
 
-function renderSettings() {
+function renderSettings(path = "/app/settings") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <SettingsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -71,5 +71,23 @@ describe("SettingsPage order sound gate", () => {
     expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /New order sound/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test sound/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("SettingsPage section views (P1)", () => {
+  it("?section=plan lands on the plan view, account sections hidden", async () => {
+    state.permissions = ["store.manage", "subscription.view"];
+    renderSettings("/app/settings?section=plan");
+    expect(await screen.findByRole("tab", { name: "Plan & bills", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open Plan & bills/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
+  });
+
+  it("without shop/plan permission only My account tab exists; deep link falls back", async () => {
+    state.permissions = ["orders.view"];
+    renderSettings("/app/settings?section=shop");
+    expect(await screen.findByRole("tab", { name: "My account", selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "My shop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Plan & bills" })).not.toBeInTheDocument();
   });
 });

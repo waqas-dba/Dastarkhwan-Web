@@ -6,7 +6,7 @@ import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { AccessDeniedState, Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, ScopeBanner, ScopeLabel, problemMessage } from "@/components/shared";
+import { AccessDeniedState, Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { EditedBranchNote } from "@/lib/branch/branchPicker";
@@ -234,12 +234,13 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
 
   return (
     <div>
-      <Link to="/app/store/branches" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand">
+      <Link to="/app/store?tab=branches" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All branches
       </Link>
       <PageHeader
         title={b.name}
         subtitle={`Branch code: ${b.code}`}
+        scope={`Editing branch: ${b.name} only — other branches keep their own settings`}
         action={
           <div className="flex items-center gap-2">
             <Badge tone={statusWords.tone}>{statusWords.label}</Badge>
@@ -260,12 +261,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       {!frozen && statusWords.key !== "open-now" && statusWords.key !== "open-hours-unknown" ? (
         <p className="mb-3 text-sm text-muted" role="note">{statusWords.helper}</p>
       ) : null}
-      <div><ScopeLabel>Branch · {b.name} only</ScopeLabel></div>
-      <p className="mb-2 text-sm font-medium text-ink" role="note">
-        You are editing: <strong>{b.name}</strong>
-      </p>
       <EditedBranchNote editedId={id} editedName={b.name} />
-      <ScopeBanner scope={b.name} />
       <Tabs
         idPrefix="branch"
         label="Branch settings"
@@ -284,8 +280,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own.</p>
-      {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
+      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Shop, Table setup.</p>
+      {busy ? (
+        <p className="mb-3"><SaveStatus state="saving" /></p>
+      ) : anyDirty ? (
+        <p className="mb-3"><SaveStatus state="unsaved" /></p>
+      ) : null}
 
       {status === "Draft" || status === "Suspended" ? (
         <BeforeYouOpen items={branchChecklist(store.data, b, hours.data, delivery.data ?? null, deliveryAccess, hasActiveTable)} />
@@ -302,6 +302,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             hidden={key !== activeSection}
           >
             {key === "people" ? (
+              <SectionCard title={`Team at ${b.name}`}>
               <Suspense fallback={<SkeletonPage />}>
                 <div className="space-y-3">
                   {currentTenant?.tenantId ? (
@@ -320,6 +321,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   </p>
                 </div>
               </Suspense>
+              </SectionCard>
             ) : key === "basics" ? (
               <BasicsTab
                 b={b}
@@ -359,14 +361,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                         ? delivery.data.enabled
                           ? "Delivery is on for this branch."
                           : "Delivery is off for this branch."
-                        : "Delivery on/off and fee are set in Shop — Delivery."}{" "}
+                        : "Delivery on/off and fee are set in Shop — Delivery on/off &amp; fee."}{" "}
                       The areas below are this branch&apos;s own.
                     </p>
                     <Link
-                      className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-[38px]"
+                      className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control"
                       to={`/app/store?tab=delivery&branchId=${id}`}
                     >
-                      Delivery settings in Shop
+                      Delivery on/off &amp; fee in Shop
                     </Link>
                   </SectionCard>
                   <DeliverySettings
@@ -389,6 +391,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 />
               </Suspense>
             ) : (
+              <SectionCard title={`Table setup at ${b.name}`}>
               <div className="space-y-3">
                 <BranchTablesTab
                   branchId={id}
@@ -406,6 +409,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   .
                 </p>
               </div>
+              </SectionCard>
             )}
           </div>
         ))}
@@ -1107,7 +1111,7 @@ function HoursTab({ branchId, canManage, run, onDirtyChange }: { branchId: strin
       {undoDay ? (
         <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="status">
           {DAY_NAMES[undoDay.day]} is now closed.{" "}
-          <button type="button" className="min-h-touch sm:min-h-[38px] font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
+          <button type="button" className="min-h-touch lg:min-h-control font-semibold text-brand underline" onClick={() => { setDays((ds) => ds.map((x) => (x.day === undoDay.day ? { ...x, intervals: undoDay.intervals } : x))); setUndoDay(null); }}>
             Undo
           </button>
         </p>

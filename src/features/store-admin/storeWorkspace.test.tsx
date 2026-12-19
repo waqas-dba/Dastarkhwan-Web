@@ -111,9 +111,10 @@ describe("old store routes redirect to the correct tab", () => {
     expect(storeTabRedirect(path, search)).toBe(expected);
   });
 
-  it("workspace and branches are not redirected", () => {
+  it("workspace and branch detail are not redirected; branches list goes to its Shop tab", () => {
     expect(storeTabRedirect("/app/store", "?tab=details")).toBeNull();
-    expect(storeTabRedirect("/app/store/branches", "")).toBeNull();
+    expect(storeTabRedirect("/app/store/branches", "")).toBe("/app/store?tab=branches");
+    expect(storeTabRedirect("/app/store/branches", "?branchId=b1")).toBe("/app/store?tab=branches&branchId=b1");
     expect(storeTabRedirect("/app/store/branches/b1/address", "")).toBeNull();
   });
 });
@@ -125,11 +126,11 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
       expect(await screen.findByRole("tab", { name: new RegExp(tab.label.replace(/[&]/g, "\\&")) })).toBeTruthy();
   });
 
-  it("tables manager (no whole-business store.manage) sees only Tables & QR and Branches", async () => {
+  it("tables manager (no whole-business store.manage) sees only Table setup and Branches", async () => {
     fx.can = (p) => ["tables.manage", "store.view"].includes(p);
     fx.canTenant = () => false;
     renderWorkspace("/app/store?tab=tables-qr");
-    expect(await screen.findByRole("tab", { name: /Tables & QR/ })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: /Table setup/ })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /Overview/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Business/ })).toBeNull();
     expect(await screen.findByText("TablesQr tab content")).toBeTruthy();
@@ -138,7 +139,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
       const req = routeRequirement("/app/store", `?tab=${tab.key}`);
       expect(requirementMet(fx.can, fx.canTenant, req), tab.key).toBe(tab.key === "tables-qr" || tab.key === "branches");
     }
-    // Bare / unknown-tab /app/store: enters and lands on Tables & QR.
+    // Bare / unknown-tab /app/store: enters and lands on Table setup.
     expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store"))).toBe(true);
     expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store", "?tab=nope"))).toBe(true);
     const nobody = () => false;

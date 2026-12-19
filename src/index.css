@@ -178,7 +178,9 @@ img { max-width: 100%; }
 /* No hover translate: rail tooltips must not jitter (management shell). */
 .workspace-nav-link.is-active { box-shadow: inset 3px 0 0 rgb(var(--color-brand)); }
 .workspace-topbar { background: rgb(var(--color-surface) / .96); backdrop-filter: blur(18px); }
-.workspace-main { padding-block: clamp(.75rem, 2vw, 1.25rem); }
+/* Main padding is owned by the shell utilities (mobile bottom padding
+   clears the fixed quick-menu bar); an unlayered padding-block here
+   would defeat them and slide last actions under the bar. */
 .workspace-main > * + * { margin-top: 1rem; }
 /* Page titles are owned by PageHeader / text-title (20px); no global
    clamp here — unlayered CSS would defeat the utility classes. */
@@ -461,8 +463,6 @@ img { max-width: 100%; }
 .legal-draft-notice strong { display: block; }
 .legal-draft-notice span { color: rgb(var(--color-muted)); font-size: .95rem; }
 
-.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
 .dk-map { height: 320px; width: 100%; border-radius: var(--radius-table); z-index: 0; }
 
 /* Shared MapEditorDialog markers (divIcons — no image assets to break).
@@ -494,8 +494,6 @@ img { max-width: 100%; }
   .appearance-options { width: 100%; }
   .appearance-options button { flex: 1; }
   /* Compact mobile hero: ShopHero utility classes own the height. */
-}
-@media (max-width: 430px) {
 }
 @media (max-height: 760px) and (min-width: 600px) {
   .auth-shell { align-items: flex-start; }

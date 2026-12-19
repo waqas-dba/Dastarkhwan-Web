@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Tabs } from "@/components/ui/tabs";
-import { ScopeLabel } from "@/components/shared";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShieldCheck } from "lucide-react";
@@ -15,8 +14,7 @@ import {
   Field,
   PageHeader,
   SuccessNote,
-  problemMessage,
-} from "@/components/shared";
+  problemMessage, SectionCard } from "@/components/shared";
 import { PERM, PERMISSIONS } from "@/lib/permissions";
 import { roleDescription, roleLabel } from "@/lib/rolePresentation";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
@@ -109,14 +107,8 @@ export default function TeamPage() {
       <PageHeader
         title="Team"
         subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
+        scope={fixedBranchId ? `Show branch: ${fixedBranchName ?? "one branch"} only` : "Whole business — every branch"}
       />
-      <div>
-        <ScopeLabel>
-          {fixedBranchId
-            ? `Team · ${fixedBranchName ?? "one branch"} only`
-            : "Team · whole business"}
-        </ScopeLabel>
-      </div>
       {fixedBranchId ? (
         <p className="mb-3 text-sm text-muted">
           Showing one branch.{" "}
@@ -148,7 +140,7 @@ export default function TeamPage() {
       </div>
 
       {canReadRoles ? (
-        <section id="team-jobs" hidden={teamTab !== "jobs"} className="scroll-mt-16 rounded-card border border-line bg-surface p-4" aria-label="Roles">
+        <SectionCard id="team-jobs" hidden={teamTab !== "jobs"} className="scroll-mt-16" ariaLabel="Roles">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Jobs (roles)
@@ -214,7 +206,7 @@ export default function TeamPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </SectionCard>
       ) : null}
 
       {canSeeActivity && tenantId ? (
@@ -313,7 +305,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
   const loadFailed = (showAccess && access.isError) || (showTenant && tenant.isError);
   const loading = (showAccess && access.isLoading) || (showTenant && tenant.isLoading);
   return (
-    <section className="mt-6 rounded-card border border-line bg-surface p-4" aria-label="Recent activity">
+    <SectionCard ariaLabel="Recent activity" className="mt-6">
       <h2 className="mb-2 text-base font-semibold">Recent activity</h2>
       <p className="mb-3 text-sm text-muted">The latest changes to your team, jobs and business — so you can always see who changed what.</p>
       {loadFailed ? (
@@ -347,7 +339,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
       {(showAccess && access.hasNextPage) || (showTenant && tenant.hasNextPage) ? (
         <Button
           variant="outline"
-          className="mt-3 min-h-touch sm:min-h-[38px]"
+          className="mt-3 min-h-touch lg:min-h-control"
           disabled={access.isFetchingNextPage || tenant.isFetchingNextPage}
           onClick={() => {
             if (showAccess && access.hasNextPage) void access.fetchNextPage();
@@ -359,7 +351,7 @@ function ActivitySection({ tenantId, showAccess, showTenant }: { tenantId: strin
       ) : rows.length > 0 && !loading ? (
         <p className="mt-3 text-sm text-muted">That is all the activity we have.</p>
       ) : null}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -460,7 +452,21 @@ function RoleEditor({
   };
 
   return (
-    <Dialog open onClose={busy ? () => undefined : onClose} title={isNew ? "New job (role)" : `Change job: ${roleLabel(role.name)}`} wide>
+    <Dialog
+      open
+      onClose={busy ? () => undefined : onClose}
+      title={isNew ? "New job (role)" : `Change job: ${roleLabel(role.name)}`}
+      wide
+      footer={
+        <Button
+          className="w-full"
+          disabled={!name.trim() || busy || (!isOwner && !catalogueReady)}
+          onClick={() => void save()}
+        >
+          Save job
+        </Button>
+      }
+    >
       {dialogErr ? (
         <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
           {dialogErr}
@@ -530,13 +536,6 @@ function RoleEditor({
           </div>
         </>
       )}
-      <Button
-        className="mt-4 w-full"
-        disabled={!name.trim() || busy || (!isOwner && !catalogueReady)}
-        onClick={() => void save()}
-      >
-        Save job
-      </Button>
     </Dialog>
   );
 }
@@ -577,7 +576,27 @@ function AssignRoles({
   // saving from an unloaded dialog would replace jobs with an empty set.
   const ready = rolesLoaded && current.isSuccess;
   return (
-    <Dialog open onClose={onClose} title="Give jobs to this person">
+    <Dialog open onClose={onClose} title="Give jobs to this person"
+        footer={
+      <Button
+        className="mt-4 w-full"
+        disabled={!ready || busy}
+        onClick={() => {
+          setBusy(true);
+          void teamApi
+            .setUserRoles(userId, value)
+            .then(onSaved)
+            .catch((e: unknown) => {
+              // Keep the dialog open so the ticks are not lost.
+              onError(problemMessage(e));
+            })
+            .finally(() => setBusy(false));
+        }}
+      >
+        Save jobs
+      </Button>
+        }
+      >
       <p className="mb-3 text-sm text-muted">
         {personName}
         <span className="block">Tick every whole-business job this person should have. These work at every branch. Branch jobs are changed on the person or the branch.</span>
@@ -612,23 +631,6 @@ function AssignRoles({
           </label>
         );
       })}
-      <Button
-        className="mt-4 w-full"
-        disabled={!ready || busy}
-        onClick={() => {
-          setBusy(true);
-          void teamApi
-            .setUserRoles(userId, value)
-            .then(onSaved)
-            .catch((e: unknown) => {
-              // Keep the dialog open so the ticks are not lost.
-              onError(problemMessage(e));
-            })
-            .finally(() => setBusy(false));
-        }}
-      >
-        Save jobs
-      </Button>
     </Dialog>
   );
 }

@@ -225,14 +225,14 @@ export function EditedBranchNote({
       role="note"
     >
       <span>
-        You are editing <strong>{editedName}</strong>.{" "}
+        Editing branch: <strong>{editedName}</strong>.{" "}
         {working ? (
           <>
-            You are working in <strong>{working.name}</strong> — orders and kitchen still show{" "}
+            Working branch: <strong>{working.name}</strong> — orders and kitchen still show{" "}
             {working.name}.
           </>
         ) : (
-          <>You are working in <strong>All branches</strong> — orders and kitchen show every branch.</>
+          <>Working branch: <strong>All branches</strong> — orders and kitchen show every branch.</>
         )}
       </span>
       {canSwitch ? (

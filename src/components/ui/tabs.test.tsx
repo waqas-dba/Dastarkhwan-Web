@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TabPanel, Tabs } from "./tabs";
 
 function Harness() {
@@ -71,13 +71,55 @@ describe("Tabs (UX-023 APG pattern)", () => {
     expect(one).toHaveAttribute("aria-selected", "true");
   });
 
+  it("selected tab scrolls the strip only, never the page; group labels render once", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(
+      <Tabs
+        idPrefix="grp"
+        label="Grouped"
+        value="three"
+        onChange={() => {}}
+        variant="filled"
+        items={[
+          { value: "one", label: "One", group: "Identity" },
+          { value: "two", label: "Two", group: "Identity" },
+          { value: "three", label: "Three", group: "Selling" },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText("Identity")).toHaveLength(1);
+    expect(screen.getByText("Selling")).toBeTruthy();
+    // Strip-local: scrollIntoView (which scrolls ancestors/page) unused.
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("off-screen selected tab adjusts only the strip scrollLeft", () => {
+    const items = [
+      { value: "one", label: "One" },
+      { value: "three", label: "Three" },
+    ];
+    const { container, rerender } = render(
+      <Tabs idPrefix="off" label="Off" value="one" onChange={() => {}} items={items} />,
+    );
+    const list = container.querySelector('[role="tablist"]') as HTMLElement;
+    const three = screen.getByRole("tab", { name: "Three" });
+    const rect = (left: number, right: number) =>
+      ({ left, right, top: 0, bottom: 40, width: right - left, height: 40, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    list.getBoundingClientRect = () => rect(0, 200);
+    three.getBoundingClientRect = () => rect(260, 340);
+    rerender(<Tabs idPrefix="off" label="Off" value="three" onChange={() => {}} items={items} />);
+    // 340 - 200 + 8 padding, on the strip alone.
+    expect(list.scrollLeft).toBe(148);
+  });
+
   it("click still selects; density classes hold 44px until lg", () => {
     render(<Harness />);
     const three = screen.getByRole("tab", { name: "Three" });
     fireEvent.click(three);
     expect(three).toHaveAttribute("aria-selected", "true");
     expect(three.className).toContain("min-h-touch");
-    expect(three.className).toContain("lg:min-h-[38px]");
+    expect(three.className).toContain("lg:min-h-control");
     expect(three.className).not.toContain("sm:min-h");
   });
 });

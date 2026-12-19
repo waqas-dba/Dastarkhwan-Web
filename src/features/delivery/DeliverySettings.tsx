@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage, Switch } from "@/components/ui/misc";
-import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage, SectionCard, SaveStatus } from "@/components/shared";
 import { qk } from "@/lib/api/queryKeys";
 import { storeApi } from "@/features/store-admin/api";
 import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
@@ -75,7 +75,7 @@ export function DeliverySettings({
     return (
       <p className="rounded-card border border-line bg-surface p-4 text-base text-ink">
         Add a branch first, then set up delivery for it here.{" "}
-        <Link className="font-semibold text-brand" to="/app/store/branches">
+        <Link className="font-semibold text-brand" to="/app/store?tab=branches">
           Go to branches
         </Link>
       </p>
@@ -84,7 +84,7 @@ export function DeliverySettings({
   return (
     <div>
       {!fixedBranchId && items.length > 1 ? (
-        <Field label="Branch you are working in" htmlFor="deliveryBranch">
+        <Field label="Editing branch" htmlFor="deliveryBranch">
           <Select
             id="deliveryBranch"
             value={selectedId}
@@ -175,7 +175,7 @@ function BranchDeliverySettings({
   if (settings.isError || !saved)
     return (
       <ErrorState
-        message={`Delivery settings could not be loaded, so they are not shown for editing. ${problemMessage(settings.error)}`}
+        message={`Delivery on/off & fee could not be loaded, so it is not shown for editing. ${problemMessage(settings.error)}`}
         onRetry={() => void settings.refetch()}
       />
     );
@@ -203,7 +203,7 @@ function BranchDeliverySettings({
         deliveryAreaType: saved.deliveryAreaType,
         deliveryPolygon: saved.deliveryPolygon,
       });
-      setMsg("Delivery settings saved.");
+      setMsg("Delivery on/off & fee saved.");
       await queryClient.invalidateQueries({ queryKey: qk.deliverySettings(branchId) });
       await queryClient.invalidateQueries({ queryKey: qk.branches });
       await queryClient.invalidateQueries({ queryKey: qk.branch(branchId) });
@@ -215,7 +215,7 @@ function BranchDeliverySettings({
   };
 
   return (
-    <section className="rounded-card border border-line bg-surface p-4" aria-label="Delivery settings">
+    <SectionCard ariaLabel="Delivery on/off & fee">
       <GeoConcepts
         branchId={branchId}
         current="delivery"
@@ -268,9 +268,12 @@ function BranchDeliverySettings({
       </div>
 
       {!readOnly ? (
-        <Button className="mt-2 w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
-          {busy ? "Please wait…" : "Save delivery settings"}
-        </Button>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button className="w-full sm:w-auto" size="lg" disabled={busy} onClick={() => void save()}>
+            {busy ? "Saving…" : "Save delivery on/off & fee"}
+          </Button>
+          <SaveStatus state={busy ? "saving" : dirty ? "unsaved" : "saved"} what="Delivery settings" />
+        </div>
       ) : null}
 
       {enabled && !hasActiveZone ? (
@@ -316,6 +319,6 @@ function BranchDeliverySettings({
         readOnly={readOnly}
       />
       ) : null}
-    </section>
+    </SectionCard>
   );
 }

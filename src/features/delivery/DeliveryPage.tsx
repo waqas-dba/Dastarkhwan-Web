@@ -58,15 +58,7 @@ export default function DeliveryPage() {
       />
     );
   }
-  return (
-    <div>
-      <PageHeader
-        title="Delivery"
-        subtitle="Orders to deliver and who is taking them."
-      />
-      <DeliveryBoard />
-    </div>
-  );
+  return <DeliveryBoard />;
 }
 
 function DeliveryBoard() {
@@ -219,9 +211,33 @@ function DeliveryBoard() {
       (e) => (e instanceof Error ? e.message : problemMessage(e)),
     );
 
-  if (board.isLoading) return <SkeletonPage />;
+  // Scope = board query truth: the filtered branch, or every branch
+  // when the filter is empty (branch-only staff are narrowed by the
+  // server to their selected branch, named here).
+  const scopeName =
+    branchOptions.find((b) => b.id === effectiveBranchId)?.name ??
+    (branchCtx.isBranchOnly ? branchCtx.selectedBranch?.name : undefined);
+  const header = (
+    <PageHeader
+      title="Delivery orders"
+      subtitle="Orders to deliver and who is taking them."
+      scope={`Show branch: ${scopeName ?? "All branches"}`}
+    />
+  );
+  if (board.isLoading)
+    return (
+      <div>
+        {header}
+        <SkeletonPage />
+      </div>
+    );
   if (board.isError && !board.data)
-    return <ErrorState message={problemMessage(board.error)} onRetry={() => void board.refetch()} />;
+    return (
+      <div>
+        {header}
+        <ErrorState message={problemMessage(board.error)} onRetry={() => void board.refetch()} />
+      </div>
+    );
 
   const items = board.data?.items ?? [];
   const shown = items.filter((i) => Number(i.deliveryStatus) === status);
@@ -229,6 +245,7 @@ function DeliveryBoard() {
 
   return (
     <div>
+      {header}
       {msg ? (
         <div className="mb-3">
           <SuccessNote>{msg}</SuccessNote>
@@ -272,7 +289,7 @@ function DeliveryBoard() {
       ) : null}
 
       {branchOptions.length > 1 ? (
-        <Field label="Branch" htmlFor="boardBranch">
+        <Field label="Show branch" htmlFor="boardBranch">
           <Select id="boardBranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
             {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
             {branchOptions.map((b) => (
@@ -348,16 +365,7 @@ function DeliveryBoard() {
         open={codFor !== null}
         onClose={() => setCodFor(null)}
         title={codFor ? `Collect cash — order ${codFor.orderNumber}` : "Collect cash"}
-      >
-        {codFor ? (
-          <>
-            <p className="mb-3 text-base text-ink">
-              Collect <bdi className="font-bold">{pkr(codState(codFor, codByOrder.get(codFor.orderId) ?? null).due)}</bdi> cash from the customer
-              {codFor.deliveryCharge > 0 ? ` (includes delivery fee ${pkr(codFor.deliveryCharge)})` : ""}. The order is
-              then marked delivered and completed — cash first, because the system refuses
-              delivered/completed while cash is still to collect. Cash on delivery only —
-              there is no card or online payment.
-            </p>
+        footer={codFor ? (
             <div className="flex gap-2">
               <Button variant="outline" size="lg" className="min-h-touchxl flex-1" onClick={() => setCodFor(null)}>
                 Not yet
@@ -404,6 +412,17 @@ function DeliveryBoard() {
                 Cash collected — finish order
               </Button>
             </div>
+        ) : undefined}
+      >
+        {codFor ? (
+          <>
+            <p className="mb-3 text-base text-ink">
+              Collect <bdi className="font-bold">{pkr(codState(codFor, codByOrder.get(codFor.orderId) ?? null).due)}</bdi> cash from the customer
+              {codFor.deliveryCharge > 0 ? ` (includes delivery fee ${pkr(codFor.deliveryCharge)})` : ""}. The order is
+              then marked delivered and completed — cash first, because the system refuses
+              delivered/completed while cash is still to collect. Cash on delivery only —
+              there is no card or online payment.
+            </p>
           </>
         ) : null}
       </Dialog>
@@ -491,7 +510,7 @@ function DeliveryCard({
         {item.customerPhone ? (
           <a
             href={`tel:${item.customerPhone}`}
-            className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand"
+            className="inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand"
           >
             <Phone className="h-4 w-4" aria-hidden /> {item.customerPhone}
           </a>
@@ -549,14 +568,14 @@ function DeliveryCard({
             href={map}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
+            className="inline-flex min-h-touch lg:min-h-control items-center gap-1 rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
           >
             <MapPin className="h-4 w-4" aria-hidden /> Open location in maps
           </a>
         ) : null}
         <Link
           to={`/app/orders/${item.orderId}`}
-          className="inline-flex min-h-touch sm:min-h-[38px] items-center rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
+          className="inline-flex min-h-touch lg:min-h-control items-center rounded-control border border-strong bg-surface px-3 font-semibold text-ink"
         >
           View order
         </Link>
@@ -689,6 +708,21 @@ function FailureDialog({
       open={item !== null}
       onClose={onClose}
       title={item ? `Delivery failed — order ${item.orderNumber}` : "Delivery failed"}
+        footer={
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onClose}>
+          Go back
+        </Button>
+        <Button
+          variant="destructive"
+          className="flex-1"
+          disabled={busy}
+          onClick={() => onConfirm(failureReasonText(picked, note))}
+        >
+          {busy ? "Please wait…" : "Delivery failed"}
+        </Button>
+      </div>
+        }
     >
       <p className="mb-3 text-base text-ink">
         What happened? It is kept in the order&apos;s history. You can send the order out again
@@ -702,7 +736,7 @@ function FailureDialog({
             role="radio"
             aria-checked={picked === reason}
             onClick={() => setPicked(reason)}
-            className={`min-h-touch sm:min-h-[38px] w-full rounded-control border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
+            className={`min-h-touch lg:min-h-control w-full rounded-control border-2 px-3 text-start font-medium ${picked === reason ? "border-brand bg-brand-soft/50 text-ink" : "border-line bg-surface text-ink"}`}
           >
             {reason}
           </button>
@@ -718,19 +752,6 @@ function FailureDialog({
             placeholder="Write a short note"
           />
         </Field>
-      </div>
-      <div className="flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onClose}>
-          Go back
-        </Button>
-        <Button
-          variant="destructive"
-          className="flex-1"
-          disabled={busy}
-          onClick={() => onConfirm(failureReasonText(picked, note))}
-        >
-          {busy ? "Please wait…" : "Delivery failed"}
-        </Button>
       </div>
     </Dialog>
   );

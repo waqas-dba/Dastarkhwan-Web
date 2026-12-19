@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CheckCheck, OctagonX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, problemMessage, Pager } from "@/components/shared";
 import { formatDateTime, pkr } from "@/lib/format";
 import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
@@ -23,7 +23,7 @@ export default function NotificationsPage() {
   // Same working-branch scope as the shell badge and dashboard count:
   // explicit branchId in the read AND in the key, so switching branch
   // never shows the previous branch's alerts from cache.
-  const { selectedBranchId } = useBranch();
+  const { selectedBranchId, selectedBranch } = useBranch();
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -69,8 +69,9 @@ export default function NotificationsPage() {
       <PageHeader
         title="Order alerts"
         subtitle="New, cancelled, rejected and ready orders, rider and cash alerts."
+        scope={selectedBranch ? `Working branch: ${selectedBranch.name}` : "Working branch: All branches"}
         action={
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={marking} onClick={() => void markAll()}>
+          <Button variant="outline" className="min-h-touch lg:min-h-control" disabled={marking} onClick={() => void markAll()}>
             <CheckCheck className="h-5 w-5" aria-hidden /> {marking ? "Marking…" : "Mark all as seen"}
           </Button>
         }
@@ -131,16 +132,7 @@ export default function NotificationsPage() {
           })}
         </ul>
       )}
-      {total > PAGE_SIZE ? (
-        <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="text-base text-muted" role="status">
-            Showing {(page - 1) * PAGE_SIZE + 1}–{(page - 1) * PAGE_SIZE + items.length} of{" "}
-            {total} alerts · page {page} of {Math.ceil(total / PAGE_SIZE)}
-          </span>
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page * PAGE_SIZE >= total} onClick={() => setPage((p) => p + 1)}>Next</Button>
-        </div>
-      ) : null}
+      <Pager page={page} pageSize={PAGE_SIZE} totalCount={total} shownCount={items.length} noun="alerts" onPage={setPage} />
     </div>
   );
 }

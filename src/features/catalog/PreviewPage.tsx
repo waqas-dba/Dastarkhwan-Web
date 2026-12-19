@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
-import { EmptyState, ErrorState, PageHeader, problemMessage } from "@/components/shared";
+import { EmptyState, ErrorState, PageHeader, problemMessage, JourneyBar } from "@/components/shared";
 import { money } from "@/lib/format";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import {
@@ -110,6 +110,7 @@ export default function PreviewPage() {
     <div>
       <PageHeader
         title="Preview your menu"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle="Your menu as customers see it."
         action={
           <Link to="/app/menu/builder" className={buttonClasses({ variant: "outline", size: "compact" })}>
@@ -118,6 +119,12 @@ export default function PreviewPage() {
         }
       />
       <PlanMenuNote />
+      <JourneyBar
+        label="Menu steps"
+        steps={["Draft", "Check", "Preview", "Put live"]}
+        current={2}
+        done={!!detail.data && detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges}
+      />
       <div
         role="status"
         className="mb-2.5 flex items-start gap-2 rounded-card border border-warning/60 bg-warning/10 px-3 py-2"
@@ -199,7 +206,7 @@ export default function PreviewPage() {
                 type="button"
                 aria-pressed={branchId === null}
                 onClick={() => setBranchId(null)}
-                className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
                   branchId === null ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                 }`}
               >
@@ -211,7 +218,7 @@ export default function PreviewPage() {
                   type="button"
                   aria-pressed={branchId === b.id}
                   onClick={() => setBranchId(b.id)}
-                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
                     branchId === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -239,7 +246,7 @@ export default function PreviewPage() {
               type="button"
               aria-pressed={channel === value}
               onClick={() => setChannel(value)}
-              className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+              className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
                 channel === value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
               }`}
             >
@@ -301,7 +308,7 @@ export default function PreviewPage() {
                   key={s.id}
                   type="button"
                   onClick={() => jumpTo(`preview-group-${s.id}`)}
-                  className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
+                  className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm"
                 >
                   {s.name}
                 </button>
@@ -310,7 +317,7 @@ export default function PreviewPage() {
               <button
                 type="button"
                 onClick={() => jumpTo("preview-group-other")}
-                className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm"
+                className="min-h-touch shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm"
               >
                 Other foods
               </button>
@@ -528,7 +535,16 @@ function PreviewFoodDialog({
     "flex min-w-touch sm:min-w-10 items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40";
 
   return (
-    <Dialog open onClose={onClose} title={item.productName} wide>
+    <Dialog open onClose={onClose} title={item.productName} wide
+        footer={
+      <div className="mt-4 flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onClose}>Close preview</Button>
+        <Link to={`/app/menu/products/${item.productId}`} className="flex-1">
+          <Button variant="ghost" className="w-full">Change this food</Button>
+        </Link>
+      </div>
+        }
+      >
       <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-semibold" role="status">
         Preview Mode — ordering is off here. This only shows what a customer would pay.
       </p>
@@ -682,12 +698,6 @@ function PreviewFoodDialog({
             ) : null}
           </p>
         )}
-      </div>
-      <div className="mt-4 flex gap-2">
-        <Button variant="outline" className="flex-1" onClick={onClose}>Close preview</Button>
-        <Link to={`/app/menu/products/${item.productId}`} className="flex-1">
-          <Button variant="ghost" className="w-full">Change this food</Button>
-        </Link>
       </div>
     </Dialog>
   );

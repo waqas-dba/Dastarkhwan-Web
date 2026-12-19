@@ -6,7 +6,7 @@ import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, Field, PageHeader, ErrorState, problemMessage } from "@/components/shared";
+import { EmptyState, Field, PageHeader, ErrorState, problemMessage, SectionCard, FilterBar, TableShell, thCls, tdCls } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { formatDate, pkr } from "@/lib/format";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
@@ -161,7 +161,7 @@ export default function ReportsPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Reports" />
+        <PageHeader title="Reports" scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`} />
         <EmptyState
           title="Reports are for the owner, managers and cashiers"
           body="Sales reports show the shop's money, so they are shown only to the owner, managers and cashiers. Your job can see orders, but not these totals. Ask the owner or a manager if you need a number from here."
@@ -173,6 +173,7 @@ export default function ReportsPage() {
     <div>
       <PageHeader
         title="Reports"
+        scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`}
         subtitle="How your shop is doing — shown only to the owner, managers and cashiers. All numbers come from your real orders, counted in Pakistan time."
         action={
           can(PERM.ordersView) && rangeValid ? (
@@ -202,7 +203,7 @@ export default function ReportsPage() {
         The download holds the orders in the time period and branch chosen below, as a spreadsheet file for Excel or
         Google Sheets.
       </p>
-      <div className="mb-4 flex flex-wrap gap-3">
+      <FilterBar label="Report filters">
         <div className="w-44">
           <Field label="Time period" htmlFor="preset">
             <Select id="preset" value={preset} onChange={(e) => setPreset(e.target.value)}>
@@ -229,7 +230,7 @@ export default function ReportsPage() {
         ) : null}
         {branchOptions.length > 0 ? (
           <div className="w-52">
-            <Field label="Branch" htmlFor="rbranch">
+            <Field label="Show branch" htmlFor="rbranch">
               <Select id="rbranch" value={effectiveBranchId} onChange={(e) => setBranchId(e.target.value)}>
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
                 {branchOptions.map((b) => (
@@ -245,7 +246,7 @@ export default function ReportsPage() {
               : "Showing all branches together."}
           </p>
         )}
-      </div>
+      </FilterBar>
       {!rangeValid ? (
         <div className="mb-4">
           <ErrorState message="Please choose a valid date range — up to one year, with the first date before the second." />
@@ -264,7 +265,7 @@ export default function ReportsPage() {
             <Stat label="Orders" value={String(s.totalOrders ?? 0)} hint="Includes cancelled & refused" />
             <Stat label="Sales" value={pkr(Number(s.salesTotal ?? 0))} hint="Finished orders only" />
             <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} hint="Orders placed in this period" />
-            <div className="min-w-0 rounded-card border border-line bg-surface p-4">
+            <SectionCard variant="stat" ariaLabel="Still to collect" className="mb-0 min-w-0">
               <p className="text-sm text-muted">Still to collect</p>
               <p className="text-2xl font-bold">{pkr(Number(s.outstandingAmount ?? 0))}</p>
               <p className="text-xs text-muted">
@@ -282,7 +283,7 @@ export default function ReportsPage() {
               >
                 See unpaid orders
               </Link>
-            </div>
+            </SectionCard>
             {/* R-4: held cash on cancelled orders must never vanish. */}
             {Number(s.heldOnCancelledAmount ?? 0) !== 0 ? (
               <Stat
@@ -295,7 +296,7 @@ export default function ReportsPage() {
               <Stat label="Refunded" value={pkr(Number(s.refundedAmount))} hint="Given back to customers" />
             ) : null}
           </div>
-          <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Orders breakdown">
+          <SectionCard ariaLabel="Orders breakdown" className="mb-6">
             <h2 className="mb-3 text-base font-semibold">Orders in this period</h2>
             <div className="grid gap-4 sm:grid-cols-3">
               {(
@@ -322,7 +323,7 @@ export default function ReportsPage() {
                 </div>
               ))}
             </div>
-          </section>
+          </SectionCard>
           {breakout.length > 0 ? (
             <p className="mb-6 text-sm text-muted">
               Sales are made of:{" "}
@@ -337,7 +338,7 @@ export default function ReportsPage() {
         </>
       ) : null}
 
-      <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Daily sales">
+      <SectionCard ariaLabel="Daily sales" className="mb-6">
         <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
         <p className="mb-3 text-sm text-muted">
@@ -353,39 +354,38 @@ export default function ReportsPage() {
               Showing all {dailyRows.length} day{dailyRows.length === 1 ? "" : "s"} in this
               period, newest first. Scroll inside the table for older days.
             </p>
-            <div className="mt-2 max-h-56 overflow-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <caption className="sr-only">Sales for each day in the chosen period</caption>
+            <div className="mt-2">
+              <TableShell caption="Sales for each day in the chosen period" maxHeightClassName="max-h-56 overflow-y-auto">
                 <thead>
-                  <tr className="text-start text-muted">
-                    <th scope="col" className="p-1.5 text-start">Day</th>
-                    <th scope="col" className="p-1.5 text-start">Orders</th>
-                    <th scope="col" className="p-1.5 text-start">Finished</th>
-                    <th scope="col" className="p-1.5 text-start">Sales</th>
-                    <th scope="col" className="p-1.5 text-start">Collected</th>
-                    <th scope="col" className="p-1.5 text-start">Still to collect</th>
+                  <tr>
+                    <th scope="col" className={thCls}>Day</th>
+                    <th scope="col" className={thCls}>Orders</th>
+                    <th scope="col" className={thCls}>Finished</th>
+                    <th scope="col" className={thCls}>Sales</th>
+                    <th scope="col" className={thCls}>Collected</th>
+                    <th scope="col" className={thCls}>Still to collect</th>
                   </tr>
                 </thead>
                 <tbody>
                   {[...dailyRows].reverse().map((r) => (
                     <tr key={r.date} className="border-t border-line">
-                      <td className="p-1.5">{formatDate(r.date)}</td>
-                      <td className="p-1.5">{r.totalOrders}</td>
-                      <td className="p-1.5">{r.completedOrders}</td>
-                      <td className="p-1.5">{pkr(r.salesTotal)}</td>
-                      <td className="p-1.5">{pkr(r.collectedAmount)}</td>
-                      <td className="p-1.5">{pkr(r.outstandingAmount)}</td>
+                      <td className={tdCls}>{formatDate(r.date)}</td>
+                      <td className={tdCls}>{r.totalOrders}</td>
+                      <td className={tdCls}>{r.completedOrders}</td>
+                      <td className={tdCls}>{pkr(r.salesTotal)}</td>
+                      <td className={tdCls}>{pkr(r.collectedAmount)}</td>
+                      <td className={tdCls}>{pkr(r.outstandingAmount)}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </TableShell>
             </div>
           </>
         ) : null}
-      </section>
+      </SectionCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Best selling items">
+        <SectionCard ariaLabel="Best selling items" className="mb-0">
           <h2 className="mb-1 text-base font-semibold">Best-selling food (top 10)</h2>
           <p className="mb-3 text-sm text-muted">Finished orders only. Money is the food total before order discounts.</p>
           <SectionState
@@ -407,8 +407,8 @@ export default function ReportsPage() {
               </li>
             ))}
           </ol>
-        </section>
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="How customers paid">
+        </SectionCard>
+        <SectionCard ariaLabel="How customers paid" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">How customers paid</h2>
           <p className="mb-3 text-sm text-muted">
             For counting the cash drawer at day end. This counts money on the day it was taken;
@@ -439,9 +439,9 @@ export default function ReportsPage() {
               ))}
             </ul>
           ) : null}
-        </section>
+        </SectionCard>
         {!branch ? (
-          <section className="rounded-card border border-line bg-surface p-4" aria-label="Branches compared">
+          <SectionCard ariaLabel="Branches compared" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">Branches compared</h2>
             <SectionState
               query={branchReport}
@@ -466,9 +466,9 @@ export default function ReportsPage() {
                 </li>
               ))}
             </ul>
-          </section>
+          </SectionCard>
         ) : null}
-        <section className="rounded-card border border-line bg-surface p-4" aria-label="Team activity">
+        <SectionCard ariaLabel="Team activity" className="mb-0">
           <h2 className="mb-3 text-base font-semibold">Team activity</h2>
           <SectionState
             query={staff}
@@ -489,7 +489,7 @@ export default function ReportsPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </SectionCard>
       </div>
     </div>
   );
@@ -519,10 +519,10 @@ function SectionState({
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="min-w-0 rounded-card border border-line bg-surface p-4">
+    <SectionCard variant="stat" ariaLabel={label} className="mb-0 min-w-0">
       <p className="text-sm text-muted">{label}</p>
       <p className="text-2xl font-bold">{value}</p>
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}
-    </div>
+    </SectionCard>
   );
 }

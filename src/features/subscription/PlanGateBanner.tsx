@@ -33,7 +33,7 @@ export function PlanGateBanner() {
       {canViewPlan ? (
         <Link
           to="/app/subscription"
-          className="mt-1 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand underline"
+          className="mt-1 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand underline"
         >
           {!canTenant(PERM.subscriptionManage)
             ? "See plan & bills"
@@ -42,7 +42,7 @@ export function PlanGateBanner() {
               : "Choose a plan"}
         </Link>
       ) : (
-        <p className="mt-1 flex min-h-touch sm:min-h-[38px] items-center text-sm font-medium">
+        <p className="mt-1 flex min-h-touch lg:min-h-control items-center text-sm font-medium">
           Please ask the shop owner to sort out the plan.
         </p>
       )}

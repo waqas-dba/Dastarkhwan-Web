@@ -16,7 +16,6 @@ import { shopStatusWords } from "@/lib/shopStatus";
 import { roleLabel } from "@/lib/rolePresentation";
 import { storeApi } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
-import { ScopeBanner } from "@/components/shared";
 import { branchCodeError, slugifyBranchCode } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
 import { copyBranchSettings } from "./copyBranch";
@@ -30,7 +29,7 @@ const MapEditorDialog = lazy(() =>
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
-export default function BranchesPage() {
+export default function BranchesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { busy, guard } = useBusyGuard();
@@ -88,7 +87,7 @@ export default function BranchesPage() {
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
       <div>
-        <PageHeader title="Branches" subtitle="The branches you work at. Open one to see its people and details." />
+        <PageHeader embedded={embedded} title="Branches" subtitle="The branches you work at. Open one to see its people and details." scope={embedded ? undefined : "Branches you can see — open one to edit it"} />
         <ul className="space-y-3">
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
@@ -130,6 +129,8 @@ export default function BranchesPage() {
   return (
     <div>
       <PageHeader
+        embedded={embedded}
+        scope={embedded ? undefined : "Whole shop — every branch"}
         title="Branches"
         subtitle={
           data.isUnlimited
@@ -161,7 +162,6 @@ export default function BranchesPage() {
           </Link>
         </div>
       ) : null}
-      {canManage ? <ScopeBanner scope="shop" /> : null}
       {data.items.length === 0 ? (
         <EmptyState
           title="No branches yet"
@@ -211,9 +211,9 @@ export default function BranchesPage() {
                 {canManage ? (
                   <Link
                     to={`/app/store/branches/${b.id}/delivery`}
-                    className="mt-1 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand"
+                    className="mt-1 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand"
                   >
-                    Delivery settings for this branch
+                    Delivery areas for this branch
                   </Link>
                 ) : null}
               </li>
@@ -222,7 +222,62 @@ export default function BranchesPage() {
         </ul>
       )}
 
-      <Dialog open={open} onClose={() => setOpen(false)} title="Add a branch">
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Add a branch"
+        footer={
+        <Button
+          className="w-full"
+          disabled={busy || !name.trim() || name.trim().length > 160 || !!codeProblem}
+          onClick={() =>
+            void guard(async () => {
+              setErr(null);
+              try {
+                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null, timezone: "Asia/Karachi" });
+                // MVP-03: copy settings, then land on the branch
+                // workspace where "Before you open" names only what
+                // is still missing (address, pin, numbers, area).
+                const sourceId =
+                  copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
+                const source = data.items.find((b) => b.id === sourceId);
+                let copied = false;
+                let copyNote = "";
+                if (source) {
+                  const result = await copyBranchSettings(source, created.id, {
+                    getHours: storeApi.getHours,
+                    updateHours: storeApi.updateHours,
+                    updateChannels: storeApi.updateChannels,
+                    getDeliverySettings: deliveryApi.getSettings,
+                    updateDeliverySettings: deliveryApi.updateSettings,
+                  });
+                  copied = result.copied.length > 0;
+                  if (result.failed.length > 0) {
+                    copyNote = `?copyFailed=${encodeURIComponent(result.failed.join(", "))}`;
+                  }
+                }
+                setOpen(false);
+                setName("");
+                setCode("");
+                setCodeTouched(false);
+                setPin(null);
+                setCopyFromId(null);
+                await queryClient.invalidateQueries({ queryKey: qk.branches });
+                navigate(
+                  (copied
+                    ? `/app/store/branches/${created.id}/basics`
+                    : `/app/store/branches/${created.id}/address`) + copyNote,
+                );
+              } catch (e) {
+                setErr(problemMessage(e));
+              }
+            })
+          }
+        >
+          {busy ? "Adding…" : "Add branch and continue setup"}
+        </Button>
+        }
+      >
         {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
         <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch, or the area name.">
           <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" />
@@ -304,55 +359,6 @@ export default function BranchesPage() {
           </Field>
         ) : null}
         <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address{pin ? "" : " and map pin"}, then opening hours and ways to order.</p>
-        <Button
-          className="w-full"
-          disabled={busy || !name.trim() || name.trim().length > 160 || !!codeProblem}
-          onClick={() =>
-            void guard(async () => {
-              setErr(null);
-              try {
-                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null, timezone: "Asia/Karachi" });
-                // MVP-03: copy settings, then land on the branch
-                // workspace where "Before you open" names only what
-                // is still missing (address, pin, numbers, area).
-                const sourceId =
-                  copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
-                const source = data.items.find((b) => b.id === sourceId);
-                let copied = false;
-                let copyNote = "";
-                if (source) {
-                  const result = await copyBranchSettings(source, created.id, {
-                    getHours: storeApi.getHours,
-                    updateHours: storeApi.updateHours,
-                    updateChannels: storeApi.updateChannels,
-                    getDeliverySettings: deliveryApi.getSettings,
-                    updateDeliverySettings: deliveryApi.updateSettings,
-                  });
-                  copied = result.copied.length > 0;
-                  if (result.failed.length > 0) {
-                    copyNote = `?copyFailed=${encodeURIComponent(result.failed.join(", "))}`;
-                  }
-                }
-                setOpen(false);
-                setName("");
-                setCode("");
-                setCodeTouched(false);
-                setPin(null);
-                setCopyFromId(null);
-                await queryClient.invalidateQueries({ queryKey: qk.branches });
-                navigate(
-                  (copied
-                    ? `/app/store/branches/${created.id}/basics`
-                    : `/app/store/branches/${created.id}/address`) + copyNote,
-                );
-              } catch (e) {
-                setErr(problemMessage(e));
-              }
-            })
-          }
-        >
-          {busy ? "Adding…" : "Add branch and continue setup"}
-        </Button>
       </Dialog>
     </div>
   );

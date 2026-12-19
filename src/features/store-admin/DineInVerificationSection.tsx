@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Map as MapIcon, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { ErrorState, Field, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
+import { ErrorState, Field, SaveStatus, SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { GeoConcepts } from "./GeoConcepts";
 import {
   isValidPolygon,
@@ -121,7 +121,7 @@ const ACTIVATION_WORDS: Record<DineInActivationMode, string> = {
   scan_and_order:
     "A guest scans the table QR code and can order straight away. No staff action is needed to start. This is the normal setting.",
   waiter_activation:
-    "A waiter must open the table first (Tables screen). Until then, guests can see the menu but cannot send an order.",
+    "A waiter must open the table first (Tables now screen). Until then, guests can see the menu but cannot send an order.",
 };
 
 const POLICY_WORDS: Record<DineInVerificationPolicy, string> = {
@@ -467,10 +467,10 @@ export function DineInVerificationSection({
           <Button variant="outline" disabled={busy || !dirty} onClick={cancel}>
             Cancel
           </Button>
-          {dirty ? (
-            <span className="inline-flex min-h-touch items-center text-sm font-medium text-warning sm:min-h-[38px]" role="status">
-              Not saved yet
-            </span>
+          {busy ? (
+            <SaveStatus state="saving" what="Table ordering" />
+          ) : dirty ? (
+            <SaveStatus state="unsaved" what="Table ordering" />
           ) : null}
         </div>
       ) : null}

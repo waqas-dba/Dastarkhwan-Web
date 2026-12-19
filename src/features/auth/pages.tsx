@@ -1,11 +1,11 @@
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertTriangle, Eye, EyeOff, MailCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, Info, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorSummary, Field, InlineAlert, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, SuccessNote, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import {
   activateEmployee,
@@ -35,6 +35,90 @@ import { CaptchaWidget, useCaptcha } from "./captcha";
 import { useTenantSession } from "@/lib/auth/useSession";
 import { safeTenantReturnTo } from "@/lib/auth/session";
 import { probeTenantSession } from "@/lib/api/client";
+
+/** Compact contextual alert with honest tone (never green SuccessNote for
+ *  warnings or errors). One shared pattern across Business / Store screens. */
+export function InlineAlert({
+  tone = "info",
+  children,
+  action,
+  className = "",
+}: {
+  tone?: "info" | "warning" | "danger" | "success";
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const styles = {
+    info: "border border-brand/25 bg-brand-soft/60 text-ink",
+    warning: "border border-warning/45 bg-warning-soft text-ink",
+    danger: "border border-danger/40 bg-danger/10 text-danger",
+    success: "border border-success/30 bg-success/10 text-success",
+  }[tone];
+  const Icon =
+    tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertTriangle;
+  const iconCls =
+    tone === "warning" ? "text-warning" : tone === "info" ? "text-brand-deep" : "";
+  return (
+    <div
+      role={tone === "danger" || tone === "warning" ? "alert" : "status"}
+      className={`flex items-start gap-2 rounded-control px-3 py-2 text-sm font-medium ${styles} ${className}`}
+    >
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconCls}`} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div>{children}</div>
+        {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Compact focusable summary of form validation errors; jumps to each field. */
+export function ErrorSummary({
+  errors,
+  submitCount,
+  title = "Please fix these problems:",
+}: {
+  errors: Record<string, string | { message?: string } | undefined>;
+  submitCount: number;
+  title?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const entries = Object.entries(errors)
+    .map(([id, e]) => [id, typeof e === "string" ? e : e?.message] as const)
+    .filter((pair): pair is readonly [string, string] => Boolean(pair[1]));
+  const visible = submitCount > 0 && entries.length > 0;
+  useEffect(() => {
+    if (visible) ref.current?.focus();
+  }, [visible, submitCount]);
+  if (!visible) return null;
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="alert"
+      className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
+    >
+      <p className="mb-1 text-sm font-semibold text-danger">{title}</p>
+      <ul className="list-inside list-disc text-sm text-danger">
+        {entries.map(([id, message]) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              className="inline-flex min-h-touch items-center underline lg:min-h-8"
+              onClick={(ev) => {
+                ev.preventDefault();
+                document.getElementById(id)?.focus();
+              }}
+            >
+              {message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** forwardRef is load-bearing: react-hook-form's register() hands the field
  *  a ref, and without forwarding it the form never sees the typed value —

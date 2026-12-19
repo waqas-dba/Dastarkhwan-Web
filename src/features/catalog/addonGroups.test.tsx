@@ -160,6 +160,19 @@ describe("Add-on groups screen", () => {
     expect(screen.getByRole("button", { name: "Add group" })).toBeInTheDocument();
   });
 
+  it("new group never reads saved before it is actually saved", async () => {
+    renderPage();
+    await screen.findByText("Drink choice");
+    fireEvent.click(screen.getByRole("button", { name: "Add group" }));
+    expect(await screen.findByText("Add an add-on group")).toBeInTheDocument();
+    // Pristine, not yet persisted: no false "Group saved." claim.
+    expect(screen.queryByText("Group saved.")).toBeNull();
+    expect(screen.queryByText(/Unsaved Group changes/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Group name"), { target: { value: "Sauce" } });
+    expect(screen.getByText(/Unsaved Group changes/)).toBeInTheDocument();
+    expect(screen.queryByText("Group saved.")).toBeNull();
+  });
+
   it("Change shows the shared-edit warning listing the foods before saving", async () => {
     renderPage();
     await screen.findByText("Drink choice");
@@ -168,6 +181,8 @@ describe("Add-on groups screen", () => {
       await screen.findByText(/is used by: Burger, Zinger\. Changing it changes it for all of those foods/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Which foods use this group/)).toBeInTheDocument();
+    // A persisted group with no edits truthfully reads saved.
+    expect(screen.getByText("Group saved.")).toBeInTheDocument();
   });
 
   it("delete asks first and lists every food that would lose the group", async () => {

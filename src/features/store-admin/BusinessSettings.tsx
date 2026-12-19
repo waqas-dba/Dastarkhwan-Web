@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { Download, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { Field, ErrorState, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { auditApi, downloadCsv, tenantApi, type AuditEntry } from "./api";
@@ -102,6 +102,14 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
               {busy ? "Saving…" : "Save business name"}
             </Button>
           ) : null}
+          {canUpdate ? (
+            <span className="ms-3 inline-block align-middle">
+              <SaveStatus
+                state={busy ? "saving" : name.trim() !== (profile.data?.name ?? "") ? "unsaved" : "saved"}
+                what="Business name"
+              />
+            </span>
+          ) : null}
         </>
       )}
     </section>
@@ -197,7 +205,7 @@ function ShopActivity({ showStore, showCatalog }: { showStore: boolean; showCata
       {hasMore ? (
         <Button
           variant="outline"
-          className="mt-3 min-h-touch sm:min-h-[38px]"
+          className="mt-3 min-h-touch lg:min-h-control"
           disabled={loadingMore}
           onClick={() => {
             if (showStore && store.hasNextPage) void store.fetchNextPage();

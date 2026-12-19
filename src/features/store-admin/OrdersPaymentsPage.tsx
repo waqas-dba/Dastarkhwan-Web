@@ -11,7 +11,7 @@ import {
   ErrorState,
   Field,
   PageHeader,
-  ScopeBanner,
+  SaveStatus,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -168,7 +168,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
               : "Tax and charges for the whole shop, and how customers pay at each branch."}
         </p>
       ) : (
-        <PageHeader title="Orders & payments" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
+        <PageHeader title="Orders & payments" scope="Whole shop tax; payment ways per branch" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
       )}
       {msg ? (
         <div className="mb-4">
@@ -183,7 +183,6 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
 
       {mode !== "branch-payments" ? (
       <>
-      <ScopeBanner scope="shop" />
       <SectionCard title="Tax and charges">
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Tax percent" htmlFor="tax" helper="Added to new orders only.">
@@ -202,16 +201,23 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           real order — changing these never changes orders already placed.
         </p>
         {canManage ? (
-          <Button variant="outline" disabled={busy || !dirty} onClick={saveMoney}>
-            {busy ? "Saving…" : "Save money settings"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" disabled={busy || !dirty} onClick={saveMoney}>
+              {busy ? "Saving…" : "Save money settings"}
+            </Button>
+            {busy ? (
+              <SaveStatus state="saving" what="Money settings" />
+            ) : dirty ? (
+              <SaveStatus state="unsaved" what="Money settings" />
+            ) : null}
+          </div>
         ) : null}
       </SectionCard>
       </>
       ) : null}
 
       {mode !== "tax" && !fixedBranchId && branchItems.length > 1 ? (
-        <Field label="Branch you are working in" htmlFor="payBranch">
+        <Field label="Editing branch" htmlFor="payBranch">
           <Select
             id="payBranch"
             value={branchId}
@@ -233,7 +239,6 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
               edited branch + scope; in the Shop tab name it here. */}
           {!fixedBranchId ? (
             <>
-              <ScopeBanner scope={branch.name} />
               <EditedBranchNote editedId={branch.id} editedName={branch.name} />
             </>
           ) : null}
@@ -249,7 +254,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery on/off and fee for this branch are set in{" "}
             <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branch.id}`}>
-              Shop — Delivery
+              Shop — Delivery on/off &amp; fee
             </Link>
             ; its delivery areas are on the{" "}
             <Link className="font-semibold text-brand" to={branchTabUrl(branch.id, "delivery")}>

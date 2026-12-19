@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PERM } from "@/lib/permissions";
-import { canSeeCustomers } from "./CustomersPage";
+import { canSeeCustomers, customersScope } from "./CustomersPage";
 import { canSeeReports } from "@/features/reports/ReportsPage";
 
 // M2: the server enforces orders.view AND (billing.view OR
@@ -35,5 +35,16 @@ describe("customers/reports gate mirrors the server rule", () => {
     const billingOnly = holder(PERM.billingView);
     expect(canSeeCustomers(billingOnly)).toBe(false);
     expect(canSeeReports(billingOnly)).toBe(false);
+  });
+});
+
+describe("customers scope = query truth", () => {
+  it("tenant-wide list is all branches even with a working branch selected", () => {
+    expect(customersScope(false, "Main Branch")).toBe("Show branch: All branches");
+    expect(customersScope(false, undefined)).toBe("Show branch: All branches");
+  });
+  it("branch-only list names the branch sent in the query", () => {
+    expect(customersScope(true, "Main Branch")).toBe("Show branch: Main Branch");
+    expect(customersScope(true, undefined)).toBe("Show branch: your branch");
   });
 });

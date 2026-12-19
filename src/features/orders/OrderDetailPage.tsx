@@ -6,7 +6,7 @@ import { ArrowLeft, Check, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SectionCard } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge, orderStatusName } from "@/components/shared/StatusBadge";
 import {
@@ -364,7 +364,8 @@ export default function OrderDetailPage() {
       </Link>
       <PageHeader
         title={`Order ${o.orderNumber}`}
-        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.branchName ? ` · ${o.branchName}` : ""}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
+        scope={`Order branch: ${o.branchName ?? "this branch"}`}
+        subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
         action={
           <Link to={`/app/orders/${o.id}/receipt`}>
             <Button variant="outline">
@@ -379,11 +380,7 @@ export default function OrderDetailPage() {
         <FulfillmentBadge status={o.fulfillmentStatus} />
       </div>
       {dineInTableLabel(o) || dineInVerificationOutcomeLabel(o.dineInVerificationOutcome) ? (
-        <div
-          className="mb-4 rounded-card border border-line bg-brand-soft px-4 py-3"
-          role="note"
-          aria-label="Dine-in table"
-        >
+        <SectionCard ariaLabel="Dine-in table" role="note" className="mb-4 bg-brand-soft">
           {dineInTableLabel(o) ? (
             <p className="text-lg font-extrabold text-brand-deep">{dineInTableLabel(o)}</p>
           ) : null}
@@ -395,7 +392,7 @@ export default function OrderDetailPage() {
                 : ""}
             </p>
           ) : null}
-        </div>
+        </SectionCard>
       ) : null}
       <SuspiciousPanel order={o} canReview={canUpdate} />
       {o.discountApprovalExercised ? (
@@ -414,7 +411,7 @@ export default function OrderDetailPage() {
             column again. */}
         <div className="contents lg:block lg:space-y-4">
           {actions.length === 0 ? (
-            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Next steps">
+            <SectionCard ariaLabel="Next steps" className="order-first mb-0">
               <h2 className="mb-1 text-base font-semibold">What to do now</h2>
               <p className="text-base text-muted">
                 {terminal
@@ -425,10 +422,10 @@ export default function OrderDetailPage() {
                       : "This order was cancelled. Nothing more to do."
                   : "You can see this order, but your job does not include changing it. Ask a team member who can update orders."}
               </p>
-            </section>
+            </SectionCard>
           ) : null}
           {actions.length > 0 ? (
-            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Next steps">
+            <SectionCard ariaLabel="Next steps" className="order-first mb-0">
               <h2 className="mb-1 text-base font-semibold">What to do now</h2>
               {STATUS_HINT[statusName] ? <p className="mb-3 text-sm text-muted">{STATUS_HINT[statusName]}</p> : null}
               <div className="space-y-2" aria-busy={busy}>
@@ -461,12 +458,12 @@ export default function OrderDetailPage() {
                   </p>
                 ) : null}
               </div>
-            </section>
+            </SectionCard>
           ) : null}
 
 
           {showFinish ? (
-            <section className="order-first rounded-card border-2 border-brand/60 bg-surface p-4" aria-label="Finish this order">
+            <SectionCard ariaLabel="Finish this order" variant="emphasis" className="order-first mb-0">
               <h2 className="mb-1 text-base font-semibold">Finish this order</h2>
               <p className="mb-3 text-sm text-muted">
                 One place, in order. Nothing is finished until every step below is done.
@@ -539,11 +536,11 @@ export default function OrderDetailPage() {
                 <p className="mt-2 text-sm text-muted" role="note">{finishDisabledReason}</p>
               ) : null}
               {typeName === "Delivery" && finishBlocked ? (
-                <Link to="/app/delivery" className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]">
+                <Link to="/app/delivery" className="mt-2 inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
                   Open Delivery
                 </Link>
               ) : null}
-            </section>
+            </SectionCard>
           ) : null}
 
           {(!showFinish || showHandOverStep) &&
@@ -551,16 +548,16 @@ export default function OrderDetailPage() {
           statusName === "Ready" &&
           (typeName === "Takeaway" || typeName === "WalkIn" || typeName === "DineIn") &&
           fulfillmentName === "AwaitingPickup" ? (
-            <section className="order-first rounded-card border border-line bg-surface p-4" aria-label="Hand over">
+            <SectionCard ariaLabel="Hand over" className="order-first mb-0">
               <h2 className="mb-3 text-base font-semibold">Hand over</h2>
               <Button className="min-h-touchxl w-full" size="lg" variant="outline" disabled={busy} onClick={() => void run(() => ordersApi.fulfillment(o.id, 1), "Handed over.")}>
                 Handed to customer
               </Button>
-            </section>
+            </SectionCard>
           ) : null}
 
           {typeName === "Delivery" ? (
-            <section className="rounded-card border border-line bg-surface p-4" aria-label="Delivery">
+            <SectionCard ariaLabel="Delivery" className="mb-0">
               <h2 className="mb-2 text-base font-semibold">Delivery</h2>
               <p className="mb-1 text-base text-ink">
                 {
@@ -583,11 +580,11 @@ export default function OrderDetailPage() {
                   Open Delivery
                 </Button>
               </Link>
-            </section>
+            </SectionCard>
           ) : null}
 
           {typeName === "Delivery" && statusName !== "Cancelled" && statusName !== "Rejected" ? (
-            <section className="rounded-card border border-line bg-surface p-4" aria-label="Cash on delivery">
+            <SectionCard ariaLabel="Cash on delivery" className="mb-0">
               <h2 className="mb-2 text-base font-semibold">Cash on delivery</h2>
               {codQuery.isError ? (
                 <p className="mb-3 text-base text-muted" role="note">
@@ -595,7 +592,7 @@ export default function OrderDetailPage() {
                   total.{" "}
                   <button
                     type="button"
-                    className="min-h-touch sm:min-h-[38px] font-semibold text-brand underline"
+                    className="min-h-touch lg:min-h-control font-semibold text-brand underline"
                     onClick={() => void codQuery.refetch()}
                   >
                     Try again
@@ -682,11 +679,11 @@ export default function OrderDetailPage() {
                   </>
                 );
               })()}
-            </section>
+            </SectionCard>
           ) : null}
 
           {(!showFinish || showTakePaymentStep) && typeName !== "Delivery" && canPay && outstanding > 0 && statusName !== "Cancelled" && statusName !== "Rejected" ? (
-            <section className="rounded-card border border-line bg-surface p-4" aria-label="Take payment">
+            <SectionCard ariaLabel="Take payment" className="mb-0">
               <h2 className="mb-2 text-base font-semibold">Take payment</h2>
               <p className="mb-3 text-base text-muted">
                 Still to collect: <bdi className="font-semibold text-ink">{pkr(outstanding)}</bdi>.
@@ -705,11 +702,11 @@ export default function OrderDetailPage() {
                   }, "Payment recorded. Thank you.")
                 }
               />
-            </section>
+            </SectionCard>
           ) : null}
 
           {canPay && refundable > 0 ? (
-            <section className="rounded-card border border-line bg-surface p-4" aria-label="Refund">
+            <SectionCard ariaLabel="Refund" className="mb-0">
               <h2 className="mb-2 text-base font-semibold">Give a refund</h2>
               <p className="mb-3 text-sm text-muted">
                 You can give back part or all of the {pkr(refundable)} taken.
@@ -751,10 +748,10 @@ export default function OrderDetailPage() {
                   }, "Refund recorded.");
                 }}
               />
-            </section>
+            </SectionCard>
           ) : null}
 
-          <section className="rounded-card border border-line bg-surface p-4" aria-label="History">
+          <SectionCard ariaLabel="History" className="mb-0">
             <h2 className="mb-3 text-base font-semibold">What happened</h2>
             <ol className="space-y-2 text-sm">
               {[...o.history].reverse().map((h) => (
@@ -783,14 +780,14 @@ export default function OrderDetailPage() {
                 </ul>
               </>
             ) : null}
-          </section>
+          </SectionCard>
         </div>
 
         {canUpdate && ["PendingConfirmation", "Confirmed", "Preparing"].includes(statusName)
           && o.amountPaid - o.amountRefunded <= 0 ? (
           <div className="lg:col-span-2"><AmendOrder order={o} onDone={() => void refresh()} /></div>
         ) : null}
-        <section className="rounded-card border border-line bg-surface p-4 lg:col-span-2" aria-label="Items">
+        <SectionCard ariaLabel="Items" className="mb-0 lg:col-span-2">
           <h2 className="mb-3 text-base font-semibold">Items</h2>
           <ul className="divide-y divide-line">
             {o.items.map((item) => (
@@ -856,7 +853,7 @@ export default function OrderDetailPage() {
           {o.dispatchedAtUtc ? <p className="mt-2 text-sm">Sent out {formatDateTime(o.dispatchedAtUtc)}{o.deliveredAtUtc ? ` · delivered ${formatDateTime(o.deliveredAtUtc)}` : ""}</p> : null}
           {o.tableSessionId ? (
             <p className="mt-2 text-sm">
-              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="inline-flex min-h-touch items-center font-semibold text-brand sm:min-h-[38px]">
+              <Link to={`/app/tables/sessions/${o.tableSessionId}`} className="inline-flex min-h-touch items-center font-semibold text-brand lg:min-h-control">
                 Open {o.tableName ? `${o.tableName}'s` : "this table's"} bill
               </Link>
             </p>
@@ -902,7 +899,7 @@ export default function OrderDetailPage() {
               ) : null}
             </div>
           ) : null}
-        </section>
+        </SectionCard>
 
       </div>
 
@@ -912,26 +909,7 @@ export default function OrderDetailPage() {
           if (!busy) setPendingAction(null);
         }}
         title={pendingAction?.label ?? ""}
-      >
-        <p className="mb-3 text-base">
-          {pendingAction?.to === 5
-            ? "The customer will see this order as refused and it will not be cooked. Please say why — a reason is required."
-            : pendingAction?.reason
-              ? "This order will be cancelled. Please say why — a reason is required."
-              : "This order will be cancelled, and a cancelled order cannot be changed back. Are you sure?"}
-        </p>
-        {pendingAction?.reason ? (
-          <ReasonPicker
-            reasons={pendingAction.to === 5 ? REFUSE_REASONS : CANCEL_REASONS}
-            choice={reasonChoice}
-            onChoice={setReasonChoice}
-            note={reasonNote}
-            onNote={setReasonNote}
-            noteId="actionReason"
-            groupLabel={pendingAction.to === 5 ? "Reason for refusing" : "Reason for cancelling"}
-            disabled={busy}
-          />
-        ) : null}
+        footer={
         <div className="mt-4 flex gap-2">
           <Button
             variant="outline"
@@ -961,6 +939,27 @@ export default function OrderDetailPage() {
             {busy ? "Please wait…" : (pendingAction?.label ?? "Confirm")}
           </Button>
         </div>
+        }
+      >
+        <p className="mb-3 text-base">
+          {pendingAction?.to === 5
+            ? "The customer will see this order as refused and it will not be cooked. Please say why — a reason is required."
+            : pendingAction?.reason
+              ? "This order will be cancelled. Please say why — a reason is required."
+              : "This order will be cancelled, and a cancelled order cannot be changed back. Are you sure?"}
+        </p>
+        {pendingAction?.reason ? (
+          <ReasonPicker
+            reasons={pendingAction.to === 5 ? REFUSE_REASONS : CANCEL_REASONS}
+            choice={reasonChoice}
+            onChoice={setReasonChoice}
+            note={reasonNote}
+            onNote={setReasonNote}
+            noteId="actionReason"
+            groupLabel={pendingAction.to === 5 ? "Reason for refusing" : "Reason for cancelling"}
+            disabled={busy}
+          />
+        ) : null}
       </Dialog>
 
       <Dialog
@@ -969,46 +968,7 @@ export default function OrderDetailPage() {
           if (!busy) setCodFailOpen(false);
         }}
         title={`Cash not collected — order ${o.orderNumber}?`}
-      >
-        <p className="mb-3 text-base">
-          The cash for this order was not collected. Please say why — a reason is
-          required. The order cannot be marked delivered or finished until the
-          cash is collected, and you can still collect it later when the
-          customer pays.
-        </p>
-        {codFailError ? (
-          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
-            {codFailError}
-          </p>
-        ) : null}
-        <div className="space-y-2" role="group" aria-label="Reason the cash was not collected">
-          {[...COD_FAIL_REASONS, COD_FAIL_OTHER].map((reason) => (
-            <button
-              key={reason}
-              type="button"
-              aria-pressed={codFailChoice === reason}
-              disabled={busy}
-              onClick={() => setCodFailChoice(reason)}
-              className={`flex min-h-touchxl w-full items-center border px-4 text-left text-base font-medium rounded-control ${codFailChoice === reason ? "border-brand bg-brand-soft text-brand-deep" : "border-strong bg-surface text-ink"}`}
-            >
-              {reason}
-            </button>
-          ))}
-        </div>
-        {codFailChoice === COD_FAIL_OTHER ? (
-          <div className="mt-3">
-            <Field label="Write the reason" htmlFor="codFailReason">
-              <Input
-                id="codFailReason"
-                value={codFailText}
-                maxLength={500}
-                disabled={busy}
-                onChange={(e) => setCodFailText(e.target.value)}
-                placeholder="Write the reason"
-              />
-            </Field>
-          </div>
-        ) : null}
+        footer={
         <div className="mt-4 flex gap-2">
           <Button
             variant="outline"
@@ -1062,6 +1022,47 @@ export default function OrderDetailPage() {
             {busy ? "Please wait…" : "Cash not collected"}
           </Button>
         </div>
+        }
+      >
+        <p className="mb-3 text-base">
+          The cash for this order was not collected. Please say why — a reason is
+          required. The order cannot be marked delivered or finished until the
+          cash is collected, and you can still collect it later when the
+          customer pays.
+        </p>
+        {codFailError ? (
+          <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
+            {codFailError}
+          </p>
+        ) : null}
+        <div className="space-y-2" role="group" aria-label="Reason the cash was not collected">
+          {[...COD_FAIL_REASONS, COD_FAIL_OTHER].map((reason) => (
+            <button
+              key={reason}
+              type="button"
+              aria-pressed={codFailChoice === reason}
+              disabled={busy}
+              onClick={() => setCodFailChoice(reason)}
+              className={`flex min-h-touchxl w-full items-center border px-4 text-left text-base font-medium rounded-control ${codFailChoice === reason ? "border-brand bg-brand-soft text-brand-deep" : "border-strong bg-surface text-ink"}`}
+            >
+              {reason}
+            </button>
+          ))}
+        </div>
+        {codFailChoice === COD_FAIL_OTHER ? (
+          <div className="mt-3">
+            <Field label="Write the reason" htmlFor="codFailReason">
+              <Input
+                id="codFailReason"
+                value={codFailText}
+                maxLength={500}
+                disabled={busy}
+                onChange={(e) => setCodFailText(e.target.value)}
+                placeholder="Write the reason"
+              />
+            </Field>
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

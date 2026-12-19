@@ -149,7 +149,7 @@ export function SearchableSelect({
   return (
     <div ref={rootRef} className="min-w-0">
       {label ? (
-        <label htmlFor={id} className="mb-1 block text-[13px] font-semibold text-ink">
+        <label htmlFor={id} className="mb-1 block text-label text-ink">
           {label}
         </label>
       ) : null}

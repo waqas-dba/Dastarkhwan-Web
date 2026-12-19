@@ -70,7 +70,6 @@ const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
 // B2 Store workspace: one route with tabs; the old store page files
 // live on as tab content inside it, and their old routes redirect.
 const StoreWorkspacePage = lazy(() => import("@/features/store-admin/StoreWorkspacePage"));
-const BranchesPage = lazy(() => import("@/features/store-admin/BranchesPage"));
 const BranchDetailPage = lazy(() => import("@/features/store-admin/BranchDetailPage"));
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
 const SubscriptionPage = lazy(() => import("@/features/subscription/SubscriptionPage"));
@@ -212,7 +211,7 @@ export const router = createBrowserRouter([
       { path: "store/online", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
       { path: "store/storefront", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
       { path: "store/domains", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
-      { path: "store/branches", handle: { group: "Shop" }, element: wrap(<BranchesPage />) },
+      { path: "store/branches", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
       { path: "store/branches/:branchId/:section?", handle: { group: "Shop" }, element: wrap(<BranchDetailPage />) },
       { path: "team", handle: { group: "Team" }, element: wrap(<TeamPage />) },
       { path: "subscription", handle: { group: "Plan & bills" }, element: wrap(<SubscriptionPage />) },

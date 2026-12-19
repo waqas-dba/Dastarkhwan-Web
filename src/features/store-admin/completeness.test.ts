@@ -137,10 +137,10 @@ it("OB-07 channel legs: dine-in table, WhatsApp number, payment legs", () => {
     expect(branchChecklist(store, wa, hours, delivery).find((i) => i.id === "whatsapp-number")?.done).toBe(false);
 
     const noCod = { ...branch, cashOnDeliveryEnabled: false } as BranchDto;
-    expect(branchChecklist(store, noCod, hours, delivery).find((i) => i.id === "delivery-payment")?.done).toBe(false);
+    expect(branchChecklist(store, noCod, hours, delivery).find((i) => i.id === "payment")?.done).toBe(false);
 
     const noCounter = { ...branch, cashAtCounterEnabled: false } as BranchDto;
-    expect(branchChecklist(store, noCounter, hours, delivery).find((i) => i.id === "counter-payment")?.done).toBe(false);
+    expect(branchChecklist(store, noCounter, hours, delivery).find((i) => i.id === "payment")?.done).toBe(false);
   });
   it("OB-06 zones all off means no delivery area, even with a legacy radius", () => {
     const zoned = {

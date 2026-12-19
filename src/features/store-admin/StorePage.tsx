@@ -10,7 +10,6 @@ import {
   ErrorState,
   Field,
   PageHeader,
-  ScopeBanner,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -196,9 +195,9 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         <>
           <PageHeader
             title="Shop details"
+            scope="Whole shop"
             subtitle="Your shop's name, contacts and pictures — customers see these online."
           />
-          <ScopeBanner scope="shop" />
         </>
       )}
       {msg ? (

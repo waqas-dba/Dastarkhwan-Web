@@ -6,7 +6,7 @@ import { PERM } from "@/lib/permissions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
+import { EmptyState, ErrorState, FilterBar, FilterField, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
@@ -129,6 +129,7 @@ export default function BranchPricingPage() {
       <PageHeader
         title="Branch prices"
         subtitle="Only where one branch is different."
+        scope={branch ? `Editing branch: ${branch.name}` : "Editing branch: none found yet"}
       />
       <PlanMenuNote />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -185,7 +186,7 @@ export default function BranchPricingPage() {
                     type="button"
                     aria-pressed={branch.id === b.id}
                     onClick={() => setBranchId(b.id)}
-                    className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                    className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
                       branch.id === b.id ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                     }`}
                   >
@@ -215,16 +216,18 @@ export default function BranchPricingPage() {
             ) : null}
           </div>
 
-          <div className="relative mb-4">
-            <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+          <FilterBar label="Find branch prices">
+            <FilterField label="Find a food or choice" htmlFor="branchPricingSearch" className="relative min-w-[200px] flex-1">
+            <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
             <Input
-              aria-label="Find a food or choice"
+              id="branchPricingSearch"
               placeholder="Find a food or choice…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="ps-10"
             />
-          </div>
+            </FilterField>
+          </FilterBar>
 
           {detail.isLoading || overrides.isLoading ? <SkeletonPage /> : null}
           {detail.isError ? (

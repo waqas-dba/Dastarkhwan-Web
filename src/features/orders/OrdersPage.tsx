@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage } from "@/components/shared";
+import { PageHeader, ErrorState, EmptyState, StaleDataBanner, problemMessage, FilterBar, FilterField, Pager } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/shared/StatusBadge";
 import { ApiProblem } from "@/lib/api/problem";
@@ -161,6 +161,7 @@ export default function OrdersPage() {
       <PageHeader
         title="Orders"
         subtitle="Tap an order to see it and take action."
+        scope={`Show branch: ${branchOptions.find((b) => b.id === effectiveBranchId)?.name ?? "All branches"}`}
         action={
           <div className="flex flex-wrap gap-2">
             {/* MVP-06: the CSV carries customer names, phones and amounts,
@@ -168,7 +169,7 @@ export default function OrdersPage() {
                 shown disabled) for waiter/kitchen jobs; the server refuses
                 a direct request either way. */}
             {canDownloadOrdersCsv(can) ? (
-              <Button variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => void exportCsv()}>
+              <Button variant="outline" className="min-h-touch lg:min-h-control" onClick={() => void exportCsv()}>
                 <Download className="h-5 w-5" aria-hidden /> Save a copy (CSV)
               </Button>
             ) : null}
@@ -186,6 +187,7 @@ export default function OrdersPage() {
       <Tabs
         idPrefix="orders"
         label="Order status"
+        variant="filled"
         className="mb-3"
         items={TABS.map((t) => ({
           value: t.status || "all",
@@ -194,26 +196,27 @@ export default function OrdersPage() {
         value={params.get("status") || "all"}
         onChange={(v) => setParam("status", v === "all" ? "" : v)}
       />
-      <div className="mb-3 flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="absolute start-3 top-3.5 h-5 w-5 text-muted" aria-hidden />
+      <FilterBar label="Find orders">
+        <FilterField label="Find an order" htmlFor="ordersSearch" className="relative min-w-[200px] flex-1">
+          <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
           <Input
+            id="ordersSearch"
             aria-label="Search by order number, phone, customer name or table"
             placeholder="Order number or phone…"
             inputMode="search"
             autoComplete="off"
             value={search}
-            className="ps-10 min-h-touch sm:min-h-[38px]"
+            className="ps-10 min-h-touch lg:min-h-control"
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") setParam("search", search);
             }}
             onBlur={() => setParam("search", search)}
           />
-        </div>
+        </FilterField>
         <Button
           variant={params.get("needsCheck") === "1" ? "primary" : "outline"}
-          className="min-h-touch sm:min-h-[38px]"
+          className="min-h-touch lg:min-h-control"
           aria-pressed={params.get("needsCheck") === "1"}
           onClick={() => setParam("needsCheck", params.get("needsCheck") === "1" ? "" : "1")}
         >
@@ -221,7 +224,7 @@ export default function OrdersPage() {
         </Button>
         <Button
           variant="outline"
-          className="min-h-touch sm:min-h-[38px]"
+          className="min-h-touch lg:min-h-control"
           aria-expanded={filtersOpen}
           aria-controls="order-filters"
           onClick={() => setFiltersOpen((open) => !open)}
@@ -229,32 +232,39 @@ export default function OrdersPage() {
           <SlidersHorizontal className="h-5 w-5" aria-hidden /> Filters
           {extraFilterCount > 0 ? <Badge tone="brand">{extraFilterCount}</Badge> : null}
         </Button>
-      </div>
+      </FilterBar>
       {filtersOpen ? (
         <div id="order-filters" className="mb-4 border border-line bg-surface p-3 rounded-card">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {branchOptions.length > (branchCtx.isBranchOnly ? 1 : 0) ? (
-              <Select aria-label="Branch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]">
+              <FilterField label="Show branch" htmlFor="ordersBranch">
+              <Select id="ordersBranch" value={effectiveBranchId} onChange={(e) => setParam("branchId", e.target.value)} className="w-full min-h-touch lg:min-h-control">
                 {branchCtx.hasTenantWideAccess ? <option value="">All branches</option> : null}
                 {branchOptions.map((b) => (
                   <option key={b.id} value={b.id}>{b.name}</option>
                 ))}
               </Select>
+              </FilterField>
             ) : null}
-            <Select aria-label="How it came" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]">
+            <FilterField label="How it came" htmlFor="ordersChannel">
+            <Select id="ordersChannel" value={params.get("channel") ?? ""} onChange={(e) => setParam("channel", e.target.value)} className="w-full min-h-touch lg:min-h-control">
               <option value="">All ways in</option>
               <option value="0">Website</option>
               <option value="1">Counter / phone</option>
               <option value="2">WhatsApp</option>
             </Select>
-            <Select aria-label="Order kind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]">
+            </FilterField>
+            <FilterField label="Order kind" htmlFor="ordersKind">
+            <Select id="ordersKind" value={params.get("orderType") ?? ""} onChange={(e) => setParam("orderType", e.target.value)} className="w-full min-h-touch lg:min-h-control">
               <option value="">All kinds</option>
               <option value="0">Takeaway</option>
               <option value="1">Walk-in</option>
               <option value="2">Delivery</option>
               <option value="3">Dine-in</option>
             </Select>
-            <Select aria-label="Payment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]">
+            </FilterField>
+            <FilterField label="Payment" htmlFor="ordersPayment">
+            <Select id="ordersPayment" value={params.get("paymentStatus") ?? ""} onChange={(e) => setParam("paymentStatus", e.target.value)} className="w-full min-h-touch lg:min-h-control">
               <option value="">Any payment</option>
               <option value="0">Unpaid</option>
               <option value="1">Payment pending</option>
@@ -262,18 +272,17 @@ export default function OrdersPage() {
               <option value="3">Payment failed</option>
               <option value="4">Refunded</option>
             </Select>
-            <label className="flex items-center gap-2 text-base text-muted">
-              From
-              <Input type="date" aria-label="From date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]" />
-            </label>
-            <label className="flex items-center gap-2 text-base text-muted">
-              To
-              <Input type="date" aria-label="To date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full min-h-touch sm:min-h-[38px]" />
-            </label>
+            </FilterField>
+            <FilterField label="From date" htmlFor="ordersFrom">
+              <Input id="ordersFrom" type="date" value={params.get("from") ?? ""} onChange={(e) => setParam("from", e.target.value)} className="w-full min-h-touch lg:min-h-control" />
+            </FilterField>
+            <FilterField label="To date" htmlFor="ordersTo">
+              <Input id="ordersTo" type="date" value={params.get("to") ?? ""} onChange={(e) => setParam("to", e.target.value)} className="w-full min-h-touch lg:min-h-control" />
+            </FilterField>
           </div>
           {hasAnyFilter ? (
             <div className="mt-3">
-              <Button variant="ghost" className="min-h-touch sm:min-h-[38px]" onClick={clearFilters}>Clear filters</Button>
+              <Button variant="ghost" className="min-h-touch lg:min-h-control" onClick={clearFilters}>Clear filters</Button>
             </div>
           ) : null}
         </div>
@@ -393,16 +402,15 @@ export default function OrdersPage() {
           </li>
         ))}
       </ul>
-      {orders.data && orders.data.totalCount > 0 ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={filters.page! <= 1} onClick={() => setParam("page", String(filters.page! - 1))}>Previous</Button>
-          <span className="text-base text-muted" role="status">
-            Showing {(filters.page! - 1) * 30 + 1}–
-            {(filters.page! - 1) * 30 + orders.data.items.length} of {orders.data.totalCount}{" "}
-            orders · page {filters.page} of {Math.ceil(orders.data.totalCount / 30)}
-          </span>
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={filters.page! * 30 >= orders.data.totalCount} onClick={() => setParam("page", String(filters.page! + 1))}>Next</Button>
-        </div>
+      {orders.data ? (
+        <Pager
+          page={filters.page!}
+          pageSize={30}
+          totalCount={orders.data.totalCount}
+          shownCount={orders.data.items.length}
+          noun="orders"
+          onPage={(pg) => setParam("page", String(pg))}
+        />
       ) : null}
           </>
         }

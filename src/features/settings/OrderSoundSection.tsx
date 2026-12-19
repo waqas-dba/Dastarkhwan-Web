@@ -1,5 +1,6 @@
 import { Bell, BellOff, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SectionCard } from "@/components/shared";
 import { playOrderSound, useOrderSound } from "@/lib/orderAlerts";
 
 /**
@@ -18,7 +19,7 @@ export function OrderSoundSection() {
   const { soundMode, setSound } = useOrderSound();
   const on = soundMode === "on";
   return (
-    <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="New order sound">
+    <SectionCard ariaLabel="New order sound" className="mb-6">
       <h2 className="mb-1 flex items-center gap-2 text-base font-semibold">
         {on ? (
           <Bell className="h-5 w-5 text-brand" aria-hidden />
@@ -35,7 +36,7 @@ export function OrderSoundSection() {
         <Button
           variant={on ? "primary" : "outline"}
           aria-pressed={on}
-          className="min-h-touch sm:min-h-[38px]"
+          className="min-h-touch lg:min-h-control"
           onClick={() => setSound("on")}
         >
           <Bell className="h-5 w-5" aria-hidden /> Sound on
@@ -43,12 +44,12 @@ export function OrderSoundSection() {
         <Button
           variant={on ? "outline" : "primary"}
           aria-pressed={!on}
-          className="min-h-touch sm:min-h-[38px]"
+          className="min-h-touch lg:min-h-control"
           onClick={() => setSound("muted")}
         >
           <BellOff className="h-5 w-5" aria-hidden /> Sound off
         </Button>
-        <Button variant="outline" className="min-h-touch sm:min-h-[38px]" onClick={() => playOrderSound()}>
+        <Button variant="outline" className="min-h-touch lg:min-h-control" onClick={() => playOrderSound()}>
           <Volume2 className="h-5 w-5" aria-hidden /> Test sound
         </Button>
       </div>
@@ -57,6 +58,6 @@ export function OrderSoundSection() {
         hidden, you are in another app, or the phone is locked, there is no sound — new orders
         appear when you open Dastarkhwan again. Keep the orders screen open during busy hours.
       </p>
-    </section>
+    </SectionCard>
   );
 }

@@ -6,7 +6,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage, FilterBar, FilterField, Pager } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
@@ -33,6 +33,18 @@ export function canSeeCustomers(
   );
 }
 
+/** Scope line = list-query truth: only branch-only staff send a
+ *  branchId; a tenant-wide query sends none, so the list is every
+ *  branch even when the shell working branch names one. */
+export function customersScope(
+  isBranchOnly: boolean,
+  branchName: string | undefined,
+): string {
+  return isBranchOnly
+    ? `Show branch: ${branchName ?? "your branch"}`
+    : "Show branch: All branches";
+}
+
 const CUSTOMERS_GATE_COPY =
   "The customer book is shown only to the owner, managers and cashiers, because it holds customer names, phone numbers and addresses. Your job can see orders, but not this list. Ask the owner or a manager if you need a customer's details.";
 
@@ -45,6 +57,12 @@ export function CustomersPage() {
   const branchId = branchCtx.isBranchOnly
     ? (branchCtx.selectedBranchId ?? branchCtx.branches[0]?.branchId)
     : undefined;
+  const scope = customersScope(
+    branchCtx.isBranchOnly,
+    branchId
+      ? branchCtx.branches.find((b) => b.branchId === branchId)?.name
+      : undefined,
+  );
   // Filters + master–detail selection live in the URL, so Back and
   // refresh restore the exact list view (canonical detail route
   // /app/customers/:id unchanged; phone taps navigate straight there).
@@ -79,26 +97,28 @@ export function CustomersPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Customers" />
+        <PageHeader title="Customers" scope={scope} />
         <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
       </div>
     );
   return (
     <div>
-      <PageHeader title="Customers" subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from you. Shown only to the owner, managers and cashiers."} />
-      <div className="relative mb-4">
-        <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
+      <PageHeader title="Customers" scope={scope} subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from you. Shown only to the owner, managers and cashiers."} />
+      <FilterBar label="Find customers">
+        <FilterField label="Search customers" htmlFor="customersSearch" className="relative min-w-[200px] flex-1">
+        <Search className="absolute start-3 top-9 h-5 w-5 text-muted" aria-hidden />
         <Input
+          id="customersSearch"
           type="search"
           inputMode="search"
           autoComplete="off"
-          aria-label="Search customers"
           placeholder="Search by name or phone…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-h-touch sm:min-h-[38px] ps-10"
+          className="min-h-touch lg:min-h-control ps-10"
         />
-      </div>
+        </FilterField>
+      </FilterBar>
       {customers.isLoading ? <SkeletonPage /> : null}
       {customers.isError ? <ErrorState message={problemMessage(customers.error)} onRetry={() => void customers.refetch()} /> : null}
       {customers.data && customers.data.items.length === 0 ? (
@@ -163,16 +183,8 @@ export function CustomersPage() {
           </li>
         ))}
       </ul>
-      {customers.data && customers.data.totalCount > 30 ? (
-        <div className="mt-4 flex items-center justify-between">
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-          <span className="text-base text-muted" role="status">
-            Showing {(page - 1) * 30 + 1}–{(page - 1) * 30 + customers.data.items.length} of{" "}
-            {customers.data.totalCount} customers · page {page} of{" "}
-            {Math.ceil(customers.data.totalCount / 30)}
-          </span>
-          <Button variant="outline" className="min-h-touch sm:min-h-[38px]" disabled={page * 30 >= customers.data.totalCount} onClick={() => setPage(page + 1)}>Next</Button>
-        </div>
+      {customers.data ? (
+        <Pager page={page} pageSize={30} totalCount={customers.data.totalCount} shownCount={customers.data.items.length} noun="customers" onPage={setPage} />
       ) : null}
           </>
         }
@@ -186,7 +198,13 @@ export function CustomerDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { can, canTenant } = usePermissions();
+  const branchCtx = useBranch();
   const allowed = canSeeCustomers(can);
+  // Same truth as the list: branch-only staff are narrowed to their
+  // branch by the server; everyone else sees the whole-business record.
+  const detailScope = branchCtx.isBranchOnly
+    ? `Show branch: ${(branchCtx.selectedBranch ?? branchCtx.branches[0])?.name ?? "your branch"}`
+    : "Whole business";
   // Customer writes are whole-business only on the server (tenant-scope
   // orders.update): a branch-only grant must not offer edits that 403.
   const canEdit = canTenant(PERM.ordersUpdate);
@@ -227,7 +245,7 @@ export function CustomerDetailPage() {
   if (!allowed)
     return (
       <div>
-        <PageHeader title="Customer" />
+        <PageHeader title="Customer" scope={detailScope} />
         <EmptyState title="Customers are for the owner, managers and cashiers" body={CUSTOMERS_GATE_COPY} />
       </div>
     );
@@ -256,11 +274,12 @@ export function CustomerDetailPage() {
 
   return (
     <div>
-      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center gap-1 font-semibold text-brand">
+      <Link to="/app/customers" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center gap-1 font-semibold text-brand">
         <ArrowLeft className="h-5 w-5" aria-hidden /> All customers
       </Link>
       <PageHeader
         title={c.displayName}
+        scope={detailScope}
         subtitle={`${c.normalizedPhone} · ${c.orderCount} orders · first order ${formatDate(c.firstOrderAtUtc)} · last order ${formatDate(c.lastOrderAtUtc)}`}
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -275,7 +294,7 @@ export function CustomerDetailPage() {
             <Textarea id="cPrefs" value={prefsVal} maxLength={1000} onChange={(e) => setPrefs(e.target.value)} disabled={!canEdit} />
           </Field>
           {canEdit ? (
-            <Button className="min-h-touch sm:min-h-[38px]" onClick={() => void save()}>Save notes</Button>
+            <Button className="min-h-touch lg:min-h-control" onClick={() => void save()}>Save notes</Button>
           ) : (
             <p className="text-base text-muted" role="note">
               You can read these notes, but your job does not include changing them.
@@ -439,16 +458,8 @@ export function CustomerDetailPage() {
           </ul>
           {orders.isError ? <ErrorState message={problemMessage(orders.error)} onRetry={() => void orders.refetch()} /> : null}
           {orders.data && orders.data.items.length === 0 ? <p className="text-sm text-muted">No orders found.</p> : null}
-          {orders.data && orders.data.totalCount > 20 ? (
-            <div className="mt-4 flex items-center justify-between">
-              <Button variant="outline" disabled={ordersPage <= 1} onClick={() => setOrdersPage((p) => p - 1)}>Previous</Button>
-              <span className="text-base text-muted" role="status">
-                Showing {(ordersPage - 1) * 20 + 1}–
-                {(ordersPage - 1) * 20 + orders.data.items.length} of {orders.data.totalCount}{" "}
-                orders
-              </span>
-              <Button variant="outline" disabled={ordersPage * 20 >= orders.data.totalCount} onClick={() => setOrdersPage((p) => p + 1)}>Next</Button>
-            </div>
+          {orders.data ? (
+            <Pager page={ordersPage} pageSize={20} totalCount={orders.data.totalCount} shownCount={orders.data.items.length} noun="orders" onPage={setOrdersPage} />
           ) : null}
         </section>
       </div>

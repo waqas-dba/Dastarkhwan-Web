@@ -34,22 +34,22 @@ describe("permission-true nav", () => {
 
   it("manager runs menu, orders, tables, team — not shop settings or plan", () => {
     expect(labels(MANAGER)).toEqual([
-      "Today", "Alerts", "Orders", "New order", "Delivery", "Tables now", "Customers", "Menu builder", "All foods", "Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export",
+      "Today", "Alerts", "Orders", "New order", "Delivery orders", "Tables now", "Customers", "Menu builder", "All foods", "Preview", "Add-on groups", "Deals", "Branch prices", "Import / Export",
       "Branches", "Table setup", "Team", "Reports", "Settings",
     ]);
   });
 
   it("waiter sees only orders and tables work", () => {
-    expect(labels(WAITER)).toEqual(["Today", "Alerts", "Orders", "New order", "Delivery", "Tables now", "All foods", "Branches", "Settings"]);
+    expect(labels(WAITER)).toEqual(["Today", "Alerts", "Orders", "New order", "Delivery orders", "Tables now", "All foods", "Branches", "Settings"]);
   });
 
   it("kitchen sees only kitchen and orders", () => {
-    expect(labels(KITCHEN)).toEqual(["Today", "Alerts", "Orders", "Kitchen", "Delivery", "Branches", "Settings"]);
+    expect(labels(KITCHEN)).toEqual(["Today", "Alerts", "Orders", "Kitchen", "Delivery orders", "Branches", "Settings"]);
   });
 
   it("cashier rings up counter sales: new order, orders, customers, reports — no menu, tables or team", () => {
     expect(labels(CASHIER)).toEqual([
-      "Today", "Alerts", "Orders", "New order", "Delivery", "Customers", "All foods", "Branches", "Reports", "Settings",
+      "Today", "Alerts", "Orders", "New order", "Delivery orders", "Customers", "All foods", "Branches", "Reports", "Settings",
     ]);
   });
 
@@ -62,7 +62,7 @@ describe("permission-true nav", () => {
       "Today", "Orders", "New order", "Menu",
     ]);
     expect(mobileBarTabs(canFor(KITCHEN)).map((i) => i.label)).toEqual([
-      "Today", "Orders", "Kitchen", "Delivery",
+      "Today", "Orders", "Kitchen", "Delivery orders",
     ]);
   });
 });
@@ -101,9 +101,9 @@ describe("route guards", () => {
     expect(meetsRequirement(canFor([]), req ?? undefined)).toBe(false);
     // Board nav needs orders.view; settings-only managers reach
     // Shop > Delivery instead (old ?tab=settings redirects there).
-    expect(labels(["store.manage"])).not.toContain("Delivery");
-    expect(searchableNav(canFor(["store.manage"])).map((i) => i.label)).toContain("Delivery settings");
-    expect(labels([])).not.toContain("Delivery");
+    expect(labels(["store.manage"])).not.toContain("Delivery orders");
+    expect(searchableNav(canFor(["store.manage"])).map((i) => i.label)).toContain("Delivery on/off & fee");
+    expect(labels([])).not.toContain("Delivery orders");
   });
 
   it("manager reaches Table setup (tables.manage) but not other shop settings", () => {
@@ -253,7 +253,7 @@ describe("management shell program", () => {
   it("nav search finds plain synonyms and never leaks unassigned screens", () => {
     const owner = visibleNav(() => true);
     expect(searchNav(searchableNav(() => true), "tax").map((i) => i.label)).toEqual(["Tax & charges"]);
-    expect(searchNav(owner, "riders").map((i) => i.label)).toEqual(["Delivery"]);
+    expect(searchNav(owner, "riders").map((i) => i.label)).toEqual(["Delivery orders"]);
     expect(searchNav(searchableNav(() => true), "colours").map((i) => i.label)).toContain("Look & colours");
     expect(searchNav(owner, "staff").map((i) => i.label)).toContain("Team");
     expect(searchNav(owner, "bills").map((i) => i.label)).toContain("Plan & bills");
@@ -285,8 +285,8 @@ describe("management shell program", () => {
     });
     expect(breadcrumbFor("/app/store/branches/x/hours")).toEqual({
       group: "Shop",
-      ancestors: [{ to: "/app/store/branches", label: "Branches" }],
-      parent: { to: "/app/store/branches", label: "Branches" },
+      ancestors: [{ to: "/app/store?tab=branches", label: "Branches" }],
+      parent: { to: "/app/store?tab=branches", label: "Branches" },
       current: "Branch",
     });
     expect(breadcrumbFor("/app/menu/preview")?.group).toBe("Menu");
@@ -318,7 +318,7 @@ describe("management shell program", () => {
     expect(isNavItemActive(owner, byLabel("Table setup"), "/app/store", "?tab=details")).toBe(false);
     expect(isNavItemActive(owner, byLabel("Table setup"), "/app/store", "?tab=tables-qr")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Shop"), "/app/store", "?tab=tables-qr")).toBe(false);
-    expect(isNavItemActive(owner, byLabel("Branches"), "/app/store/branches")).toBe(true);
+    expect(isNavItemActive(owner, byLabel("Branches"), "/app/store", "?tab=branches")).toBe(true);
     expect(isNavItemActive(owner, byLabel("Today"), "/app/orders")).toBe(false);
   });
 

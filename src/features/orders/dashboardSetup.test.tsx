@@ -249,40 +249,40 @@ describe("dashboard Continue setup (UX-003)", () => {
   it("ready shop sees no setup card", async () => {
     renderDashboard();
     expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 
   it("stopped before contacts: card names step 3", async () => {
     state.store = readyStore({ phone: null, status: 0 });
     renderDashboard();
-    expect(await screen.findByText(/Step 3 of 9 — Contact numbers is next/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue setup" })).toBeInTheDocument();
+    expect(await screen.findByText(/Step 3 of 9 — Contact numbers\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continue setup" })).toBeInTheDocument();
   });
 
   it("stopped before plan: card names step 4", async () => {
     state.subscription = null;
     renderDashboard();
-    expect(await screen.findByText(/Step 4 of 9 — Choose your plan is next/)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 4 of 9 — Choose your plan\./)).toBeInTheDocument();
   });
 
   it("stopped before first food: card names step 8", async () => {
     state.menu = { id: "menu1", name: "Main", isPublished: false, status: 1 };
     state.menuItems = [];
     renderDashboard();
-    expect(await screen.findByText(/Step 8 of 9 — Your first food is next/)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 8 of 9 — Your first food\./)).toBeInTheDocument();
   });
 
   it("everything done but shop not open: card names step 9", async () => {
     state.store = readyStore({ status: 0 });
     state.branches = [completeBranch({ status: 0 })];
     renderDashboard();
-    expect(await screen.findByText(/Step 9 of 9 — Open your shop is next/)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 9 of 9 — Open your shop\./)).toBeInTheDocument();
   });
 
   it("no store yet: card names step 2", async () => {
     state.store = null;
     renderDashboard();
-    expect(await screen.findByText(/Step 2 of 9 — Your restaurant is next/)).toBeInTheDocument();
+    expect(await screen.findByText(/Step 2 of 9 — Your restaurant\./)).toBeInTheDocument();
   });
 
   it("staff member is never sent into owner setup", async () => {
@@ -290,7 +290,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     state.store = readyStore({ phone: null, status: 0 });
     renderDashboard();
     expect(await screen.findByText("No new orders right now")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 
   it("MF1: failed hours read never nags a ready shop", async () => {
@@ -301,7 +301,7 @@ describe("dashboard Continue setup (UX-003)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 
   it("MVP-02: backend readiness drives the card over local derivation", async () => {
@@ -325,9 +325,9 @@ describe("dashboard Continue setup (UX-003)", () => {
     };
     renderDashboard();
     expect(
-      await screen.findByText(/Step 8 of 9 — Your first food is next/),
+      await screen.findByText(/Step 8 of 9 — Your first food\./),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Next: Add a food customers can order/)).toBeInTheDocument();
+    expect(screen.getByText(/Next task: Add a food customers can order\./)).toBeInTheDocument();
   });
 
   it("MF1: failed delivery read never nags a ready shop", async () => {
@@ -337,6 +337,6 @@ describe("dashboard Continue setup (UX-003)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    expect(screen.queryByRole("button", { name: "Continue setup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue setup" })).not.toBeInTheDocument();
   });
 });

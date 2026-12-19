@@ -48,6 +48,9 @@ async function expectNoSeriousAxe(page: Page, label: string) {
 
 for (const width of [360, 768]) {
   test(`axe serious+critical: storefront routes at ${width}px`, async ({ page }) => {
+    // Nine full axe scans in one journey: the 30s default is a
+    // per-test budget for single-flow tests, not nine route scans.
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 800 });
     await mockApi(page, state());
 

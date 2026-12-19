@@ -1,9 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronDown, Info, ShieldAlert } from "lucide-react";
+import { cloneElement, isValidElement, useEffect, useId, useState } from "react";
+import { AlertTriangle, Check, CheckCircle2, Info, PencilLine, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
+import { cn } from "@/lib/utils";
 
 /** Form field wrapper: visible label + helper + error. The helper/error
  *  paragraphs carry ids (`{id}-help` / `{id}-error`) and Field injects
@@ -55,7 +56,7 @@ export function Field({
   const control = attachAria(children);
   return (
     <div className="mb-2">
-      <label htmlFor={htmlFor} className="mb-1 block text-[13px] font-semibold text-ink">
+      <label htmlFor={htmlFor} className="mb-1 block text-label text-ink">
         {label}
         {optional ? <span className="ms-1 font-normal text-muted">(optional)</span> : null}
       </label>
@@ -205,155 +206,6 @@ export function SuccessNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** Compact contextual alert with honest tone (never green SuccessNote for
- *  warnings or errors). One shared pattern across Business / Store screens. */
-export function InlineAlert({
-  tone = "info",
-  children,
-  action,
-  className = "",
-}: {
-  tone?: "info" | "warning" | "danger" | "success";
-  children: ReactNode;
-  action?: ReactNode;
-  className?: string;
-}) {
-  const styles = {
-    info: "border border-brand/25 bg-brand-soft/60 text-ink",
-    warning: "border border-warning/45 bg-warning-soft text-ink",
-    danger: "border border-danger/40 bg-danger/10 text-danger",
-    success: "border border-success/30 bg-success/10 text-success",
-  }[tone];
-  const Icon =
-    tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertTriangle;
-  const iconCls =
-    tone === "warning" ? "text-warning" : tone === "info" ? "text-brand-deep" : "";
-  return (
-    <div
-      role={tone === "danger" || tone === "warning" ? "alert" : "status"}
-      className={`flex items-start gap-2 rounded-control px-3 py-2 text-sm font-medium ${styles} ${className}`}
-    >
-      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconCls}`} aria-hidden />
-      <div className="min-w-0 flex-1">
-        <div>{children}</div>
-        {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
-      </div>
-    </div>
-  );
-}
-
-/** One-line load failure with retry — replaces hand-rolled inline errors. */
-export function InlineLoadError({
-  message,
-  onRetry,
-  className = "",
-}: {
-  message: string;
-  onRetry?: () => void;
-  className?: string;
-}) {
-  return (
-    <p
-      role="alert"
-      className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control border border-warning/45 bg-warning-soft px-3 py-2 text-sm text-ink ${className}`}
-    >
-      <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden />
-      <span className="min-w-0 flex-1">{message}</span>
-      {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-8"
-        >
-          Try again
-        </button>
-      ) : null}
-    </p>
-  );
-}
-
-/** Compact focusable summary of form validation errors; jumps to each field. */
-export function ErrorSummary({
-  errors,
-  submitCount,
-  title = "Please fix these problems:",
-}: {
-  errors: Record<string, string | { message?: string } | undefined>;
-  submitCount: number;
-  title?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const entries = Object.entries(errors)
-    .map(([id, e]) => [id, typeof e === "string" ? e : e?.message] as const)
-    .filter((pair): pair is readonly [string, string] => Boolean(pair[1]));
-  const visible = submitCount > 0 && entries.length > 0;
-  useEffect(() => {
-    if (visible) ref.current?.focus();
-  }, [visible, submitCount]);
-  if (!visible) return null;
-  return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      role="alert"
-      className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
-    >
-      <p className="mb-1 text-sm font-semibold text-danger">{title}</p>
-      <ul className="list-inside list-disc text-sm text-danger">
-        {entries.map(([id, message]) => (
-          <li key={id}>
-            <a
-              href={`#${id}`}
-              className="inline-flex min-h-touch items-center underline lg:min-h-8"
-              onClick={(ev) => {
-                ev.preventDefault();
-                document.getElementById(id)?.focus();
-              }}
-            >
-              {message}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** Progressive disclosure wrapper (Essential / Helpful / Advanced) using native
- *  <details> so keyboard and screen-reader behavior work out of the box. */
-export function OptionalDisclosure({
-  summary,
-  hint,
-  defaultOpen = false,
-  className = "",
-  children,
-}: {
-  summary: string;
-  hint?: string;
-  defaultOpen?: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <details
-      open={defaultOpen}
-      className={`group rounded-card border border-line bg-surface px-3 py-2 ${className}`}
-    >
-      <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink lg:min-h-9">
-        <span className="min-w-0">
-          {summary}
-          {hint ? <span className="ms-1.5 font-normal text-muted">{hint}</span> : null}
-        </span>
-        <ChevronDown
-          className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180"
-          aria-hidden
-        />
-      </summary>
-      <div className="pt-2.5">{children}</div>
-    </details>
-  );
-}
-
 /** Confirmation for consequential actions, in simple language. `typed` requires
  *  typing the given word (erasure-class actions). `children` renders extra
  *  content (e.g. an optional reason field) between the body and the buttons. */
@@ -428,47 +280,104 @@ export function ConfirmDialog({
   );
 }
 
+/** P0 header/scope contract (business UI standardisation): ONE header
+ *  per screen — title (text-title token), optional subtitle, ONE scope
+ *  line directly under them, primary action at the end. Embedded tab
+ *  content passes `embedded` so its heading is an h2, never a second
+ *  h1 under the workspace h1. Scope words are the branch-scope model:
+ *  "Working branch: …" (shell), "Show branch: …" (list filter),
+ *  "Editing branch: …" (settings), or "Whole shop" / "Whole business"
+ *  / "My account". Screens must not stack a second ScopeLabel/
+ *  second scope line beside this one. */
 export function PageHeader({
   title,
   subtitle,
+  scope,
   action,
+  embedded = false,
 }: {
   title: string;
   subtitle?: string;
+  /** The one scope line for this screen (see contract above). */
+  scope?: ReactNode;
   action?: ReactNode;
+  embedded?: boolean;
 }) {
+  const Heading = embedded ? "h2" : "h1";
   return (
-    <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2">
-      <div>
-        <h1 className="text-lg font-semibold text-ink sm:text-xl">{title}</h1>
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0">
+        <Heading className="text-title text-ink">{title}</Heading>
         {subtitle ? <p className="mt-0.5 text-sm text-muted">{subtitle}</p> : null}
+        {scope ? (
+          <p className="mt-1.5 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
+            {scope}
+          </p>
+        ) : null}
       </div>
       {action}
     </div>
   );
 }
 
-/** Store redesign P1: one card/section language (Direction A) instead of
- *  ~30 hand-rolled `rounded-card border p-4` sections. */
+/** P0 card contract: the one business card. Variants carry meaning,
+ *  never a new hand-rolled shape: stat (a number tile, no shadow
+ *  lift), warning, danger. `className` is for layout only (grid span,
+ *  order, scroll margin, hidden spacing) — padding/border/radius come
+ *  from here so every card matches. */
 export function SectionCard({
   title,
   icon,
   children,
   ariaLabel,
   action,
+  variant = "default",
+  className,
+  id,
+  hidden,
+  role,
 }: {
   title?: string;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
   action?: ReactNode;
+  variant?: "default" | "stat" | "warning" | "danger" | "emphasis";
+  className?: string;
+  id?: string;
+  hidden?: boolean;
+  /** Landmark/live role the hand-rolled card carried (note/status). */
+  role?: string;
 }) {
+  const variants = {
+    default: "border-line bg-surface shadow-card",
+    stat: "border-line bg-surface",
+    warning: "border-warning/50 bg-warning/10",
+    danger: "border-danger/40 bg-surface",
+    // The one emphasised card (e.g. Finish this order): brand edge,
+    // restored from the hand-rolled border-2 it replaced.
+    emphasis: "border-2 border-brand/60 bg-surface shadow-card",
+  } as const;
   return (
-    <section className="mb-3 rounded-card border border-line bg-surface p-3.5 shadow-card sm:p-4" aria-label={ariaLabel ?? title}>
+    <section
+      id={id}
+      hidden={hidden}
+      role={role}
+      className={cn(
+        "rounded-card border p-3.5 sm:p-4",
+        // Only a bottom-margin class replaces the default mb-3; a
+        // top margin (mt-*) stacks with it, never cancels it. Grid /
+        // space-y parents pass mb-0 so gaps never double.
+        !/(^|\s)-?m[by]?-/.test(className ?? "") && "mb-3",
+        variants[variant],
+        className,
+      )}
+      aria-label={ariaLabel ?? title}
+    >
       {title || action ? (
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           {title ? (
-            <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+            <h2 className="flex items-center gap-2 text-section text-ink">
               {icon}
               {title}
             </h2>
@@ -481,24 +390,14 @@ export function SectionCard({
   );
 }
 
-/** Scope label (admin IA): every admin screen names whose settings it
- *  changes — platform (all businesses), whole shop, one branch, or my
- *  account — so identity levels are never guessed from the page title. */
+/** Scope label: the same one-line scope language as PageHeader's
+ *  `scope`, for the few screens whose header is owned elsewhere
+ *  (platform sections). Business screens pass `scope` to PageHeader
+ *  instead of stacking this beside it. */
 export function ScopeLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-3 inline-flex min-h-touch items-center rounded-control bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-deep lg:min-h-[38px]" role="note">
+    <p className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-control bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-deep" role="note" data-scope-line>
       {children}
-    </p>
-  );
-}
-
-/** Scope banner: every Store screen says whether it changes the whole
- *  shop or only one branch (Phase 0 §2.2/§8.1 — never duplicate a setting
- *  at the other level). */
-export function ScopeBanner({ scope }: { scope: "shop" | string }) {
-  return (
-    <p className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm font-medium text-brand-deep" role="note">
-      {scope === "shop" ? "This changes your whole shop." : `Only for ${scope}. Other branches keep their own settings.`}
     </p>
   );
 }
@@ -521,5 +420,226 @@ export function AccessDeniedState({
       <p className="text-muted">{body}</p>
       {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
+  );
+}
+
+/** P1 table standard (business UI standardisation): the platform
+ *  TableShell/th/td geometry, now shared so business tables match.
+ *  Platform keeps its own copy untouched (platform files are not
+ *  edited in this lane); the two definitions are identical by design.
+ *  Horizontal scroll on small screens, never a squeezed table. */
+export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";
+export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
+
+export function TableShell({
+  children,
+  caption,
+  maxHeightClassName,
+}: {
+  children: ReactNode;
+  /** Screen-reader caption naming the table. */
+  caption?: string;
+  /** Bounded scroll area (e.g. Reports daily rows, Import preview). */
+  maxHeightClassName?: string;
+}) {
+  return (
+    <div className={cn("overflow-x-auto rounded-card border border-line bg-surface", maxHeightClassName)}>
+      <table className="w-full min-w-[400px] border-collapse sm:min-w-[560px]">
+        {caption ? <caption className="sr-only">{caption}</caption> : null}
+        {children}
+      </table>
+    </div>
+  );
+}
+
+/** P1 pager standard: range + total always said ("Showing 31–60 of
+ *  128 foods · page 2 of 5"), Previous/Next 44px below lg. Renders
+ *  the range line even on one page so the total is never hidden;
+ *  renders nothing only when there is nothing to show. */
+export function Pager({
+  page,
+  pageSize,
+  totalCount,
+  shownCount,
+  onPage,
+  noun = "items",
+  className,
+}: {
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  /** Rows actually on this page when the server page may be short. */
+  shownCount?: number;
+  onPage: (page: number) => void;
+  noun?: string;
+  className?: string;
+}) {
+  const pages = Math.max(1, Math.ceil(totalCount / pageSize));
+  if (totalCount === 0) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to =
+    shownCount != null
+      ? (page - 1) * pageSize + shownCount
+      : Math.min(totalCount, page * pageSize);
+  return (
+    <div
+      className={cn("mt-4 flex flex-wrap items-center justify-between gap-2", className)}
+      aria-label={`${noun} pages`}
+    >
+      <p className="text-sm text-muted" role="status">
+        Showing {from}–{to} of {totalCount} {noun}
+        {pages > 1 ? ` · page ${page} of ${pages}` : ""}
+      </p>
+      {pages > 1 ? (
+        <span className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            Previous
+          </Button>
+          <Button size="sm" variant="outline" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+            Next
+          </Button>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** P1 filter-bar standard: every filter carries a VISIBLE label
+ *  (aria-label alone is invisible to low-literacy staff). FilterBar
+ *  is the one bar shape; FilterField is label-above-control. */
+export function FilterBar({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn(
+        "mb-3 flex flex-wrap items-end gap-2 rounded-card border border-line bg-surface p-3",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function FilterField({
+  label,
+  htmlFor,
+  children,
+  className,
+}: {
+  label: string;
+  htmlFor: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0", className)}>
+      <label htmlFor={htmlFor} className="mb-1 block text-label text-ink">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+/** P1 journey bar: the steps of a guided flow in plain words, current
+ *  step named for screen readers (aria-current="step"), finished
+ *  steps ticked. Steps are words, not links — navigation stays with
+ *  the flow's own buttons. Wraps on a phone, never scrolls sideways. */
+export function JourneyBar({
+  label,
+  steps,
+  current,
+  done = false,
+}: {
+  label: string;
+  steps: readonly string[];
+  /** 0-based index of the step the person is on. */
+  current: number;
+  /** Whole journey finished: every step ticked, none current. */
+  done?: boolean;
+}) {
+  return (
+    <nav aria-label={label} className="mb-3">
+      <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+        {steps.map((step, i) => {
+          const isDone = done || i < current;
+          const isCurrent = !done && i === current;
+          return (
+            <li key={step} className="flex items-center gap-1.5">
+              {i > 0 ? (
+                <span aria-hidden className="text-muted">
+                  →
+                </span>
+              ) : null}
+              <span
+                aria-current={isCurrent ? "step" : undefined}
+                className={cn(
+                  "inline-flex min-h-touch items-center gap-1.5 rounded-control border px-2.5 text-sm font-semibold lg:min-h-button",
+                  isCurrent
+                    ? "border-brand bg-brand text-on-brand"
+                    : isDone
+                      ? "border-line bg-brand-soft text-brand-deep"
+                      : "border-line bg-surface text-muted",
+                )}
+              >
+                {isDone ? <Check className="h-4 w-4 shrink-0" aria-hidden /> : null}
+                {step}
+                {isDone ? <span className="sr-only">(done)</span> : null}
+                {isCurrent ? <span className="sr-only">(you are here)</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+/** P1 save language: one wording everywhere a form saves —
+ *  "Unsaved changes" / "Saving…" / "Saved". Icon + words, announced
+ *  politely; never colour alone. `what` names the thing when the
+ *  screen has more than one save boundary. */
+export function SaveStatus({
+  state,
+  what,
+}: {
+  state: "unsaved" | "saving" | "saved";
+  what?: string;
+}) {
+  const text =
+    state === "saving"
+      ? "Saving…"
+      : state === "saved"
+        ? what
+          ? `${what} saved.`
+          : "Saved."
+        : what
+          ? `Unsaved ${what} changes — tap Save to keep them.`
+          : "Unsaved changes — tap Save to keep them.";
+  return (
+    <p
+      role="status"
+      className={cn(
+        "inline-flex items-center gap-1.5 text-sm font-semibold",
+        state === "unsaved" ? "text-warning" : state === "saved" ? "text-success" : "text-muted",
+      )}
+    >
+      {state === "saved" ? (
+        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+      ) : (
+        <PencilLine className="h-4 w-4 shrink-0" aria-hidden />
+      )}
+      {text}
+    </p>
   );
 }

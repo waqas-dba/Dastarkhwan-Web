@@ -100,7 +100,7 @@ export function DealComponentsEditor({
   );
   const searchId = `${idPrefix}-deal-search`;
   const stepperBtn =
-    "flex min-h-touch min-w-touch items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40 sm:min-h-[38px] sm:min-w-10";
+    "flex min-h-touch min-w-touch items-center justify-center rounded-card border border-line bg-surface text-base font-extrabold text-ink transition active:scale-95 disabled:opacity-40 lg:min-h-control sm:min-w-10";
   return (
     <div className="mb-3 rounded-card border border-line p-3">
       <p className="mb-1 text-sm font-semibold text-ink">Foods in this deal</p>
@@ -329,7 +329,7 @@ export function DiscountFields({
   const preview = discountedPreview(usualPrice, draft);
   const valueId = `${idPrefix}-discount-value`;
   const chip = (active: boolean) =>
-    `min-h-touch flex-1 rounded-card border px-4 text-sm font-bold transition active:scale-95 disabled:opacity-50 sm:min-h-[38px] ${
+    `min-h-touch flex-1 rounded-card border px-4 text-sm font-bold transition active:scale-95 disabled:opacity-50 lg:min-h-control ${
       active ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
     }`;
   return (

@@ -521,10 +521,11 @@ export function TableSetup({
         </div>
       ) : null}
 
-      <Dialog open={!!renaming} onClose={() => setRenaming(null)} title="Rename area">
-        <Field label="Area name" htmlFor="renameArea">
-          <Input id="renameArea" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
-        </Field>
+      <Dialog
+        open={!!renaming}
+        onClose={() => setRenaming(null)}
+        title="Rename area"
+        footer={
         <Button
           className="w-full" disabled={busy || !renameValue.trim()}
           onClick={() => {
@@ -544,6 +545,11 @@ export function TableSetup({
         >
           Save name
         </Button>
+        }
+      >
+        <Field label="Area name" htmlFor="renameArea">
+          <Input id="renameArea" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
+        </Field>
       </Dialog>
 
       <ConfirmDialog
@@ -565,29 +571,11 @@ export function TableSetup({
         }}
       />
       {qrLeaveGuard}
-      <Dialog open={!!editing} onClose={busy ? () => undefined : () => { setEditing(null); setDialogErr(null); }} title={editing ? `Edit ${editing.name}` : "Edit table"}>
-        {dialogErr ? (
-          <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
-            {dialogErr}
-          </p>
-        ) : null}
-        <Field label="Table name" htmlFor="editTableName" helper="For example: Table 5, Family 1, Rooftop 2.">
-          <Input id="editTableName" maxLength={160} value={editName} onChange={(e) => { setEditName(e.target.value); setDialogErr(null); }} />
-        </Field>
-        <Field label="Area" htmlFor="editTableSection" optional>
-          <Select id="editTableSection" value={editSection} onChange={(e) => setEditSection(e.target.value)}>
-            <option value="">No area</option>
-            {sortedSections.map((s) => (
-              <option key={s.id} value={s.id}>{s.name}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Seats" htmlFor="editTableSeats" optional>
-          <Input id="editTableSeats" type="number" inputMode="numeric" min={1} max={100} value={editSeats} onChange={(e) => setEditSeats(e.target.value)} />
-        </Field>
-        <Field label="Note" htmlFor="editTableNotes" optional helper="Only your team sees this. For example: near the window.">
-          <Input id="editTableNotes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
-        </Field>
+      <Dialog
+        open={!!editing}
+        onClose={busy ? () => undefined : () => { setEditing(null); setDialogErr(null); }}
+        title={editing ? `Edit ${editing.name}` : "Edit table"}
+        footer={
         <Button
           className="w-full" disabled={busy || !editName.trim()}
           onClick={() => {
@@ -616,6 +604,30 @@ export function TableSetup({
         >
           Save table
         </Button>
+        }
+      >
+        {dialogErr ? (
+          <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
+            {dialogErr}
+          </p>
+        ) : null}
+        <Field label="Table name" htmlFor="editTableName" helper="For example: Table 5, Family 1, Rooftop 2.">
+          <Input id="editTableName" maxLength={160} value={editName} onChange={(e) => { setEditName(e.target.value); setDialogErr(null); }} />
+        </Field>
+        <Field label="Area" htmlFor="editTableSection" optional>
+          <Select id="editTableSection" value={editSection} onChange={(e) => setEditSection(e.target.value)}>
+            <option value="">No area</option>
+            {sortedSections.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Seats" htmlFor="editTableSeats" optional>
+          <Input id="editTableSeats" type="number" inputMode="numeric" min={1} max={100} value={editSeats} onChange={(e) => setEditSeats(e.target.value)} />
+        </Field>
+        <Field label="Note" htmlFor="editTableNotes" optional helper="Only your team sees this. For example: near the window.">
+          <Input id="editTableNotes" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} />
+        </Field>
       </Dialog>
 
       <ConfirmDialog

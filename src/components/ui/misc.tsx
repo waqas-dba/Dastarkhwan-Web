@@ -48,6 +48,38 @@ export function Badge({
   );
 }
 
+/** P0: the ONE count-badge geometry (nav, topbar, phone bar, group
+ *  rows) — same height, radius and type everywhere; position comes
+ *  from the caller's layout class. Renders nothing for zero. The
+ *  count is announced ("3 unread"), never colour/number alone. */
+export function CountBadge({
+  count,
+  className,
+  label = "unread",
+}: {
+  count: number;
+  className?: string;
+  /** What the count counts, for screen readers ("3 unread"). Owners
+   *  with their own aria-label must still name the count there. */
+  label?: string;
+}) {
+  if (count <= 0) return null;
+  return (
+    <span
+      data-count-badge
+      className={cn(
+        "inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-badge bg-danger px-1.5 text-xs font-bold leading-none text-on-danger",
+        className,
+      )}
+    >
+      <span aria-hidden>{count}</span>
+      <span className="sr-only">
+        {count} {label}
+      </span>
+    </span>
+  );
+}
+
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("animate-pulse rounded-control bg-line/70", className)} />;
 }

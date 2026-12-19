@@ -11,7 +11,6 @@ import {
   ErrorState,
   Field,
   PageHeader,
-  ScopeBanner,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -87,9 +86,9 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
         <>
           <PageHeader
             title="Online shop"
+            scope="Whole shop"
             subtitle="The shop page customers see — its web address, look and sharing."
           />
-          <ScopeBanner scope="shop" />
         </>
       )}
       {msg ? (

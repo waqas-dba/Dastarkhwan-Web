@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, Field, OptionalDisclosure, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage, SaveStatus } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
@@ -35,7 +35,7 @@ import {
   type DiscountDraft,
 } from "./menuLogic";
 import { DealBadge, DealComponentsEditor, DeleteProductDialog, DescriptionField, DiscountFields } from "./productForm";
-import { AvailabilitySwitch, invalidateCatalogAndStorefront, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, invalidateCatalogAndStorefront, OptionalDisclosure, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
 import { BranchSizePriceRows } from "./BranchSizePrices";
@@ -376,6 +376,7 @@ export default function ProductEditorPage() {
       />
       <PageHeader
         title={isNew ? (isDeal ? "Add a deal" : "Add your food item") : isDeal ? "Change deal" : "Change food"}
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle={
           isDeal
             ? "Foods sold together for one price."
@@ -577,22 +578,25 @@ export default function ProductEditorPage() {
           className="sticky bottom-20 z-20 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 shadow-pop md:bottom-4"
         >
           <span className="min-w-0 flex-1 basis-40">
-            {busy ? (
-              <span className="font-semibold">Saving…</span>
-            ) : photoUploading ? (
+            {photoUploading && !busy ? (
               <span className="font-semibold">Photo sending…</span>
-            ) : dirty ? (
-              <>
-                <span className="font-bold">{isDeal ? "Unsaved deal changes" : "Unsaved food-detail changes"}</span>
-                <span className="block text-sm text-muted">
-                  {isDeal ? "Tap Save deal to keep them." : "Tap Save food to keep them. Sizes and extras save with their own buttons."}
-                </span>
-              </>
             ) : (
-              <span className="text-muted">
-                {isDeal ? "Deal details saved." : "Food details saved."}
-                {isDeal ? null : <span className="block text-sm">Sizes and extras save with their own buttons.</span>}
-              </span>
+              <>
+                {/* A new food/deal is not persisted until save succeeds
+                    (then this page navigates to the saved food), so it
+                    must never read "saved" here: pristine shows no
+                    status, typed work shows unsaved, saving shows saving.
+                    A persisted food with no edits truthfully reads saved. */}
+                {busy || dirty || !isNew ? (
+                  <SaveStatus
+                    state={busy ? "saving" : dirty ? "unsaved" : "saved"}
+                    what={isDeal ? "Deal" : "Food details"}
+                  />
+                ) : null}
+                {!isDeal ? (
+                  <span className="block text-sm text-muted">Sizes and extras save with their own buttons.</span>
+                ) : null}
+              </>
             )}
           </span>
           <Button

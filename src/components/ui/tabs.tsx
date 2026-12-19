@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /** Shared ARIA tabs (UX-023, WAI-ARIA APG tabs pattern): one tablist,
@@ -15,6 +15,10 @@ export interface TabItem<T extends string = string> {
   /** Accessible name when the visible label is a badge/icon composite. */
   ariaLabel?: string;
   disabled?: boolean;
+  /** Visible group heading drawn before the first tab of each group
+   *  (Shop workspace: Identity / Selling / Branches / Business). One
+   *  tablist still — the heading is not a tab and takes no focus. */
+  group?: string;
 }
 
 export const tabId = (idPrefix: string, value: string) => `${idPrefix}-tab-${value}`;
@@ -43,6 +47,21 @@ export function Tabs<T extends string>({
   variant?: "soft" | "filled";
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+
+  // P0 selected-tab visibility: on a phone the tab strip scrolls
+  // sideways and the selected tab (deep link, Back, tab switch) could
+  // sit off-screen. Adjust ONLY the strip's own scrollLeft —
+  // scrollIntoView would also scroll the page (and every ancestor)
+  // vertically to chase a tab below the fold.
+  useEffect(() => {
+    const list = listRef.current;
+    const selected = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!list || !selected) return;
+    const listRect = list.getBoundingClientRect();
+    const tabRect = selected.getBoundingClientRect();
+    if (tabRect.left < listRect.left) list.scrollLeft += tabRect.left - listRect.left - 8;
+    else if (tabRect.right > listRect.right) list.scrollLeft += tabRect.right - listRect.right + 8;
+  }, [value]);
 
   const focusTab = (index: number) => {
     const el = listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index];
@@ -95,11 +114,17 @@ export function Tabs<T extends string>({
       onKeyDown={onKeyDown}
       className={cn("flex gap-1.5 overflow-x-auto pb-1", className)}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const active = item.value === value;
+        const showGroup = item.group && item.group !== items[index - 1]?.group;
         return (
+          <Fragment key={item.value}>
+          {showGroup ? (
+            <span aria-hidden className="flex shrink-0 items-center ps-2 text-xs font-bold uppercase tracking-wide text-muted first:ps-0">
+              {item.group}
+            </span>
+          ) : null}
           <button
-            key={item.value}
             type="button"
             role="tab"
             id={tabId(idPrefix, item.value)}
@@ -110,7 +135,7 @@ export function Tabs<T extends string>({
             tabIndex={item.value === anchor ? 0 : -1}
             onClick={() => onChange(item.value)}
             className={cn(
-              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-sm font-semibold lg:min-h-[38px]",
+              "flex min-h-touch shrink-0 items-center whitespace-nowrap rounded-tab px-3 text-sm font-semibold lg:min-h-control",
               active
                 ? variant === "filled"
                   ? "border border-brand bg-brand text-on-brand"
@@ -122,6 +147,7 @@ export function Tabs<T extends string>({
           >
             {item.label}
           </button>
+          </Fragment>
         );
       })}
     </div>

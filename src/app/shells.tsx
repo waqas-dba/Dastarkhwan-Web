@@ -47,7 +47,7 @@ export function PublicShell() {
                 to={l.to}
                 className={({ isActive }) =>
                   cn(
-                    "flex min-h-touch lg:min-h-[38px] items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
+                    "flex min-h-touch lg:min-h-control items-center rounded-control px-3 font-medium hover:bg-brand-soft hover:text-brand-deep",
                     isActive && "bg-brand-soft font-bold text-brand-deep",
                   )
                 }
@@ -58,15 +58,15 @@ export function PublicShell() {
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle className="hidden px-2 text-xs sm:inline-flex sm:px-3 sm:text-sm" />
-            <Link to="/login" className="hidden min-h-touch lg:min-h-[38px] items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
+            <Link to="/login" className="hidden min-h-touch lg:min-h-control items-center rounded-control px-3 font-semibold text-brand sm:inline-flex">
               Sign in
             </Link>
-            <Link to="/register" className="inline-flex min-h-touch lg:min-h-[38px] items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-sm font-semibold text-on-brand sm:px-4 sm:text-base">
+            <Link to="/register" className="inline-flex min-h-touch lg:min-h-control items-center whitespace-nowrap rounded-control bg-brand px-2.5 text-sm font-semibold text-on-brand sm:px-4 sm:text-base">
               Get started
             </Link>
             <button
               type="button"
-              className="flex min-h-touch lg:min-h-[38px] min-w-touch items-center justify-center rounded-control text-brand-deep lg:hidden"
+              className="flex min-h-touch lg:min-h-control min-w-touch items-center justify-center rounded-control text-brand-deep lg:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -83,7 +83,7 @@ export function PublicShell() {
                 key={l.to}
                 to={l.to}
                 onClick={() => setMenuOpen(false)}
-                className="flex min-h-touch lg:min-h-[38px] items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
+                className="flex min-h-touch lg:min-h-control items-center rounded-control px-2 text-base font-semibold text-ink hover:bg-brand-soft"
               >
                 {l.label}
               </Link>
@@ -91,13 +91,13 @@ export function PublicShell() {
             <Link
               to="/login"
               onClick={() => setMenuOpen(false)}
-              className="flex min-h-touch lg:min-h-[38px] items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
+              className="flex min-h-touch lg:min-h-control items-center rounded-control px-2 text-base font-semibold text-brand sm:hidden"
             >
               Sign in
             </Link>
             {/* Below sm the header has no room for the toggle beside the
                 brand, so it lives here with its plain Dark/Light label. */}
-            <div className="flex min-h-touch lg:min-h-[38px] items-center px-0 py-1 sm:hidden">
+            <div className="flex min-h-touch lg:min-h-control items-center px-0 py-1 sm:hidden">
               <ThemeToggle className="text-base" />
             </div>
           </nav>
@@ -135,7 +135,7 @@ export function AuthShell() {
       {/* One main landmark for the whole auth card (axe landmark-one-main). */}
       <main id="main" tabIndex={-1} className="w-full max-w-md outline-none">
         <div className="mb-2 flex items-center justify-between">
-          <Link to="/" className="flex min-h-touch lg:min-h-[38px] items-center rounded-control px-2 font-semibold text-brand">
+          <Link to="/" className="flex min-h-touch lg:min-h-control items-center rounded-control px-2 font-semibold text-brand">
             ← Back to home
           </Link>
           <ThemeToggle />

@@ -17,7 +17,7 @@ describe("role matrix", () => {
   it("manager: menu+orders+team, no shop settings, no plan & bills", () => {
     const labels = visibleNav(can(MANAGER)).map((i) => i.label);
     expect(labels).toContain("Menu builder");
-    expect(labels).toContain("Delivery");
+    expect(labels).toContain("Delivery orders");
     expect(labels).not.toContain("Shop");
     expect(labels).toContain("Table setup"); // tables.manage tab inside Shop workspace
     expect(labels).not.toContain("Plan & bills");
@@ -65,7 +65,7 @@ describe("management shell role matrix", () => {
       expect(visibleNav(can(role)).map((i) => i.label)).not.toContain("Preview");
     // Preserved visibility (not silently changed by the shell round):
     const kitchen = visibleNav(can(KITCHEN)).map((i) => i.label);
-    expect(kitchen).toContain("Delivery");
+    expect(kitchen).toContain("Delivery orders");
     expect(kitchen).toContain("Alerts");
     expect(kitchen).toContain("Kitchen");
   });

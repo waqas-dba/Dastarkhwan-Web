@@ -869,7 +869,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
           </h2>
           {dirty ? (
             <span
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-control bg-warning/10 px-2 py-1 text-[13px] font-semibold text-warning"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-control bg-warning/10 px-2 py-1 text-label text-warning"
               role="status"
             >
               <span aria-hidden className="h-2 w-2 rounded-full bg-warning" />
@@ -897,7 +897,7 @@ export function MapEditorDialog(props: MapEditorDialogProps) {
                 aria-pressed={tool === t.key}
                 disabled={t.disabled}
                 onClick={() => setTool(t.key)}
-                className={`inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-[13px] font-semibold disabled:opacity-50 sm:min-h-[34px] sm:text-sm ${
+                className={`inline-flex min-h-touch shrink-0 items-center gap-1.5 rounded-control border px-2.5 text-label disabled:opacity-50 sm:min-h-[34px] sm:text-sm ${
                   tool === t.key
                     ? "border-brand bg-brand text-on-brand"
                     : "border-strong bg-surface text-ink hover:bg-brand-soft"
@@ -1314,7 +1314,7 @@ function PlaceSearch({ onPick }: { onPick: (result: GeocodeResult) => void }) {
             <li key={`${result.label}-${i}`}>
               <button
                 type="button"
-                className="flex min-h-touch w-full items-center gap-2 px-3 py-2 text-start text-sm text-ink hover:bg-brand-soft sm:min-h-[38px]"
+                className="flex min-h-touch w-full items-center gap-2 px-3 py-2 text-start text-sm text-ink hover:bg-brand-soft lg:min-h-control"
                 onClick={() => {
                   onPick(result);
                   setResults(null);
@@ -1356,7 +1356,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
       </p>
       <div className="mt-2 grid grid-cols-2 gap-2">
         <div>
-          <label htmlFor="map-lat" className="mb-1 block text-[13px] font-semibold text-ink">
+          <label htmlFor="map-lat" className="mb-1 block text-label text-ink">
             Latitude
           </label>
           <Input
@@ -1368,7 +1368,7 @@ function LocationPanel({ point, onUse }: { point: LatLng | null; onUse: (point: 
           />
         </div>
         <div>
-          <label htmlFor="map-lng" className="mb-1 block text-[13px] font-semibold text-ink">
+          <label htmlFor="map-lng" className="mb-1 block text-label text-ink">
             Longitude
           </label>
           <Input
@@ -1487,7 +1487,7 @@ function CirclePanel({
       </p>
       <div className="mt-2 flex items-end gap-2">
         <div className="min-w-0 flex-1">
-          <label htmlFor="map-radius" className="mb-1 block text-[13px] font-semibold text-ink">
+          <label htmlFor="map-radius" className="mb-1 block text-label text-ink">
             Distance
           </label>
           <Input
@@ -1508,7 +1508,7 @@ function CirclePanel({
         <div className="w-24 shrink-0">
           <label
             htmlFor="map-radius-unit"
-            className="mb-1 block text-[13px] font-semibold text-ink"
+            className="mb-1 block text-label text-ink"
           >
             Unit
           </label>
@@ -1532,7 +1532,7 @@ function CirclePanel({
           {error}
         </p>
       ) : null}
-      <label htmlFor="map-radius-slider" className="mt-2 block text-[13px] font-semibold text-ink">
+      <label htmlFor="map-radius-slider" className="mt-2 block text-label text-ink">
         Circle size
       </label>
       <input
@@ -1659,7 +1659,7 @@ function OverviewPanel({
               type="button"
               aria-pressed={selected?.id === item.id}
               onClick={() => onSelect(item)}
-              className={`flex min-h-touch w-full items-center gap-2 px-1 py-1.5 text-start sm:min-h-[38px] ${
+              className={`flex min-h-touch w-full items-center gap-2 px-1 py-1.5 text-start lg:min-h-control ${
                 selected?.id === item.id ? "bg-brand-soft/60" : "hover:bg-brand-soft/40"
               }`}
             >

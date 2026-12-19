@@ -20,8 +20,7 @@ import {
   Field,
   PageHeader,
   SuccessNote,
-  problemMessage,
-} from "@/components/shared";
+  problemMessage, SectionCard } from "@/components/shared";
 import { Link } from "react-router-dom";
 import { usePermissions } from "@/lib/auth/useSession";
 import { subscriptionApi } from "@/features/subscription/api";
@@ -128,6 +127,7 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
       ) : (
         <PageHeader
           title="Connect your own web address"
+          scope="Whole shop"
           subtitle="Register an address you own, like www.myrestaurant.pk, prove it is yours, and customers can open your shop at it."
         />
       )}
@@ -180,7 +180,7 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
 
       {/* Step 1 — add */}
       {canManage ? (
-        <section className="mb-6 rounded-card border border-line bg-surface p-4" aria-label="Add your address">
+        <SectionCard ariaLabel="Add your address" className="mb-6">
           <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
             <MousePointerClick className="h-5 w-5 text-brand" aria-hidden /> Add your address
           </h2>
@@ -202,7 +202,7 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
               Add address
             </Button>
           </div>
-        </section>
+        </SectionCard>
       ) : (
         <p className="mb-6 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
           You can see the addresses, but only someone with permission to manage the shop can change them.
@@ -376,7 +376,7 @@ function DomainCard({
           </p>
           <RecordRow label="Name" value={verification.recordName} />
           <RecordRow label="Value" value={verification.recordValue} />
-          <label className="mb-3 flex min-h-touch sm:min-h-[38px] items-center gap-2 text-sm font-medium text-ink">
+          <label className="mb-3 flex min-h-touch lg:min-h-control items-center gap-2 text-sm font-medium text-ink">
             <input
               type="checkbox"
               className="h-5 w-5"

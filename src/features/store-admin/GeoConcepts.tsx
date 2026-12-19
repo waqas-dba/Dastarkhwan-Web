@@ -74,7 +74,7 @@ export function GeoConcepts({
       to: `/app/store?tab=tables-qr&branchId=${branchId}`,
       linkLabel: "Open dine-in check",
       canOpen: canOpenDineIn,
-      closedWords: "Set in Shop — Tables & QR, for this branch.",
+      closedWords: "Set in Shop — Table setup, for this branch.",
     },
   ];
   return (
@@ -97,12 +97,12 @@ export function GeoConcepts({
             </p>
             <p className="mt-0.5 text-xs text-muted">{c.body}</p>
             {c.key === current ? (
-              <p className="inline-flex min-h-touch items-center text-xs font-semibold text-brand-deep lg:min-h-[34px]">
+              <p className="inline-flex min-h-touch items-center text-sm font-semibold text-brand-deep lg:min-h-control">
                 You are setting this here
               </p>
             ) : c.canOpen ? (
               <Link
-                className="inline-flex min-h-touch items-center text-xs font-semibold text-brand lg:min-h-[34px]"
+                className="inline-flex min-h-touch items-center text-sm font-semibold text-brand lg:min-h-control"
                 to={c.to}
               >
                 {c.linkLabel}

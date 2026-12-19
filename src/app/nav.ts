@@ -161,7 +161,7 @@ export const NAV: NavItem[] = [
   { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Orders", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
   {
     to: "/app/delivery",
-    label: "Delivery",
+    label: "Delivery orders",
     icon: Bike,
     group: "Orders",
     // Board only: delivery settings live in Shop > Delivery (one home).
@@ -256,9 +256,9 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
   { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
   { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
-  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", searchOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones"] },
+  { to: "/app/store?tab=delivery", label: "Delivery on/off & fee", icon: Truck, group: "Shop", searchOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones"] },
   { to: "/app/store?tab=business", label: "Business", icon: Building2, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
-  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
   { to: "/app/store?tab=tables-qr", label: "Table setup", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["tables & qr", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas"] },
   {
     to: "/app/team",
@@ -481,6 +481,9 @@ export function isNavItemActive(
     // A tab deep link (Table setup inside the Shop workspace) lights
     // only on its own tab, and outranks the plain workspace entry.
     if (query) {
+      // Branches canonical tab also lights on branch detail routes.
+      if (query === "tab=branches" && pathname.startsWith("/app/store/branches/"))
+        return candidate.to.length + 10;
       if (pathname !== path) return -1;
       const wanted = new URLSearchParams(query).get("tab");
       return new URLSearchParams(search).get("tab") === wanted
@@ -516,7 +519,7 @@ const DETAIL_PARENTS: { prefix: string; parentTo: string; current: string }[] = 
   { prefix: "/app/tables/", parentTo: "/app/tables", current: "Table session" },
   { prefix: "/app/menu/products/", parentTo: "/app/menu/products", current: "Food" },
   { prefix: "/app/customers/", parentTo: "/app/customers", current: "Customer" },
-  { prefix: "/app/store/branches/", parentTo: "/app/store/branches", current: "Branch" },
+  { prefix: "/app/store/branches/", parentTo: "/app/store?tab=branches", current: "Branch" },
 ];
 
 /** Breadcrumb from the nav model (single source): group + ancestors for

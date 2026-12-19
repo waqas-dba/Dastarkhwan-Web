@@ -238,7 +238,14 @@ export function TablesPage() {
   return (
     <div>
       <PageHeader
-        title="Tables"
+        title="Tables now"
+        scope={
+          activeBranchName
+            ? `Working branch: ${activeBranchName}`
+            : branches.isLoading
+              ? "Working branch: finding your branch…"
+              : "Working branch: none found for your access"
+        }
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
 
@@ -252,14 +259,13 @@ export function TablesPage() {
           <div className="mb-4 flex flex-wrap items-center gap-3">
             {floorBranchOptions.length > 1 ? (
               <div className="w-56">
-                <Select aria-label="Branch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
+                <label htmlFor="tablesBranch" className="mb-1 block text-label text-ink">Working branch</label>
+                <Select id="tablesBranch" value={activeBranch} onChange={(e) => { setBranchId(e.target.value); branchCtx.selectBranch(e.target.value); }}>
                   {floorBranchOptions.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </Select>
               </div>
-            ) : activeBranchName ? (
-              <p className="font-semibold text-ink">{activeBranchName}</p>
             ) : null}
             <div className="ms-auto flex rounded-control border border-line bg-surface p-1" role="group" aria-label="Which tables to show">
               <Button
@@ -382,7 +388,7 @@ export function TablesPage() {
                       {session ? (
                         <Link
                           to={sessionPath(session.id)}
-                          className={`block min-h-touch sm:min-h-[38px] rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}
+                          className={`block min-h-touch lg:min-h-control rounded-card border-2 bg-surface p-4 ${STATE_CARD[state]}`}
                           aria-label={`${table.name}, ${TABLE_STATE_LABEL[state]}. Open its bill.`}
                         >
                           {card}
@@ -408,7 +414,7 @@ export function TablesPage() {
           {canManageHere && activeBranch ? (
             <p className="mt-4 text-sm text-muted">
               Need to add tables or print QR codes?{" "}
-              <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand" to={`/app/store?tab=tables-qr&branchId=${activeBranch}`}>
+              <Link className="inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand" to={`/app/store?tab=tables-qr&branchId=${activeBranch}`}>
                 Set up tables &amp; QR
               </Link>
             </p>
@@ -420,6 +426,16 @@ export function TablesPage() {
         open={!!openFor}
         onClose={() => setOpenFor(null)}
         title={openFor ? `Open ${openFor.name}` : "Open table"}
+        footer={
+        <Button
+          size="lg"
+          className="min-h-touchxl w-full"
+          disabled={busy || (!!customerPhone.trim() && !isPakistaniMobile(customerPhone))}
+          onClick={() => void submitOpen()}
+        >
+          {busy ? "Opening…" : "Open table"}
+        </Button>
+        }
       >
         <p className="mb-4 text-sm text-muted">
           Once the table is open, guests can order from its QR code and everything
@@ -491,14 +507,6 @@ export function TablesPage() {
             Forget remembered guest
           </Button>
         ) : null}
-        <Button
-          size="lg"
-          className="min-h-touchxl w-full"
-          disabled={busy || (!!customerPhone.trim() && !isPakistaniMobile(customerPhone))}
-          onClick={() => void submitOpen()}
-        >
-          {busy ? "Opening…" : "Open table"}
-        </Button>
       </Dialog>
     </div>
   );
@@ -507,6 +515,7 @@ export function TablesPage() {
 export function SessionDetailPage() {
   const queryClient = useQueryClient();
   const { can, canInBranch } = usePermissions();
+  const branchCtx = useBranch();
   const { sessionId: id = "" } = useParams();
   const detail = useQuery({
     queryKey: ["orders", "table-sessions", "detail", id],
@@ -818,7 +827,7 @@ export function SessionDetailPage() {
 
   return (
     <div>
-      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch sm:min-h-[38px] items-center font-semibold text-brand">
+      <Link to="/app/tables" className="mb-2 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand">
         ← All tables
       </Link>
       <PageHeader
@@ -829,6 +838,7 @@ export function SessionDetailPage() {
               ? `${table.name} — bill`
               : "Table bill"
         }
+        scope={`This table's branch: ${branchCtx.branches.find((b) => b.branchId === session.branchId)?.name ?? "this branch"}`}
         subtitle={`${status === "BillRequested" ? "Bill asked" : status === "Open" ? "Eating" : status} · opened ${formatDateTime(session.openedAtUtc)}${session.expiresAtUtc && isLive ? ` · open until ${formatDateTime(session.expiresAtUtc)}` : ""}${session.customerName ? ` · ${session.customerName}` : ""}`}
       />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
@@ -1166,6 +1176,21 @@ export function SessionDetailPage() {
         open={payOpen}
         onClose={() => { if (!busy) setPayOpen(false); }}
         title={session.tableName ? `Pay for whole table — ${session.tableName}` : "Pay for whole table"}
+        footer={
+        <div className="flex gap-2">
+          <Button variant="outline" size="lg" className="min-h-touchxl flex-1" disabled={busy} onClick={() => setPayOpen(false)}>
+            Not yet
+          </Button>
+          <Button
+            size="lg"
+            className="min-h-touchxl flex-1"
+            disabled={busy || !!payDisabledReason}
+            onClick={() => void payWholeTable()}
+          >
+            {busy ? "Please wait…" : cashToTake > 0 ? `Cash taken — ${pkr(cashToTake)}` : "Finish table"}
+          </Button>
+        </div>
+        }
       >
         <p className="mb-3 text-base">
           Take <bdi className="font-bold">{pkr(cashToTake)}</bdi> cash once. Each order below
@@ -1217,35 +1242,12 @@ export function SessionDetailPage() {
         {payDisabledReason ? (
           <p className="mb-3 text-sm font-medium text-warning" role="note">{payDisabledReason}</p>
         ) : null}
-        <div className="flex gap-2">
-          <Button variant="outline" size="lg" className="min-h-touchxl flex-1" disabled={busy} onClick={() => setPayOpen(false)}>
-            Not yet
-          </Button>
-          <Button
-            size="lg"
-            className="min-h-touchxl flex-1"
-            disabled={busy || !!payDisabledReason}
-            onClick={() => void payWholeTable()}
-          >
-            {busy ? "Please wait…" : cashToTake > 0 ? `Cash taken — ${pkr(cashToTake)}` : "Finish table"}
-          </Button>
-        </div>
       </Dialog>
-      <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel this table?">
-        <p className="mb-4 text-sm text-muted">
-          Use this when guests sat down but left without ordering, or the table was
-          opened by mistake. A table with live orders cannot be cancelled — cancel
-          those orders first.
-        </p>
-        <Field label="Reason" htmlFor="cancelReason">
-          <Input
-            id="cancelReason"
-            placeholder="For example: guests left"
-            maxLength={500}
-            value={cancelReason}
-            onChange={(e) => setCancelReason(e.target.value)}
-          />
-        </Field>
+      <Dialog
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title="Cancel this table?"
+        footer={
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" onClick={() => setCancelOpen(false)}>
             Go back
@@ -1265,6 +1267,22 @@ export function SessionDetailPage() {
             Cancel table
           </Button>
         </div>
+        }
+      >
+        <p className="mb-4 text-sm text-muted">
+          Use this when guests sat down but left without ordering, or the table was
+          opened by mistake. A table with live orders cannot be cancelled — cancel
+          those orders first.
+        </p>
+        <Field label="Reason" htmlFor="cancelReason">
+          <Input
+            id="cancelReason"
+            placeholder="For example: guests left"
+            maxLength={500}
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+          />
+        </Field>
       </Dialog>
     </div>
   );

@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, Grip
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, Field, OptionalDisclosure, PageHeader, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { ErrorState, Field, PageHeader, SuccessNote, ConfirmDialog, problemMessage, JourneyBar } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -75,7 +75,7 @@ import {
   type BulkPriceBatch,
 } from "./menuLogic";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
+import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, OptionalDisclosure, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
 
 /** Shared empty group (stable identity for memoised lookups). */
@@ -274,7 +274,7 @@ export default function MenuBuilderPage() {
   if (menus.isError || defaultMenu.isError) {
     return (
       <div>
-        <PageHeader title="Your menu" />
+        <PageHeader title="Your menu" scope="Whole shop — one menu, branch prices can differ" />
         <ErrorState
           message={`Your menu could not be loaded. ${problemMessage(menus.error ?? defaultMenu.error)}`}
           onRetry={() => {
@@ -298,6 +298,7 @@ export default function MenuBuilderPage() {
     <div className={bar?.show ? "pb-52 md:pb-36" : undefined}>
       <PageHeader
         title="Your menu"
+        scope="Whole shop — one menu, branch prices can differ"
         subtitle={
           detail.data?.menu.isPublished
             ? "Live for customers."
@@ -338,6 +339,17 @@ export default function MenuBuilderPage() {
         }
       />
       <PlanMenuNote />
+      {/* P1 journey bar: Draft → Check → Preview → Put live, current
+          step from real menu state (live+clean = done; checking =
+          Check; otherwise Draft). Preview is its own screen. */}
+      {detail.data ? (
+        <JourneyBar
+          label="Menu steps"
+          steps={["Draft", "Check", "Preview", "Put live"]}
+          current={publishCheckOpen ? 1 : 0}
+          done={detail.data.menu.isPublished && !detail.data.menu.hasUnpublishedChanges && !publishCheckOpen}
+        />
+      ) : null}
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <SeeAsCustomerLink />
         {/* Links show for whole-business catalog.manage even when the
@@ -444,6 +456,31 @@ export default function MenuBuilderPage() {
         onClose={() => setPublishCheckOpen(false)}
         title="Put this menu live?"
         wide
+        footer={publishCheckError ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button size="compact" variant="outline" onClick={openPublishCheck}>Check again</Button>
+              <Button size="compact" disabled={busy} onClick={confirmPublish}>
+                {busy ? "Putting live…" : "Put live now"}
+              </Button>
+              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>Go back</Button>
+            </div>
+        ) : publishCheck ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                disabled={busy || publishCheck.problems.length > 0}
+                onClick={confirmPublish}
+              >
+                {busy ? "Putting live…" : "Put live now"}
+              </Button>
+              <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"} className={buttonClasses({ variant: "outline", size: "compact" })}>
+                Preview first
+              </Link>
+              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>
+                Not yet
+              </Button>
+            </div>
+        ) : undefined}
       >
         {builderDirty ? (
           <p className="mb-2.5 rounded-card border border-warning/50 bg-warning/10 px-3 py-2 text-sm" role="alert">
@@ -461,13 +498,6 @@ export default function MenuBuilderPage() {
               </p>
             ) : null}
             <p className="mt-2 text-sm text-muted">Try the check again, or put the menu live without it.</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button size="compact" variant="outline" onClick={openPublishCheck}>Check again</Button>
-              <Button size="compact" disabled={busy} onClick={confirmPublish}>
-                {busy ? "Putting live…" : "Put live now"}
-              </Button>
-              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>Go back</Button>
-            </div>
           </div>
         ) : publishCheck ? (
           <div>
@@ -538,21 +568,6 @@ export default function MenuBuilderPage() {
                 </ul>
               </div>
             ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="compact"
-                disabled={busy || publishCheck.problems.length > 0}
-                onClick={confirmPublish}
-              >
-                {busy ? "Putting live…" : "Put live now"}
-              </Button>
-              <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"} className={buttonClasses({ variant: "outline", size: "compact" })}>
-                Preview first
-              </Link>
-              <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>
-                Not yet
-              </Button>
-            </div>
           </div>
         ) : null}
       </Dialog>
@@ -1060,7 +1075,7 @@ function Builder({
               type="button"
               aria-pressed={branchViewId === null}
               onClick={() => setBranchViewId(null)}
-              className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+              className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${branchViewId === null ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
             >
               Shared menu
             </button>
@@ -1072,7 +1087,7 @@ function Builder({
                   type="button"
                   aria-pressed={branchViewId === b.id}
                   onClick={() => setBranchViewId(b.id)}
-                  className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
+                  className={`min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${branchViewId === b.id ? "border-brand bg-brand text-white" : "border-line bg-surface"}`}
                 >
                   {b.name} only{branchStatusWord(b.status) ? ` (${branchStatusWord(b.status)})` : ""}
                 </button>
@@ -1134,13 +1149,13 @@ function Builder({
       {branchViewId === null && canManage ? (
         <div className="mb-4 flex flex-nowrap gap-2 sm:mb-5 sm:gap-3" data-menu-actions>
           <Button size="compact" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
-            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add food
+            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add food
           </Button>
           <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
-            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
+            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add deal
           </Button>
           <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
-            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add group
+            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
           </Button>
         </div>
       ) : null}
@@ -1201,7 +1216,7 @@ function Builder({
                   type="button"
                   aria-pressed={filter === chip.value}
                   onClick={() => setFilter(chip.value)}
-                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 sm:min-h-9 sm:px-3.5 sm:text-sm ${
+                  className={`min-h-touch rounded-control border px-3 text-sm font-bold transition active:scale-95 lg:min-h-button sm:px-3.5 sm:text-sm ${
                     filter === chip.value ? "border-brand bg-brand text-on-brand" : "border-line bg-surface text-ink"
                   }`}
                 >
@@ -1213,7 +1228,7 @@ function Builder({
               aria-label="Sort foods"
               value={sort}
               onChange={(e) => setSort(e.target.value as BuilderSort)}
-              className="min-h-touch sm:min-h-9 max-w-[190px] text-sm sm:min-h-[38px] sm:text-base"
+              className="min-h-touch lg:min-h-button max-w-[190px] text-sm lg:min-h-control sm:text-base"
             >
               <option value="menu">Menu order</option>
               <option value="name">Name A–Z</option>
@@ -1238,7 +1253,7 @@ function Builder({
               key={section.id}
               type="button"
               onClick={() => jumpToGroup(section.id)}
-              className="min-h-touch sm:min-h-9 shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+              className="min-h-touch lg:min-h-button shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
             >
               {section.name} ({itemsOf(section.id).length})
             </button>
@@ -1247,7 +1262,7 @@ function Builder({
             <button
               type="button"
               onClick={() => jumpToGroup("__other")}
-              className="min-h-touch sm:min-h-9 shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
+              className="min-h-touch lg:min-h-button shrink-0 rounded-control border border-line bg-surface px-3 text-sm font-bold text-ink transition active:scale-95"
             >
               Other foods ({itemsOf(null).length})
             </button>
@@ -1265,7 +1280,7 @@ function Builder({
                 key={g}
                 type="button"
                 onClick={() => void createGroup(g)}
-                className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-base"
+                className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep lg:min-h-control sm:px-4 sm:py-2 sm:text-base"
               >
                 + {g}
               </button>
@@ -1273,7 +1288,7 @@ function Builder({
           </div>
           <p className="mb-3 text-muted">Or go straight to your first food:</p>
           <Button size="compact" onClick={() => openAdd(null, false)}>
-            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add your first food
+            <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add your first food
           </Button>
         </div>
       ) : null}
@@ -1778,7 +1793,7 @@ function GroupHeader({
         {!section.isActive ? <Badge tone="neutral">Hidden</Badge> : null}
         {canManage && onAddFood ? (
           <Button size="compact" variant="outline" className="shrink-0 whitespace-nowrap" aria-label={`Add a food to ${section.name}`} onClick={onAddFood}>
-            <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add food</span>
+            <Plus className="h-5 w-5 shrink-0" aria-hidden /> <span className="sm:hidden">Add</span><span className="hidden sm:inline">Add food</span>
           </Button>
         ) : null}
       </div>
@@ -2060,7 +2075,7 @@ function ItemRow({
             type="button"
             aria-label={sized ? `Change sizes of ${item.productName}` : `Change price of ${item.productName}`}
             title={sized ? "Tap to change sizes" : "Tap to change the price"}
-            className="min-h-touch rounded-card px-2 text-start text-sm font-bold text-brand-deep underline decoration-dotted sm:min-h-[38px]"
+            className="min-h-touch rounded-card px-2 text-start text-sm font-bold text-brand-deep underline decoration-dotted lg:min-h-control"
             onClick={() => {
               if (sized) {
                 if (!editing) onEditToggle();
@@ -2154,7 +2169,7 @@ function AddGroupPanel({
               key={g}
               type="button"
               onClick={() => onCreate(g)}
-              className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-base"
+              className="min-h-touch rounded-control border border-line bg-brand-soft/60 px-3 py-1.5 text-sm font-medium text-brand-deep lg:min-h-control sm:px-4 sm:py-2 sm:text-base"
             >
               + {g}
             </button>
@@ -2174,7 +2189,7 @@ function AddGroupPanel({
           }}
         />
         <Button size="compact" disabled={!name.trim()} onClick={() => onCreate(name)}>
-          <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add group
+          <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
         </Button>
         <Button size="compact" variant="ghost" onClick={onClose}>
           Go back
@@ -2395,7 +2410,7 @@ function AddFoodPanel({
   };
 
   const chipClass = (active: boolean) =>
-    `min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium sm:min-h-9 ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
+    `min-h-touch rounded-control border px-3 py-1.5 text-sm font-medium lg:min-h-button ${active ? "border-brand bg-brand text-white" : "border-line bg-surface text-ink"}`;
 
   return (
     <div className="mb-3 rounded-card border-2 border-brand/40 bg-surface p-3.5">
@@ -2500,7 +2515,7 @@ function AddFoodPanel({
       <button
         type="button"
         aria-expanded={moreOpen}
-        className="mb-2 flex min-h-touch items-center gap-1 text-sm font-semibold text-brand sm:min-h-9"
+        className="mb-2 flex min-h-touch items-center gap-1 text-sm font-semibold text-brand lg:min-h-button"
         onClick={() => setMoreOpen((v) => !v)}
       >
         More options (discount, kitchen note) <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
@@ -2539,7 +2554,7 @@ function AddFoodPanel({
 
       {!isDealMode && existingProducts.length > 0 ? (
         <details className="mt-3 border-t border-line pt-2">
-          <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold sm:min-h-9">Already added a food? Put it on this menu</summary>
+          <summary className="flex min-h-touch cursor-pointer items-center text-sm font-semibold lg:min-h-button">Already added a food? Put it on this menu</summary>
           <Input
             aria-label="Find a food you already added"
             placeholder="Find a food…"

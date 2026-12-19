@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
 import { catalogApi, publishOutcomeNote, type PublishOutcome } from "./api";
 import { isArchivedMenu, nextDisplayOrder, shouldAutoPublish, sortByDisplayOrder } from "./menuLogic";
@@ -153,22 +154,21 @@ export function PutOnMenu({
               ))}
             </Select>
           </Field>
-          <Field label="Group" htmlFor="putOnMenuGroup" error={groupError ?? undefined}>
-            <Select
-              id="putOnMenuGroup"
-              value={groupId}
-              onChange={(e) => { setGroupId(e.target.value); setGroupError(null); }}
-              className="max-w-[240px]"
-              disabled={detail.isLoading || detail.isError}
-            >
-              <option value="">Pick a group</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <div className="w-full max-w-[240px]">
+            <Field label="Group" htmlFor="putOnMenuGroup" error={groupError ?? undefined}>
+              {/* Groups can be a long list: searchable picker (§17). */}
+              <SearchableSelect
+                id="putOnMenuGroup"
+                value={groupId}
+                placeholder="Pick a group"
+                emptyText="No group with that name."
+                listLabel="Groups"
+                disabled={detail.isLoading || detail.isError}
+                options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                onChange={(value) => { setGroupId(value); setGroupError(null); }}
+              />
+            </Field>
+          </div>
           <Button size="lg" disabled={busy || !chosenMenu || detail.isLoading} onClick={() => void put()}>
             <Plus className="h-5 w-5" aria-hidden /> {busy ? "Please wait…" : "Put on my menu"}
           </Button>
