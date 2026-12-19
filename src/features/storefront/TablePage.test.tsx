@@ -153,7 +153,7 @@ function renderTable() {
 async function addBurgerAndOpenDrawer() {
   // PS-13: Burger is plain (no sizes/extras) — one tap adds it, no sheet.
   fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
-  fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
 }
 
 /** E-02: optional details live on the page once food is chosen —
@@ -166,7 +166,7 @@ async function addBurgerFillGuestAndOpenDrawer() {
   fireEvent.change(document.querySelector("#guestPhone") as Element, {
     target: { value: "03217778888" },
   });
-  fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
 }
 
 beforeEach(() => {
@@ -226,7 +226,7 @@ describe("table QR dine-in", () => {
     expect(localStorage.getItem("dk.location.shop")).toBeNull();
     // Ordering path is live: Add works without any city/branch pick.
     fireEvent.click(screen.getByRole("button", { name: /Add — Burger/i }));
-    expect(await screen.findByRole("button", { name: /Cart,/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart \d+ items?/i })).toBeTruthy();
   });
 
   it("send order & continue to WhatsApp: one order, bill auto-refreshes, token stripped from URL", async () => {
@@ -310,7 +310,7 @@ describe("table cart survives a reload", () => {
     await addBurgerAndOpenDrawer();
     first.unmount(); // tab reloaded or reclaimed by the phone
     renderTable();
-    await screen.findByRole("button", { name: /Cart, 1 item/i });
+    await screen.findByRole("button", { name: /Cart 1 item/i });
   });
 
   it("another table's QR never inherits that cart", async () => {
@@ -328,7 +328,7 @@ describe("table cart survives a reload", () => {
       </QueryClientProvider>,
     );
     await screen.findByRole("button", { name: /Add — Burger/i });
-    expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 0 items/i })).toBeTruthy();
   });
 });
 
@@ -395,7 +395,7 @@ describe("table identity + guest details (design lane)", () => {
     fireEvent.change(document.querySelector("#guestPhone") as Element, {
       target: { value: "123" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(await screen.findByRole("button", { name: /^Send order$/i }));
     expect(
       (await screen.findAllByText(/mobile number does not look right.*clear it and send without a number/is)).length,
@@ -404,7 +404,7 @@ describe("table identity + guest details (design lane)", () => {
     // Clear control wipes the typed detail; send then succeeds.
     fireEvent.click(screen.getByRole("button", { name: "Clear my details" }));
     expect((document.querySelector("#guestPhone") as HTMLInputElement).value).toBe("");
-    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(await screen.findByRole("button", { name: /^Send order$/i }));
     await screen.findByText(/Sent! Your order number is DK-T-1/i);
     expect(fx.orderPosts[0]).not.toHaveProperty("customerPhone");
@@ -426,7 +426,7 @@ describe("table identity + guest details (design lane)", () => {
     expect(remember.checked).toBe(false);
     fireEvent.click(remember);
     expect(remember.checked).toBe(true);
-    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
     );
@@ -488,7 +488,7 @@ describe("table identity + guest details (design lane)", () => {
         name: /Remember my details on this phone/i,
       }) as HTMLInputElement).checked,
     ).toBe(false);
-    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
     );
@@ -508,14 +508,14 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     // Stepper replaces Add; header Cart shows 1 item. No item sheet.
     expect(await screen.findByRole("button", { name: "More Burger" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add ·/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More Burger" }));
-    expect(await screen.findByRole("button", { name: /Cart, 2 items/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart 2 items/i })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     // Back to zero: Add returns, header Cart back to 0.
     expect(await screen.findByRole("button", { name: /Add — Burger/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 0 items/i })).toBeTruthy();
   });
 
   it("R-01: persisted line for a now-finished dish is flagged and cannot be sent", async () => {
@@ -532,7 +532,7 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     renderTable();
     // Menu card itself is greyed Finished; saved line is flagged in the drawer.
     expect(await screen.findByRole("button", { name: "Finished — Burger is finished" })).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart \d+ items?/i }));
     expect(await screen.findByText("Finished — please remove this item")).toBeTruthy();
     expect(screen.getByText(/Finished — please remove Burger from your order/)).toBeTruthy();
     const send = screen.getByRole("button", { name: /Send order/i }) as HTMLButtonElement;
@@ -588,7 +588,7 @@ describe("dine-in location verification", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     expect(geo).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cart \d+ items?/i }));
     const drawer = await screen.findByRole("dialog");
     expect(drawer.textContent).toContain("Dine-in · Table 4");
     expect(drawer.textContent).toContain("Shop · Main");
@@ -673,10 +673,10 @@ describe("dine-in location verification", () => {
     expect(fx.orderAttempts).toBe(0);
     // Cart untouched behind the dialog.
     fireEvent.click(screen.getByRole("button", { name: "Go back to my food" }));
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
     // Next send does not re-prompt the browser: remembered denial
     // shows the message, Retry is the guest's explicit tap.
-    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
     );
@@ -712,9 +712,9 @@ describe("dine-in location verification", () => {
       await screen.findByText(/location looks outside this restaurant.*move near a window/is),
     ).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
     // Retry: fresh verification ask, then sends (guest already known).
-    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
     );
@@ -736,7 +736,7 @@ describe("dine-in location verification", () => {
       await screen.findByText(/not exact enough yet.*move near a window/is),
     ).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
   });
 
   it("Q-07 strict: fix weaker than branch maximum is stopped plainly before send", async () => {
@@ -765,7 +765,7 @@ describe("dine-in location verification", () => {
     ).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
     // Not-now is no longer remembered: the explain dialog returns.
-    fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Cart \d+ items?/i }));
     fireEvent.click(
       await screen.findByRole("button", { name: /Send order & continue to WhatsApp/i }),
     );
@@ -821,7 +821,7 @@ describe("E-01 activation modes + E-11 plain states", () => {
     expect(sessionStorage.getItem("dk.tableToken")).toBe("secret-token");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Burger")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
   });
 
   it("revoked code: invalid state asks staff, no retry-as-connection, token scrubbed", async () => {
@@ -924,13 +924,13 @@ describe("E-01 activation modes + E-11 plain states", () => {
     fx.sessionStatus = "None";
     renderTable();
     fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
-    expect(await screen.findByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
     fx.validateErrors = [{ status: 503, code: "http.503" }];
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/Connection problem — we could not refresh/i)).toBeTruthy();
     // Page and cart survive; waiting state still truthful.
     expect(screen.getByText("Burger")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i })).toBeTruthy();
     expect(screen.getByText(/ask our staff to open your table/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/ask our staff to open your table/i)).toBeTruthy();
@@ -954,7 +954,7 @@ describe("E-01 activation modes + E-11 plain states", () => {
     expect(fx.validateBodies.every((b) => b.freshScan === false)).toBe(true);
     // Cart preserved through the closed refusal.
     // Q-12h modal isolation: background is inert behind the drawer.
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i, hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i, hidden: true })).toBeTruthy();
     expect(screen.getAllByText(/scan the QR code on your table again/i).length).toBeGreaterThan(0);
   });
 
@@ -1063,7 +1063,7 @@ describe("E-01 activation modes + E-11 plain states", () => {
       await screen.findByText(/This table is closed, or its bill has been asked for/i),
     ).toBeTruthy();
     expect(screen.getByText(/Your food list is saved/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Cart, 1 item/i, hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Cart 1 item/i, hidden: true })).toBeTruthy();
     expect(fx.orderPosts).toHaveLength(0);
   });
 });

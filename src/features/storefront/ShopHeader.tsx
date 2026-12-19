@@ -270,7 +270,7 @@ export function ShopNavbar({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[11px] font-semibold uppercase leading-tight tracking-wide text-muted">
           {smallLabel}
-        </span>
+        </span>{" "}
         <span className="block truncate text-sm font-bold leading-tight text-ink">
           {locationLabel ?? "Select location"}
         </span>
@@ -314,18 +314,18 @@ export function ShopNavbar({
           <button
             type="button"
             onClick={onCart}
-            aria-label={cartCount > 0 ? `Cart, ${cartCount} item${cartCount === 1 ? "" : "s"}` : "Cart"}
+            aria-label={cartCount > 0 ? `Cart ${cartCount} item${cartCount === 1 ? "" : "s"}` : "Cart"}
             className="relative inline-flex min-h-touch items-center gap-1.5 px-1 text-sm font-bold text-ink transition hover:text-brand-deep active:scale-95"
           >
-            <span className="relative flex shrink-0 items-center justify-center">
+            <span className="order-2 hidden sm:inline">Cart</span>{" "}
+            <span className="relative order-1 flex shrink-0 items-center justify-center">
               <ShoppingCart className="h-5 w-5" aria-hidden />
               {cartCount > 0 ? (
-                <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-extrabold text-on-brand">
+                <span aria-hidden className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-extrabold text-on-brand">
                   {cartCount}
                 </span>
               ) : null}
             </span>
-            <span className="hidden sm:inline">Cart</span>
           </button>
         </nav>
         <ShopMobileMenu slug={profile.slug} active={active} shopName={profile.name} logoUrl={profile.logoUrl} profile={profile} />
@@ -347,7 +347,7 @@ export function ShopNavbar({
         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-sm font-extrabold text-ink">
           {locationLabel ?? "Select delivery or pickup"}
-        </span>
+        </span>{" "}
         <span className="shrink-0 text-sm font-bold text-brand-deep">Change</span>
         <ChevronDown className="h-4 w-4 shrink-0 text-muted" aria-hidden />
       </button>

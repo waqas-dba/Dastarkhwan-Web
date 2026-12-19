@@ -85,6 +85,9 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
             status: "Active",
             taxRatePercent: 0,
             serviceChargeRatePercent: 0,
+            // Shop pin = boundary reference centre (admin IA home).
+            latitude: 33.7,
+            longitude: 73.0,
           }),
         ),
   );
@@ -110,7 +113,7 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await signIn(page);
 
   // Entry point is obvious at the top of Address & place.
-  const entry = page.getByRole("link", { name: "Draw your building boundary" });
+  const entry = page.getByRole("link", { name: "Open building boundary" });
   await expect(entry).toBeVisible();
   await entry.click();
   await expect(
@@ -119,7 +122,7 @@ test("boundary load failure: editor still draws polygon + circle in draft mode",
   await expect(
     page.getByText(/backend is running/),
   ).toBeVisible();
-  await expect(page.getByText(/belongs to the shop, not to this branch alone/)).toBeVisible();
+  await expect(page.getByText(/belongs to the shop, not to one branch alone/)).toBeVisible();
   await page
     .getByRole("heading", { name: "Draw your building boundary" })
     .scrollIntoViewIfNeeded();

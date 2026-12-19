@@ -336,16 +336,19 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
     "POST /store/branches",
     "PUT /store/branches/b1/hours",
     "PUT /store/branches/b1/channels",
-    "POST /catalog/products",
-    "POST /catalog/menus/menu1/sections",
-    "POST /catalog/menus/menu1/items",
+    "POST /catalog/first-food",
     "POST /catalog/menus/menu1/publish",
     "POST /store/branches/b1/activate",
     "POST /store/activate",
   ]) {
     expect(saves.filter((s) => s === expected), expected).toHaveLength(1);
   }
-  const itemCall = callsTo(world, "POST", "/catalog/menus/menu1/items")[0]!;
-  expect(itemCall.body.sectionId).toBeTruthy();
-  expect(itemCall.body).toMatchObject({ takeaway: true });
+  const firstFoodCall = callsTo(world, "POST", "/catalog/first-food")[0]!;
+  expect(firstFoodCall.body).toMatchObject({
+    sectionName: "Menu",
+    productName: "Chicken Burger",
+    price: 450,
+    takeaway: true,
+  });
+  expect(String(firstFoodCall.body.idempotencyKey ?? "").length).toBeGreaterThan(0);
 });

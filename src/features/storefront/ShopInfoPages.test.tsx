@@ -141,15 +141,15 @@ describe("ShopBranchesPage (search + map)", () => {
     renderPage("/s/shop/branches", <ShopBranchesPage />);
     expect(await screen.findByRole("heading", { name: "Our branches" })).toBeTruthy();
     expect(await screen.findByText("2 branches")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Show Main/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Show West/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /show Main .* on the map/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /show West .* on the map/i })).toBeTruthy();
     expect(screen.getByText(/No map pin for this branch yet/)).toBeTruthy();
 
     const search = screen.getByLabelText(/Search branches by name or area/);
     fireEvent.change(search, { target: { value: "dadyal" } });
     expect(await screen.findByText("1 branch matches your search")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Show Main/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Show West/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /show Main .* on the map/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /show West .* on the map/i })).toBeTruthy();
 
     fireEvent.change(search, { target: { value: "zzzz" } });
     expect(await screen.findByText("No branch matches your search.")).toBeTruthy();

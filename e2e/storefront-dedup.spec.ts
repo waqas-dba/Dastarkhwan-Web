@@ -63,14 +63,14 @@ test("one header with working controls only; facts in sections, footer is identi
   const contact = page.locator('[data-shop-section="contact"]');
   await expect(contact).toContainText("Find us");
   await expect(contact).toContainText("Cantt, Mirpur");
-  // Footer is identity only: shop name, menu shortcuts, powered-by —
-  // the address/hours facts are not repeated down there.
+  // E-12 footer: identity + selected-branch address/status + powered-by,
+  // exactly one footer (facts configured-only, never invented).
   const footer = page.locator("footer");
   await expect(footer).toHaveCount(1);
   await expect(footer).toContainText("Shop");
+  await expect(footer).toContainText("Main · Cantt, Mirpur");
+  await expect(footer).toContainText("Open now");
   await expect(footer).toContainText("Powered by Dastarkhwan");
-  await expect(footer).not.toContainText("Cantt, Mirpur");
-  await expect(footer).not.toContainText("Opening hours");
 });
 
 test("screenshot: storefront 360px with sold-out item", async ({ page }) => {
@@ -105,6 +105,8 @@ test("screenshot: closed shop 360px, menu browsable, ordering gated", async ({ p
   // Menu stays browsable, ordering is gated: no add buttons at all.
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Add to Cart —/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Delivery — Closed now/ })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Closed now — Zinger Burger" }),
+  ).toBeDisabled();
   await page.screenshot({ path: `${SHOT_DIR}/closed-360.png`, fullPage: true });
 });

@@ -447,6 +447,14 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       (state.codCalls ??= []).push("delivered");
       return json({ orderId: "o1", branchId: "b1", status: 4, assignedRiderUserId: "u1", assignedRiderAtUtc: null, assignedRiderByUserId: null, dispatchedAtUtc: null, deliveredAtUtc: "2026-12-12T10:00:00Z", createdAtUtc: "2026-12-12T08:00:00Z", updatedAtUtc: null, concurrencyStamp: "x" });
     }
+    if (path === "/orders/o1/transition") {
+      // COD finish-order third step: complete after collect + delivered.
+      const body = (req.postDataJSON() ?? {}) as { targetStatus?: number };
+      if (body.targetStatus === 4 && !state.codCollected)
+        return problem(409, "orders.cod_not_collected", "Cash on delivery has not been collected.");
+      (state.codCalls ??= []).push("completed");
+      return json({ id: "o1", orderNumber: "DK-1", status: 4 });
+    }
     if (path === "/domains/current") {
       // Platform host: the identical 404.
       return problem(404, "store.not_found", "Not found.");
@@ -865,6 +873,38 @@ function b11Handle(
     record();
     if (w.menu) w.menu.isPublished = true;
     return done({ id: "menu1", name: "Main", isPublished: true, status: 1 });
+  }
+  if (path === "/catalog/first-food" && method === "POST") {
+    // OB-08 composite (onboarding Step 8): ensure group by name, create
+    // product, place it — one idempotent call, mirroring the vitest mock.
+    record();
+    if (!w.menu) w.menu = { isPublished: false, sections: [], items: [] };
+    let section = w.menu.sections.find(
+      (sec) => String(sec.name).toLowerCase() === String(body.sectionName).toLowerCase(),
+    );
+    if (!section) {
+      section = {
+        id: `sec${w.menu.sections.length + 1}`, menuId: "menu1",
+        name: body.sectionName, displayOrder: w.menu.sections.length, isActive: true,
+      };
+      w.menu.sections.push(section);
+    }
+    const product = {
+      id: `p${w.products.length + 1}`, name: body.productName,
+      basePrice: body.price, isActive: true, currency: "PKR",
+    };
+    w.products.push(product);
+    const item = {
+      id: `item${w.menu.items.length + 1}`, menuId: "menu1",
+      productId: product.id, sectionId: section.id, productName: body.productName,
+      productIsActive: true, displayOrder: 0,
+      price: body.price, resolvedPrice: body.price, displayPrice: body.price,
+      currency: "PKR", isAvailable: true,
+      dineIn: body.dineIn, takeaway: body.takeaway,
+      whatsAppOrdering: body.whatsAppOrdering, delivery: body.delivery,
+    };
+    w.menu.items.push(item);
+    return done({ menuId: "menu1", section, product, item, replayed: false });
   }
   if (path.startsWith("/catalog/products") && method === "POST") {
     record();

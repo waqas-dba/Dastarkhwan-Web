@@ -548,7 +548,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     fireEvent.click(await screen.findByText(/Large/));
     fireEvent.click(screen.getByText(/Garlic sauce/));
     fireEvent.click(screen.getByRole("button", { name: /^Add ·/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Cart, 1 item/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Cart 1 item/ }));
     expect(await screen.findByText("Pickup · Main")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change Zinger Burger" }));
     // Prefilled: Large + Garlic sauce, button says Update.
@@ -628,7 +628,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
       expect(JSON.parse(localStorage.getItem("dk.location.shop") ?? "{}").branchCode).toBe("main"),
     );
     expect(storedCartLines("shop", "main")).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: /Cart, 2 items/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cart 2 items/ })).toBeNull();
   });
 
   it("E-17: card has single-interactive semantics — name button opens popup, Add is separate", async () => {

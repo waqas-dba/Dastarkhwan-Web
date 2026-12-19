@@ -154,8 +154,11 @@ test("keyboard journey: skip link, gate comboboxes, popup focus return", async (
   await page.keyboard.press("Enter");
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
 
-  // Skip link is the first tab stop and lands on main content.
-  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  // Skip link is the first tab stop and lands on main content. Reload
+  // (location remembered) so sequential focus truly starts at the top —
+  // blur+Tab would start after the gate's focus-return target.
+  await page.reload();
+  await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content" })).toBeFocused();
   await page.keyboard.press("Enter");

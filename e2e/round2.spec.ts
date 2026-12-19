@@ -35,7 +35,7 @@ test("login persistence: reload + new browser context stay signed in; logout sig
   // Desktop: sidebar Sign out. Mobile: Sign out lives under More.
   if ((page.viewportSize()?.width ?? 1280) < 768) {
     await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("navigation", { name: "More" }).getByRole("button", { name: /Sign out/ }).click();
+    await page.getByRole("dialog", { name: "More" }).getByRole("button", { name: /Sign out/ }).click();
   } else {
     await page.getByRole("button", { name: /Sign out/ }).first().click();
   }
@@ -57,9 +57,9 @@ test("COD board: collect cash incl. fee on delivery completion", async ({ page }
   await expect(page.getByText(/includes delivery fee/).first()).toBeVisible();
   await page.getByRole("button", { name: /Collect .* & delivered/ }).click();
   await expect(page.getByText(/Cash on delivery only/)).toBeVisible();
-  await page.getByRole("button", { name: /Cash collected — delivered/ }).click();
-  await expect(page.getByText(/Cash collected and order delivered/)).toBeVisible();
-  expect(s.codCalls).toEqual(["collect", "delivered"]);
+  await page.getByRole("button", { name: /Cash collected — finish order/ }).click();
+  await expect(page.getByText(/Cash collected, order delivered and completed\./)).toBeVisible();
+  expect(s.codCalls).toEqual(["collect", "delivered", "completed"]);
   expect(s.codCollectBody).toMatchObject({ amount: 600, expectedConcurrencyStamp: "cod-stamp" });
   expect(typeof s.codCollectBody?.idempotencyKey).toBe("string");
 });

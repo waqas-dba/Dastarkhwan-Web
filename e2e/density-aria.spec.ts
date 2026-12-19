@@ -72,7 +72,7 @@ test("tenant shell: 44px targets <=1023, compact at 1024, no overflow (mock)", a
   const tabBox = await page.getByRole("tab", { name: "All orders" }).boundingBox();
   expect(tabBox?.height).toBeLessThanOrEqual(40);
   const searchBox = await page
-    .getByLabel("Search by order number or phone")
+    .getByLabel(/Search by order number/)
     .boundingBox();
   expect(searchBox?.height).toBeLessThanOrEqual(40);
   // And at 768 the same controls are full touch height.
@@ -110,12 +110,15 @@ test("Orders + Delivery tabs: arrow/Home/End keyboard pattern (mock)", async ({ 
   const onItsWay = page.getByRole("tab", { name: /On its way/ });
   await expect(onItsWay).toBeFocused();
   await expect(onItsWay).toHaveAttribute("aria-selected", "true");
-  // Main Delivery tabs are a separate tablist with its own panel.
-  const settings = page.getByRole("tab", { name: "Delivery settings" });
-  await page.getByRole("tab", { name: "Orders to deliver" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(settings).toBeFocused();
-  await expect(settings).toHaveAttribute("aria-selected", "true");
+  // Delivery settings moved out of this tablist (admin IA: branch-only
+  // picker); End/Home still drive the delivery tablist itself.
+  await page.keyboard.press("End");
+  const delivered = page.getByRole("tab", { name: /Delivered/ });
+  await expect(delivered).toBeFocused();
+  await expect(delivered).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await expect(ready).toBeFocused();
+  await expect(ready).toHaveAttribute("aria-selected", "true");
 });
 
 test("platform shell + Audit tabs: sweep, keyboard, axe per shell (mock)", async ({ page }) => {
@@ -155,7 +158,8 @@ test("platform shell + Audit tabs: sweep, keyboard, axe per shell (mock)", async
   const access = page.getByRole("tab", { name: "Access audit" });
   await expect(access).toBeFocused();
   await expect(access).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel")).toHaveAttribute(
+  // Audit tabs nest inside the platform section panel — scope by name.
+  await expect(page.getByRole("tabpanel", { name: "Access audit" })).toHaveAttribute(
     "aria-labelledby",
     "audit-tab-access",
   );

@@ -1569,10 +1569,10 @@ export default function TablePage() {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              aria-label={`Cart, ${count} ${count === 1 ? "item" : "items"}`}
+              aria-label={`Cart ${count} ${count === 1 ? "item" : "items"}`}
               className="inline-flex min-h-touch shrink-0 items-center gap-2 rounded-control bg-white px-4 text-base font-extrabold text-brand-deep shadow-card"
             >
-              Cart
+              Cart{" "}
               {count > 0 ? (
                 <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1 text-xs font-extrabold text-accent-foreground">{count}</span>
               ) : null}

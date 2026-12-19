@@ -105,7 +105,8 @@ test("searchable city filters branches; changing city clears branch", async ({ p
   const city = page.getByRole("combobox", { name: "City" });
   await city.click();
   await city.fill("zzz");
-  await expect(page.getByText("No city found.")).toBeVisible();
+  // Empty text is also announced in an sr-only status; last = visible note.
+  await expect(page.getByText("No city found.").last()).toBeVisible();
   await city.fill("mir");
   await page.getByRole("option", { name: /Mirpur/ }).click();
   const branchInput = page.getByRole("combobox", { name: "Branch" });

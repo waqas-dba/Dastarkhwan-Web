@@ -41,7 +41,11 @@ for (const layout of ["Compact view", "List view", "Picture view"] as const) {
       });
     }
     await add.click();
-    await expect(add).toContainText("✓");
+    // Feedback flips the accessible name to "Added ✓ — …" (1.6s), so
+    // assert by the new name — the old-name locator can never see ✓.
+    await expect(
+      page.getByRole("button", { name: "Added ✓ — Zinger Burger" }),
+    ).toBeVisible();
   });
 }
 

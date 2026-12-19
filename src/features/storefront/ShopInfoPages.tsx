@@ -629,7 +629,6 @@ function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfil
                         type="button"
                         onClick={() => setSelectedCode(branch.code)}
                         aria-pressed={selected}
-                        aria-label={`Show ${branchLabel(branch)} on the map`}
                         className="block w-full text-start"
                       >
                         <span className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-ink">
@@ -662,6 +661,7 @@ function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfil
                             No map pin for this branch yet.
                           </span>
                         ) : null}
+                        <span className="sr-only"> — show {branchLabel(branch)} on the map</span>
                       </button>
                       <div className="mt-3 ms-7 flex flex-wrap gap-2">
                         <Link

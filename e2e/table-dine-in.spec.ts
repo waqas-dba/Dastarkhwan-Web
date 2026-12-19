@@ -59,18 +59,18 @@ test("table QR: menu header names the table, verification explained at send", as
 
   await page.goto("/t/test-token");
   await expect(page.getByText("Dine-in · Table 4").first()).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Shop" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shop", exact: true })).toBeVisible();
   // No location dialog (and no prompt) before the guest sends.
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectNoOverflow(page);
   await shot(page, "qr-menu-header");
 
-  await page.getByRole("button", { name: /Add Zinger Burger/ }).click();
-  await page.getByRole("button", { name: /Cart, 1 item/ }).click();
+  await page.getByRole("button", { name: "Add — Zinger Burger" }).click();
+  await page.getByRole("button", { name: /Cart 1 item/ }).click();
   const drawer = page.getByRole("dialog");
   await expect(drawer.getByText("Dine-in · Table 4")).toBeVisible();
   await drawer
-    .getByRole("button", { name: /Send order & continue to WhatsApp/ })
+    .getByRole("button", { name: "Send order", exact: true })
     .click();
 
   await expect(
@@ -183,12 +183,18 @@ test("config: dine-in location check on Tables & QR, three places kept apart", a
 
   await page.goto("/login?returnTo=%2Fapp%2Fstore%2Ftables-qr");
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Tables & QR" })).toBeVisible();
-  const section = page.getByRole("heading", { name: "Dine-in location check" });
+  // Admin IA: Tables & QR is a tab of the Shop workspace, one home.
+  await expect(page.getByRole("heading", { name: "Shop", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Tables & QR" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const section = page.getByRole("heading", { name: "Table ordering" });
   await section.scrollIntoViewIfNeeded();
-  await expect(page.getByText("Branch location")).toBeVisible();
-  await expect(page.getByText("Dine-in verification area")).toBeVisible();
-  await expect(page.getByText("Delivery area", { exact: true })).toBeVisible();
+  // Three places kept apart, each pointing at its own home.
+  await expect(page.getByText(/The pin that shows where this branch is/)).toBeVisible();
+  await expect(page.getByText("Building boundary (whole shop)")).toBeVisible();
+  await expect(page.getByText("Delivery areas", { exact: true })).toBeVisible();
   await expect(page.getByLabel(/When a guest sends/)).toHaveValue("check");
   await expect(page.getByLabel("Verification area")).toHaveValue("radius");
   await expectNoOverflow(page);
