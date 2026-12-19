@@ -214,21 +214,23 @@ export default function StoreOverviewPage({ embedded = false }: StoreTabPageProp
         ) : null}
       </SectionCard>
 
-      {statusName === "Draft" || statusName === "Suspended" ? <BeforeYouOpen items={checklist} /> : null}
+      {statusName === "Draft" || statusName === "Suspended" ? (
+        <BeforeYouOpen items={checklist} setupHref="/onboarding" setupLabel="Open setup wizard" />
+      ) : null}
 
       {canManage ? (
         <SectionCard title="Quick shop settings" ariaLabel="Quick shop settings">
           <div className="flex flex-wrap gap-2">
             <Link to="/app/store?tab=details" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
-              Profile
+              Shop profile
             </Link>
             <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
-              Online shop link
+              Online storefront
             </Link>
             <Link to="/app/store?tab=delivery" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
               Delivery settings
             </Link>
-            <Link to="/app/settings?section=shop" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+            <Link to="/app/store?tab=tax" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
               Tax &amp; charges
             </Link>
             <Link to="/app/store?tab=tables-qr" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">

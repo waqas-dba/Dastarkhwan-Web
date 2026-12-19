@@ -54,17 +54,17 @@ export function GeoConcepts({
       to: "/app/store?tab=boundary",
       linkLabel: "Open building boundary",
       canOpen: canOpenBoundary,
-      closedWords: "The shop owner or a shop manager sets it in Shop → Building boundary.",
+      closedWords: "The shop owner or a shop manager sets it in Store setup → Tables & QR → Building boundary.",
     },
     {
       key: "delivery",
       icon: Shapes,
       title: "Delivery areas",
       body: "Where this branch delivers food to customers. It does not check table guests.",
-      to: branchTabUrl(branchId, "delivery"),
-      linkLabel: "Open delivery areas",
+      to: `/app/store?tab=delivery&branchId=${branchId}`,
+      linkLabel: "Open delivery settings",
       canOpen: canOpenDelivery,
-      closedWords: "Set on this branch's Delivery areas tab by the shop owner or a shop manager.",
+      closedWords: "Set in Store setup → Delivery settings by the shop owner or a manager.",
     },
     {
       key: "dine-in",
@@ -74,7 +74,7 @@ export function GeoConcepts({
       to: `/app/store?tab=tables-qr&branchId=${branchId}`,
       linkLabel: "Open dine-in check",
       canOpen: canOpenDineIn,
-      closedWords: "Set in Shop — Table setup, for this branch.",
+      closedWords: "Set in Store setup → Tables & QR, for this branch.",
     },
   ];
   return (

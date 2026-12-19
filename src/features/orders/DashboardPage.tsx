@@ -655,7 +655,7 @@ export default function DashboardPage() {
                       <span className="text-[28px] font-extrabold leading-none">
                         {shownCount(c.loading, c.failed, c.value)}
                       </span>
-                      <span className="mt-1.5 flex items-center gap-0.5 whitespace-nowrap sm:gap-1 text-label text-muted sm:text-sm">
+                      <span className="mt-1.5 flex flex-col items-center gap-0.5 text-center text-xs leading-tight text-muted sm:flex-row sm:gap-1 sm:text-sm">
                         <tile.icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden /> {tile.label}
                       </span>
                     </Link>

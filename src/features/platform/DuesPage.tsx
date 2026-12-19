@@ -39,7 +39,7 @@ export default function DuesPage() {
         subtitle={items.length > 0 ? `${items.length} open due(s) — ${totals} outstanding in total. A due date is 14 days after the bill was sent; the shop's grace deadline can differ.` : "Who owes what, and since when."}
       />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-[200px] flex-1">
+        <div className="relative min-w-0 flex-1 basis-[200px]">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input
             aria-label="Search dues"
@@ -49,7 +49,7 @@ export default function DuesPage() {
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
-        <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink sm:min-h-[38px]">
+        <label className="flex min-h-touch cursor-pointer items-center gap-2 text-sm text-ink lg:min-h-[38px]">
           <input
             type="checkbox"
             className="h-4 w-4 shrink-0"
@@ -70,7 +70,53 @@ export default function DuesPage() {
         />
       ) : (
         <>
-        <TableShell>
+        {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
+        <ul className="space-y-3 md:hidden">
+          {pageItems.map((d) => {
+            const wa = duesWhatsAppUrl(d as unknown as Record<string, unknown>);
+            return (
+              <li key={d.invoiceId} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 font-semibold text-ink">
+                    <TenantCell tenantId={d.tenantId} tenantName={d.tenantName} />
+                  </div>
+                  {d.isOverdue ? <Badge tone="danger">{d.daysOverdue}d overdue</Badge> : <Badge tone="neutral">Not due yet</Badge>}
+                </div>
+                <dl className="mt-2.5 space-y-1.5 border-t border-line/60 pt-2.5 text-sm">
+                  <div className="flex flex-wrap justify-between gap-x-3">
+                    <dt className="text-muted">Invoice</dt>
+                    <dd className="text-end font-mono text-xs text-ink">
+                      {d.invoiceNumber}
+                      <span className="block font-sans text-muted">{duePurposeLabel(d.purpose)} · sent {formatDate(d.issuedAtUtc)}</span>
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3">
+                    <dt className="text-muted">Amount due</dt>
+                    <dd className="font-semibold text-ink">
+                      {money(d.amountDue, d.currency)}
+                      {d.paid > 0 ? <span className="ms-1 font-normal text-xs text-muted">of {money(d.total, d.currency)}</span> : null}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3">
+                    <dt className="text-muted">Due date</dt>
+                    <dd className="text-ink">{formatDate(d.dueAtUtc)}</dd>
+                  </div>
+                </dl>
+                <div className="mt-3 flex flex-col gap-2 border-t border-line/60 pt-2.5">
+                  {wa ? (
+                    <Button variant="accent" className="w-full" onClick={() => window.open(wa, "_blank", "noopener,noreferrer")}>
+                      <MessageCircle className="h-4 w-4" aria-hidden /> Send reminder on WhatsApp
+                    </Button>
+                  ) : null}
+                  <Link to={`/platform/tenants/${d.tenantId}?tab=billing`} className="block">
+                    <Button variant="outline" className="w-full">Record cash / billing</Button>
+                  </Link>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <TableShell className="hidden md:block" minWidthClassName="min-w-[680px]">
           <thead>
             <tr className="border-b border-line">
               <th className={thCls}>Tenant</th><th className={thCls}>Invoice</th><th className={thCls}>Amount due</th>

@@ -104,13 +104,28 @@ export function NavList({
   defaultCollapsedGroups?: string[];
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [width, setWidth] = useState(() => window.innerWidth);
+  // Match the exact CSS breakpoint (index.css @media (max-width: 1023.98px))
+  // so icon-only mode never drifts from Tailwind lg: during resize/zoom.
+  const [belowLg, setBelowLg] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 1023.98px)").matches
+      : typeof window !== "undefined"
+        ? window.innerWidth < 1024
+        : false,
+  );
   useEffect(() => {
-    const onResize = () => setWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    if (typeof window.matchMedia !== "function") {
+      const onResize = () => setBelowLg(window.innerWidth < 1024);
+      window.addEventListener("resize", onResize);
+      return () => window.removeEventListener("resize", onResize);
+    }
+    const mq = window.matchMedia("(max-width: 1023.98px)");
+    const onChange = (e: MediaQueryListEvent) => setBelowLg(e.matches);
+    setBelowLg(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
   }, []);
-  const iconOnly = mode === "rail" && (collapsed || width < 1024);
+  const iconOnly = mode === "rail" && (collapsed || belowLg);
 
   const controlled = collapsedGroups !== undefined;
   const [internalCollapsed, setInternalCollapsed] = useState<string[]>(
@@ -203,6 +218,7 @@ export function NavList({
             : undefined
         }
         to={item.to}
+        title={iconOnly && variant === "list" ? item.label : undefined}
         onClick={() => {
           setFlyout(null);
           onNavigate?.();
@@ -238,6 +254,7 @@ export function NavList({
           // rows only on desktop lg, where a pointer does the work.
           // The phone More sheet stays 44px at every width.
           "workspace-nav-link group relative flex min-h-touch items-center gap-2.5 rounded-control px-3 text-sm",
+          iconOnly && variant === "list" && "justify-center",
           (mode === "rail" || variant === "flyout") && "lg:min-h-button",
           active
             ? dark || variant === "flyout"
@@ -250,7 +267,13 @@ export function NavList({
       >
         <item.icon className="h-5 w-5 shrink-0" aria-hidden />
         <span className={cn("min-w-0 truncate", iconOnly && variant === "list" && "sr-only")}>{item.label}</span>
-        {badge ? <CountBadge count={unreadCount} className="ms-auto" /> : null}
+        {badge ? (
+          iconOnly && variant === "list" ? (
+            <span aria-hidden className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />
+          ) : (
+            <CountBadge count={unreadCount} className="ms-auto" />
+          )
+        ) : null}
       </Link>
     );
   };
@@ -259,9 +282,11 @@ export function NavList({
     const flyoutSegment = flyout ? segments.find((seg) => seg.group === flyout.group) : undefined;
     return (
       <>
-        {segments.map((segment) => {
-          if (!segment.group)
-            return <Fragment key="ungrouped">{segment.items.map((i) => renderLink(i, "list"))}</Fragment>;
+        {segments.map((segment, segIdx) => {
+          // Direct link when ungrouped OR reduced to a single visible item
+          // (no misleading 1-item flyout on the icon rail).
+          if (!segment.group || segment.items.length === 1)
+            return <Fragment key={segment.group ?? `ungrouped-${segIdx}`}>{segment.items.map((i) => renderLink(i, "list"))}</Fragment>;
           const group = segment.group;
           const GroupIcon = NAV_GROUP_ICONS[group] ?? LayoutGridFallback;
           const groupActive = segment.items.some(isActive);
@@ -356,9 +381,11 @@ export function NavList({
   return (
     <>
       {segments.map((segment, segIdx) => {
-        if (!segment.group)
+        // Direct link when ungrouped OR containing only a single visible item:
+        // never wrap a single destination in a collapsible group header/chevron.
+        if (!segment.group || segment.items.length === 1)
           return (
-            <div key={`ungrouped-${segIdx}`} className="space-y-0.5">
+            <div key={segment.group ?? `ungrouped-${segIdx}`} className="space-y-0.5">
               {segment.items.map((i) => renderLink(i, "list"))}
             </div>
           );
@@ -622,26 +649,27 @@ function TenantShellInner() {
         ? collapsedGroups.filter((g) => g !== group)
         : [...collapsedGroups, group],
     );
-  // Active group auto-opens on navigation (UX-022): the screen the
-  // person just opened is never hidden inside a collapsed group.
-  // Keyed on the route, so manually collapsing the active group
-  // afterwards is respected until the next navigation.
+  // Active group auto-opens on navigation (UX-022): wait until /access/me
+  // finishes loading before marking the route handled, so a direct deep
+  // link into a collapsed group always opens once visible nav populates.
   useEffect(() => {
+    if (isLoading) return;
     const routeKey = `${location.pathname}${location.search}`;
     if (autoOpenedForRef.current === routeKey) return;
-    autoOpenedForRef.current = routeKey;
     const active = activeNavGroup(visible, visible, location.pathname, location.search);
+    if (!active && !access) return;
+    autoOpenedForRef.current = routeKey;
     if (active && collapsedGroups.includes(active))
       persistGroups(collapsedGroups.filter((g) => g !== active));
-    // persistGroups reads the current groupKey; route + state are the triggers.
+    // persistGroups reads the current groupKey; route + access load state are the triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname, location.search, collapsedGroups, visible, groupKey]);
-  // Drawer / More / search close on navigate (tablet drawer included).
+  }, [location.pathname, location.search, collapsedGroups, visible, groupKey, isLoading, access]);
+  // Drawer / More / search close on navigate (including ?tab= switches).
   useEffect(() => {
     setMenuOpen(false);
     setDrawerOpen(false);
     setMoreQuery("");
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
   useModalBehaviour(drawerOpen, () => setDrawerOpen(false), drawerRef);
   // Ctrl/Cmd+K opens searchable navigation from anywhere in the workspace.
   useEffect(() => {
@@ -900,11 +928,6 @@ function TenantShellInner() {
         <header className="workspace-topbar sticky top-0 z-30 hidden border-b border-line bg-surface md:block">
           <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 lg:px-6">
             <Breadcrumb pathname={location.pathname} handleGroup={handleGroup} />
-            {currentBusiness?.tenantName ? (
-              <span className="hidden max-w-44 truncate text-sm font-semibold text-ink xl:block" title={currentBusiness.tenantName}>
-                {currentBusiness.tenantName}
-              </span>
-            ) : null}
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -951,8 +974,9 @@ function TenantShellInner() {
               </button>
               <ThemeToggle className="[&_span]:hidden px-2" />
               {can(PERM.ordersView) ? (
-                <Link to="/app/notifications" aria-label={unreadCount > 0 ? `Alerts, ${unreadCount} unread` : "Alerts"} className="relative inline-flex min-h-touch items-center gap-1 rounded-control px-2 text-sm font-semibold">
-                  <Bell className="h-5 w-5" aria-hidden /> Alerts
+                <Link to="/app/notifications" aria-label={unreadCount > 0 ? `Alerts, ${unreadCount} unread` : "Alerts"} className="relative inline-flex min-h-touch min-w-touch items-center justify-center gap-1 rounded-control px-2 text-sm font-semibold sm:min-w-0">
+                  <Bell className="h-5 w-5 shrink-0" aria-hidden />
+                  <span className="hidden sm:inline">Alerts</span>
                   <CountBadge count={unreadCount} />
                 </Link>
               ) : null}
@@ -1140,11 +1164,11 @@ function TenantShellInner() {
                   aria-label={
                     (item.to === "/app/orders" || item.to === "/app/notifications") && unreadCount > 0
                       ? `${item.label}, ${unreadCount} unread`
-                      : undefined
+                      : item.label
                   }
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
+                    "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[11px] sm:text-xs",
                     item.prominent
                       ? "font-extrabold text-white"
                       : isActive
@@ -1167,8 +1191,15 @@ function TenantShellInner() {
                       <CountBadge count={unreadCount} className="absolute -end-1 -top-1.5" />
                     ) : null}
                   </span>
-                  <span className={cn("text-center leading-tight", item.prominent && isActive && "underline underline-offset-4")}>
-                    {item.label}
+                  <span className={cn("max-w-full truncate text-center leading-tight", item.prominent && isActive && "underline underline-offset-4")}>
+                    {item.to === "/app/orders/new" ? (
+                      <>
+                        <span className="sm:hidden">New</span>
+                        <span className="hidden sm:inline">{item.label}</span>
+                      </>
+                    ) : (
+                      item.label
+                    )}
                   </span>
                 </NavLink>
               );
@@ -1179,7 +1210,7 @@ function TenantShellInner() {
               aria-controls="tenant-mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
               className={cn(
-                "flex min-h-touchxl flex-col items-center justify-center gap-0.5 py-1 text-sm",
+                "flex min-h-touchxl min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[11px] sm:text-xs",
                 menuOpen ? "font-semibold text-brand-deep" : "text-muted",
               )}
             >

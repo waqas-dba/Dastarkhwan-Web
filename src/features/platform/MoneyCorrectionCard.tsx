@@ -200,7 +200,7 @@ export default function MoneyCorrectionCard({
             id="mc-action"
             value={action}
             onChange={(e) => changeAction(e.target.value as Action)}
-            className="w-full min-h-touch sm:min-h-[38px]"
+            className="w-full min-h-touch lg:min-h-[38px]"
           >
             {(Object.keys(ACTION_LABELS) as Action[]).map((a) => (
               <option key={a} value={a}>
@@ -224,7 +224,7 @@ export default function MoneyCorrectionCard({
               value={invoiceId}
               required
               onChange={(e) => setInvoiceId(e.target.value)}
-              className="w-full min-h-touch sm:min-h-[38px]"
+              className="w-full min-h-touch lg:min-h-[38px]"
             >
               <option value="">Choose an invoice…</option>
               {invoiceOptions.map((inv) => (
@@ -251,7 +251,7 @@ export default function MoneyCorrectionCard({
               value={paymentId}
               required
               onChange={(e) => setPaymentId(e.target.value)}
-              className="w-full min-h-touch sm:min-h-[38px]"
+              className="w-full min-h-touch lg:min-h-[38px]"
             >
               <option value="">Choose a payment…</option>
               {paymentOptions.map((p) => (
@@ -274,7 +274,7 @@ export default function MoneyCorrectionCard({
               value={amount}
               required
               onChange={(e) => setAmount(e.target.value)}
-              className="min-h-touch sm:min-h-[38px]"
+              className="min-h-touch lg:min-h-[38px]"
             />
           </Field>
         ) : null}
@@ -293,7 +293,7 @@ export default function MoneyCorrectionCard({
               value={days}
               required
               onChange={(e) => setDays(e.target.value)}
-              className="min-h-touch sm:min-h-[38px]"
+              className="min-h-touch lg:min-h-[38px]"
             />
           </Field>
         ) : null}
@@ -310,7 +310,7 @@ export default function MoneyCorrectionCard({
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <Button type="submit" disabled={!valid || mut.isPending} className="min-h-touch sm:min-h-[38px]">
+        <Button type="submit" disabled={!valid || mut.isPending} className="min-h-touch lg:min-h-[38px]">
           {mut.isPending ? "Saving…" : ACTION_LABELS[action]}
         </Button>
       </form>

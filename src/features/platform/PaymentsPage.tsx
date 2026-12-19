@@ -70,7 +70,67 @@ export default function PaymentsPage() {
         <EmptyState title="Nothing waiting" body="No payments are waiting for review." />
       ) : (
         <>
-        <TableShell>
+        {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
+        <ul className="space-y-3 md:hidden">
+          {pageItems.map((p) => (
+            <li key={p.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 font-semibold text-ink">
+                  <TenantCell tenantId={p.tenantId} tenantName={p.tenantName} />
+                </div>
+                <span className="shrink-0 font-bold text-ink">{money(p.amount, p.currency)}</span>
+              </div>
+              <dl className="mt-2.5 space-y-1.5 border-t border-line/60 pt-2.5 text-sm">
+                <div className="flex flex-wrap justify-between gap-x-3">
+                  <dt className="text-muted">Method / ref</dt>
+                  <dd className="min-w-0 break-all text-end text-ink">
+                    {paymentMethodLabel(p.method)} · <span className="font-mono text-xs">{p.reference}</span>
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-3">
+                  <dt className="text-muted">Invoice</dt>
+                  <dd className="text-end text-ink">
+                    <span className="font-mono text-xs">{p.invoiceNumber ?? "—"}</span>
+                    {p.planName ? <span className="block text-xs text-muted">{p.planName}</span> : null}
+                    {p.subscriptionStatus != null ? (
+                      <span className="block text-xs text-muted">Subscription: {subscriptionStatusLabel(p.subscriptionStatus)}</span>
+                    ) : null}
+                  </dd>
+                </div>
+                {p.invoiceOutstanding != null ? (
+                  <div className="flex flex-wrap justify-between gap-x-3">
+                    <dt className="text-muted">Still owed</dt>
+                    <dd className="text-ink">
+                      {money(p.invoiceOutstanding, p.currency)}
+                      {p.invoiceTotal != null ? ` of ${money(p.invoiceTotal, p.currency)}` : ""}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap justify-between gap-x-3">
+                  <dt className="text-muted">Paid / sent</dt>
+                  <dd className="text-end text-xs text-muted">
+                    Paid {formatDate(p.paidAtUtc)} · Sent {formatDateTime(p.submittedAtUtc)}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-3">
+                  <dt className="text-muted">Proof</dt>
+                  <dd>{proofLink(p)}</dd>
+                </div>
+              </dl>
+              {p.nextStep ? <p className="mt-2 rounded-control bg-warning/10 px-2.5 py-1.5 text-xs font-medium text-warning">{p.nextStep}</p> : null}
+              {p.remarks ? <p className="mt-1.5 text-xs text-muted">{p.remarks}</p> : null}
+              <div className="mt-3 flex flex-col gap-2 border-t border-line/60 pt-2.5 sm:flex-row">
+                <Button className="flex-1" onClick={() => { setDialog({ payment: p, mode: "verify" }); setReason(""); setError(null); }}>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden /> Verify
+                </Button>
+                <Button variant="destructive" className="flex-1" onClick={() => { setDialog({ payment: p, mode: "reject" }); setReason(""); setError(null); }}>
+                  <XCircle className="h-4 w-4" aria-hidden /> Reject
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <TableShell className="hidden md:block" minWidthClassName="min-w-[740px]">
           <thead><tr className="border-b border-line">
             <th className={thCls}>Tenant</th><th className={thCls}>Amount</th><th className={thCls}>Method / reference</th>
             <th className={thCls}>Invoice / plan</th><th className={thCls}>Paid / submitted</th>
@@ -145,7 +205,7 @@ export default function PaymentsPage() {
               helper={dialog.mode === "reject" ? "Required — write it in simple words the tenant will understand." : undefined}>
               <Textarea id="pay-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} required={dialog.mode === "reject"} />
             </Field>
-            <div className="flex gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setDialog(null)}>Go back</Button>
               <Button type="submit" variant={dialog.mode === "reject" ? "destructive" : "primary"} className="flex-1"
                 disabled={busy || (dialog.mode === "reject" && !reason.trim())}>

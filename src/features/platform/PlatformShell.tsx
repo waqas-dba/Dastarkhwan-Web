@@ -11,10 +11,11 @@ import {
   ShieldAlert,
   Users,
   Wallet,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Dialog, useModalBehaviour } from "@/components/ui/dialog";
 import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import {
   getPlatformMustChangePassword,
@@ -55,8 +56,8 @@ function navCls({ isActive }: { isActive: boolean }): string {
 
 function sheetCls({ isActive }: { isActive: boolean }): string {
   return cn(
-    "flex min-h-touch lg:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60",
-    isActive ? "bg-brand-soft font-semibold text-brand-deep" : "",
+    "platform-nav-link flex min-h-touch items-center gap-3 rounded-card px-3 text-sm font-medium lg:min-h-[38px]",
+    isActive ? "is-active" : "",
   );
 }
 
@@ -69,16 +70,20 @@ function sheetCls({ isActive }: { isActive: boolean }): string {
  * each showing only the views the signed-in member's backend
  * permissions open; a direct URL
  * outside their scope gets a plain explanation, not a broken screen.
- * Desktop: sidebar. Mobile: top bar with a labelled Menu button opening
- * a grouped bottom sheet (same groups/labels as the sidebar, plus the
- * authenticator-setup link and labelled sign-out) — never a horizontal
- * scroll strip with the groups flattened away.
+ * Desktop (>=1024px): approved fixed sidebar preserved verbatim.
+ * Tablet & mobile (<1024px): compact top bar with a Menu button opening
+ * a left-side slide-over drawer styled to match the desktop rail.
  */
 export default function PlatformShell() {
   const navigate = useNavigate();
   const location = useLocation();
   const [signingOut, setSigningOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  useModalBehaviour(menuOpen, () => setMenuOpen(false), drawerRef, true);
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.search]);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState<string | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -255,16 +260,18 @@ export default function PlatformShell() {
 
       <div className="platform-main min-w-0 flex-1">
         <header className="platform-topbar sticky top-0 z-30">
-          <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="mx-auto flex min-h-[68px] max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
               <Button
                 variant="outline"
-                className="min-h-touch lg:min-h-[38px] lg:hidden"
+                className="min-h-touch shrink-0 px-2.5 sm:px-3 lg:min-h-[38px] lg:hidden"
                 aria-haspopup="dialog"
                 aria-expanded={menuOpen}
+                aria-controls="platform-mobile-drawer"
                 onClick={() => setMenuOpen(true)}
               >
-                <Menu className="h-4 w-4" aria-hidden /> Menu
+                <Menu className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="max-[359px]:sr-only">Menu</span>
               </Button>
               <div className="min-w-0">
                 <p className="hidden text-[10px] font-bold uppercase tracking-[0.17em] sm:block">Dastarkhwan / Platform</p>
@@ -274,76 +281,115 @@ export default function PlatformShell() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              {access.roles.length > 0 ? <span className="platform-role-pill hidden sm:inline-flex">{access.roles.join(" · ")}</span> : null}
-              <ThemeToggle />
-              <Button variant="outline" className="platform-signout min-h-touch lg:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
-                <LogOut className="h-4 w-4" aria-hidden /> {signingOut ? "Signing out…" : "Sign out"}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {access.roles.length > 0 ? <span className="platform-role-pill hidden max-w-[160px] truncate sm:inline-flex lg:max-w-none">{access.roles.join(" · ")}</span> : null}
+              <ThemeToggle className="max-sm:px-2.5 max-sm:[&_span]:hidden" />
+              <Button variant="outline" className="platform-signout min-h-touch max-sm:px-2.5 lg:min-h-[38px]" aria-label="Sign out" onClick={signOut} disabled={signingOut}>
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="max-sm:sr-only">{signingOut ? "Signing out…" : "Sign out"}</span>
               </Button>
             </div>
           </div>
         </header>
-        <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} title="Platform menu" initialFocusClose>
-          <nav aria-label="Platform sections">
-            <div className="flex flex-col gap-1">
-              {navItems.map((item) => {
-                const Icon = ICONS[item.to] ?? Gauge;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    className={sheetCls}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                    {item.label}
-                    {badgeEl(item.to, item.label)}
-                  </NavLink>
-                );
-              })}
-            </div>
-            <div className="border-t border-line pt-4">
-              <p className="px-3 pb-1.5 text-xs font-bold uppercase tracking-[0.14em] text-muted">Your account</p>
-              {access.roles.length > 0 ? (
-                <p className="px-3 pb-2 text-sm text-muted">Signed in as {access.roles.join(" · ")}</p>
-              ) : null}
-              <button
-                type="button"
-                className="flex min-h-touch lg:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setProfileSaved(false);
-                  setProfileName(null);
-                  setProfileOpen(true);
-                }}
-              >
-                <Users className="h-5 w-5 shrink-0" aria-hidden />
-                My profile
-              </button>
-              <Link
-                to="/platform/login?setup=1"
-                className="flex min-h-touch lg:min-h-[38px] items-center gap-3 rounded-card px-3 text-base font-medium text-ink hover:bg-brand-soft/60"
-                onClick={() => setMenuOpen(false)}
-              >
-                <KeyRound className="h-5 w-5 shrink-0" aria-hidden />
-                Set up my authenticator
-              </Link>
-              <button
-                type="button"
-                className="flex min-h-touch lg:min-h-[38px] w-full items-center gap-3 rounded-card px-3 text-start text-base font-medium text-ink hover:bg-brand-soft/60 disabled:opacity-60"
-                disabled={signingOut}
-                onClick={() => {
-                  setMenuOpen(false);
-                  void signOut();
-                }}
-              >
-                <LogOut className="h-5 w-5 shrink-0" aria-hidden />
-                {signingOut ? "Signing out…" : "Sign out"}
-              </button>
-            </div>
-          </nav>
-        </Dialog>
+        {menuOpen ? (
+          <div className="fixed inset-0 z-[60] lg:hidden">
+            <button
+              type="button"
+              aria-label="Close platform menu"
+              tabIndex={-1}
+              onClick={() => setMenuOpen(false)}
+              className="absolute inset-0 cursor-default bg-black/50"
+            />
+            <nav
+              ref={drawerRef}
+              id="platform-mobile-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Platform menu"
+              tabIndex={-1}
+              className="platform-sidebar absolute inset-y-0 start-0 flex w-72 max-w-[85vw] flex-col overflow-y-auto shadow-pop outline-none"
+            >
+              <div className="platform-brand flex items-center justify-between gap-2 px-4 py-4">
+                <Link to="/platform" onClick={() => setMenuOpen(false)} className="flex min-w-0 items-center gap-3">
+                  <span className="platform-mark shrink-0"><ShieldAlert className="h-5 w-5" aria-hidden /></span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-base font-bold leading-tight">Dastarkhwan</span>
+                    <span className="block text-[11px] font-semibold uppercase tracking-[0.14em]">Platform</span>
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  data-dialog-close
+                  aria-label="Close menu"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex min-h-touch min-w-touch shrink-0 items-center justify-center rounded-control text-[#e7f0eb] hover:bg-white/10"
+                >
+                  <X className="h-5 w-5" aria-hidden />
+                </button>
+              </div>
+              <div className="platform-rail-note mx-4 my-3 flex items-center gap-2 rounded-card px-3 py-2.5">
+                <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
+                <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
+              </div>
+              <div className="flex flex-1 flex-col gap-1 px-3 pb-4">
+                {navItems.map((item) => {
+                  const Icon = ICONS[item.to] ?? Gauge;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      className={sheetCls}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                      <span className="min-w-0 truncate">{item.label}</span>
+                      {badgeEl(item.to, item.label)}
+                    </NavLink>
+                  );
+                })}
+              </div>
+              <div className="platform-rail-footer border-t border-white/10 px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs">
+                {access.roles.length > 0 ? (
+                  <p className="mb-2 truncate text-[11px] text-[#a8b5ad]">Signed in as {access.roles.join(" · ")}</p>
+                ) : null}
+                <button
+                  type="button"
+                  className="platform-nav-link flex min-h-touch w-full items-center gap-3 rounded-card px-2 text-start text-sm font-medium"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setProfileSaved(false);
+                    setProfileName(null);
+                    setProfileOpen(true);
+                  }}
+                >
+                  <Users className="h-4 w-4 shrink-0" aria-hidden />
+                  My profile
+                </button>
+                <Link
+                  to="/platform/login?setup=1"
+                  className="platform-nav-link flex min-h-touch items-center gap-3 rounded-card px-2 text-sm font-medium"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <KeyRound className="h-4 w-4 shrink-0" aria-hidden />
+                  Set up my authenticator
+                </Link>
+                <button
+                  type="button"
+                  className="platform-nav-link mt-1 flex min-h-touch w-full items-center gap-3 rounded-card px-2 text-start text-sm font-medium disabled:opacity-60"
+                  disabled={signingOut}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void signOut();
+                  }}
+                >
+                  <LogOut className="h-4 w-4 shrink-0" aria-hidden />
+                  {signingOut ? "Signing out…" : "Sign out"}
+                </button>
+              </div>
+            </nav>
+          </div>
+        ) : null}
         <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} title="My profile">
           {me.isLoading ? (
             <Skeleton className="h-24 w-full" />

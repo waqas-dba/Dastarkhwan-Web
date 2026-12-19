@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, problemMessage, SaveStatus } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
-import { SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
-import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
 import { cancelAccountDeletion, changePassword, fetchAccountDeletionRequest, fetchMe, logout, requestAccountDeletion, switchTenant, updateProfile } from "@/features/auth/api";
@@ -26,8 +24,6 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 
-const OrdersPaymentsPage = lazy(() => import("@/features/store-admin/OrdersPaymentsPage"));
-
 export default function SettingsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -35,27 +31,9 @@ export default function SettingsPage() {
   // Order alerts run only for people who can see orders (same gate as
   // TenantShell's useOrderAlerts), so the sound setting shows only to
   // them — nobody else is offered a control that would do nothing.
-  const { can, canTenant } = usePermissions();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const canManageShop = canTenant(PERM.storeManage);
-  const canSeePlan = canTenant(PERM.subscriptionView);
-  // P1 section views: account / shop / plan are separate views, not
-  // one long mixed scroll. ?section=shop|plan deep links still land
-  // on the right view; a view the person may not see falls back to
-  // My account (permission-true, nothing removed).
+  const { can } = usePermissions();
+  const [searchParams] = useSearchParams();
   const requestedSection = searchParams.get("section");
-  const section: "account" | "shop" | "plan" =
-    requestedSection === "shop" && canManageShop
-      ? "shop"
-      : requestedSection === "plan" && canSeePlan
-        ? "plan"
-        : "account";
-  const setSection = (next: "account" | "shop" | "plan") => {
-    const params = new URLSearchParams(searchParams);
-    if (next === "account") params.delete("section");
-    else params.set("section", next);
-    setSearchParams(params, { replace: true });
-  };
   const receivesOrderAlerts = can(PERM.ordersView);
   const tenants = useMyTenants();
   const [currentPw, setCurrentPw] = useState("");
@@ -174,27 +152,18 @@ export default function SettingsPage() {
     }
   };
 
+  // Legacy deep links: shop tax moved to Store setup > Tax & charges;
+  // plan & bills lives directly in Administration > Plan & bills.
+  if (requestedSection === "shop") return <Navigate to="/app/store?tab=tax" replace />;
+  if (requestedSection === "plan") return <Navigate to="/app/subscription" replace />;
+
   return (
     <div>
       <PageHeader
         title="Settings"
-        subtitle="My account, my shop and plan & bills — grouped, one door."
-        scope={section === "account" ? "My account" : section === "shop" ? "Whole shop" : "Whole business"}
+        subtitle="Your personal account, password, screen appearance, and order alert sound."
+        scope="My account"
       />
-      <Tabs
-        idPrefix="settings"
-        label="Settings sections"
-        variant="filled"
-        className="mb-4"
-        items={[
-          { value: "account" as const, label: "My account" },
-          ...(canManageShop ? [{ value: "shop" as const, label: "My shop" }] : []),
-          ...(canSeePlan ? [{ value: "plan" as const, label: "Plan & bills" }] : []),
-        ]}
-        value={section}
-        onChange={setSection}
-      />
-      <TabPanel idPrefix="settings" value={section}>
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -214,9 +183,6 @@ export default function SettingsPage() {
         </div>
       ) : null}
 
-      {section === "account" ? (
-        <>
-          <h2 className="mb-3 text-base font-semibold text-ink">My account</h2>
       <SectionCard ariaLabel="Your account" className="mb-6">
         <h2 className="mb-3 text-base font-semibold">Your account</h2>
         <dl className="space-y-1.5 text-base">
@@ -301,7 +267,7 @@ export default function SettingsPage() {
           <Field label="Write the new password again" htmlFor="confirmPw" error={pwErrors.confirmPw}>
             <PasswordInput label="Write the new password again" id="confirmPw" autoComplete="new-password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
           </Field>
-          <Button size="lg" className="min-h-touchlg sm:min-h-control" disabled={pwBusy} onClick={() => void doChangePassword()}>
+          <Button size="lg" className="min-h-touchlg lg:min-h-control" disabled={pwBusy} onClick={() => void doChangePassword()}>
             {pwBusy ? "Please wait…" : "Change password"}
           </Button>
         </div>
@@ -337,42 +303,6 @@ export default function SettingsPage() {
         </Button>
         </details>
       </SectionCard>
-        </>
-      ) : null}
-      {section === "shop" && canManageShop ? (
-        <>
-          <h2 className="mb-3 text-base font-semibold text-ink">My shop</h2>
-          <div id="shop-tax" className="scroll-mt-20">
-            <Suspense fallback={<SkeletonPage />}>
-              <OrdersPaymentsPage embedded mode="tax" />
-            </Suspense>
-            <p className="mb-4 text-sm text-muted">
-              Shop name, branches, delivery and tables are in{" "}
-              <Link className="font-semibold text-brand underline" to="/app/store">
-                Shop
-              </Link>
-              .
-            </p>
-          </div>
-        </>
-      ) : null}
-      {section === "plan" && canSeePlan ? (
-        <>
-          <h2 className="mb-3 text-base font-semibold text-ink">Plan &amp; bills</h2>
-          <SectionCard title="Your plan and bills">
-            <p className="mb-3 text-sm text-muted">
-              Your plan, what it includes, bills and payments live in one place.
-            </p>
-            <Link
-              className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control"
-              to="/app/subscription"
-            >
-              Open Plan &amp; bills
-            </Link>
-          </SectionCard>
-        </>
-      ) : null}
-      </TabPanel>
 
       <Dialog
         open={deleteOpen}

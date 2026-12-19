@@ -349,12 +349,12 @@ export default function PlansPage() {
                   >
                     <Rocket className="h-4 w-4" aria-hidden /> Publish draft
                   </Button>
-                  <label className="flex items-center gap-2 text-xs text-muted">
+                  <label className="flex flex-wrap items-center gap-2 text-xs text-muted">
                     Go live on (optional)
                     <Input
                       type="date"
                       aria-label="Publish effective date"
-                      className="w-auto"
+                      className="w-full sm:w-auto"
                       min={todayStr}
                       value={publishDate}
                       onChange={(e) => setPublishDate(e.target.value)}

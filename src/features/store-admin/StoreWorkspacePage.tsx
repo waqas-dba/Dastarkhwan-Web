@@ -41,18 +41,22 @@ const DeliverySettings = lazy(() =>
   import("@/features/delivery/DeliverySettings").then((m) => ({ default: m.DeliverySettings })),
 );
 const TablesQrPage = lazy(() => import("./TablesQrPage"));
+const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+
+const STOREFRONT_GROUP: StoreTabKey[] = ["online", "look", "domain"];
+const TABLES_GROUP: StoreTabKey[] = ["tables-qr", "boundary"];
 
 /**
- * Store workspace (B2 Pattern A): one route, /app/store?tab=…, for what
- * used to be seven store routes plus the building boundary (was buried
- * in a branch) and the business identity (was buried in Advanced).
- * Branches keep their own routes.
+ * Store setup workspace (2026-12-19 IA overhaul): each sidebar item opens
+ * its own focused screen directly instead of crowding 10 unrelated tabs
+ * into one horizontal strip. Only genuinely cohesive sub-screens share
+ * inner tabs: Online storefront (Link & sharing · Look & colours · Custom
+ * domain) and Tables & QR (Tables & QR · Building boundary).
  *
  * Unsaved edits: visited tabs stay mounted (hidden), so edits survive a
  * tab switch; switching away from a dirty tab warns first and keeps the
  * edits, and leaving the workspace with any dirty tab is blocked by the
- * usual leave dialog. Each tab keeps its own save boundary — there is
- * no fake "save everything".
+ * usual leave dialog. Each tab keeps its own save boundary.
  */
 export default function StoreWorkspacePage() {
   const { can, canTenant } = usePermissions();
@@ -143,13 +147,15 @@ export default function StoreWorkspacePage() {
         return (
           <DeliverySettings
             embedded
-            mode="settings"
+            mode="all"
             initialBranchId={params.get("branchId") ?? undefined}
             onDirtyChange={props.onDirtyChange}
           />
         );
       case "tables-qr":
         return <TablesQrPage {...props} />;
+      case "tax":
+        return <OrdersPaymentsPage embedded mode="tax" onDirtyChange={props.onDirtyChange} />;
       case "business":
         return <BusinessTab {...props} />;
     }
@@ -165,34 +171,68 @@ export default function StoreWorkspacePage() {
       ? `Editing branch: ${editingBranchName}`
       : (activeTab?.scope ?? "Whole shop");
 
+  // Focused sub-tabs ONLY for cohesive multi-view sections (never a 10-tab megastrip).
+  const subTabKeys: StoreTabKey[] | null =
+    active && STOREFRONT_GROUP.includes(active)
+      ? STOREFRONT_GROUP
+      : active && TABLES_GROUP.includes(active)
+        ? TABLES_GROUP
+        : null;
+  const subTabs = subTabKeys
+    ? visibleTabs.filter((t) => subTabKeys.includes(t.key))
+    : [];
+  const headerTitle =
+    active && STOREFRONT_GROUP.includes(active)
+      ? "Online storefront"
+      : active && TABLES_GROUP.includes(active)
+        ? "Tables & QR"
+        : (activeTab?.label ?? "Shop overview");
+  const headerSubtitle =
+    active && STOREFRONT_GROUP.includes(active)
+      ? "Your public shop link, look & colours, and custom domain."
+      : active === "delivery"
+        ? "Turn delivery on or off, set the flat fee, and manage delivery areas for each branch."
+        : active === "tax"
+          ? "Whole-shop tax, service charge, and large-discount approval limit."
+          : active === "details"
+            ? "Your shop's name, contacts, map pin, and pictures — customers see these online."
+            : active === "business"
+              ? "Your business account name, data downloads, and recent activity."
+              : active && TABLES_GROUP.includes(active)
+                ? "Set up table areas, tables, QR codes, and location checks."
+                : active === "branches"
+                  ? "Open a branch to edit its address, opening hours, payment ways, and team."
+                  : "See whether customers can order right now and finish anything missing.";
+
   return (
     <div>
       <PageHeader
-        title="Shop"
-        subtitle="Your whole shop in one place — pick a tab. Each tab saves on its own."
+        title={headerTitle}
+        subtitle={headerSubtitle}
         scope={scope}
       />
-      <Tabs
-        idPrefix="store"
-        label="Shop settings"
-        variant="filled"
-        className="mb-4"
-        items={visibleTabs.map((tab) => ({
-          value: tab.key,
-          group: tab.group,
-          ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
-          label: (
-            <>
-              {tab.label}
-              {dirtyTabs[tab.key] ? (
-                <span className="ms-1.5 text-xs font-semibold">• unsaved</span>
-              ) : null}
-            </>
-          ),
-        }))}
-        value={active ?? visibleTabs[0]!.key}
-        onChange={requestTab}
-      />
+      {subTabs.length > 1 ? (
+        <Tabs
+          idPrefix="store"
+          label={`${headerTitle} sections`}
+          variant="filled"
+          className="mb-4"
+          items={subTabs.map((tab) => ({
+            value: tab.key,
+            ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
+            label: (
+              <>
+                {tab.label}
+                {dirtyTabs[tab.key] ? (
+                  <span className="ms-1.5 text-xs font-semibold">• unsaved</span>
+                ) : null}
+              </>
+            ),
+          }))}
+          value={active ?? subTabs[0]!.key}
+          onChange={requestTab}
+        />
+      ) : null}
 
       {!activeVisible ? (
         <AccessDeniedState />
@@ -202,9 +242,9 @@ export default function StoreWorkspacePage() {
           .map((key) => (
             <div
               key={key}
-              role="tabpanel"
-              id={`store-panel-${key}`}
-              aria-labelledby={`store-tab-${key}`}
+              role={subTabs.length > 1 ? "tabpanel" : undefined}
+              id={subTabs.length > 1 ? `store-panel-${key}` : undefined}
+              aria-labelledby={subTabs.length > 1 ? `store-tab-${key}` : undefined}
               hidden={key !== active}
             >
               <Suspense fallback={<SkeletonPage />}>{renderTab(key)}</Suspense>

@@ -87,11 +87,20 @@ export function Pager({
 export const thCls = "px-2 py-2 sm:px-3 text-start text-xs font-semibold uppercase tracking-wide text-muted";
 export const tdCls = "break-words px-2 py-2 align-top text-sm text-ink sm:px-3";
 
-/** Desktop table with horizontal scroll on small screens (platform-only pattern). */
-export function TableShell({ children }: { children: ReactNode }) {
+/** Desktop table with horizontal scroll on small screens (platform-only pattern).
+ *  Desktop appearance (>=1024px) is preserved identically. */
+export function TableShell({
+  children,
+  minWidthClassName = "min-w-[400px] sm:min-w-[560px]",
+  className,
+}: {
+  children: ReactNode;
+  minWidthClassName?: string;
+  className?: string;
+}) {
   return (
-    <div className="overflow-x-auto rounded-card border border-line bg-surface">
-      <table className="w-full min-w-[400px] border-collapse sm:min-w-[560px]">{children}</table>
+    <div className={className ? `overflow-x-auto rounded-card border border-line bg-surface ${className}` : "overflow-x-auto rounded-card border border-line bg-surface"}>
+      <table className={`w-full border-collapse ${minWidthClassName}`}>{children}</table>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleX, HelpCircle, PartyPopper } from "lucide-react";
+import { Check, CheckCircle2, HelpCircle, PartyPopper, Store as StoreIcon } from "lucide-react";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
@@ -766,38 +766,60 @@ function OnboardingWizard() {
   const progress = setupProgress(status.data?.readiness, existingBusiness?.id, resumeFacts());
 
   return (
-    <div className="mx-auto w-full max-w-xl">
-      <div className="mb-6">
-        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-          <span className="font-semibold text-ink">
-            Step {step} of {TOTAL_STEPS}
-            <span className="font-normal text-muted"> — {STEP_NAMES[step - 1]}</span>
-          </span>
-          <span className="text-sm text-muted">
-            {progress.doneCount} of {progress.totalCount} setup things done · {progress.percent}%
-          </span>
+    <div className="mx-auto w-full max-w-3xl rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+      <div className="mb-4 border-b border-line pb-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-brand text-on-brand">
+              <StoreIcon className="h-5 w-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold leading-tight text-ink">
+                Store setup
+                <span className="ms-2 text-xs font-normal text-muted">
+                  Step {step} of {TOTAL_STEPS}
+                  {step < TOTAL_STEPS ? ` · Next: ${STEP_NAMES[step]}` : " · Final check"}
+                </span>
+              </p>
+              <p className="text-xs text-muted">
+                {progress.doneCount} of {progress.totalCount} setup things done · {progress.percent}%
+              </p>
+            </div>
+          </div>
+          {step < TOTAL_STEPS ? (
+            <button
+              type="button"
+              className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-xs font-semibold text-ink hover:bg-brand-soft lg:min-h-button"
+              onClick={() => navigate(existingBusiness ? "/app" : "/")}
+            >
+              Finish later
+            </button>
+          ) : null}
         </div>
         <div
-          className="h-2.5 rounded-full bg-line"
+          className="h-1.5 rounded-full bg-line/70"
           role="progressbar"
           aria-label={`Setup progress: ${progress.doneCount} of ${progress.totalCount} setup things done, step ${step} of ${TOTAL_STEPS}, ${STEP_NAMES[step - 1]}`}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progress.percent}
         >
-          <div className="h-2.5 rounded-full bg-brand transition-all" style={{ width: `${progress.percent}%` }} />
+          <div className="h-1.5 rounded-full bg-brand transition-all" style={{ width: `${progress.percent}%` }} />
         </div>
-        <ol className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Setup steps">
+        {/* Plan-wizard-style labelled step bar (clickable for completed / earlier steps). */}
+        <ol className="mt-3 flex gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Setup steps">
           {STEP_NAMES.map((name, i) => {
             const n = i + 1;
             const isDone = progress.doneSteps.has(n);
             const isCurrent = n === step;
             const canJump = isDone || n < step;
-            const cls = isDone
-              ? "flex min-h-7 min-w-7 items-center justify-center rounded-control bg-brand px-1.5 text-sm font-semibold text-on-brand"
-              : isCurrent
-                ? "flex min-h-7 min-w-7 items-center justify-center rounded-control border-2 border-brand bg-brand-soft px-1.5 text-sm font-bold text-brand-deep"
-                : "flex min-h-7 min-w-7 items-center justify-center rounded-control border border-line bg-surface px-1.5 text-sm font-semibold text-muted";
+            const cls = `inline-flex min-h-touch shrink-0 items-center gap-1 whitespace-nowrap rounded-control px-2.5 py-1 text-xs font-medium lg:min-h-option ${
+              isCurrent
+                ? "bg-brand font-semibold text-on-brand"
+                : isDone
+                  ? "bg-success/10 text-success"
+                  : "bg-line/60 text-muted"
+            }`;
             return (
               <li key={name} aria-current={isCurrent ? "step" : undefined}>
                 {canJump ? (
@@ -807,15 +829,14 @@ function OnboardingWizard() {
                     onClick={() => setStep(n)}
                     className={`${cls} hover:opacity-90`}
                   >
-                    {isDone ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : n}
-                    <span className="sr-only">
-                      Step {n}: {name}{isDone ? " (done)" : ""}
-                    </span>
+                    {isDone ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+                    {n}. {name}
+                    {isDone ? <span className="sr-only"> (done)</span> : null}
                   </button>
                 ) : (
                   <span title={name} className={cls}>
-                    {n}
-                    <span className="sr-only">Step {n}: {name}</span>
+                    {isDone ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+                    {n}. {name}
                   </span>
                 )}
               </li>
@@ -823,17 +844,8 @@ function OnboardingWizard() {
           })}
         </ol>
         {step < TOTAL_STEPS ? (
-          <p className="mt-3 text-sm text-muted">
-            Everything you saved so far stays saved, and what you typed on this step is kept on
-            this device if you leave and come back.{" "}
-            <button
-              type="button"
-              className="inline-flex min-h-touch items-center font-semibold text-brand underline"
-              onClick={() => navigate(existingBusiness ? "/app" : "/")}
-            >
-              Finish later
-            </button>{" "}
-            — this step is only saved to your shop when you press Continue.
+          <p className="mt-2 text-xs text-muted">
+            Everything you saved stays saved, and typing on this step is kept on this device. Each step saves to your shop when you press Continue.
           </p>
         ) : null}
       </div>
@@ -2259,47 +2271,63 @@ function FinishStep({
           <ErrorState message={actionError} />
         </div>
       ) : null}
-      <ul className="mb-4 flex flex-col gap-2" aria-label="What your shop still needs">
-        {legs.map((leg) => (
+      <ul className="mb-4 divide-y divide-line/60 rounded-card border border-line bg-surface" aria-label="What your shop still needs">
+        {legs.map((leg, idx) => (
           <li
             key={leg.id}
-            className={`rounded-card border p-4 ${leg.ok ? "border-line bg-surface" : "border-warning/50 bg-warning/10"}`}
+            className={`px-3.5 py-3 ${leg.ok ? "" : "bg-warning/5"}`}
           >
-            <p className="flex items-center gap-2 font-semibold">
-              {leg.ok ? (
-                <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
-              ) : leg.unknown ? (
-                <HelpCircle className="h-5 w-5 shrink-0 text-warning" aria-hidden />
-              ) : (
-                <CircleX className="h-5 w-5 shrink-0 text-warning" aria-hidden />
-              )}
-              {leg.title}
-              <span className="sr-only">
-                {leg.ok ? "(done)" : leg.unknown ? "(could not check)" : "(still needed)"}
-              </span>
-            </p>
-            <p className="mt-1 text-sm text-muted">{leg.detail}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex min-w-0 flex-1 items-center gap-2.5 text-sm font-semibold text-ink">
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-xs font-bold ${
+                    leg.ok
+                      ? "bg-success/10 text-success"
+                      : leg.unknown
+                        ? "bg-line/60 text-muted"
+                        : "bg-warning/10 text-warning"
+                  }`}
+                  aria-hidden
+                >
+                  {leg.ok ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : leg.unknown ? (
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  ) : (
+                    idx + 1
+                  )}
+                </span>
+                <span className="min-w-0">
+                  {leg.title}
+                  <span className="sr-only">
+                    {leg.ok ? "(done)" : leg.unknown ? "(could not check)" : "(still needed)"}
+                  </span>
+                </span>
+              </p>
+              {leg.ok ? <span className="text-xs font-semibold text-success">Done</span> : null}
+            </div>
+            <p className="mt-1 ps-8 text-xs text-muted">{leg.detail}</p>
             {!leg.ok && leg.actionLabel ? (
               leg.unknown ? (
-                <Button size="lg" variant="outline" className="mt-3 w-full" onClick={retryChecks}>
+                <Button size="sm" variant="outline" className="mt-2.5 w-full sm:ms-8 sm:w-auto" onClick={retryChecks}>
                   Try again
                 </Button>
               ) : leg.id === "open" ? (
                 otherLegsOk ? (
-                  <Button size="lg" className="mt-3 w-full" disabled={busy} onClick={() => void openShop()}>
+                  <Button size="sm" className="mt-2.5 w-full sm:ms-8 sm:w-auto" disabled={busy} onClick={() => void openShop()}>
                     {busy ? "Please wait…" : "Open my shop"}
                   </Button>
                 ) : (
-                  <p className="mt-2 text-sm font-medium">
+                  <p className="mt-1.5 ps-8 text-xs font-medium text-ink">
                     The Open button appears here when every step above is done.
                   </p>
                 )
               ) : leg.id === "menu" && leg.fixStep === null ? (
-                <Button size="lg" className="mt-3 w-full" disabled={busy} onClick={() => void putMenuLive()}>
+                <Button size="sm" className="mt-2.5 w-full sm:ms-8 sm:w-auto" disabled={busy} onClick={() => void putMenuLive()}>
                   {busy ? "Please wait…" : leg.actionLabel}
                 </Button>
               ) : leg.fixStep !== null ? (
-                <Button size="lg" variant="outline" className="mt-3 w-full" onClick={() => onStep(leg.fixStep!)}>
+                <Button size="sm" variant="outline" className="mt-2.5 w-full sm:ms-8 sm:w-auto" onClick={() => onStep(leg.fixStep!)}>
                   {leg.actionLabel}
                 </Button>
               ) : null

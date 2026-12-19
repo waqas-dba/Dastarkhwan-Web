@@ -35,17 +35,17 @@ export default function SubscriptionsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Subscriptions" subtitle="Every subscription episode — open a business to assign plans, overrides and payments." />
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+        <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
           Status
-          <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+          <Select aria-label="Filter by status" className="w-full sm:w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
             <option value="">All statuses</option>
             {STATUSES.map((st) => <option key={st} value={st}>{subscriptionStatusLabel(st)}</option>)}
           </Select>
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
           Sort
-          <Select aria-label="Sort subscriptions" className="w-auto" value={sort} onChange={(e) => { setSort(e.target.value as "newest" | "endingSoon"); setPage(1); }}>
+          <Select aria-label="Sort subscriptions" className="w-full sm:w-auto" value={sort} onChange={(e) => { setSort(e.target.value as "newest" | "endingSoon"); setPage(1); }}>
             <option value="newest">Newest first</option>
             <option value="endingSoon">Ending soonest</option>
           </Select>

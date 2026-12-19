@@ -192,7 +192,63 @@ export default function UsersPage() {
       ) : (query.data?.items ?? []).length === 0 ? (
         <EmptyState title="No users found" body="Try a different search or filter." />
       ) : (
-        <TableShell>
+        <>
+        {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
+        <ul className="space-y-3 md:hidden">
+          {(query.data?.items ?? []).map((u) => (
+            <li key={u.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-ink">{u.displayName ?? u.email}</p>
+                  <p className="truncate text-sm text-muted">{u.email}</p>
+                  {u.mobile ? <p className="text-xs text-muted">{u.mobile}</p> : null}
+                </div>
+                {u.isActive ? <Badge tone="success">Active</Badge> : <Badge tone="danger">Deactivated</Badge>}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {u.isPlatformMember ? <Badge tone="brand">Staff</Badge> : null}
+                <Badge tone={u.mfaEnrolled ? "success" : "warning"}>MFA: {u.mfaEnrolled ? "On" : "Off"}</Badge>
+                <Badge tone={u.emailConfirmed ? "success" : "warning"}>Email: {u.emailConfirmed ? "Yes" : "No"}</Badge>
+              </div>
+              <p className="mt-1.5 text-xs text-muted">Joined {formatDate(u.createdAt)}</p>
+              {canUpdate || canDelete ? (
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-line/60 pt-2.5">
+                  {canUpdate ? (
+                    <Button size="sm" variant="outline" onClick={() => openForm(u)}>Edit</Button>
+                  ) : null}
+                  {canUpdate && u.isPlatformMember ? (
+                    <>
+                      <Button size="sm" variant="outline"
+                        disabled={tokenMut.isPending || u.id === myId}
+                        title={u.id === myId ? "You cannot issue an enrollment token for your own account" : undefined}
+                        onClick={() => tokenMut.mutate(u)}>
+                        <KeyRound className="h-4 w-4" aria-hidden /> Token
+                      </Button>
+                      <Button size="sm" variant="destructive"
+                        disabled={!u.mfaEnrolled || u.id === myId}
+                        title={u.id === myId ? "You cannot reset your own authenticator" : u.mfaEnrolled ? undefined : "This user has no authenticator set up"}
+                        onClick={() => setConfirm({ user: u })}>
+                        <ShieldOff className="h-4 w-4" aria-hidden /> Reset MFA
+                      </Button>
+                    </>
+                  ) : null}
+                  {canUpdate ? (
+                    <Button size="sm" variant="outline" disabled={activeMut.isPending}
+                      onClick={() => (u.isActive ? setDeactivateConfirm(u) : activeMut.mutate(u))}>
+                      {u.isActive ? "Deactivate" : "Reactivate"}
+                    </Button>
+                  ) : null}
+                  {canDelete ? (
+                    <Button size="sm" variant="ghost" onClick={() => setDeleteConfirm(u)}>
+                      <Trash2 className="h-4 w-4 text-danger" aria-hidden /> Delete
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <TableShell className="hidden md:block" minWidthClassName="min-w-[780px]">
           <thead>
             <tr className="border-b border-line">
               <th className={thCls}>User</th>
@@ -256,6 +312,7 @@ export default function UsersPage() {
             ))}
           </tbody>
         </TableShell>
+        </>
       )}
 
       <Pager page={page} pageSize={50} totalCount={total} onPage={setPage} noun="users" />

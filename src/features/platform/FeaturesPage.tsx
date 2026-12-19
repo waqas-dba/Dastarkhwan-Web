@@ -218,7 +218,7 @@ export default function FeaturesPage() {
             <EmptyState title="No features match" body="Try a different search or filter." />
           ) : (
             <>
-              <TableShell>
+              <TableShell minWidthClassName="min-w-[780px]">
                 <thead>
                   <tr className="border-b border-line">
                     <th className={thCls}>Feature</th>

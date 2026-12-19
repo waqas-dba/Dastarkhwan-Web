@@ -23,10 +23,9 @@ import { currencyLabel } from "@/lib/format";
  * Delivery settings for one branch (whole-business store.manage):
  * on/off, the flat fee, and the branch's delivery areas (zones — many
  * per branch, each drawn or a distance around the branch pin). One
- * editor, split by scope (admin IA): Shop > Delivery owns on/off + fee
- * per branch (mode="settings", picker synced to the shell working
- * branch); the branch page owns that branch's delivery areas
- * (mode="zones", branch fixed). Default renders both (tests).
+ * editor (2026-12-19 IA overhaul): Store setup > Delivery settings uses
+ * mode="all" (on/off, fee, and areas together per branch with a synced
+ * branch picker); the branch page keeps mode="zones" with branch fixed.
  */
 export function DeliverySettings({
   initialBranchId,

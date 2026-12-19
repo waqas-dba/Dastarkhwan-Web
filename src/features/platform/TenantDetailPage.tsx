@@ -147,7 +147,7 @@ function DeleteTenantDialog({
       title={`Delete "${tenantName}" permanently?`}
       size="sm"
       footer={
-        <div className="flex gap-2">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row">
           <Button variant="outline" className="flex-1" disabled={busy} onClick={onClose}>
             Go back
           </Button>
@@ -481,12 +481,12 @@ export default function TenantDetailPage() {
           {tabFeedback("overview")}
           <Card title="At a glance">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Business</dt><dd className="font-medium">{tenant.name}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Business status</dt><dd className="font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Subscription</dt><dd className="font-medium">{subscription ? `${subscription.planName} · ${subStatus}` : "None yet"}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Store</dt><dd className="font-medium">{store ? `${store.slug} · ${store.isPublic ? "Public" : "Not public"} · ${store.branches.length} branch(es)` : "No store yet"}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Joined</dt><dd className="font-medium">{formatDate(tenant.createdAt)}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status changed</dt><dd className="font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Business status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Subscription</dt><dd className="min-w-0 break-words font-medium">{subscription ? `${subscription.planName} · ${subStatus}` : "None yet"}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Store</dt><dd className="min-w-0 break-words font-medium">{store ? `${store.slug} · ${store.isPublic ? "Public" : "Not public"} · ${store.branches.length} branch(es)` : "No store yet"}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
           </Card>
 
@@ -582,11 +582,11 @@ export default function TenantDetailPage() {
           {tabFeedback("business")}
           <Card title="Business details">
             <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Name</dt><dd className="font-medium">{tenant.name}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status</dt><dd className="font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Tenant ID</dt><dd className="break-all font-mono text-xs">{tenant.id}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Joined</dt><dd className="font-medium">{formatDate(tenant.createdAt)}</dd></div>
-              <div className="flex justify-between gap-3 border-b border-line/60 pb-1"><dt className="text-muted">Status changed</dt><dd className="font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Name</dt><dd className="min-w-0 break-words font-medium">{tenant.name}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status</dt><dd className="min-w-0 break-words font-medium">{tenant.status}{tenant.statusReason ? ` — ${tenant.statusReason}` : ""}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Tenant ID</dt><dd className="break-all font-mono text-xs">{tenant.id}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Joined</dt><dd className="min-w-0 break-words font-medium">{formatDate(tenant.createdAt)}</dd></div>
+              <div className="flex flex-col gap-0.5 border-b border-line/60 pb-1 sm:flex-row sm:justify-between sm:gap-3"><dt className="text-muted">Status changed</dt><dd className="min-w-0 break-words font-medium">{formatDateTime(tenant.statusChangedAt)}</dd></div>
             </dl>
           </Card>
 

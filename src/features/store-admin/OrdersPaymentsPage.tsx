@@ -162,9 +162,9 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
           {mode === "tax"
-            ? "Tax and charges for the whole shop. How customers pay is set on each branch page."
+            ? "Tax and charges for the whole shop. How customers pay is set on each branch page (Store setup → Branches)."
             : mode === "branch-payments"
-              ? "How customers pay at this branch. Tax and charges for the whole shop are in Settings."
+              ? "How customers pay at this branch. Tax and charges for the whole shop are in Store setup → Tax & charges."
               : "Tax and charges for the whole shop, and how customers pay at each branch."}
         </p>
       ) : (
@@ -254,7 +254,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery on/off and fee for this branch are set in{" "}
             <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branch.id}`}>
-              Shop — Delivery on/off &amp; fee
+              Store setup → Delivery settings
             </Link>
             ; its delivery areas are on the{" "}
             <Link className="font-semibold text-brand" to={branchTabUrl(branch.id, "delivery")}>

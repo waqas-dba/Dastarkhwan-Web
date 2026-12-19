@@ -194,7 +194,7 @@ export function storeChecklist(
       label: "Phone or WhatsApp number customers can reach",
       done: nonEmpty(s.phone) || nonEmpty(s.whatsAppNumber),
       fixHref: "/app/store?tab=details",
-      fixLabel: "Add in Profile",
+      fixLabel: "Open Shop profile",
     },
     {
       id: "branch",
@@ -238,7 +238,7 @@ export function storeChecklist(
     label: "“Customers can see my shop online” turned on and saved",
     done: !!s.isPublic,
     fixHref: "/app/store?tab=details",
-    fixLabel: "Turn on in Profile",
+    fixLabel: "Turn on in Shop profile",
   });
   return items;
 }

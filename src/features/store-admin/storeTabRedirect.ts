@@ -26,9 +26,10 @@ const OLD_STORE_ROUTES: Record<string, StoreTabKey> = {
   "/app/store/tables-qr": "tables-qr",
 };
 
-/** Tax & charges moved to Settings > My shop (admin IA); branch payment
- *  ways stayed on the branch page. Old tab/route land on the tax home. */
-export const TAX_SETTINGS_URL = "/app/settings?section=shop";
+/** Tax & charges canonical home: Store setup > Tax & charges. Old
+ *  routes (/app/store/orders-payments and /app/settings?section=shop)
+ *  redirect here. */
+export const TAX_SETTINGS_URL = "/app/store?tab=tax";
 
 export function storeTabRedirect(pathname: string, search: string): string | null {
   if (pathname === "/app/store/orders-payments") return TAX_SETTINGS_URL;

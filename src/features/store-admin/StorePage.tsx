@@ -10,6 +10,7 @@ import {
   ErrorState,
   Field,
   PageHeader,
+  SaveStatus,
   SectionCard,
   SuccessNote,
   problemMessage,
@@ -210,13 +211,16 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
           <ErrorState message={err} />
         </div>
       ) : null}
-      {dirty ? (
-        <p className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="status">
-          You have changes that are not saved yet.
-        </p>
+      {profileDirty ? (
+        <div className="mb-3">
+          <SaveStatus state={busy ? "saving" : "unsaved"} what="Shop details" />
+        </div>
       ) : null}
 
-      <SectionCard title="Shop details" icon={<StoreIcon className="h-5 w-5 text-brand" aria-hidden />}>
+      <SectionCard title="Shop details" icon={<StoreIcon className="h-5 w-5 text-brand" aria-hidden />} action={<span className="text-xs font-semibold text-muted">Saves with button below</span>}>
+        <div className="space-y-4">
+        <div>
+        <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">Business identity</h3>
         <Field label="Shop name" htmlFor="name" error={fieldErr.name}>
           <Input id="name" value={form.name ?? ""} onChange={set("name")} disabled={!canManage} />
         </Field>
@@ -247,8 +251,10 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         <Field label="Full description" htmlFor="descriptionFull" optional error={fieldErr.descriptionFull}>
           <Textarea id="descriptionFull" value={form.descriptionFull ?? ""} onChange={set("descriptionFull")} disabled={!canManage} />
         </Field>
-        <h3 className="mb-1 mt-2 text-base font-semibold text-ink">
-          Contact — shown to customers
+        </div>
+        <div className="border-t border-line pt-3">
+        <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
+          Customer contact
         </h3>
         <p className="mb-3 text-sm text-muted">
           These are the shop&apos;s own contact details. Each branch also has its own phone and
@@ -274,16 +280,23 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
             <Input id="websiteUrl" type="url" value={form.websiteUrl ?? ""} onChange={set("websiteUrl")} disabled={!canManage} />
           </Field>
         </div>
+        </div>
+        <div className="border-t border-line pt-3">
+        <h3 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">
+          Online visibility
+        </h3>
         <Switch checked={isPublic} onChange={setIsPublic} disabled={!canManage} label="Customers can see my shop online" />
-        <p className="mb-3 mt-2 text-sm text-muted">
+        <p className="mb-1 mt-2 text-sm text-muted">
           Money is in {s.defaultCurrency ?? "your shop currency"} · Language: English
           {s.defaultLocale ? ` (${s.defaultLocale})` : ""}. Your web address is{" "}
           <bdi className="font-semibold text-ink">/s/{s.slug}</bdi> — change it under{" "}
           <Link className="font-semibold text-brand" to="/app/store?tab=online">
-            Online shop
+            Online storefront
           </Link>
           .
         </p>
+        </div>
+        </div>
         {canManage ? (
           <Button
             className="mt-3"
@@ -317,7 +330,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         ) : null}
       </SectionCard>
 
-      <SectionCard title="Shop place on the map" icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />}>
+      <SectionCard title="Shop place on the map" icon={<MapPin className="h-5 w-5 text-brand" aria-hidden />} action={<span className="text-xs font-semibold text-muted">Saves in map dialog</span>}>
         <p className="mb-3 text-sm text-muted" role="status">
           {s.latitude != null && s.longitude != null
             ? `Your shop pin is at ${s.latitude.toFixed(5)}, ${s.longitude.toFixed(5)}.`
@@ -370,7 +383,7 @@ export default function StorePage({ embedded = false, onDirtyChange }: StoreTabP
         ) : null}
       </SectionCard>
 
-      <SectionCard title="Pictures">
+      <SectionCard title="Pictures" action={<span className="text-xs font-semibold text-success">Auto-saved</span>}>
         <p className="mb-4 text-sm text-muted">
           Pictures save by themselves — choose, remove or paste a link and it is saved straight
           away; there is no Save button for pictures. If you paste a link, it must be a secure

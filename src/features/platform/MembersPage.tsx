@@ -595,7 +595,7 @@ export default function MembersPage() {
 
         {canRolesManage ? (
         <form
-          className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="mt-4 grid grid-cols-1 gap-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
             createMut.mutate();
@@ -615,7 +615,7 @@ export default function MembersPage() {
 
         {editId ? (
           <form
-            className="mt-2 grid grid-cols-1 gap-2 rounded-control bg-brand-soft/50 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="mt-2 grid grid-cols-1 gap-2 rounded-control bg-brand-soft/50 p-3 lg:grid-cols-[1fr_1fr_auto] lg:items-end"
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
               updateMut.mutate();
@@ -725,7 +725,7 @@ export default function MembersPage() {
             }}
           />
         ) : null}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
           {!canUsersRead ? (
           <Field label="User ID" htmlFor="mb-user-id" helper="Your role cannot search user accounts, so paste the exact user id. The identity cannot be checked here — double-check it first."
             error={memberUserId.trim() && !isGuid(memberUserId) ? "Enter the exact user id." : undefined}>
@@ -792,7 +792,7 @@ export default function MembersPage() {
             }}
           />
         ) : null}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1fr_auto] lg:items-end">
           {!canUsersRead ? (
           <Field label="User ID" htmlFor="mb-assign-user" helper="Your role cannot search user accounts, so paste the exact user id (or use Roles beside a person in the staff list). Load their current roles first — saving replaces the whole set."
             error={assignUserId.trim() && !isGuid(assignUserId) ? "Enter the exact user id." : undefined}>

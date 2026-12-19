@@ -280,7 +280,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Shop, Table setup.</p>
+      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Store setup → Tables &amp; QR.</p>
       {busy ? (
         <p className="mb-3"><SaveStatus state="saving" /></p>
       ) : anyDirty ? (
@@ -361,14 +361,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                         ? delivery.data.enabled
                           ? "Delivery is on for this branch."
                           : "Delivery is off for this branch."
-                        : "Delivery on/off and fee are set in Shop — Delivery on/off &amp; fee."}{" "}
+                        : "Delivery on/off and fee are set in Store setup → Delivery settings."}{" "}
                       The areas below are this branch&apos;s own.
                     </p>
                     <Link
                       className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control"
                       to={`/app/store?tab=delivery&branchId=${id}`}
                     >
-                      Delivery on/off &amp; fee in Shop
+                      Open Delivery settings
                     </Link>
                   </SectionCard>
                   <DeliverySettings
@@ -520,7 +520,7 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
         <Input id="bname" value={form.name} onChange={set("name")} disabled={!canManage} />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Phone (this branch)" htmlFor="bphone" optional helper="This branch's own number — customers see this one. The shop number does not cover a branch, and a branch needs its own number before it can open.">
+        <Field label="Phone (this branch)" htmlFor="bphone" helper="Required before opening. This branch's own number — customers see this one (the shop number does not cover a branch).">
           <Input id="bphone" type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} disabled={!canManage} />
         </Field>
         <Field label="WhatsApp (this branch)" htmlFor="bwa" optional helper="This branch's own WhatsApp number. Customers send their placed order to this number — the shop's WhatsApp number is not used for a branch.">
@@ -555,82 +555,101 @@ function BasicsTab({ b, deliveryEnabled, complete, canManage, run, onDirtyChange
       ) : null}
       {localErr ? <div className="mb-3"><ErrorState message={localErr} /></div> : null}
       {canManage ? (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            onClick={() => {
-              const problem =
-                (!form.name.trim()
-                  ? "Please write the branch name."
-                  : form.name.trim().length > 160
-                    ? "The branch name is too long — at most 160 letters."
-                    : null) ??
-                phoneError("branch phone number", form.phone) ??
-                whatsAppError("branch WhatsApp number", form.whatsAppNumber) ??
-                emailError(form.email);
-              if (problem) {
-                setLocalErr(problem);
-                return;
-              }
-              setLocalErr(null);
-              void run(
-                async () => {
-                  await storeApi.updateBranch(b.id, {
-                    name: form.name,
-                    phone: form.phone || null,
-                    whatsAppNumber: form.whatsAppNumber || null,
-                    email: form.email || null,
-                    timezone: form.timezone,
-                    expectedConcurrencyStamp: b.concurrencyStamp ?? null,
-                  });
-                  // Server may normalize (e.g. WhatsApp 0300… -> +92…):
-                  // baseline is the saved form, then the not-dirty effect
-                  // syncs the normalized copy in without a dirty trap.
-                  setBaseline(JSON.stringify(form));
-                },
-                "Branch saved.",
-              );
-            }}
-          >
-            Save
-          </Button>
-          {!b.isMain && status !== "Closed" ? (
-            <Button variant="outline" onClick={() => void run(() => storeApi.setMain(b.id), "This is now your main branch.")}>
-              Make main branch
-            </Button>
-          ) : null}
-          {status === "Draft" ? (
-            <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.")}>
-              Open branch
-            </Button>
-          ) : null}
-          {status === "Suspended" ? (
-            <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.")}>
-              Re-open branch
-            </Button>
-          ) : null}
-          {status === "Active" && !paused ? (
-            <Button variant="outline" onClick={() => setChoosingPause((v) => !v)}>
-              Pause orders
-            </Button>
-          ) : null}
-          {status === "Active" && paused ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
             <Button
-              variant="outline"
-              onClick={() => void run(() => storeApi.resumeBranch(b.id), "Orders are on again.")}
+              onClick={() => {
+                const problem =
+                  (!form.name.trim()
+                    ? "Please write the branch name."
+                    : form.name.trim().length > 160
+                      ? "The branch name is too long — at most 160 letters."
+                      : null) ??
+                  phoneError("branch phone number", form.phone) ??
+                  whatsAppError("branch WhatsApp number", form.whatsAppNumber) ??
+                  emailError(form.email);
+                if (problem) {
+                  setLocalErr(problem);
+                  return;
+                }
+                setLocalErr(null);
+                void run(
+                  async () => {
+                    await storeApi.updateBranch(b.id, {
+                      name: form.name,
+                      phone: form.phone || null,
+                      whatsAppNumber: form.whatsAppNumber || null,
+                      email: form.email || null,
+                      timezone: form.timezone,
+                      expectedConcurrencyStamp: b.concurrencyStamp ?? null,
+                    });
+                    // Server may normalize (e.g. WhatsApp 0300… -> +92…):
+                    // baseline is the saved form, then the not-dirty effect
+                    // syncs the normalized copy in without a dirty trap.
+                    setBaseline(JSON.stringify(form));
+                  },
+                  "Branch saved.",
+                );
+              }}
             >
-              Resume orders now
+              Save
             </Button>
-          ) : null}
-          {status === "Active" && !mainLocked ? (
-            <Button variant="outline" onClick={() => setConfirmSuspend(true)}>
-              Suspend branch
-            </Button>
-          ) : null}
+            {dirty ? <SaveStatus state="unsaved" what="Branch details" /> : null}
+          </div>
+
+          <div className="border-t border-line pt-3">
+            <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">Branch status &amp; orders</h3>
+            <div className="flex flex-wrap gap-2">
+              {!b.isMain && status !== "Closed" ? (
+                <Button variant="outline" onClick={() => void run(() => storeApi.setMain(b.id), "This is now your main branch.")}>
+                  Make main branch
+                </Button>
+              ) : null}
+              {status === "Draft" ? (
+                <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "activate"), "Branch is open.")}>
+                  Open branch
+                </Button>
+              ) : null}
+              {status === "Suspended" ? (
+                <Button variant="outline" disabled={!complete} onClick={() => void run(() => storeApi.branchLifecycle(b.id, "reactivate"), "Branch is open again.")}>
+                  Re-open branch
+                </Button>
+              ) : null}
+              {status === "Active" && !paused ? (
+                <Button variant="outline" onClick={() => setChoosingPause((v) => !v)}>
+                  Pause orders
+                </Button>
+              ) : null}
+              {status === "Active" && paused ? (
+                <Button
+                  variant="outline"
+                  onClick={() => void run(() => storeApi.resumeBranch(b.id), "Orders are on again.")}
+                >
+                  Resume orders now
+                </Button>
+              ) : null}
+            </div>
+          </div>
+
           {status !== "Closed" && !mainLocked ? (
-            <Button variant="destructive" onClick={() => setConfirmClose(true)}>
-              Close branch forever
-            </Button>
+            <div className="rounded-card border border-danger/40 bg-danger/5 p-3">
+              <h3 className="mb-1 text-sm font-bold text-danger">Danger zone</h3>
+              <p className="mb-2 text-xs text-muted">
+                Suspending pauses this branch until you re-open it. Closing forever cannot be undone.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {status === "Active" ? (
+                  <Button variant="outline" onClick={() => setConfirmSuspend(true)}>
+                    Suspend branch
+                  </Button>
+                ) : null}
+                <Button variant="destructive" onClick={() => setConfirmClose(true)}>
+                  Close branch forever
+                </Button>
+              </div>
+            </div>
           ) : null}
+
           {mainLocked && status !== "Closed" ? (
             <p className="w-full text-sm text-muted" role="note">
               This is your main branch, so it cannot be suspended or closed while your other branches are
@@ -867,10 +886,10 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
         distance is measured from it. Delivery on/off and fee are in{" "}
         {canManageShop ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery
+            Store setup → Delivery settings
           </Link>
         ) : (
-          "Shop → Delivery"
+          "Store setup → Delivery settings"
         )}
         ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />
@@ -1462,10 +1481,10 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it and the fee in{" "}
         {canManageShop ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery
+            Store setup → Delivery settings
           </Link>
         ) : (
-          "Shop → Delivery"
+          "Store setup → Delivery settings"
         )}
         , and draw delivery areas on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />.
@@ -1564,10 +1583,10 @@ export function PaymentTab({
         Delivery on/off and fee are in{" "}
         {canManage ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Shop → Delivery
+            Store setup → Delivery settings
           </Link>
         ) : (
-          "Shop → Delivery"
+          "Store setup → Delivery settings"
         )}
         ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />

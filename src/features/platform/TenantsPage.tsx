@@ -159,7 +159,52 @@ export default function TenantsPage() {
         <EmptyState title="No tenants found" body="Try a different search or filter." />
       ) : (
         <>
-          <TableShell>
+          {/* Mobile stacked cards (<768px) — desktop table below is unchanged. */}
+          <ul className="space-y-3 md:hidden">
+            {rows.map((t) => (
+              <li key={t.id} className="rounded-card border border-line bg-surface p-3.5 shadow-card">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">{t.name}</p>
+                    <p className="truncate font-mono text-xs text-muted">{t.id}</p>
+                  </div>
+                  <Badge tone={statusTone(t.status)}>{t.status}</Badge>
+                </div>
+                {t.statusReason ? <p className="mt-1 text-xs text-muted">{t.statusReason}</p> : null}
+                <dl className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-line/60 pt-2.5 text-sm">
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <dt className="text-muted">Owner</dt>
+                    <dd className="min-w-0 break-words text-end font-medium text-ink">
+                      {t.ownerDisplayName || t.ownerEmail || <span className="font-normal text-muted">No owner yet</span>}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <dt className="text-muted">Shop</dt>
+                    <dd className="font-mono text-xs text-ink">{t.storeSlug ?? <span className="font-sans text-sm text-muted">No shop yet</span>}</dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <dt className="text-muted">Plan</dt>
+                    <dd className="text-ink">{t.planName ?? "—"}</dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5">
+                    <dt className="text-muted">Joined</dt>
+                    <dd className="text-ink">{formatDate(t.createdAt)}</dd>
+                  </div>
+                </dl>
+                {canOpenDetail ? (
+                  <div className="mt-3 flex justify-end border-t border-line/60 pt-2.5">
+                    <Link
+                      to={`/platform/tenants/${t.id}?from=${encodeURIComponent(`${location.pathname}${location.search}`)}`}
+                      className="inline-flex min-h-touch items-center rounded-control border border-strong bg-surface px-4 text-sm font-semibold text-brand hover:bg-brand-soft"
+                    >
+                      View tenant
+                    </Link>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <TableShell className="hidden md:block" minWidthClassName="min-w-[700px]">
             <thead><tr className="border-b border-line">
               <th className={thCls}>Business</th><th className={thCls}>Owner</th>
               <th className={thCls}>Shop</th><th className={thCls}>Plan</th>
