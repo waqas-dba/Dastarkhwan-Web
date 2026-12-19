@@ -91,32 +91,32 @@ describe("TenantShell mobile More menu (G1)", () => {
     state.permissions = ["orders.view", "orders.create", "subscription.view", "subscription.manage", "store.manage", "catalog.manage", "catalog.view", "tenants.members.read"];
     renderShell();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
+    await screen.findAllByRole("link", { name: /Alerts/ });
     // Sidebar + More share one collapsed-group state. While the More
-    // sheet is open the sidebar behind it is inert (Q-12h), so only
-    // the sheet's own Settings link is reachable.
-    expect((await screen.findAllByRole("link", { name: "Settings" })).length).toBe(1);
-    const settingsHeaders = screen.getAllByRole("button", { name: "Settings group" });
-    const moreSettings = settingsHeaders[settingsHeaders.length - 1]!;
-    expect(moreSettings.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(moreSettings);
-    expect(moreSettings.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    // sheet is open the sidebar behind it is inert (Q-12h), so collapse
+    // the Menu group in the sheet.
+    const menuHeaders = screen.getAllByRole("button", { name: "Menu group" });
+    const moreMenu = menuHeaders[menuHeaders.length - 1]!;
+    expect(moreMenu.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(moreMenu);
+    expect(moreMenu.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("link", { name: /^Foods$/ })).toBeNull();
     // Persisted per user+business (preference only).
     const stored = Object.entries(localStorage).filter(([k]) => k.startsWith("dk-nav-groups:"));
-    expect(stored.some(([, v]) => v.includes("Settings"))).toBe(true);
-    // Collapsing Shop does not hide the pinned Plan & bills.
-    const businessHeaders = screen.getAllByRole("button", { name: "Shop group" });
+    expect(stored.some(([, v]) => v.includes("Menu"))).toBe(true);
+    // Collapsing Menu does not hide the pinned Plan & bills.
+    const businessHeaders = screen.getAllByRole("button", { name: "Business group" });
     fireEvent.click(businessHeaders[businessHeaders.length - 1]!);
     expect(screen.getAllByRole("link", { name: /Plan & bills/ }).length).toBeGreaterThan(0);
-    // Close and reopen More: Settings is still collapsed.
+    // Close and reopen More: Menu is still collapsed.
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const reopened = screen.getAllByRole("button", { name: "Settings group" });
+    const reopened = screen.getAllByRole("button", { name: "Menu group" });
     expect(reopened[reopened.length - 1]!.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Foods$/ })).toBeNull();
     // Expand again from the header (sidebar still inert behind More).
     fireEvent.click(reopened[reopened.length - 1]!);
-    expect((await screen.findAllByRole("link", { name: "Settings" })).length).toBe(1);
+    expect((await screen.findAllByRole("link", { name: /^Foods$/ })).length).toBe(1);
   });
 
   it("staff without subscription.view get no Plan & bills entry in the menu", async () => {

@@ -127,8 +127,8 @@ describe("dine-in verification config", () => {
     expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe(
       "/app/store?tab=boundary",
     );
-    expect(screen.getByRole("link", { name: "Open delivery areas" }).getAttribute("href")).toBe(
-      "/app/store/branches/b1/delivery",
+    expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe(
+      "/app/store?tab=delivery&branchId=b1",
     );
     expect(
       (screen.getByLabelText(/When a guest sends/) as HTMLSelectElement).value,

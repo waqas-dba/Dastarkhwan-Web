@@ -142,7 +142,7 @@ export default function StoreWorkspacePage() {
       case "boundary":
         return <BoundaryTab {...props} />;
       case "branches":
-        return <BranchesPage embedded />;
+        return <BranchesPage />;
       case "delivery":
         return (
           <DeliverySettings
@@ -206,11 +206,13 @@ export default function StoreWorkspacePage() {
 
   return (
     <div>
-      <PageHeader
-        title={headerTitle}
-        subtitle={headerSubtitle}
-        scope={scope}
-      />
+      {active !== "branches" ? (
+        <PageHeader
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          scope={scope}
+        />
+      ) : null}
       {subTabs.length > 1 ? (
         <Tabs
           idPrefix="store"

@@ -1,6 +1,7 @@
 import {
   Bell,
   Bike,
+  BookOpen,
   Building2,
   ChefHat,
   ClipboardList,
@@ -12,6 +13,7 @@ import {
   Link2,
   LayoutDashboard,
   LayoutGrid,
+  ListTree,
   MapPin,
   Menu as MenuIcon,
   Palette,
@@ -63,6 +65,8 @@ import { storeWorkspaceRequirement } from "@/features/store-admin/storeTabs";
 export interface PermissionRequirement {
   /** At least one of these must be held. */
   anyOf?: string[];
+  /** At least one of these must be held at whole-business scope. */
+  tenantAnyOf?: string[];
   /** Every one of these must be held. */
   allOf?: string[];
   /** Whole-business screens (shop settings, plan & bills, menu building):
@@ -81,7 +85,12 @@ export function requirementMet(
   requirement?: PermissionRequirement | null,
 ): boolean {
   if (!requirement) return true;
-  return meetsRequirement(requirement.tenantOnly ? canTenant : can, requirement);
+  const scopeCan = requirement.tenantOnly ? canTenant : can;
+  if (requirement.allOf && !requirement.allOf.every((p) => scopeCan(p))) return false;
+  const effectiveAny = requirement.anyOf?.some((p) => scopeCan(p)) ?? false;
+  const tenantAny = requirement.tenantAnyOf?.some((p) => canTenant(p)) ?? false;
+  if (requirement.anyOf || requirement.tenantAnyOf) return effectiveAny || tenantAny;
+  return true;
 }
 
 export function meetsRequirement(
@@ -90,7 +99,9 @@ export function meetsRequirement(
 ): boolean {
   if (!requirement) return true;
   if (requirement.allOf && !requirement.allOf.every((p) => can(p))) return false;
-  if (requirement.anyOf && !requirement.anyOf.some((p) => can(p))) return false;
+  const effectiveAny = requirement.anyOf?.some((p) => can(p)) ?? false;
+  const tenantAny = requirement.tenantAnyOf?.some((p) => can(p)) ?? false;
+  if ((requirement.anyOf || requirement.tenantAnyOf) && !effectiveAny && !tenantAny) return false;
   return true;
 }
 
@@ -112,9 +123,8 @@ export interface NavItem {
    *  item's group differs from the previous visible item's group, so items
    *  of one group must stay next to each other in NAV. */
   group?: string;
-  /** Extra route prefixes that light this item up (the mobile "Menu" tab
-   *  is active on every /app/menu/* screen, whichever menu screen it
-   *  opens). Only set on mobile-bar clones, never on NAV itself. */
+  /** Extra route prefixes that light this item up, including workspace
+   *  detail pages that sit below the destination route. */
   activePrefixes?: string[];
   /** Extra ?tab= values on the same path that should also light this item up
    *  (e.g. Online storefront owns online, look, domain; Tables & QR owns
@@ -133,32 +143,26 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
-  // Semantic IA (2026-12-19 overhaul):
-  //   Today (direct link — no collapsible wrapper)
-  //   Operations (Orders, New order, Kitchen, Delivery board, Tables now, Alerts)
-  //   Menu (Menu builder, Foods, Add-ons, Deals, Branch prices, Preview menu, Import & export)
-  //   Insights (Reports, Customers)
-  //   Store setup (Shop overview, Shop profile, Online storefront, Branches, Delivery settings, Tables & QR, Tax & charges)
-  //   Administration (Team, Business account, Plan & bills)
-  //   Settings (direct link — personal & device preferences only)
-  // Every existing permission gate and tenantOnly narrowing is preserved identically.
+  // Simple task-based IA: Daily work, Menu, Insights, Shop and Business.
+  // Shop is one nav destination; its related configuration remains grouped
+  // inside the existing Shop workspace and available in navigation search.
   { to: "/app", label: "Today", icon: Home, synonyms: ["home", "dashboard", "overview"] },
 
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Operations", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    group: "Operations",
+    group: "Daily work",
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Operations", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
   {
     to: "/app/delivery",
     label: "Delivery board",
     icon: Bike,
-    group: "Operations",
+    group: "Daily work",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["delivery orders", "riders", "rider", "dispatch"],
   },
@@ -166,7 +170,7 @@ export const NAV: NavItem[] = [
     to: "/app/tables",
     label: "Tables now",
     icon: LayoutGrid,
-    group: "Operations",
+    group: "Daily work",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
     synonyms: ["tables", "dine in", "table sessions", "live tables", "open tables"],
   },
@@ -174,7 +178,7 @@ export const NAV: NavItem[] = [
     to: "/app/notifications",
     label: "Alerts",
     icon: Bell,
-    group: "Operations",
+    group: "Daily work",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["notifications", "new orders", "bell"],
   },
@@ -182,7 +186,7 @@ export const NAV: NavItem[] = [
   {
     to: "/app/menu/builder",
     label: "Menu builder",
-    icon: MenuIcon,
+    icon: ListTree,
     group: "Menu",
     requirement: { anyOf: [PERM.catalogManage], tenantOnly: true },
     synonyms: ["edit menu", "publish menu", "put live"],
@@ -239,27 +243,38 @@ export const NAV: NavItem[] = [
   { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Insights", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
   { to: "/app/customers", label: "Customers", icon: Users, group: "Insights", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
 
-  { to: "/app/store", label: "Shop overview", icon: StoreIcon, group: "Store setup", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop", "shop status", "pause shop", "close shop", "before you open"] },
-  { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, group: "Store setup", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["profile", "details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "contact", "map pin"] },
-  { to: "/app/store?tab=online", label: "Online storefront", icon: Globe, group: "Store setup", activeTabs: ["online", "look", "domain"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Store setup", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
-  { to: "/app/store?tab=domain", label: "Custom domain", icon: Link2, group: "Store setup", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] },
-  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Store setup", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways"] },
-  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Store setup", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
-  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Store setup", activeTabs: ["tables-qr", "boundary"], requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
-  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, group: "Store setup", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary", "geofence"] },
-  { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, group: "Store setup", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "orders & payments"] },
+  {
+    to: "/app/store",
+    label: "Shop overview",
+    icon: StoreIcon,
+    group: "Shop",
+    activePrefixes: ["/app/store/branches/"],
+    activeTabs: ["overview", "details", "online", "look", "domain", "boundary", "tax", "business"],
+    requirement: {
+      tenantAnyOf: [PERM.storeManage],
+    },
+    synonyms: ["shop overview", "my shop", "shop status", "before you open"],
+  },
+  { to: "/app/store?tab=details", label: "Shop profile", icon: PencilLine, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "contact", "map pin"] },
+  { to: "/app/store?tab=online", label: "Online storefront", icon: Globe, searchOnly: true, activeTabs: ["online", "look", "domain"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
+  { to: "/app/store?tab=domain", label: "Custom domain", icon: Link2, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] },
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways"] },
+  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
+  { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
+  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary", "geofence"] },
+  { to: "/app/store?tab=tax", label: "Tax & charges", icon: Receipt, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval", "orders & payments"] },
 
   {
     to: "/app/team",
     label: "Team",
     icon: UserCog,
-    group: "Administration",
+    group: "Business",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
     synonyms: ["manage employees", "staff", "employees", "jobs", "roles"],
   },
-  { to: "/app/store?tab=business", label: "Business account", icon: Building2, group: "Administration", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Administration", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
+  { to: "/app/store?tab=business", label: "Business account", icon: Building2, group: "Business", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
   { to: "/app/settings", label: "Settings", icon: SettingsIcon, synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account"] },
 ];
@@ -268,15 +283,18 @@ export const NAV: NavItem[] = [
  *  collapsed-rail group button both carry it, so a group is recognisable
  *  by picture as well as words. */
 export const NAV_GROUP_ICONS: Record<string, LucideIcon> = {
-  Operations: ClipboardList,
-  Menu: MenuIcon,
+  "Daily work": ClipboardList,
+  Menu: BookOpen,
   Insights: TrendingUp,
+  Business: Building2,
+  Shop: StoreIcon,
+  // Legacy keys remain readable so old saved preferences fail open.
+  Operations: ClipboardList,
   "Store setup": StoreIcon,
   Administration: Building2,
   // Legacy keys kept only for safe parsing of old localStorage preferences.
   Today: LayoutDashboard,
   Orders: ClipboardList,
-  Shop: StoreIcon,
   Team: UserCog,
   Reports: TrendingUp,
   "Plan & bills": CreditCard,
@@ -317,11 +335,22 @@ export function activeNavGroup(
   return active?.group ?? null;
 }
 
+/** First-use default keeps the desktop sidebar focused; the active group
+ *  opens automatically after the current route and permissions are known. */
+export const DEFAULT_COLLAPSED_NAV_GROUPS = [
+  "Daily work",
+  "Menu",
+  "Insights",
+  "Shop",
+  "Business",
+] as const;
+
 /** Persisted collapsed groups (UX-022): a JSON list of group names,
  *  stored per user+business by the shell (preference only, no token).
- *  Parsing is forgiving — corrupt or stale values (a group that no
- *  longer exists) fall back to "everything open", never a broken nav. */
+ *  Parsing is forgiving — corrupt or stale values fall back to a
+ *  predictable navigation state. */
 export function parseCollapsedNavGroups(raw: string | null): string[] {
+  if (raw === null) return [...DEFAULT_COLLAPSED_NAV_GROUPS];
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -489,9 +518,13 @@ export function isNavItemActive(
     }
     if (path === "/app") return pathname === path ? path.length : -1;
     if (path === "/app/store") {
-      if (pathname !== path) return -1;
+      if (pathname !== path)
+        return candidate.activePrefixes?.some((prefix) => pathname.startsWith(prefix))
+          ? candidate.to.length + 10
+          : -1;
       const currentTab = new URLSearchParams(search).get("tab");
-      return !currentTab || currentTab === "overview" ? path.length : -1;
+      if (!currentTab || currentTab === "overview") return path.length;
+      return candidate.activeTabs?.includes(currentTab) ? candidate.to.length + 9 : -1;
     }
     return pathname === path || pathname.startsWith(`${path}/`) ? path!.length : -1;
   };

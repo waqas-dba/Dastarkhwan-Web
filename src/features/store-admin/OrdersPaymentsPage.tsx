@@ -26,7 +26,6 @@ import { PaymentTab } from "./BranchDetailPage";
 import { percentError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
-import { branchTabUrl } from "./branchTabs";
 
 /**
  * Money settings split by scope (admin IA): tax / service charge /
@@ -162,9 +161,9 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
           {mode === "tax"
-            ? "Tax and charges for the whole shop. How customers pay is set on each branch page (Store setup → Branches)."
+            ? "Tax and charges for the whole shop. How customers pay is set on each branch page (Shop → Branches)."
             : mode === "branch-payments"
-              ? "How customers pay at this branch. Tax and charges for the whole shop are in Store setup → Tax & charges."
+              ? "How customers pay at this branch. Tax and charges for the whole shop are in Shop → Tax & charges."
               : "Tax and charges for the whole shop, and how customers pay at each branch."}
         </p>
       ) : (
@@ -254,13 +253,9 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
             Delivery on/off and fee for this branch are set in{" "}
             <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branch.id}`}>
-              Store setup → Delivery settings
+              Shop → Delivery settings
             </Link>
-            ; its delivery areas are on the{" "}
-            <Link className="font-semibold text-brand" to={branchTabUrl(branch.id, "delivery")}>
-              branch page
-            </Link>
-            .
+            ; the service area is set on the same Shop delivery settings screen.
           </p>
         </>
       ) : (

@@ -188,7 +188,7 @@ describe("redirect matrix", () => {
   });
 
   it("old standalone routes still redirect to the Shop tab, branchId preserved (guard-safe)", () => {
-    expect(storeTabRedirect("/app/store/orders-payments", "?branchId=b1")).toBe("/app/settings?section=shop");
+    expect(storeTabRedirect("/app/store/orders-payments", "?branchId=b1")).toBe("/app/store?tab=tax");
     expect(storeTabRedirect("/app/store/tables-qr", "?branchId=b2")).toBe("/app/store?tab=tables-qr&branchId=b2");
     expect(storeTabRedirect("/app/store/branches/b1/delivery", "")).toBeNull();
   });
@@ -298,7 +298,7 @@ describe("branch workspace component", () => {
     expect(screen.getAllByText("Delivery areas").length).toBeGreaterThan(0);
     expect(screen.getByText("Dine-in check (table guests)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe("/app/store?tab=boundary");
-    expect(screen.getByRole("link", { name: "Open delivery areas" }).getAttribute("href")).toBe("/app/store/branches/b1/delivery");
+    expect(screen.getByRole("link", { name: "Open delivery settings" }).getAttribute("href")).toBe("/app/store?tab=delivery&branchId=b1");
     expect(screen.getByRole("link", { name: "Open dine-in check" }).getAttribute("href")).toBe("/app/store?tab=tables-qr&branchId=b1");
   });
 });

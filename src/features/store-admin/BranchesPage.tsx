@@ -6,7 +6,7 @@ import { Map as MapIcon, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, JourneyBar, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
@@ -14,9 +14,9 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { shopStatusWords } from "@/lib/shopStatus";
 import { roleLabel } from "@/lib/rolePresentation";
-import { storeApi } from "./api";
+import { storeApi, type BranchAddress, type BranchDto } from "./api";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
-import { branchCodeError, slugifyBranchCode } from "./validate";
+import { addressLengthError, branchCodeError, emailError, phoneError, slugifyBranchCode, whatsAppError } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
 import { copyBranchSettings } from "./copyBranch";
 import { canReadDeliverySettings } from "@/features/delivery/model";
@@ -28,6 +28,7 @@ const MapEditorDialog = lazy(() =>
 );
 
 const BRANCH_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
+const BRANCH_STEPS = ["Branch details", "Address & map", "Review"] as const;
 
 export default function BranchesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
@@ -74,25 +75,32 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
     ]),
   );
   const [open, setOpen] = useState(false);
+  const [step, setStep] = useState(0);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [whatsAppNumber, setWhatsAppNumber] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState<BranchAddress>({ country: "PK", province: "", district: "", city: "", street: "", locality: "", building: "", landmark: "", postalCode: "" });
   const [err, setErr] = useState<string | null>(null);
+  const [fieldErr, setFieldErr] = useState<string | null>(null);
   const [pin, setPin] = useState<{ latitude: number; longitude: number } | null>(null);
   // MVP-03: copy hours/channels/delivery fee from an existing branch.
   // null = not chosen yet (defaults to the main branch); "" = blank.
   const [copyFromId, setCopyFromId] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [createdBranch, setCreatedBranch] = useState<BranchDto | null>(null);
 
   if (branchCtx.isBranchOnly || (!branchCtx.hasTenantWideAccess && branchCtx.branches.length > 0)) {
     return (
       <div>
         <PageHeader embedded={embedded} title="Branches" subtitle="The branches you work at. Open one to see its people and details." scope={embedded ? undefined : "Branches you can see — open one to edit it"} />
-        <ul className="space-y-3">
+          <ul className="space-y-2">
           {branchCtx.branches.map((b) => {
             const words = shopStatusWords({ status: b.status, subject: "branch" });
             return (
-              <li key={b.branchId} className="rounded-card border border-line bg-surface p-4">
+              <li key={b.branchId} className="rounded-card border border-line bg-surface p-3 sm:p-3.5">
                 <Link to={`/app/store/branches/${b.branchId}/people`} className="block">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
@@ -125,6 +133,108 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
   const suggestedCode = slugifyBranchCode(name);
   const effectiveCode = codeTouched ? code.trim().toLowerCase() : suggestedCode;
   const codeProblem = name.trim() ? branchCodeError(effectiveCode) : null;
+  const defaultSourceId = data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
+  const resetWizard = () => {
+    setStep(0);
+    setName("");
+    setCode("");
+    setCodeTouched(false);
+    setPhone("");
+    setWhatsAppNumber("");
+    setEmail("");
+    setAddress({ country: "PK", province: "", district: "", city: "", street: "", locality: "", building: "", landmark: "", postalCode: "" });
+    setErr(null);
+    setFieldErr(null);
+    setPin(null);
+    setCopyFromId(null);
+    setCreatedBranch(null);
+  };
+  const closeWizard = () => {
+    setOpen(false);
+    if (createdBranch)
+      navigate(`/app/store/branches/${createdBranch.id}/basics`, { state: { branchCreated: true } });
+    resetWizard();
+  };
+  const addressProblem = () => {
+    const country = (address.country ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(country)) return "Write the 2-letter country code, such as PK.";
+    if (!address.province?.trim()) return "Write the province or region.";
+    if (!address.district?.trim()) return "Write the district.";
+    if (!address.city?.trim()) return "Write the city.";
+    if (!address.street?.trim()) return "Write the street.";
+    return addressLengthError({
+      province: address.province ?? "", district: address.district ?? "", city: address.city ?? "",
+      street: address.street ?? "", locality: address.locality ?? "", building: address.building ?? "",
+      landmark: address.landmark ?? "", postalCode: address.postalCode ?? "",
+    });
+  };
+  const continueStep = () => {
+    setFieldErr(null);
+    if (step === 0) {
+      if (!name.trim()) return setFieldErr("Write a name for this branch.");
+      if (name.trim().length > 160) return setFieldErr("The branch name is too long — at most 160 letters.");
+      if (codeProblem) return setFieldErr(codeProblem);
+      const contactProblem = phoneError("branch phone number", phone) ??
+        whatsAppError("branch WhatsApp number", whatsAppNumber) ?? emailError(email);
+      if (contactProblem) return setFieldErr(contactProblem);
+    }
+    if (step === 1) {
+      const problem = addressProblem();
+      if (problem) return setFieldErr(problem);
+      if (!pin) return setFieldErr("Put a map pin on this branch. Customers and delivery areas use this place.");
+    }
+    setStep((current) => Math.min(current + 1, BRANCH_STEPS.length - 1));
+  };
+  const submitBranch = () => void guard(async () => {
+    setErr(null);
+    try {
+      let created = createdBranch;
+      if (!created) {
+        created = await storeApi.createBranch({
+          name: name.trim(), code: effectiveCode || null, phone: phone.trim() || null,
+          whatsAppNumber: whatsAppNumber.trim() || null, email: email.trim() || null,
+          address: null, latitude: null, longitude: null, timezone: "Asia/Karachi",
+        });
+        setCreatedBranch(created);
+      }
+      const updatedAddress = await storeApi.updateAddress(created.id, {
+        country: (address.country ?? "PK").trim().toUpperCase(), province: address.province?.trim() || null,
+        district: address.district?.trim() || null, city: address.city?.trim() || null,
+        locality: address.locality?.trim() || null, street: address.street?.trim() || null,
+        building: address.building?.trim() || null, landmark: address.landmark?.trim() || null,
+        postalCode: address.postalCode?.trim() || null,
+      }, created.concurrencyStamp ?? null);
+      setCreatedBranch(updatedAddress);
+      const withPin = await storeApi.updateLocation(created.id, pin?.latitude ?? null, pin?.longitude ?? null);
+      setCreatedBranch(withPin);
+
+      const sourceId = copyFromId ?? defaultSourceId;
+      const source = data.items.find((branch) => branch.id === sourceId);
+      let copyFailed: string[] = [];
+      if (source) {
+        const result = await copyBranchSettings(source, created.id, {
+          getHours: storeApi.getHours,
+          updateHours: storeApi.updateHours,
+          updateChannels: storeApi.updateChannels,
+          getDeliverySettings: deliveryApi.getSettings,
+          updateDeliverySettings: deliveryApi.updateSettings,
+        });
+        copyFailed = result.failed;
+      }
+      await queryClient.invalidateQueries({ queryKey: qk.branches });
+      setOpen(false);
+      navigate(`/app/store/branches/${created.id}/basics`, {
+        state: {
+          branchCreated: true,
+          copiedFrom: source?.name ?? null,
+          copyFailed,
+        },
+      });
+      resetWizard();
+    } catch (e) {
+      setErr(problemMessage(e));
+    }
+  });
 
   return (
     <div>
@@ -145,6 +255,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           ) : undefined
         }
       />
+      <p className="-mt-2 mb-3 text-sm text-muted">Each branch has its own address, opening hours, contact number, and ways for customers to order.</p>
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but
@@ -175,7 +286,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
           }
         />
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2">
           {[...data.items].sort((a, b2) => Number(enumName(a.status, BRANCH_STATUS) === "Closed") - Number(enumName(b2.status, BRANCH_STATUS) === "Closed")).map((b) => {
             const status = enumName(b.status, BRANCH_STATUS);
             const words = shopStatusWords({
@@ -185,7 +296,7 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
               subject: "branch",
             });
             return (
-              <li key={b.id} className="rounded-card border border-line bg-surface p-4">
+              <li key={b.id} className="rounded-card border border-line bg-surface p-3 sm:p-3.5">
                 <Link to={`/app/store/branches/${b.id}/basics`} className="block">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold text-ink">{b.name}</span>
@@ -210,10 +321,10 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
                     editor they cannot use. */}
                 {canManage ? (
                   <Link
-                    to={`/app/store/branches/${b.id}/delivery`}
+                    to={`/app/store?tab=delivery&branchId=${b.id}`}
                     className="mt-1 inline-flex min-h-touch lg:min-h-control items-center font-semibold text-brand"
                   >
-                    Delivery areas for this branch
+                    Delivery settings for this branch
                   </Link>
                 ) : null}
               </li>
@@ -224,141 +335,109 @@ export default function BranchesPage({ embedded = false }: { embedded?: boolean 
 
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={closeWizard}
         title="Add a branch"
+        wide
+        mobileSheet
         footer={
-        <Button
-          className="w-full"
-          disabled={busy || !name.trim() || name.trim().length > 160 || !!codeProblem}
-          onClick={() =>
-            void guard(async () => {
-              setErr(null);
-              try {
-                const created = await storeApi.createBranch({ name: name.trim(), code: effectiveCode || null, phone: null, whatsAppNumber: null, email: null, address: null, latitude: pin?.latitude ?? null, longitude: pin?.longitude ?? null, timezone: "Asia/Karachi" });
-                // MVP-03: copy settings, then land on the branch
-                // workspace where "Before you open" names only what
-                // is still missing (address, pin, numbers, area).
-                const sourceId =
-                  copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
-                const source = data.items.find((b) => b.id === sourceId);
-                let copied = false;
-                let copyNote = "";
-                if (source) {
-                  const result = await copyBranchSettings(source, created.id, {
-                    getHours: storeApi.getHours,
-                    updateHours: storeApi.updateHours,
-                    updateChannels: storeApi.updateChannels,
-                    getDeliverySettings: deliveryApi.getSettings,
-                    updateDeliverySettings: deliveryApi.updateSettings,
-                  });
-                  copied = result.copied.length > 0;
-                  if (result.failed.length > 0) {
-                    copyNote = `?copyFailed=${encodeURIComponent(result.failed.join(", "))}`;
-                  }
-                }
-                setOpen(false);
-                setName("");
-                setCode("");
-                setCodeTouched(false);
-                setPin(null);
-                setCopyFromId(null);
-                await queryClient.invalidateQueries({ queryKey: qk.branches });
-                navigate(
-                  (copied
-                    ? `/app/store/branches/${created.id}/basics`
-                    : `/app/store/branches/${created.id}/address`) + copyNote,
-                );
-              } catch (e) {
-                setErr(problemMessage(e));
-              }
-            })
-          }
-        >
-          {busy ? "Adding…" : "Add branch and continue setup"}
-        </Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <div className="flex gap-2">
+              <Button variant="outline" disabled={busy} onClick={closeWizard}>Cancel</Button>
+              {step > 0 ? (
+                <Button variant="outline" disabled={busy} onClick={() => { setErr(null); setFieldErr(null); setStep((current) => current - 1); }}>
+                  Back
+                </Button>
+              ) : null}
+            </div>
+            {step < BRANCH_STEPS.length - 1 ? (
+              <Button disabled={busy} onClick={continueStep}>Continue</Button>
+            ) : (
+              <Button disabled={busy} onClick={submitBranch}>
+                {busy ? "Adding branch…" : createdBranch ? "Retry and finish setup" : "Add branch"}
+              </Button>
+            )}
+          </div>
         }
       >
+        <p className="mb-2 text-sm text-muted">Set up this branch’s contact details and place. We’ll carry over shared settings you choose, then show any branch-specific steps left before it can take orders.</p>
+        <JourneyBar label="Add a branch steps" steps={BRANCH_STEPS} current={step} />
+        <p className="mb-3 text-sm font-semibold text-ink">Step {step + 1} of {BRANCH_STEPS.length}: {BRANCH_STEPS[step]}</p>
         {err ? <div className="mb-3"><ErrorState message={err} /></div> : null}
-        <Field label="Branch name" htmlFor="branchName" helper="Example: Main Branch, or the area name.">
-          <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" />
-        </Field>
-        <Field
-          label="Branch code"
-          htmlFor="branchCode"
-          helper="Short code for this branch, like main-branch or dha-2. We fill it from the name — change it if you already have a branch with this code."
-          error={codeTouched && codeProblem ? codeProblem : undefined}
-        >
-          <Input
-            id="branchCode"
-            value={codeTouched ? code : suggestedCode}
-            onChange={(e) => {
-              setCodeTouched(true);
-              setCode(e.target.value);
-            }}
-            placeholder="main-branch"
-            autoComplete="off"
-          />
-        </Field>
-        {name.trim().length > 160 ? (
-          <p className="mb-3 text-sm font-medium text-warning" role="note">
-            The branch name is too long — at most 160 letters.
-          </p>
+        {fieldErr ? <p className="mb-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-ink" role="alert">{fieldErr}</p> : null}
+
+        {step === 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Branch name" htmlFor="branchName" helper="Required. For example, Main Branch or DHA Phase 2.">
+              <Input id="branchName" value={name} onChange={(e) => setName(e.target.value)} placeholder="Main Branch" required />
+            </Field>
+            <Field label="Branch code" htmlFor="branchCode" helper="Required. We suggest one from the name; use a different code for each branch." error={codeTouched && codeProblem ? codeProblem : undefined}>
+              <Input id="branchCode" value={codeTouched ? code : suggestedCode} onChange={(e) => { setCodeTouched(true); setCode(e.target.value); }} placeholder="main-branch" autoComplete="off" required />
+            </Field>
+            <Field label="Branch phone" htmlFor="branchPhone" optional helper="Customers need a branch phone number before this branch can open.">
+              <Input id="branchPhone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 1234567" />
+            </Field>
+            <Field label="WhatsApp number" htmlFor="branchWhatsApp" optional>
+              <Input id="branchWhatsApp" type="tel" inputMode="tel" value={whatsAppNumber} onChange={(e) => setWhatsAppNumber(e.target.value)} placeholder="0300 1234567" />
+            </Field>
+            <Field label="Branch email" htmlFor="branchEmail" optional>
+              <Input id="branchEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="branch@example.com" />
+            </Field>
+          </div>
         ) : null}
-        {name.trim() && codeProblem && !codeTouched ? (
-          <p className="mb-3 text-sm font-medium text-warning" role="note">
-            This name is too short to make a branch code by itself — please write a code above, at
-            least 3 letters or numbers.
-          </p>
+
+        {step === 1 ? (
+          <>
+            <div className="mb-3 grid gap-3 sm:grid-cols-2">
+              <Field label="Country code" htmlFor="branchCountry" helper="Required. Two letters, such as PK.">
+                <Input id="branchCountry" value={address.country ?? "PK"} onChange={(e) => setAddress((current) => ({ ...current, country: e.target.value }))} maxLength={2} required />
+              </Field>
+              <Field label="Province / Region" htmlFor="branchProvince" helper="Required."><Input id="branchProvince" value={address.province ?? ""} onChange={(e) => setAddress((current) => ({ ...current, province: e.target.value }))} placeholder="Punjab or AJK" required /></Field>
+              <Field label="District" htmlFor="branchDistrict" helper="Required."><Input id="branchDistrict" value={address.district ?? ""} onChange={(e) => setAddress((current) => ({ ...current, district: e.target.value }))} required /></Field>
+              <Field label="City" htmlFor="branchCity" helper="Required."><Input id="branchCity" value={address.city ?? ""} onChange={(e) => setAddress((current) => ({ ...current, city: e.target.value }))} required /></Field>
+              <Field label="Street" htmlFor="branchStreet" helper="Required."><Input id="branchStreet" value={address.street ?? ""} onChange={(e) => setAddress((current) => ({ ...current, street: e.target.value }))} required /></Field>
+              <Field label="Area / Locality" htmlFor="branchLocality" optional><Input id="branchLocality" value={address.locality ?? ""} onChange={(e) => setAddress((current) => ({ ...current, locality: e.target.value }))} /></Field>
+              <Field label="Building" htmlFor="branchBuilding" optional><Input id="branchBuilding" value={address.building ?? ""} onChange={(e) => setAddress((current) => ({ ...current, building: e.target.value }))} /></Field>
+              <Field label="Landmark" htmlFor="branchLandmark" optional helper="A nearby place riders can recognize."><Input id="branchLandmark" value={address.landmark ?? ""} onChange={(e) => setAddress((current) => ({ ...current, landmark: e.target.value }))} /></Field>
+              <Field label="Postal code" htmlFor="branchPostal" optional><Input id="branchPostal" inputMode="numeric" value={address.postalCode ?? ""} onChange={(e) => setAddress((current) => ({ ...current, postalCode: e.target.value }))} /></Field>
+            </div>
+            <div className="rounded-card border border-line bg-surface p-3">
+              <p className="text-sm text-muted">A map pin is needed before this branch can open. Delivery distance is measured from this place.</p>
+              <p className="mt-1 text-sm font-medium" role="status">{pin ? "Map pin set for this branch." : "No map pin selected yet."}</p>
+              <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}><MapIcon className="h-4 w-4" aria-hidden /> Choose map place</Button>
+            </div>
+            {mapOpen ? (
+              <Suspense fallback={null}>
+                <MapEditorDialog open mode="branch-location" saveLabel="Use this place" title={name.trim() ? `Where is ${name.trim()}?` : "Where is this branch?"} initial={{ point: pin ? { lat: pin.latitude, lng: pin.longitude } : null }} onClose={() => setMapOpen(false)} onSave={(result) => { if (result.kind === "location") setPin({ latitude: result.latitude, longitude: result.longitude }); }} />
+              </Suspense>
+            ) : null}
+          </>
         ) : null}
-        <div className="mb-3 rounded-card border border-line bg-surface p-3">
-          <p className="text-sm text-muted" role="status">
-            {pin
-              ? `Map pin set: ${pin.latitude.toFixed(5)}, ${pin.longitude.toFixed(5)}.`
-              : "You can put the branch pin on the map now, or do it in the next step."}
-          </p>
-          <Button variant="outline" className="mt-2" onClick={() => setMapOpen(true)}>
-            <MapIcon className="h-4 w-4" aria-hidden /> Select on Map
-          </Button>
-        </div>
-        {mapOpen ? (
-          <Suspense fallback={null}>
-            <MapEditorDialog
-              open
-              mode="branch-location"
-              saveLabel="Use this place"
-              title={name.trim() ? `Where is ${name.trim()}?` : "Where is the new branch?"}
-              initial={{
-                point: pin ? { lat: pin.latitude, lng: pin.longitude } : null,
-              }}
-              onClose={() => setMapOpen(false)}
-              onSave={(result) => {
-                if (result.kind === "location")
-                  setPin({ latitude: result.latitude, longitude: result.longitude });
-              }}
-            />
-          </Suspense>
+
+        {step === 2 ? (
+          <>
+            {data.items.length > 0 ? (
+              <Field label="Copy shared settings from" htmlFor="branchCopyFrom" helper="Opening hours, ways to order and the delivery fee are copied. The address, map pin, delivery area and table QR codes always belong to this branch.">
+                <Select id="branchCopyFrom" value={copyFromId ?? defaultSourceId} onChange={(e) => setCopyFromId(e.target.value)}>
+                  {data.items.map((b) => <option key={b.id} value={b.id}>{b.name}{b.isMain ? " (main branch)" : ""}</option>)}
+                  <option value="">Start without copied settings</option>
+                </Select>
+              </Field>
+            ) : (
+              <p className="mb-3 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink">This is your first branch. Add opening hours and choose how customers can order after saving.</p>
+            )}
+            <section className="mt-3 rounded-card border border-line bg-surface p-3" aria-label="Branch summary">
+              <h3 className="mb-2 font-semibold">Check these details</h3>
+              <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                <div><dt className="text-muted">Branch</dt><dd className="font-medium">{name.trim()} · {effectiveCode}</dd></div>
+                <div><dt className="text-muted">Contact</dt><dd className="font-medium">{phone.trim() || "Phone still needed before opening"}</dd></div>
+                <div><dt className="text-muted">Address</dt><dd className="font-medium">{[address.street, address.city, address.district, address.province].filter(Boolean).join(", ")}</dd></div>
+                <div><dt className="text-muted">Map</dt><dd className="font-medium">{pin ? "Pin selected" : "No pin"}</dd></div>
+                <div><dt className="text-muted">Shared settings</dt><dd className="font-medium">{(copyFromId ?? defaultSourceId) ? data.items.find((b) => b.id === (copyFromId ?? defaultSourceId))?.name : "Set up after saving"}</dd></div>
+              </dl>
+            </section>
+            <p className="mt-3 text-sm text-muted">The branch stays closed while any required setup is missing. After saving, its checklist will guide you through items such as a branch phone, a delivery area, or tables for dine-in.</p>
+          </>
         ) : null}
-        {data.items.length > 0 ? (
-          <Field
-            label="Copy settings from"
-            htmlFor="branchCopyFrom"
-            helper="Opening hours, ways to order and the delivery fee copy over. The address, map pin, phone numbers and delivery area are this branch's own — the next screen lists only what is still missing."
-          >
-            <Select
-              id="branchCopyFrom"
-              value={copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]!.id}
-              onChange={(e) => setCopyFromId(e.target.value)}
-            >
-              {data.items.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}{b.isMain ? " (main branch)" : ""}
-                </option>
-              ))}
-              <option value="">Start blank — set everything myself</option>
-            </Select>
-          </Field>
-        ) : null}
-        <p className="mb-3 text-sm text-muted">Time zone: Pakistan (Asia/Karachi). Next you will add the address{pin ? "" : " and map pin"}, then opening hours and ways to order.</p>
       </Dialog>
     </div>
   );

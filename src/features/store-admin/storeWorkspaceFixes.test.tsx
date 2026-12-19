@@ -136,41 +136,16 @@ describe("MF1 Delivery dirty reaches the workspace", () => {
     expect((fee as HTMLInputElement).value).toBe("150");
     fireEvent.change(fee, { target: { value: "200" } });
 
-    // Marker on the tab (dirty aggregated from the real sub-form).
-    await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /^Delivery/ }).textContent).toContain("unsaved"),
-    );
-
-    // Tab switch: workspace warning (keep changes), NOT a leave-blocker.
-    fireEvent.click(screen.getByRole("tab", { name: /Online shop/ }));
-    expect(await screen.findByText(/unsaved changes here/i, undefined, { timeout: 8000 })).toBeTruthy();
-    expect(screen.queryByText(/Leave without saving/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
-    expect(await screen.findByText(/Your shop's web address/, undefined, { timeout: 8000 })).toBeTruthy();
-    expect(router.state.location.search).toContain("tab=online");
-
-    // Online tab settles clean (slug initialises from the store read)
-    // before switching back, so no second warning dialog intervenes.
-    await waitFor(
-      () =>
-        expect(screen.getByRole("tab", { name: /Online shop/ }).textContent).not.toContain(
-          "unsaved",
-        ),
-      { timeout: 8000 },
-    );
-    // Back: the delivery edit is still there, still unsaved.
-    fireEvent.click(screen.getByRole("tab", { name: /^Delivery/ }));
-    const back = await screen.findByLabelText(/Delivery fee/, undefined, { timeout: 8000 });
-    expect((back as HTMLInputElement).value).toBe("200");
-
-    // Leaving the workspace entirely IS blocked (workspace guard owns it,
-    // even with a real tab page mounted).
+    // Delivery settings is a focused page. Navigating away invokes the
+    // workspace guard, and the draft remains available if the owner stays.
     const { act } = await import("@testing-library/react");
     await act(async () => {
       await router.navigate("/app/other");
     });
     expect(await screen.findByText(/Leave without saving/, undefined, { timeout: 8000 })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/app/store");
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect((await screen.findByLabelText(/Delivery fee/, undefined, { timeout: 8000 }) as HTMLInputElement).value).toBe("200");
   });
 });
 

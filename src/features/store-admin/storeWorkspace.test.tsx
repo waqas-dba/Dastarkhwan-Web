@@ -9,9 +9,8 @@ import { routeRequirement, requirementMet } from "@/app/nav";
 import type { StoreTabPageProps } from "./storeTabs";
 
 /**
- * B2 Store workspace: redirect matrix, role-matrix tab visibility and
- * the dirty guard. Tab pages are stubs here (their own behaviour is
- * covered by their tests); the workspace shell is the real component.
+ * B2 Store workspace: redirect matrix, permission-aware routes and the
+ * dirty guard. Tab pages are stubs here; the workspace shell is real.
  */
 // jsdom's AbortSignal is not undici's, so the data router's internal
 // Request construction throws in tests; dropping the signal is safe here.
@@ -105,7 +104,7 @@ describe("old store routes redirect to the correct tab", () => {
     ["/app/store/online", "", "/app/store?tab=online"],
     ["/app/store/storefront", "", "/app/store?tab=look"],
     ["/app/store/domains", "", "/app/store?tab=domain"],
-    ["/app/store/orders-payments", "?branchId=b1", "/app/settings?section=shop"],
+    ["/app/store/orders-payments", "?branchId=b1", "/app/store?tab=tax"],
     ["/app/store/tables-qr", "?branchId=b2", "/app/store?tab=tables-qr&branchId=b2"],
   ])("%s%s -> %s", (path, search, expected) => {
     expect(storeTabRedirect(path, search)).toBe(expected);
@@ -120,19 +119,27 @@ describe("old store routes redirect to the correct tab", () => {
 });
 
 describe("role matrix: tab visibility and direct-URL guard agree", () => {
-  it("owner sees every tab", async () => {
-    renderWorkspace();
-    for (const tab of STORE_TABS)
-      expect(await screen.findByRole("tab", { name: new RegExp(tab.label.replace(/[&]/g, "\\&")) })).toBeTruthy();
+  it("owner can open every Shop destination", async () => {
+    const router = renderWorkspace();
+    for (const tab of STORE_TABS) {
+      await act(async () => { await router.navigate(`/app/store?tab=${tab.key}`); });
+      if (["online", "look", "domain"].includes(tab.key)) {
+        expect(await screen.findByRole("heading", { name: "Online storefront" })).toBeTruthy();
+      } else if (["tables-qr", "boundary"].includes(tab.key)) {
+        expect(await screen.findByRole("heading", { name: "Tables & QR" })).toBeTruthy();
+      } else if (tab.key !== "branches") {
+        expect(await screen.findByRole("heading", { name: tab.label })).toBeTruthy();
+      }
+    }
   });
 
-  it("tables manager (no whole-business store.manage) sees only Table setup and Branches", async () => {
+  it("tables manager (no whole-business store.manage) can open only Tables & QR and Branches", async () => {
     fx.can = (p) => ["tables.manage", "store.view"].includes(p);
     fx.canTenant = () => false;
     renderWorkspace("/app/store?tab=tables-qr");
-    expect(await screen.findByRole("tab", { name: /Table setup/ })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: /Overview/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Business/ })).toBeNull();
+    expect(await screen.findByRole("heading", { name: /Tables & QR/ })).toBeTruthy();
+    expect(screen.queryByLabelText(/Overview note/)).toBeNull();
+    expect(screen.queryByLabelText(/Business note/)).toBeNull();
     expect(await screen.findByText("TablesQr tab content")).toBeTruthy();
     // Guard: same person refused every other tab, allowed tables-qr.
     for (const tab of STORE_TABS) {
@@ -167,33 +174,33 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
 
 describe("dirty guard: edits survive a tab switch, with a warning", () => {
   it("warns, keeps the edit mounted, and marks the tab unsaved", async () => {
-    renderWorkspace("/app/store?tab=details");
-    const input = await screen.findByLabelText(/Details note/);
+    renderWorkspace("/app/store?tab=online");
+    const input = await screen.findByLabelText(/Online note/);
     fireEvent.change(input, { target: { value: "unsaved name" } });
 
-    fireEvent.click(screen.getByRole("tab", { name: /Online shop/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Look & colours/ }));
     // Warning first — not a silent switch, not a discard.
     expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
-    expect(await screen.findByText("Online tab content")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Profile/ }).textContent).toContain("unsaved");
+    expect(await screen.findByText("Look tab content")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Link & sharing/ }).textContent).toContain("unsaved");
 
-    fireEvent.click(screen.getByRole("tab", { name: /Profile/ }));
-    const back = await screen.findByLabelText(/Details note/);
+    fireEvent.click(screen.getByRole("tab", { name: /Link & sharing/ }));
+    const back = await screen.findByLabelText(/Online note/);
     expect((back as HTMLInputElement).value).toBe("unsaved name");
   });
 
   it("staying on the dirty tab keeps editing without switching", async () => {
-    const router = renderWorkspace("/app/store?tab=details");
-    const input = await screen.findByLabelText(/Details note/);
+    const router = renderWorkspace("/app/store?tab=online");
+    const input = await screen.findByLabelText(/Online note/);
     fireEvent.change(input, { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("tab", { name: /Online shop/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Look & colours/ }));
     expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
     // ConfirmDialog close = stay.
     const cancel = screen.queryByRole("button", { name: /cancel|stay|keep editing/i });
     if (cancel) fireEvent.click(cancel);
     else fireEvent.keyDown(document, { key: "Escape" });
-    expect(router.state.location.search).toContain("tab=details");
+    expect(router.state.location.search).toContain("tab=online");
   });
 
   it("leaving the workspace with unsaved edits is blocked", async () => {

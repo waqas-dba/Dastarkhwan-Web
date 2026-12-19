@@ -30,7 +30,7 @@
    never colour alone (components/shared/StatusBadge.tsx).
    Measured contrast (WCAG relative luminance), light: ink/bg 14.13,
    ink/surface 15.65, muted/bg 5.55, muted/surface 6.15, brand/bg 7.23,
-   brand/surface 8.00, on-brand/brand 8.14, deep/brand-soft 9.38,
+   brand/surface 8.00, on-brand/brand 8.14, deep/brand-soft 9.51,
    strong/surface 4.26, strong/bg 3.84, danger/surface 6.47,
    success/surface 5.85, warning/surface 5.83, info/surface 5.89,
    ink-on-saffron 6.52, saffron-on-deep 4.53; dark: ink/bg 16.59,
@@ -50,7 +50,7 @@
   --color-strong: 111 125 114;      /* #6F7D72 input border, 4.26:1 on surface */
   --color-brand: 20 90 70;          /* #145A46 Dastarkhwan green */
   --color-brand-deep: 15 68 53;     /* #0F4435 */
-  --color-brand-soft: 228 239 231;  /* #E4EFE7 */
+  --color-brand-soft: 231 240 235;  /* #E7F0EB, matches theme provider */
   --color-brand-fixed: 15 68 53;    /* #0F4435 always-dark bar/screen */
   --color-on-brand: 255 255 255;
   --color-on-brand-deep: 255 255 255;
@@ -181,7 +181,7 @@ img { max-width: 100%; }
 /* Main padding is owned by the shell utilities (mobile bottom padding
    clears the fixed quick-menu bar); an unlayered padding-block here
    would defeat them and slide last actions under the bar. */
-.workspace-main > * + * { margin-top: 1rem; }
+.workspace-main > * + * { margin-top: .75rem; }
 /* Page titles are owned by PageHeader / text-title (20px); no global
    clamp here — unlayered CSS would defeat the utility classes. */
 .workspace-main h1, .platform-content h1 { letter-spacing: -.02em; line-height: 1.2; }

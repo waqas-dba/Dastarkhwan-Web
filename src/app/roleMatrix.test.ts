@@ -17,9 +17,9 @@ describe("role matrix", () => {
   it("manager: menu+orders+team, no shop settings, no plan & bills", () => {
     const labels = visibleNav(can(MANAGER)).map((i) => i.label);
     expect(labels).toContain("Menu builder");
-    expect(labels).toContain("Delivery orders");
-    expect(labels).not.toContain("Shop");
-    expect(labels).toContain("Table setup"); // tables.manage tab inside Shop workspace
+    expect(labels).toContain("Delivery board");
+    expect(labels).not.toContain("Shop overview");
+    expect(labels).toContain("Tables & QR"); // tables.manage tab inside Shop workspace
     expect(labels).not.toContain("Plan & bills");
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store/details") ?? undefined)).toBe(false);
     expect(meetsRequirement(can(MANAGER), routeRequirement("/app/store", "?tab=details") ?? undefined)).toBe(false);
@@ -31,7 +31,7 @@ describe("role matrix", () => {
     const labels = visibleNav(can(STAFF)).map((i) => i.label);
     expect(labels).toContain("Orders");
     expect(labels).not.toContain("Menu builder");
-    expect(labels).toContain("All foods");
+    expect(labels).toContain("Foods");
     expect(labels).toContain("Branches");
     expect(labels).not.toContain("Reports");
     expect(labels).not.toContain("Team");
@@ -59,18 +59,18 @@ describe("management shell role matrix", () => {
     }
   });
   it("Preview in Menu nav for catalog managers only; kitchen keeps delivery/alerts", () => {
-    expect(visibleNav(can(OWNER)).map((i) => i.label)).toContain("Preview");
-    expect(visibleNav(can(MANAGER)).map((i) => i.label)).toContain("Preview");
+    expect(visibleNav(can(OWNER)).map((i) => i.label)).toContain("Preview menu");
+    expect(visibleNav(can(MANAGER)).map((i) => i.label)).toContain("Preview menu");
     for (const role of [STAFF, KITCHEN, CASHIER, WAITER])
-      expect(visibleNav(can(role)).map((i) => i.label)).not.toContain("Preview");
+      expect(visibleNav(can(role)).map((i) => i.label)).not.toContain("Preview menu");
     // Preserved visibility (not silently changed by the shell round):
     const kitchen = visibleNav(can(KITCHEN)).map((i) => i.label);
-    expect(kitchen).toContain("Delivery orders");
+    expect(kitchen).toContain("Delivery board");
     expect(kitchen).toContain("Alerts");
     expect(kitchen).toContain("Kitchen");
   });
   it("groups are the management hierarchy for every role", () => {
-    const order = ["Today","Orders","Menu","Shop","Team","Reports","Plan & bills","Settings"];
+    const order = [undefined,"Daily work","Menu","Insights","Shop","Business"];
     for (const role of [OWNER, MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
       const groups = [...new Set(visibleNav(can(role)).map((i) => i.group))];
       expect(groups).toEqual(order.filter((g) => groups.includes(g)));

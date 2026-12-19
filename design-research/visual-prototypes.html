@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-direction="market">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dastarkhwan — Design direction prototype</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f1e7; --surface: #fffdf8; --ink: #1b2420; --muted: #55645b;
+      --line: #e3dccb; --strong: #6f7d72; --brand: #145a46; --deep: #0f4435;
+      --soft: #e7f0eb; --accent: #d99a2b; --accent-on: #1b2420;
+      --ok: #177245; --ok-bg: #dff2e4; --info: #175cd3; --info-bg: #e3eef9;
+      --warn: #8a5a00; --warn-bg: #fff3d6; --danger: #b42318; --danger-bg: #fbe3de;
+      --shadow: 0 2px 8px #0f44351a, 0 12px 30px -20px #0f44354d;
+      --radius: 8px;
+    }
+    html[data-direction="counter"] {
+      --bg:#f2f6f7; --surface:#fff; --ink:#172a33; --muted:#4e626b; --line:#dbe4e7; --strong:#687d84;
+      --brand:#17566f; --deep:#113d50; --soft:#dceef2; --accent:#72cfc1; --accent-on:#12343a;
+      --ok:#177245; --ok-bg:#e0f2e7; --info:#175cd3; --info-bg:#e3eef9; --warn:#8a5a00; --warn-bg:#fff3d6;
+      --danger:#b42318; --danger-bg:#fbe3de;
+    }
+    html[data-direction="spice"] {
+      --bg:#f7f2ec; --surface:#fffcf8; --ink:#2f2523; --muted:#62544f; --line:#e9ddd4; --strong:#7b6960;
+      --brand:#8c382b; --deep:#63261e; --soft:#f6e7e2; --accent:#d7a33a; --accent-on:#30241a;
+      --ok:#177245; --ok-bg:#e0f2e7; --info:#175cd3; --info-bg:#e3eef9; --warn:#8a5a00; --warn-bg:#fff3d6;
+      --danger:#b42318; --danger-bg:#fbe3de;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#e8e9e5; color:var(--ink); font:14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    button { font:inherit; cursor:pointer; }
+    .proposal { max-width:1440px; margin:auto; padding:22px; }
+    .toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; margin-bottom:18px; }
+    .toolbar h1 { margin:0; font-size:20px; line-height:1.2; }
+    .toolbar p { margin:4px 0 0; color:var(--muted); }
+    .directions { display:flex; flex-wrap:wrap; gap:8px; }
+    .directions button { min-height:40px; border:1px solid var(--strong); border-radius:6px; padding:0 12px; background:var(--surface); color:var(--ink); font-weight:700; }
+    .directions button[aria-pressed="true"] { border-color:var(--brand); background:var(--brand); color:#fff; }
+    .legend { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin:0 0 16px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+    .swatch { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+    .dot { width:14px; height:14px; border:1px solid #0002; border-radius:4px; background:var(--swatch); }
+    .gallery { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:14px; }
+    .demo { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:var(--shadow); }
+    .demo.span-7 { grid-column:span 7; } .demo.span-5 { grid-column:span 5; } .demo.span-6 { grid-column:span 6; } .demo.span-4 { grid-column:span 4; } .demo.span-12 { grid-column:span 12; }
+    .demo-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border-bottom:1px solid var(--line); }
+    .demo-head b { font-size:13px; } .demo-head small { color:var(--muted); }
+    .demo-body { padding:12px; }
+    .app { display:grid; grid-template-columns:180px minmax(0,1fr); min-height:230px; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+    .rail { display:flex; flex-direction:column; gap:3px; padding:10px 8px; background:var(--deep); color:#f2f4f3; }
+    .logo { margin:0 4px 9px; font-size:14px; font-weight:800; }
+    .nav-caption { margin:10px 5px 3px; color:#b9c8bf; font-size:10px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+    .nav-row { display:flex; gap:8px; align-items:center; min-height:30px; padding:0 7px; border-radius:5px; color:#e4eee8; font-size:12px; }
+    .nav-row.active { background:var(--brand); color:#fff; font-weight:700; }
+    .nav-row .ico { width:15px; text-align:center; }
+    .content { min-width:0; background:var(--bg); }
+    .topbar { display:flex; justify-content:space-between; gap:8px; align-items:center; min-height:42px; padding:0 12px; border-bottom:1px solid var(--line); background:var(--surface); }
+    .topbar strong { color:var(--brand); }
+    .main { padding:12px; }
+    .page-title { margin:0; font-size:18px; line-height:1.2; }
+    .sub { margin:3px 0 10px; color:var(--muted); font-size:12px; }
+    .stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .stat,.box { min-width:0; padding:10px; border:1px solid var(--line); border-radius:7px; background:var(--surface); }
+    .stat small,.label { display:block; color:var(--muted); font-size:11px; }
+    .stat b { display:block; margin-top:4px; font-size:18px; }
+    .action { display:inline-flex; min-height:34px; align-items:center; justify-content:center; gap:6px; padding:0 11px; border:0; border-radius:6px; background:var(--brand); color:#fff; font-weight:750; font-size:12px; }
+    .outline { min-height:34px; padding:0 10px; border:1px solid var(--strong); border-radius:6px; background:var(--surface); color:var(--ink); font-weight:700; font-size:12px; }
+    .page-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+    .table { width:100%; border-collapse:collapse; font-size:12px; }
+    .table th { padding:7px; border-bottom:1px solid var(--line); color:var(--muted); text-align:left; font-size:10px; text-transform:uppercase; }
+    .table td { padding:8px 7px; border-bottom:1px solid var(--line); }
+    .badge { display:inline-flex; align-items:center; gap:5px; border-radius:4px; padding:3px 6px; white-space:nowrap; background:var(--badge-bg); color:var(--badge-fg); font-size:10px; font-weight:800; }
+    .green { --badge-bg:var(--ok-bg); --badge-fg:var(--ok); }
+    .amber { --badge-bg:var(--warn-bg); --badge-fg:var(--warn); }
+    .blue { --badge-bg:var(--info-bg); --badge-fg:var(--info); }
+    .red { --badge-bg:var(--danger-bg); --badge-fg:var(--danger); }
+    .gray { --badge-bg:#e8ebee; --badge-fg:#454b52; }
+    .list-cards { display:none; }
+    .record { padding:10px; border:1px solid var(--line); border-radius:7px; background:var(--surface); }
+    .record + .record { margin-top:7px; }
+    .record-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .record p { margin:5px 0 0; color:var(--muted); font-size:12px; }
+    .record .row-actions { display:flex; gap:6px; margin-top:8px; }
+    .steps { display:flex; align-items:center; gap:6px; margin:5px 0 12px; color:var(--muted); font-size:11px; }
+    .step { padding:5px 7px; border:1px solid var(--line); border-radius:5px; }
+    .step.current { border-color:var(--brand); background:var(--soft); color:var(--deep); font-weight:800; }
+    .step.done { color:var(--ok); }
+    .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+    .field label { display:block; margin-bottom:4px; font-size:11px; font-weight:750; }
+    .input { display:flex; align-items:center; min-height:36px; width:100%; padding:0 9px; border:1px solid var(--strong); border-radius:5px; background:var(--surface); color:var(--ink); font-size:12px; }
+    .hint { margin:4px 0 0; color:var(--muted); font-size:10px; }
+    .wizard-actions { display:flex; justify-content:space-between; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+    .chart { height:104px; display:flex; align-items:end; gap:8px; padding:8px; border-bottom:1px solid var(--strong); background:linear-gradient(to bottom, transparent 32%,var(--line) 33%,transparent 34%,transparent 65%,var(--line) 66%,transparent 67%); }
+    .bar { flex:1; min-width:8px; border-radius:4px 4px 0 0; background:var(--bar); }
+    .chart-legend { display:flex; flex-wrap:wrap; gap:7px 12px; margin-top:9px; color:var(--muted); font-size:10px; }
+    .chart-legend span { display:flex; align-items:center; gap:5px; }
+    .chart-dot { width:9px; height:9px; border-radius:2px; background:var(--bar); }
+    .bars { --series1:#145a46; --series2:#175cd3; --series3:#8a5a00; --series4:#6941c6; --series5:#b42318; --series6:#0e7490; }
+    .bar:nth-child(6n+1),.chart-legend span:nth-child(1) .chart-dot { --bar:var(--series1); }
+    .bar:nth-child(6n+2),.chart-legend span:nth-child(2) .chart-dot { --bar:var(--series2); }
+    .bar:nth-child(6n+3),.chart-legend span:nth-child(3) .chart-dot { --bar:var(--series3); }
+    .bar:nth-child(6n+4),.chart-legend span:nth-child(4) .chart-dot { --bar:var(--series4); }
+    .bar:nth-child(6n+5),.chart-legend span:nth-child(5) .chart-dot { --bar:var(--series5); }
+    .bar:nth-child(6n+6),.chart-legend span:nth-child(6) .chart-dot { --bar:var(--series6); }
+    .mini-nav { display:none; }
+    .mini-mobile { max-width:360px; margin:auto; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+    .phone-head { display:flex; align-items:center; justify-content:space-between; min-height:38px; margin-bottom:8px; }
+    .phone-nav { display:flex; justify-content:space-around; gap:3px; margin:9px -10px -10px; padding:5px 3px; border-top:1px solid #ffffff26; background:var(--deep); color:#dce8e0; }
+    .phone-nav span { display:flex; flex-direction:column; align-items:center; min-width:50px; min-height:42px; justify-content:center; font-size:9px; }
+    .phone-nav .active { color:#a8e2cb; font-weight:800; }
+    .mobile-fields { display:grid; gap:9px; }
+    .dialog-actions { display:flex; gap:7px; margin-top:11px; }
+    .dialog-actions button { flex:1; }
+    .compact-list { display:grid; gap:6px; }
+    .compact-list > div { display:flex; justify-content:space-between; gap:8px; padding:7px 8px; border-radius:5px; background:var(--bg); font-size:11px; }
+    .prototype-note { margin:12px 0 0; color:#4b5751; font-size:12px; }
+    @media (max-width:767px) {
+      .proposal { padding:12px; }
+      .demo.span-7,.demo.span-5,.demo.span-6,.demo.span-4 { grid-column:span 12; }
+      .app { grid-template-columns:1fr; }
+      .app .rail { display:none; }
+      .mini-nav { display:flex; justify-content:space-around; background:var(--deep); color:#dce8e0; padding:4px; }
+      .mini-nav span { min-height:40px; display:grid; place-items:center; font-size:10px; }
+      .mini-nav .active { color:#a8e2cb; font-weight:800; }
+      .table-wrap { display:none; }
+      .list-cards { display:block; }
+      .fields { grid-template-columns:1fr; }
+      .demo-body { padding:9px; }
+      .stats { gap:5px; }
+      .stat { padding:8px; }
+      .stat b { font-size:16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="proposal">
+    <header class="toolbar">
+      <div><h1>Dastarkhwan — visual identity proposal</h1><p>Choose a direction to compare the same management screens. Prototype only; no app code is changed.</p></div>
+      <div class="directions" role="group" aria-label="Compare design directions">
+        <button type="button" data-theme="market" aria-pressed="true">A · Market Green</button>
+        <button type="button" data-theme="counter" aria-pressed="false">B · Clear Counter</button>
+        <button type="button" data-theme="spice" aria-pressed="false">C · Spice Market</button>
+      </div>
+    </header>
+    <div class="legend" aria-label="Current palette tokens">
+      <span class="swatch"><i class="dot" style="--swatch:var(--brand)"></i>Primary</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--accent)"></i>Accent</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--bg)"></i>Page</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--surface)"></i>Surface</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--ink)"></i>Text</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--ok)"></i>Success</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--warn)"></i>Warning</span>
+      <span class="swatch"><i class="dot" style="--swatch:var(--danger)"></i>Danger</span>
+    </div>
+
+    <section class="gallery" aria-label="Representative screen prototypes">
+      <article class="demo span-7">
+        <div class="demo-head"><b>1 · Store Management dashboard</b><small>Owner view · next task at top</small></div>
+        <div class="demo-body">
+          <div class="app">
+            <aside class="rail" aria-label="Expanded management sidebar">
+              <div class="logo">Dastarkhwan</div><div class="nav-row active"><span class="ico">⌂</span>Today</div>
+              <div class="nav-caption">Daily work</div><div class="nav-row"><span class="ico">▤</span>Orders</div><div class="nav-row"><span class="ico">＋</span>New order</div><div class="nav-row"><span class="ico">♨</span>Kitchen</div>
+              <div class="nav-caption">Shop</div><div class="nav-row"><span class="ico">⌖</span>Branches</div><div class="nav-row"><span class="ico">◫</span>Delivery settings</div><div class="nav-row"><span class="ico">▦</span>Tables &amp; QR</div>
+              <div class="nav-caption">Business</div><div class="nav-row"><span class="ico">♙</span>Team</div><div class="nav-row"><span class="ico">▣</span>Plan &amp; bills</div>
+            </aside>
+            <div class="content">
+              <div class="topbar"><strong>Shop</strong><span>⌕ Find a screen</span><span>Main branch · Open</span></div>
+              <div class="main">
+                <div class="page-actions"><div><h2 class="page-title">Today</h2><p class="sub">Your shop at a glance. Pick up the next unfinished task.</p></div><button class="action">＋ New order</button></div>
+                <div class="stats"><div class="stat"><small>Orders today</small><b>18</b><span class="badge blue">4 in kitchen</span></div><div class="stat"><small>Shop status</small><b><span class="badge green">● Open</span></b><small>Taking orders</small></div><div class="stat"><small>Setup</small><b>2 items</b><small>Need attention</small></div></div>
+                <div class="box" style="margin-top:8px"><b>Finish opening your shop</b><p class="sub">Add a phone number and check delivery areas.</p><button class="outline">Review setup</button></div>
+              </div>
+              <nav class="mini-nav" aria-label="Mobile quick navigation"><span class="active">⌂<br>Today</span><span>▤<br>Orders</span><span>＋<br>New</span><span>☷<br>Menu</span><span>•••<br>More</span></nav>
+            </div>
+          </div>
+          <p class="prototype-note">Sidebar group labels use plain words; primary action is clear; summaries keep meaning in text as well as colour.</p>
+        </div>
+      </article>
+
+      <article class="demo span-5">
+        <div class="demo-head"><b>2 · Sidebar: open vs rail</b><small>Group state independent of width</small></div>
+        <div class="demo-body" style="display:grid;grid-template-columns:1fr 70px;gap:8px">
+          <div class="rail" style="border-radius:7px"><div class="logo">Dastarkhwan</div><div class="nav-row"><span>⌂</span>Today</div><div class="nav-caption">Shop</div><div class="nav-row active"><span>⌖</span>Branches</div><div class="nav-row"><span>◫</span>Delivery settings</div><div class="nav-row"><span>▦</span>Tables &amp; QR</div><div class="nav-caption">Business</div><div class="nav-row"><span>♙</span>Team</div></div>
+          <div class="rail" style="align-items:center;border-radius:7px"><div class="logo">D</div><div class="nav-row">⌂</div><div class="nav-row active">⌖</div><div class="nav-row">♙</div><div class="nav-row">▣</div></div>
+        </div>
+      </article>
+
+      <article class="demo span-6">
+        <div class="demo-head"><b>3 · Orders: desktop table / phone records</b><small>Touch actions stay separate</small></div>
+        <div class="demo-body">
+          <div class="page-actions"><div><h2 class="page-title">Orders</h2><p class="sub">Find an order and see what needs to happen next.</p></div><button class="outline">Filter</button></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Order</th><th>Customer</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>
+            <tr><td><b>#1048</b><br><span class="label">Today · 12:32</span></td><td>Amina K.</td><td>Delivery</td><td><span class="badge amber">◷ New</span></td><td><button class="outline">Open</button></td></tr>
+            <tr><td><b>#1047</b><br><span class="label">Today · 12:28</span></td><td>Usman R.</td><td>At table</td><td><span class="badge blue">↻ Preparing</span></td><td><button class="outline">Open</button></td></tr>
+          </tbody></table></div>
+          <div class="list-cards"><div class="record"><div class="record-top"><b>#1048 · Amina K.</b><span class="badge amber">◷ New</span></div><p>Today · 12:32 · Delivery</p><div class="row-actions"><button class="action">Open order</button><button class="outline">More</button></div></div><div class="record"><div class="record-top"><b>#1047 · Usman R.</b><span class="badge blue">↻ Preparing</span></div><p>Today · 12:28 · At table</p><div class="row-actions"><button class="action">Open order</button><button class="outline">More</button></div></div></div>
+        </div>
+      </article>
+
+      <article class="demo span-6">
+        <div class="demo-head"><b>4 · Menu Builder</b><small>Structure before detail</small></div>
+        <div class="demo-body"><div class="page-actions"><div><h2 class="page-title">Menu builder</h2><p class="sub">Arrange sections and foods customers can order.</p></div><button class="action">＋ Add food</button></div>
+          <div class="compact-list"><div><span>☷ &nbsp; Breakfast <small> · 8 foods</small></span><b>•••</b></div><div><span>☷ &nbsp; Main meals <small> · 14 foods</small></span><b>•••</b></div><div><span>☷ &nbsp; Drinks <small> · 6 foods</small></span><b>•••</b></div></div>
+          <div class="box" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span><b>Menu is live</b><small class="label">Last updated today</small></span><button class="outline">Preview menu</button></div>
+        </div>
+      </article>
+
+      <article class="demo span-4">
+        <div class="demo-head"><b>5 · New Plan workflow reference</b><small>No behaviour change</small></div>
+        <div class="demo-body"><h2 class="page-title">Choose a plan</h2><p class="sub">Compare what is included before you continue.</p><div class="steps"><span class="step done">✓ Business</span><span>›</span><span class="step current">2 Plan</span><span>›</span><span class="step">3 Review</span></div>
+          <div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>Starter</b><span class="badge green">Good for one shop</span></div><p class="sub">Menus, ordering, and basic reports.</p><b>Rs 1,500 <small class="label" style="display:inline">/ month</small></b></div><div class="wizard-actions"><button class="outline">Back</button><button class="action">Continue</button></div></div>
+      </article>
+
+      <article class="demo span-4">
+        <div class="demo-head"><b>6 · Branch configuration</b><small>Grouped, required fields clear</small></div>
+        <div class="demo-body"><h2 class="page-title">Branch details</h2><p class="sub">Set the contact and address customers will use.</p><div class="fields"><div class="field"><label>Branch name <span style="color:var(--danger)">*</span></label><div class="input">Gulberg</div></div><div class="field"><label>Phone number <span style="color:var(--danger)">*</span></label><div class="input">0300 1234567</div></div><div class="field" style="grid-column:1/-1"><label>Street address <span style="color:var(--danger)">*</span></label><div class="input">Main Boulevard, Lahore</div><p class="hint">Add a nearby landmark if it helps customers find you.</p></div></div><div class="wizard-actions"><button class="outline">Cancel</button><button class="action">Continue</button></div></div>
+      </article>
+
+      <article class="demo span-4">
+        <div class="demo-head"><b>7 · Operational states</b><small>Icon + word + colour</small></div>
+        <div class="demo-body"><div style="display:flex;flex-wrap:wrap;gap:8px"><span class="badge amber">◷ Pending</span><span class="badge blue">↻ Preparing</span><span class="badge green">✓ Ready</span><span class="badge red">! Refused</span><span class="badge gray">— Cancelled</span></div><p class="prototype-note">The word and symbol preserve meaning in grayscale and for colour-vision differences.</p></div>
+      </article>
+
+      <article class="demo span-6">
+        <div class="demo-head"><b>8 · Reporting dashboard</b><small>One chart, clear period and legend</small></div>
+        <div class="demo-body"><div class="page-actions"><div><h2 class="page-title">Sales by day</h2><p class="sub">Last 7 days · Pakistani rupees</p></div><button class="outline">This week ▾</button></div><div class="chart bars"><i class="bar" style="height:35%"></i><i class="bar" style="height:54%"></i><i class="bar" style="height:72%"></i><i class="bar" style="height:46%"></i><i class="bar" style="height:88%"></i><i class="bar" style="height:63%"></i><i class="bar" style="height:78%"></i></div><div class="chart-legend bars"><span><i class="chart-dot"></i>Takeaway</span><span><i class="chart-dot"></i>Delivery</span><span><i class="chart-dot"></i>Dine-in</span></div><p class="prototype-note">Direct labels and units accompany colour; use sequential colours for ordered values and categorical hues only for different order types.</p></div>
+      </article>
+
+      <article class="demo span-6">
+        <div class="demo-head"><b>9 · Mobile app navigation</b><small>Dedicated mobile interaction</small></div>
+        <div class="demo-body"><div class="mini-mobile"><div class="phone-head"><b>Dastarkhwan</b><button class="outline">☰ Menu</button></div><div class="box"><h2 class="page-title">Branches</h2><p class="sub">Choose a branch to update its hours, contact and address.</p><div class="record"><div class="record-top"><b>Gulberg</b><span class="badge green">● Open</span></div><p>Lahore · Main branch</p><div class="row-actions"><button class="action">Open branch</button><button class="outline">More</button></div></div></div><div class="phone-nav"><span>⌂<br>Today</span><span>▤<br>Orders</span><span>＋<br>New</span><span>☷<br>Menu</span><span class="active">•••<br>More</span></div></div></div>
+      </article>
+
+      <article class="demo span-6">
+        <div class="demo-head"><b>10 · Mobile form and dialog actions</b><small>One column · footer reachable</small></div>
+        <div class="demo-body"><div class="mini-mobile"><div class="box"><div class="phone-head"><b>Add a branch</b><button class="outline" aria-label="Close">×</button></div><div class="steps"><span class="step done">✓ Details</span><span>›</span><span class="step current">2 Address</span><span>›</span><span class="step">Review</span></div><div class="mobile-fields"><div class="field"><label>Street address *</label><div class="input">Main Road, Lahore</div><p class="hint">Used for customer directions.</p></div><div class="field"><label>Map pin *</label><div class="input">📍 Pin selected</div></div></div><div class="dialog-actions"><button class="outline">Back</button><button class="action">Continue</button></div></div></div></div>
+      </article>
+    </section>
+    <p class="prototype-note" style="margin:16px 0 0">Review-only mockups. Text, figures, and chart data are illustrative; they do not represent real restaurant data or backend behaviour. The customer storefront is intentionally absent from this redesign prototype.</p>
+  </main>
+  <script>
+    document.querySelectorAll("[data-theme]").forEach((button) => button.addEventListener("click", () => {
+      document.documentElement.dataset.direction = button.dataset.theme;
+      document.querySelectorAll("[data-theme]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+    }));
+  </script>
+</body>
+</html>

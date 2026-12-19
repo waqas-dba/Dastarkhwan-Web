@@ -160,22 +160,21 @@ describe("branch WhatsApp warning (warning only, never a hard block)", () => {
     expect(warnings.some((el) => el.closest("[hidden]") === null)).toBe(true);
   });
 
-  it("B3: Delivery areas, Payment ways and Table setup are real tabs inside the branch", async () => {
+  it("branch ordering points to the one Shop delivery and table settings home", async () => {
     renderPage();
     await screen.findByText(/no phone or WhatsApp number of its own yet/i);
     for (const label of [/^Delivery areas/, /Payment ways/, /Table setup/, /Team at this branch/])
       expect(screen.getByRole("tab", { name: label })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Payment$/i })).toBeNull();
-    // Ways to order points at this branch's Delivery tab, not out.
+    // Ways to order points at the canonical Shop delivery settings.
     fireEvent.click(screen.getByRole("tab", { name: /Ways to order/i }));
     await screen.findByText(/Choose how customers can order/i);
-    expect(screen.getByRole("link", { name: /Delivery tab/i }).getAttribute("href")).toBe(
-      "/app/store/branches/b1/delivery",
+    expect(screen.getByRole("link", { name: /Shop → Delivery settings/i }).getAttribute("href")).toBe(
+      "/app/store?tab=delivery&branchId=b1",
     );
-    // Delivery areas live in this tab (branch fixed, no picker);
-    // on/off + fee live in Shop > Delivery, linked from the summary.
+    // The old branch tab links back to the canonical workspace.
     fireEvent.click(screen.getByRole("tab", { name: /^Delivery areas/ }));
-    expect(await screen.findByRole("link", { name: /Delivery on\/off & fee in Shop/i }, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Shop delivery settings/i }, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Editing branch/i)).toBeNull();
     expect(screen.queryByLabelText(/Delivery fee/i)).toBeNull();
   });

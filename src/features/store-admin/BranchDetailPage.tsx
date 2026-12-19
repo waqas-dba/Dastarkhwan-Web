@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
-import { Link, Navigate, useBlocker, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -59,11 +59,6 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 // components their other homes render, branch fixed (B3). Lazy: those
 // pages import PaymentTab/BranchTablesTab/QrTab from this file, and
 // lazy tabs keep the branch first paint light.
-const DeliverySettings = lazy(() =>
-  import("@/features/delivery/DeliverySettings").then((m) => ({
-    default: m.DeliverySettings,
-  })),
-);
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
 const EmployeesSection = lazy(() =>
   import("@/features/team/EmployeesSection").then((m) => ({
@@ -89,6 +84,7 @@ export default function BranchDetailPage() {
  */
 function BranchWorkspace({ branchId: id, section }: { branchId: string; section?: string }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const currentTenant = useCurrentTenant();
   const { can, canTenant, canInBranch } = usePermissions();
@@ -101,6 +97,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     canManageTables: can(PERM.tablesManage),
     canSeePeople,
   });
+  const creationNotice = location.state as { branchCreated?: boolean; copyFailed?: string[] } | null;
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const hours = useQuery({
@@ -248,6 +245,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
           </div>
         }
       />
+      {creationNotice?.branchCreated ? (
+        <p className="mb-3 rounded-control border border-success/30 bg-success/10 px-3 py-2 text-sm font-medium text-ink" role="status">
+          Branch added. It stays closed until required setup is complete. Use the checklist below to finish it.
+          {creationNotice.copyFailed?.length ? ` We could not copy ${creationNotice.copyFailed.join(", ")}; set those up here.` : ""}
+        </p>
+      ) : null}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {frozen ? (
@@ -280,7 +283,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Store setup → Tables &amp; QR.</p>
+      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own. QR codes and dine-in checks live in Shop → Tables &amp; QR.</p>
       {busy ? (
         <p className="mb-3"><SaveStatus state="saving" /></p>
       ) : anyDirty ? (
@@ -353,33 +356,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 onDirtyChange={(d) => reportDirty("ways-to-order", d)}
               />
             ) : key === "delivery" ? (
-              <Suspense fallback={<SkeletonPage />}>
-                <>
-                  <SectionCard title="Delivery on/off and fee">
-                    <p className="mb-3 text-sm text-muted">
-                      {delivery.data
-                        ? delivery.data.enabled
-                          ? "Delivery is on for this branch."
-                          : "Delivery is off for this branch."
-                        : "Delivery on/off and fee are set in Store setup → Delivery settings."}{" "}
-                      The areas below are this branch&apos;s own.
-                    </p>
-                    <Link
-                      className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control"
-                      to={`/app/store?tab=delivery&branchId=${id}`}
-                    >
-                      Open Delivery settings
-                    </Link>
-                  </SectionCard>
-                  <DeliverySettings
-                    fixedBranchId={id}
-                    embedded
-                    mode="zones"
-                    readOnly={frozen}
-                    onDirtyChange={(d) => reportDirty("delivery", d)}
-                  />
-                </>
-              </Suspense>
+              <SectionCard title="Delivery settings">
+                <p className="mb-3 text-sm text-muted">
+                  Turn delivery on or off, set the fee, and draw this branch&apos;s delivery area together in Shop settings.
+                </p>
+                <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=delivery&branchId=${id}`}>
+                  Open Shop delivery settings
+                </Link>
+              </SectionCard>
             ) : key === "orders-payments" ? (
               <Suspense fallback={<SkeletonPage />}>
                 <OrdersPaymentsPage
@@ -391,23 +375,12 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 />
               </Suspense>
             ) : (
-              <SectionCard title={`Table setup at ${b.name}`}>
+              <SectionCard title={`Tables & QR at ${b.name}`}>
               <div className="space-y-3">
-                <BranchTablesTab
-                  branchId={id}
-                  storeName={store.data?.name ?? b.name}
-                  readOnly={frozen}
-                />
-                <p className="text-sm text-muted">
-                  Need branch QR codes, session lifetime, or dine-in location checks?{" "}
-                  <Link
-                    className="font-semibold text-brand underline"
-                    to={`/app/store?tab=tables-qr&branchId=${id}`}
-                  >
-                    Open full Tables &amp; QR settings
-                  </Link>
-                  .
-                </p>
+                <p className="text-sm text-muted">Manage table areas, tables, QR codes, and dine-in checks together in Shop settings. Open tables and bills are on the Tables now screen.</p>
+                <Link className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-control" to={`/app/store?tab=tables-qr&branchId=${id}`}>
+                  Open Shop Tables &amp; QR
+                </Link>
               </div>
               </SectionCard>
             )}
@@ -443,14 +416,14 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
 
 type Run = (fn: () => Promise<unknown>, ok: string) => Promise<void>;
 
-/** Link into this branch's Delivery tab — whole-business store.manage
+/** Link into this branch's Shop delivery settings — whole-business store.manage
  *  only. Staff without it (even orders.view readers) get plain words,
  *  not a link into a tab they cannot use. */
 function DeliveryAreaLink({ branchId, canManage }: { branchId: string; canManage: boolean }) {
-  if (!canManage) return <>Delivery tab</>;
+  if (!canManage) return <>Shop delivery settings</>;
   return (
-    <Link className="font-semibold text-brand" to={branchTabUrl(branchId, "delivery")}>
-      Delivery tab
+    <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branchId}`}>
+      Shop delivery settings
     </Link>
   );
 }
@@ -886,10 +859,10 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
         distance is measured from it. Delivery on/off and fee are in{" "}
         {canManageShop ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Store setup → Delivery settings
+            Shop → Delivery settings
           </Link>
         ) : (
-          "Store setup → Delivery settings"
+          "Shop → Delivery settings"
         )}
         ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />
@@ -1481,10 +1454,10 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
         Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it and the fee in{" "}
         {canManageShop ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Store setup → Delivery settings
+            Shop → Delivery settings
           </Link>
         ) : (
-          "Store setup → Delivery settings"
+          "Shop → Delivery settings"
         )}
         , and draw delivery areas on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />.
@@ -1583,10 +1556,10 @@ export function PaymentTab({
         Delivery on/off and fee are in{" "}
         {canManage ? (
           <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
-            Store setup → Delivery settings
+            Shop → Delivery settings
           </Link>
         ) : (
-          "Store setup → Delivery settings"
+          "Shop → Delivery settings"
         )}
         ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />

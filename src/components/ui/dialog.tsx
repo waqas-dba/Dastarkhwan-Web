@@ -212,6 +212,7 @@ export function Dialog({
   initialFocusClose,
   rounded,
   compact,
+  mobileSheet = false,
   dismissible = true,
   initialFocusContainer = false,
 }: {
@@ -229,6 +230,8 @@ export function Dialog({
   /** Compact popup: square corners, tighter padding, serif title
    *  (storefront add-to-cart, owner ruling 2026-12-15). */
   compact?: boolean;
+  /** Bottom sheet on phones; centred compact dialog from sm upward. */
+  mobileSheet?: boolean;
   /** Focus the close button on open instead of the first field/action —
    *  for auto-opening sheets where focusing a choice invites an
    *  accidental Enter (storefront order-type popup). */
@@ -252,7 +255,7 @@ export function Dialog({
   return (
     // z-[60]: above the phone bottom bar (z-50) — a dialog whose footer
     // buttons sit under that bar is untappable on mobile.
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4" role="presentation">
+    <div className={cn("fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4", mobileSheet && "items-end p-0 sm:items-center sm:p-4")} role="presentation">
       {dismissible ? (
         <button
           type="button"
@@ -273,7 +276,8 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           "relative flex max-h-[92dvh] w-full min-w-0 flex-col overflow-hidden bg-surface shadow-pop",
-          compact ? "rounded-none" : "rounded-dialog",
+          mobileSheet && "max-h-[95dvh] rounded-t-dialog sm:max-h-[92dvh] sm:rounded-dialog",
+          !mobileSheet && (compact ? "rounded-none" : "rounded-dialog"),
           effectiveSize === "sm" && "sm:max-w-[400px]",
           effectiveSize === "md" && "sm:max-w-[520px]",
           effectiveSize === "lg" && "sm:max-w-[700px]",

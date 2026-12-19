@@ -173,7 +173,7 @@ export function AddEmployeeDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="Add employee" wide
+    <Dialog open onClose={onClose} title="Add employee" wide mobileSheet
 
       footer={step === 0 ? (
           <Button

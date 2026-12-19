@@ -27,7 +27,7 @@ describe("NavSearch (Ctrl+K palette)", () => {
     expect(screen.getByRole("option", { name: /Tax & charges/ })).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onClose).toHaveBeenCalled();
-    expect(screen.getByTestId("path").textContent).toBe("/app/settings"); // Tax & charges in Settings
+    expect(screen.getByTestId("path").textContent).toBe("/app/store"); // Tax & charges in Shop
   });
 
   it("arrow keys move the active result", () => {
@@ -53,10 +53,10 @@ describe("NavSearch (Ctrl+K palette)", () => {
     );
     const input = screen.getByRole("combobox", { name: "Find a screen" });
     fireEvent.change(input, { target: { value: "tables & qr" } });
-    expect(screen.getByRole("option", { name: /Table setup/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Tables & QR/ })).toBeTruthy();
     fireEvent.change(input, { target: { value: "tables" } });
     expect(screen.getByRole("option", { name: /Tables now/ })).toBeTruthy();
-    expect(screen.getByRole("option", { name: /Table setup/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Tables & QR/ })).toBeTruthy();
   });
 
   it("never lists screens the person is not assigned to", () => {
@@ -99,22 +99,22 @@ describe("Breadcrumb", () => {
   it("receipt nests under its order; parent links keep a 44px target (F-6)", () => {
     render(
       <MemoryRouter>
-        <Breadcrumb pathname="/app/orders/abc/receipt" handleGroup="Orders" />
+        <Breadcrumb pathname="/app/orders/abc/receipt" handleGroup="Daily work" />
       </MemoryRouter>,
     );
     const order = screen.getByRole("link", { name: "Order" });
     expect(order.getAttribute("href")).toBe("/app/orders/abc");
     expect(order.className).toContain("min-h-touch");
-    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("OrdersOrderReceipt");
+    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("Daily workOrdersOrderReceipt");
   });
 
-  it("Settings shows no breadcrumb duplicating the H1; Customers shows its Orders group (F-6)", () => {
+  it("Settings shows no breadcrumb duplicating the H1; Customers shows its Insights group (F-6)", () => {
     const { container, rerender } = render(
       <MemoryRouter>
-        <Breadcrumb pathname="/app/customers" handleGroup="Orders" />
+        <Breadcrumb pathname="/app/customers" handleGroup="Insights" />
       </MemoryRouter>,
     );
-    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("Orders");
+    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("Insights");
     rerender(
       <MemoryRouter>
         <Breadcrumb pathname="/app/settings" handleGroup="Settings" />
@@ -124,10 +124,10 @@ describe("Breadcrumb", () => {
     // Customer detail: parent link once, group not repeated via handle.
     rerender(
       <MemoryRouter>
-        <Breadcrumb pathname="/app/customers/abc" handleGroup="Orders" />
+        <Breadcrumb pathname="/app/customers/abc" handleGroup="Insights" />
       </MemoryRouter>,
     );
-    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("OrdersCustomersCustomer");
+    expect(screen.getByLabelText("Breadcrumb").textContent).toBe("InsightsCustomersCustomer");
     expect(screen.getByRole("link", { name: "Customers" }).className).toContain("min-h-touch");
   });
 });
@@ -144,7 +144,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
       </MemoryRouter>,
     );
     // Rail shows one button per group, not 23 bare icons.
-    const trigger = screen.getByRole("button", { name: "Today" });
+    const trigger = screen.getByRole("button", { name: "Daily work" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Alerts" })).toBeNull();
     trigger.getBoundingClientRect = () =>
@@ -153,15 +153,15 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const flyout = document.querySelector("[data-nav-flyout]") as HTMLElement;
     expect(flyout).toBeTruthy();
-    expect(flyout.textContent).toContain("Today");
+    expect(flyout.textContent).toContain("Daily work");
     // Portalled to body with fixed positioning — not clipped by the rail.
     expect(flyout.parentElement).toBe(document.body);
     expect(flyout.className).toContain("fixed");
     expect(flyout.style.left).toBe("72px");
-    expect(screen.getByRole("link", { name: "Today" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Alerts" })).toBeTruthy();
     // Items outside the group are not in the flyout.
-    expect(screen.queryByRole("link", { name: "Orders" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Menu builder" })).toBeNull();
     // The click ending the hover gesture does not close it; the
     // next click does.
     fireEvent.click(trigger);
@@ -177,7 +177,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
       </MemoryRouter>,
     );
-    const trigger = screen.getByRole("button", { name: "Orders" });
+    const trigger = screen.getByRole("button", { name: "Daily work" });
     // Focus alone never opens the flyout.
     fireEvent.focus(trigger);
     expect(document.querySelector("[data-nav-flyout]")).toBeNull();
@@ -198,21 +198,20 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
     expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
   });
 
-  it("Settings flyout carries Settings; tap opens, outside tap closes", () => {
+  it("Shop flyout carries shop tasks; tap opens, outside tap closes", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app/orders" unreadCount={3} mode="rail" collapsed />
       </MemoryRouter>,
     );
-    // Unread badge dot rides the Orders group button.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Guide" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Shop" }));
+    expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
     fireEvent.pointerDown(document.body);
     expect(document.querySelector("[data-nav-flyout]")).toBeNull();
     // Orders flyout shows the unread count on Orders/Alerts, and
     // the count is in the accessible names, not just the pill/dot.
-    fireEvent.click(screen.getByRole("button", { name: "Orders, 3 unread" }));
+    fireEvent.click(screen.getByRole("button", { name: "Daily work, 3 unread" }));
     expect(screen.getByRole("link", { name: "Orders, 3 unread" }).textContent).toContain("3");
     expect(screen.getByRole("link", { name: "Tables now" })).toBeTruthy();
   });
@@ -230,7 +229,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
       expect(document.activeElement).toBe(screen.getByRole("link", { name: "Menu builder" })),
     );
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("link", { name: "All foods" }));
+    expect(document.activeElement).toBe(screen.getByRole("link", { name: "Foods" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "Menu builder" }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -252,7 +251,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
       fireEvent.mouseEnter(document.querySelector("[data-nav-flyout]")!);
       act(() => vi.advanceTimersByTime(300));
       expect(document.querySelector("[data-nav-flyout]")).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Table setup" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
       fireEvent.mouseLeave(document.querySelector("[data-nav-flyout]")!);
       act(() => vi.advanceTimersByTime(300));
       expect(document.querySelector("[data-nav-flyout]")).toBeNull();
@@ -269,7 +268,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Orders group" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Daily work group" }).getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector("[data-nav-flyout]")).toBeNull();
   });
 
@@ -279,7 +278,7 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="rail" collapsed />
       </MemoryRouter>,
     );
-    const trigger = screen.getByRole("button", { name: "Today" });
+    const trigger = screen.getByRole("button", { name: "Daily work" });
     expect(trigger.className).toContain("min-h-touch");
     expect(trigger.className).toContain("lg:min-h-button");
   });
@@ -288,28 +287,28 @@ describe("NavList collapsed-rail flyout (UX-022)", () => {
 describe("NavList collapsible groups (UX-022)", () => {
   const items = visibleNav(() => true);
 
-  it("Settings group header is one clickable icon+label button", () => {
+  it("Shop group header is one clickable icon+label button", () => {
     render(
       <MemoryRouter>
         <NavList items={items} allItems={items} pathname="/app" unreadCount={0} mode="more" />
       </MemoryRouter>,
     );
-    const header = screen.getByRole("button", { name: "Settings group" });
-    expect(header.textContent).toContain("Settings");
+    const header = screen.getByRole("button", { name: "Shop group" });
+    expect(header.textContent).toContain("Shop");
     expect(header.querySelector("svg")).toBeTruthy(); // group icon inside the button
     expect(header.getAttribute("aria-expanded")).toBe("true");
     expect(header.getAttribute("aria-controls")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
     fireEvent.click(header);
     expect(header.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Shop overview" })).toBeNull();
     fireEvent.click(header);
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
     // Collapsing one group leaves the others alone.
     fireEvent.click(screen.getByRole("button", { name: "Menu group" }));
     expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Shop overview" })).toBeTruthy();
   });
 
   it("active group auto-opens; other persisted collapses stay shut", () => {
@@ -318,15 +317,16 @@ describe("NavList collapsible groups (UX-022)", () => {
         <NavList
           items={items}
           allItems={items}
-          pathname="/app/settings"
+          pathname="/app/store"
+          search="?tab=tables-qr"
           unreadCount={0}
           mode="more"
-          defaultCollapsedGroups={["Settings", "Menu"]}
+          defaultCollapsedGroups={["Shop", "Menu"]}
         />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("button", { name: "Settings group" }).getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Shop group" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("link", { name: "Tables & QR" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Menu group" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Deals" })).toBeNull();
   });
@@ -370,7 +370,7 @@ describe("NavList collapsible groups (UX-022)", () => {
     );
     for (const el of [
       screen.getByRole("link", { name: "Today" }),
-      screen.getByRole("button", { name: "Settings group" }),
+      screen.getByRole("button", { name: "Shop group" }),
     ]) {
       expect(el.className).toContain("min-h-touch");
       expect(el.className).not.toContain("lg:min-h-button");
@@ -386,11 +386,11 @@ describe("NavList collapsible groups (UX-022)", () => {
           pathname="/app/settings"
           unreadCount={5}
           mode="more"
-          defaultCollapsedGroups={["Orders"]}
+          defaultCollapsedGroups={["Daily work"]}
         />
       </MemoryRouter>,
     );
-    const header = screen.getByRole("button", { name: "Orders group, 5 unread" });
+    const header = screen.getByRole("button", { name: "Daily work group, 5 unread" });
     expect(header.getAttribute("aria-expanded")).toBe("false");
     expect(header.textContent).toContain("5");
   });

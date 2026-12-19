@@ -120,7 +120,7 @@ export default function KitchenPage() {
   const discoveryError = !canReadStore && (liveConfirmed.isError || livePreparing.isError);
 
   return (
-    <div className="-m-4 min-h-screen bg-brand-fixed p-4 text-white sm:-m-6 sm:p-6">
+    <div className="-m-3 min-h-screen bg-brand-fixed p-4 text-white sm:-m-4 sm:p-6 md:-m-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-title">

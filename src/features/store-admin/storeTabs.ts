@@ -113,7 +113,10 @@ export function storeWorkspaceRequirement(search: string): PermissionRequirement
   const tab = storeTab(new URLSearchParams(search).get("tab"));
   return tab
     ? tab.requirement
-    : { anyOf: [PERM.tablesManage, PERM.storeManage, PERM.branchesManage] };
+    : {
+        anyOf: [PERM.tablesManage, PERM.branchesManage, PERM.storeView],
+        tenantAnyOf: [PERM.storeManage],
+      };
 }
 
 /** Props every tab page accepts when embedded in the workspace: the

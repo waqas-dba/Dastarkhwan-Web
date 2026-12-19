@@ -988,7 +988,7 @@ function TenantShellInner() {
             </div>
           ) : null}
         </header>
-        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-6 md:pb-6 md:pt-4">
+        <main id="main" tabIndex={-1} className="workspace-main mx-auto w-full max-w-7xl flex-1 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] pt-3 outline-none sm:px-4 md:pb-6 md:pt-4 lg:px-6">
           {bootstrapExhausted && !location.pathname.startsWith("/app/settings") ? (
             <ErrorState
               message={`We could not open your business. ${problemMessage(bootstrapFailure?.error)}`}
