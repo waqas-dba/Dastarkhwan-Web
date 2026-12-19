@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { CartDrawer, WhatsAppFloatingButton, ItemCard, ItemSheet, itemNeedsChoices, itemSoldOut } from "./components";
+import { CartDrawer, ItemCard, ItemSheet, itemNeedsChoices, itemSoldOut } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import type { CartLine } from "./cart";
 import type { PublicMenuItem } from "./types";
@@ -320,21 +320,6 @@ describe("item sheet selection rules", () => {
     expect(line.quantity).toBe(2);
     expect(line.notes).toBe("less spicy");
     expect(line.modifiers.map((m: { orderCode: string }) => m.orderCode)).toEqual(["NAAN", "RAITA"]);
-  });
-});
-
-describe("WhatsApp floating button (owner: no sticky bottom cart bar)", () => {
-  it("local number becomes a deliverable wa.me link with a word label; landline hides", () => {
-    const { rerender } = render(<WhatsAppFloatingButton phone="0300 1234567" />);
-    const link = screen.getByRole("link", { name: /Chat on WhatsApp/ });
-    expect(link).toHaveAttribute("href", "https://wa.me/923001234567");
-    expect(link).toHaveTextContent("WhatsApp");
-    // E-17/L9-01 contrast: dark text on brand green (8.33:1), never
-    // white on #25D366 (1.98:1).
-    expect(link.className).toContain("text-[#17211c]");
-    expect(link.className).not.toContain("text-white");
-    rerender(<WhatsAppFloatingButton phone="051-1234567" />);
-    expect(screen.queryByRole("link", { name: /Chat on WhatsApp/ })).toBeNull();
   });
 });
 

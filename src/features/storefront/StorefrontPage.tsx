@@ -18,7 +18,7 @@ import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { firstPaintRetry, getMenu, getProfile } from "./api";
 import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
-import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
+import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
 import { LocationGate } from "./LocationGate";
 import {
@@ -360,11 +360,9 @@ function StorefrontInner({
 
   const noOnlineOrdering = !closed && !options.some((o) => o.available);
   // E-12/L8-03: Call dials the configured phone (branch, then shop);
-  // the WhatsApp number is only the last fallback for a call button
-  // and otherwise feeds WhatsApp surfaces alone.
+  // the WhatsApp number is only the last fallback for a call button.
   const callPhone =
     branch?.phone ?? profile.phone ?? branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
-  const whatsAppPhone = branch?.whatsAppNumber ?? profile.whatsAppNumber ?? null;
 
   const unavailable = choice && menu && !menuLoading ? unavailableLines(cart.lines, menu) : [];
   const checkoutBlockedReason = !locationConfirmed
@@ -447,7 +445,7 @@ function StorefrontInner({
     // Q-04 (L2-12): bottom padding clears the fixed WhatsApp float
     // (button + its offset) so it never covers the last Add button
     // or footer content at scroll end.
-    <main id="main-content" tabIndex={-1} className={cn("sf-root w-full outline-none", whatsAppPhone ? "pb-28" : "pb-8")} {...shopLookRootProps(profile)}>
+    <main id="main-content" tabIndex={-1} className="sf-root w-full pb-8 outline-none" {...shopLookRootProps(profile)}>
       <ShopNavbar
         profile={profile}
         cartCount={cart.count}
@@ -1004,7 +1002,6 @@ function StorefrontInner({
         onCheckout={goCheckout}
         checkoutLabel="Continue"
       />
-      <WhatsAppFloatingButton phone={whatsAppPhone} />
     </main>
   );
 }
