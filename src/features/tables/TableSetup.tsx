@@ -5,6 +5,7 @@ import { Input, Select } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/misc";
 import { ConfirmDialog, ErrorState, Field, SuccessNote, problemMessage } from "@/components/shared";
+import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import {
   tablesApi,
   type BranchSectionDto,
@@ -106,6 +107,9 @@ export function TableSetup({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<IssuedCard[]>([]);
+  const qrLeaveGuard = useUnsavedGuard(issued.length > 0);
+  const [confirmTurnOff, setConfirmTurnOff] = useState<BranchTableDto | null>(null);
+  const [dialogErr, setDialogErr] = useState<string | null>(null);
 
   const [howMany, setHowMany] = useState("");
   const [bulkSection, setBulkSection] = useState("");
@@ -469,12 +473,16 @@ export function TableSetup({
                   ) : null}
                   <Button
                     size="sm" variant="ghost" disabled={busy}
-                    onClick={() => void run(async () => {
-                      await tablesApi.toggleTable(branchId, t.id, !t.isActive);
-                      return t.isActive
-                        ? `${t.name} turned off. Its QR code has stopped working.`
-                        : `${t.name} turned on.`;
-                    })}
+                    onClick={() => {
+                      if (t.isActive) {
+                        setConfirmTurnOff(t);
+                        return;
+                      }
+                      void run(async () => {
+                        await tablesApi.toggleTable(branchId, t.id, true);
+                        return `${t.name} turned on.`;
+                      });
+                    }}
                   >
                     {t.isActive ? "Turn off" : "Turn on"}
                   </Button>
@@ -538,9 +546,33 @@ export function TableSetup({
         </Button>
       </Dialog>
 
-      <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing ? `Edit ${editing.name}` : "Edit table"}>
+      <ConfirmDialog
+        open={confirmTurnOff !== null}
+        title={confirmTurnOff ? `Turn off ${confirmTurnOff.name}?` : "Turn off table?"}
+        body="Turning this table off stops its QR code right away. Customers scanning the printed card will not be able to order until you turn it back on."
+        confirmLabel="Yes, turn off table"
+        destructive
+        busy={busy}
+        onClose={() => setConfirmTurnOff(null)}
+        onConfirm={() => {
+          const target = confirmTurnOff;
+          setConfirmTurnOff(null);
+          if (!target) return;
+          void run(async () => {
+            await tablesApi.toggleTable(branchId, target.id, false);
+            return `${target.name} turned off. Its QR code has stopped working.`;
+          });
+        }}
+      />
+      {qrLeaveGuard}
+      <Dialog open={!!editing} onClose={busy ? () => undefined : () => { setEditing(null); setDialogErr(null); }} title={editing ? `Edit ${editing.name}` : "Edit table"}>
+        {dialogErr ? (
+          <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
+            {dialogErr}
+          </p>
+        ) : null}
         <Field label="Table name" htmlFor="editTableName" helper="For example: Table 5, Family 1, Rooftop 2.">
-          <Input id="editTableName" value={editName} onChange={(e) => setEditName(e.target.value)} />
+          <Input id="editTableName" maxLength={160} value={editName} onChange={(e) => { setEditName(e.target.value); setDialogErr(null); }} />
         </Field>
         <Field label="Area" htmlFor="editTableSection" optional>
           <Select id="editTableSection" value={editSection} onChange={(e) => setEditSection(e.target.value)}>
@@ -566,9 +598,10 @@ export function TableSetup({
                   ? "The note is too long - at most 500 letters."
                   : seatsError(editSeats);
             if (problem) {
-              setErr(problem);
+              setDialogErr(problem);
               return;
             }
+            setDialogErr(null);
             void run(async () => {
             await tablesApi.updateTable(branchId, editing!.id, {
               name: editName.trim(),

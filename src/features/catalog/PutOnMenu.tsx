@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -177,6 +178,15 @@ export function PutOnMenu({
         <div className="mt-3">
           <ErrorState message="That menu's groups could not be loaded." onRetry={() => void detail.refetch()} />
         </div>
+      ) : null}
+      {!detail.isLoading && !detail.isError && chosenMenu && groups.length === 0 ? (
+        <p className="mt-2 text-sm text-muted">
+          This menu has no groups yet.{" "}
+          <Link to="/app/menu/builder" className="font-semibold text-brand underline">
+            Open Menu builder
+          </Link>{" "}
+          to add a group first.
+        </p>
       ) : null}
     </section>
   );

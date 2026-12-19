@@ -545,11 +545,17 @@ function TenantShellInner() {
     myTenants.data?.find((t) => t.tenantId === getSessionTenantId()) ??
     myTenants.data?.find((t) => t.isDefault) ??
     myTenants.data?.[0];
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const switchBusiness = async (tenantId: string) => {
     if (!tenantId || tenantId === currentBusiness?.tenantId) return;
-    await switchTenant(tenantId);
-    resetAllCachedData(queryClient);
-    navigate("/app", { replace: true });
+    setSwitchError(null);
+    try {
+      await switchTenant(tenantId);
+      resetAllCachedData(queryClient);
+      navigate("/app", { replace: true });
+    } catch {
+      setSwitchError("Could not switch business just now. Please try again in a moment.");
+    }
   };
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -778,7 +784,7 @@ function TenantShellInner() {
         {currentBusiness?.tenantName ? (
           <p
             title={currentBusiness.tenantName}
-            className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "px-2 text-center text-xs lg:block" : "px-2 text-center text-xs lg:px-4 lg:text-left lg:text-sm")}
+            className={cn("truncate px-4 pb-1 text-sm font-semibold text-ink", collapsed ? "px-2 text-center text-xs lg:block" : "px-2 text-center text-xs lg:px-4 lg:text-start lg:text-sm")}
           >
             {currentBusiness.tenantName}
           </p>
@@ -786,7 +792,7 @@ function TenantShellInner() {
         {workingBranchLabel ? (
           <p
             title={workingBranchLabel}
-            className={cn("truncate pb-1 text-muted", collapsed ? "px-2 text-center text-[11px]" : "px-2 text-center text-[11px] lg:px-4 lg:text-left lg:text-xs")}
+            className={cn("truncate pb-1 text-muted", collapsed ? "px-2 text-center text-[11px]" : "px-2 text-center text-[11px] lg:px-4 lg:text-start lg:text-xs")}
           >
             {workingBranchLabel}
           </p>
@@ -992,14 +998,38 @@ function TenantShellInner() {
             <AccessDeniedState
               title="No branch yet"
               body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Team page."
+              action={
+                <>
+                  <Link to="/app/settings" className="inline-flex min-h-touch items-center rounded-control border border-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-brand-soft lg:min-h-button">
+                    Account settings
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    className="inline-flex min-h-touch items-center rounded-control px-4 text-sm font-semibold text-ink hover:bg-brand-soft lg:min-h-button"
+                  >
+                    Sign out
+                  </button>
+                </>
+              }
             />
           ) : closedOnlyAccess ? (
             <AccessDeniedState
               title={branchCtx.branches.length === 1 ? "This branch is closed" : "Your branches are closed"}
               body="There is no work to show here while the branch is closed. Ask the owner if you should be working at another branch."
+              action={
+                <Link to="/app/settings" className="inline-flex min-h-touch items-center rounded-control border border-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-brand-soft lg:min-h-button">
+                  Account settings
+                </Link>
+              }
             />
           ) : (
             <>
+              {switchError ? (
+                <p className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="alert">
+                  {switchError}
+                </p>
+              ) : null}
               {branchCtx.selectedBranch?.status &&
               selectedWords &&
               selectedWords.key !== "open-hours-unknown" ? (

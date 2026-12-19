@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, OptionalDisclosure, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
@@ -375,8 +375,14 @@ export default function ProductEditorPage() {
         onConfirm={() => navigate("/app/menu/products")}
       />
       <PageHeader
-        title={isNew ? (isDeal ? "Add a deal" : "Add a food") : isDeal ? "Change deal" : "Change food"}
-        subtitle={isDeal ? "Foods sold together for one price." : undefined}
+        title={isNew ? (isDeal ? "Add a deal" : "Add your food item") : isDeal ? "Change deal" : "Change food"}
+        subtitle={
+          isDeal
+            ? "Foods sold together for one price."
+            : isNew
+              ? "Add a food item so customers can see it in your menu. Name, group and price are enough to start."
+              : undefined
+        }
       />
       {isDeal && detail.data ? (
         <p className="mb-2"><DealBadge product={detail.data.product} /></p>
@@ -405,56 +411,10 @@ export default function ProductEditorPage() {
       ) : null}
       <section className="mb-4 rounded-card border border-line bg-surface p-3.5 sm:p-4" aria-label="Basics">
         <h2 className="mb-2 text-base font-bold sm:text-base">Basics</h2>
-        <div className="mb-2.5">
-          <p className="mb-1 text-sm font-semibold text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
-          <ImageUpload
-            id="pimage"
-            purpose="menu-item"
-            value={form.imageUrl || null}
-            onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
-            onUploadingChange={setPhotoUploading}
-            disabled={!canManage}
-            collapsible
-          />
-          {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
-        </div>
         <Field label={isDeal ? "Deal name" : "Food name"} htmlFor="pname">
           <Input id="pname" maxLength={CATALOG_LIMITS.productName} value={form.name} onChange={set("name")} disabled={!canManage} placeholder={isDeal ? "e.g. Burger Deal" : "e.g. Chicken Burger"} aria-invalid={!!fieldErrors.name || undefined} aria-describedby={fieldErrors.name ? "pname-error" : undefined} />
           {fieldErrors.name ? <p id="pname-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.name}</p> : null}
         </Field>
-        <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
-        <div className="grid gap-x-4 sm:grid-cols-2">
-          <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
-            <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
-            {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
-          </Field>
-          <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Staff only.">
-            <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
-            {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
-          </Field>
-        </div>
-        {isDeal ? (
-          <>
-            <DealComponentsEditor
-              idPrefix="p"
-              components={dealComponents}
-              onChange={setDealComponents}
-              products={allProducts.data ?? []}
-              error={fieldErrors.dealComponents}
-              dealPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
-              discount={discount}
-              currency={detail.data?.product.currency}
-              disabled={!canManage}
-              excludeProductId={isNew ? null : id}
-            />
-            <div className="mb-1">
-              <Switch label="Selling this deal" checked={selling} disabled={!canManage} onChange={setSelling} />
-              <p className="text-sm text-muted">
-                {selling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
-              </p>
-            </div>
-          </>
-        ) : null}
         {isNew ? (
           <Field label="Group" htmlFor="pgroup" helper="Every food needs a group." error={fieldErrors.group}>
             <Select
@@ -488,15 +448,73 @@ export default function ProductEditorPage() {
             ) : null}
           </Field>
         ) : null}
-        <DiscountFields
-          idPrefix="p"
-          draft={discount}
-          onChange={setDiscount}
-          error={fieldErrors.discount}
-          usualPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
-          currency={detail.data?.product.currency}
-          disabled={!canManage}
-        />
+        <Field label={plainPriceLabel(detail.data?.product.currency, isDeal)} htmlFor="pprice" helper={isDeal ? undefined : "Leave empty if sizes have the prices."}>
+          <Input id="pprice" type="number" inputMode="decimal" min={0} step="0.01" value={form.basePrice} onChange={set("basePrice")} disabled={!canManage} aria-invalid={!!fieldErrors.basePrice || undefined} aria-describedby={fieldErrors.basePrice ? "pprice-error" : undefined} />
+          {fieldErrors.basePrice ? <p id="pprice-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.basePrice}</p> : null}
+        </Field>
+        {isDeal ? (
+          <>
+            <DealComponentsEditor
+              idPrefix="p"
+              components={dealComponents}
+              onChange={setDealComponents}
+              products={allProducts.data ?? []}
+              error={fieldErrors.dealComponents}
+              dealPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+              discount={discount}
+              currency={detail.data?.product.currency}
+              disabled={!canManage}
+              excludeProductId={isNew ? null : id}
+            />
+            <div className="mb-1">
+              <Switch label="Selling this deal" checked={selling} disabled={!canManage} onChange={setSelling} />
+              <p className="text-sm text-muted">
+                {selling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
+              </p>
+            </div>
+          </>
+        ) : null}
+        <OptionalDisclosure
+          summary="Description & photo"
+          hint="(optional)"
+          defaultOpen={Boolean(form.description || form.imageUrl || fieldErrors.description || fieldErrors.imageUrl)}
+          className="mb-2.5"
+        >
+          <DescriptionField id="pdesc" value={form.description} onChange={(v) => setForm((f) => ({ ...f, description: v }))} error={fieldErrors.description} disabled={!canManage} />
+          <div className="mb-1">
+            <p className="mb-1 text-sm font-semibold text-ink">Photo <span className="font-normal text-muted">(optional)</span></p>
+            <ImageUpload
+              id="pimage"
+              purpose="menu-item"
+              value={form.imageUrl || null}
+              onChange={(url) => setForm((f) => ({ ...f, imageUrl: url ?? "" }))}
+              onUploadingChange={setPhotoUploading}
+              disabled={!canManage}
+              collapsible
+            />
+            {fieldErrors.imageUrl ? <p id="pimage-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
+          </div>
+        </OptionalDisclosure>
+        <OptionalDisclosure
+          summary="More options"
+          hint="(discount, kitchen note)"
+          defaultOpen={Boolean(discount.enabled || form.prepNotes || fieldErrors.discount || fieldErrors.prepNotes)}
+          className="mb-2"
+        >
+          <Field label="Note for the kitchen" htmlFor="pprep" optional helper="Staff only.">
+            <Input id="pprep" maxLength={CATALOG_LIMITS.prepNotes} value={form.prepNotes} onChange={set("prepNotes")} disabled={!canManage} placeholder="e.g. Always well done" aria-invalid={!!fieldErrors.prepNotes || undefined} aria-describedby={fieldErrors.prepNotes ? "pprep-error" : undefined} />
+            {fieldErrors.prepNotes ? <p id="pprep-error" role="alert" className="mt-1 text-sm font-medium text-danger">{fieldErrors.prepNotes}</p> : null}
+          </Field>
+          <DiscountFields
+            idPrefix="p"
+            draft={discount}
+            onChange={setDiscount}
+            error={fieldErrors.discount}
+            usualPrice={(() => { const v = parseMoney(form.basePrice, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+            currency={detail.data?.product.currency}
+            disabled={!canManage}
+          />
+        </OptionalDisclosure>
         {!canManage ? (
           <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
         ) : null}

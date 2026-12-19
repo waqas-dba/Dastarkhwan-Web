@@ -6,7 +6,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
 import { DetailPane, MasterDetail, masterDetailSelection } from "@/components/shared/PageTemplates";
 import { cn } from "@/lib/utils";
 import { formatDate, formatDateTime, pkr } from "@/lib/format";
@@ -217,6 +217,7 @@ export function CustomerDetailPage() {
   const [mergeSearch, setMergeSearch] = useState("");
   const [mergeTarget, setMergeTarget] = useState("");
   const [confirmDanger, setConfirmDanger] = useState<"delete" | "erase" | null>(null);
+  const [confirmMerge, setConfirmMerge] = useState(false);
   const mergeCandidates = useQuery({
     queryKey: ["orders", "customers", "merge", mergeSearch],
     queryFn: () => customersApi.list(mergeSearch, 1),
@@ -474,7 +475,7 @@ export function CustomerDetailPage() {
                 Save corrected number
               </Button>
               <div className="mt-4">
-                <Field label="Same person twice? Find the other record" htmlFor="cMergeSearch" helper="Search by name or phone, then merge it into this customer. Their orders and addresses move here.">
+                <Field label="Same person twice? Find the other record" htmlFor="cMergeSearch" helper="Type at least 3 letters of a name or phone, then merge it into this customer. Their orders and addresses move here.">
                   <Input id="cMergeSearch" value={mergeSearch} onChange={(e) => { setMergeSearch(e.target.value); setMergeTarget(""); }} placeholder="Search name or phone…" />
                 </Field>
                 {(mergeCandidates.data?.items ?? []).filter((x) => x.id !== id).length > 0 ? (
@@ -490,14 +491,29 @@ export function CustomerDetailPage() {
                     <Button
                       variant="outline"
                       disabled={!mergeTarget}
-                      onClick={() =>
-                        void customersApi.merge(id, mergeTarget)
-                          .then(async () => { setMergeSearch(""); setMergeTarget(""); setMsg("Merged. All their orders and addresses are now under this customer."); await queryClient.invalidateQueries({ queryKey: ["orders", "customers"] }); })
-                          .catch((e: unknown) => setErr(problemMessage(e)))
-                      }
+                      onClick={() => setConfirmMerge(true)}
                     >
                       Merge into this customer
                     </Button>
+                    <ConfirmDialog
+                      open={confirmMerge}
+                      title="Merge duplicate customer?"
+                      body="All orders and addresses from the selected duplicate record will move into this customer. This cannot be undone."
+                      confirmLabel="Yes, merge customer"
+                      destructive
+                      onClose={() => setConfirmMerge(false)}
+                      onConfirm={() => {
+                        setConfirmMerge(false);
+                        void customersApi.merge(id, mergeTarget)
+                          .then(async () => {
+                            setMergeSearch("");
+                            setMergeTarget("");
+                            setMsg("Merged. All their orders and addresses are now under this customer.");
+                            await queryClient.invalidateQueries({ queryKey: ["orders", "customers"] });
+                          })
+                          .catch((e: unknown) => setErr(problemMessage(e)));
+                      }}
+                    />
                   </>
                 ) : null}
               </div>

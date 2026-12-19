@@ -142,7 +142,12 @@ export default function ReportsPage() {
     [daily.data, from, to, rangeValid],
   );
   const payRows = payMethods.data ?? [];
-  const payEmpty = payRows.every((p) => Number(p.collectedAmount) === 0 && Number(p.netAmount) === 0);
+  const payEmpty = payRows.every(
+    (p) =>
+      Number(p.collectedAmount) === 0 &&
+      Number(p.netAmount) === 0 &&
+      Number(p.heldOnCancelledAmount ?? 0) === 0,
+  );
   const breakout: { label: string; amount: number }[] = s
     ? [
         { label: "Food & drink", amount: Number(s.subtotalTotal ?? 0) },
@@ -256,9 +261,9 @@ export default function ReportsPage() {
       {s ? (
         <>
           <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Orders" value={String(s.totalOrders ?? 0)} />
+            <Stat label="Orders" value={String(s.totalOrders ?? 0)} hint="Includes cancelled & refused" />
             <Stat label="Sales" value={pkr(Number(s.salesTotal ?? 0))} hint="Finished orders only" />
-            <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} />
+            <Stat label="Money collected" value={pkr(Number(s.collectedAmount ?? 0))} hint="Orders placed in this period" />
             <div className="min-w-0 rounded-card border border-line bg-surface p-4">
               <p className="text-sm text-muted">Still to collect</p>
               <p className="text-2xl font-bold">{pkr(Number(s.outstandingAmount ?? 0))}</p>
@@ -266,7 +271,15 @@ export default function ReportsPage() {
                 {pkr(Number(s.outstandingDueAmount ?? 0))} due on finished orders ·{" "}
                 {pkr(Number(s.outstandingUnfinishedAmount ?? 0))} on orders not finished yet
               </p>
-              <Link to="/app/orders?paymentStatus=0" className="text-sm font-semibold text-brand underline">
+              <Link
+                to={`/app/orders?${new URLSearchParams({
+                  paymentStatus: "0",
+                  ...(branch ? { branchId: branch } : {}),
+                  ...(from ? { from } : {}),
+                  ...(to ? { to } : {}),
+                }).toString()}`}
+                className="text-sm font-semibold text-brand underline"
+              >
                 See unpaid orders
               </Link>
             </div>

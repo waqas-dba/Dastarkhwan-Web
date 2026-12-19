@@ -144,7 +144,7 @@ export function defaultMessage(status: number): string {
     case 429:
       return "Too many tries. Please wait a moment and try again.";
     default:
-      return "Something went wrong. Please try again.";
+      return "Something went wrong. Please try again in a moment — if it keeps happening, refresh the page or contact support.";
   }
 }
 

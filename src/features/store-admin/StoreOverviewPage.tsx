@@ -5,7 +5,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExternalLink,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import {
   ConfirmDialog,
@@ -37,7 +37,7 @@ const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
  * I fix?" — readiness first, then branch summary and shortcuts. No invented
  * KPIs: every fact comes from the store/branch/plan/menu reads.
  */
-export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
+export default function StoreOverviewPage({ embedded }: StoreTabPageProps = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage);
@@ -45,6 +45,7 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
   const store = useQuery({ queryKey: qk.store, queryFn: storeApi.getStore });
   const branches = useQuery({ queryKey: qk.branches, queryFn: storeApi.listBranches });
   const mayReadPlan = canTenant(PERM.subscriptionView);
+  const mayReadMenu = canTenant(PERM.catalogView);
   const plan = useQuery({
     queryKey: qk.subscriptionCurrent,
     queryFn: subscriptionApi.current,
@@ -54,12 +55,13 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
   const defaultMenu = useQuery({
     queryKey: qk.defaultMenu,
     queryFn: catalogApi.getDefaultMenu,
+    enabled: mayReadMenu,
     retry: false,
   });
   const menuDetail = useQuery({
     queryKey: qk.menu(defaultMenu.data?.id ?? ""),
     queryFn: () => catalogApi.getMenu(defaultMenu.data!.id),
-    enabled: !!defaultMenu.data?.id,
+    enabled: mayReadMenu && !!defaultMenu.data?.id,
     retry: false,
   });
   // UX-010 open-now axis: hours of the branches that are switched on.
@@ -156,15 +158,13 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
         }
         action={
           shopLive ? (
-            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer">
-              <Button variant="outline">
-                <ExternalLink className="h-5 w-5" aria-hidden /> See my shop as customers see it
-              </Button>
+            <a href={shopPath(s.slug)} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline" })}>
+              <ExternalLink className="h-5 w-5" aria-hidden /> See my shop as customers see it
             </a>
           ) : undefined
         }
       />
-      <ScopeBanner scope="shop" />
+      {!embedded ? <ScopeBanner scope="shop" /> : null}
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>
@@ -220,7 +220,7 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
         <SectionCard title="Quick shop settings" ariaLabel="Quick shop settings">
           <div className="flex flex-wrap gap-2">
             <Link to="/app/store?tab=details" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
-              Profile &amp; pictures
+              Profile
             </Link>
             <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
               Online shop link
@@ -235,6 +235,17 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
               Tables &amp; QR
             </Link>
           </div>
+        </SectionCard>
+      ) : null}
+
+      {canManage && statusName === "Active" && !s.isPublic ? (
+        <SectionCard title="Your shop is hidden from customers" ariaLabel="Show shop online">
+          <p className="mb-3 text-sm text-muted">
+            Your shop is open, but customers cannot see it online yet.
+          </p>
+          <Link to="/app/store?tab=online" className={buttonClasses({ size: "compact" })}>
+            Open Online shop settings
+          </Link>
         </SectionCard>
       ) : null}
 
@@ -270,7 +281,7 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
             </Button>
           </div>
           {(statusName === "Draft" || statusName === "Suspended") && !allReady ? (
-            <p className="mt-2 text-sm text-muted">Finish the “Before you open” list above first — then this button opens.</p>
+            <p className="mt-2 text-sm text-muted">Finish the “Before you open” list above first — then this button becomes available.</p>
           ) : null}
         </section>
       ) : null}
@@ -293,6 +304,7 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
         body="This cannot be undone. Your shop, menu and ordering will stop permanently."
         confirmLabel="Close forever"
         destructive
+        typed="CLOSE"
         busy={busy}
         onClose={() => setConfirm(null)}
         onConfirm={() => {

@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
-import { cloneElement, isValidElement, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from "lucide-react";
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Info, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
@@ -29,12 +29,30 @@ export function Field({
     [helper ? `${htmlFor}-help` : null, error ? `${htmlFor}-error` : null]
       .filter(Boolean)
       .join(" ") || undefined;
-  const control = isValidElement(children)
-    ? cloneElement(children as ReactElement, {
+  const attachAria = (node: ReactNode): ReactNode => {
+    if (!isValidElement(node)) return node;
+    const el = node as ReactElement<{ id?: string; children?: ReactNode }>;
+    // When children is a layout wrapper (e.g. a `/s/` prefix div around an
+    // input), forward aria-describedby / aria-invalid to the control with the
+    // matching `htmlFor` id so screen readers actually announce helper/error.
+    if (el.props.id === htmlFor || typeof el.type === "function" || typeof el.type === "object") {
+      return cloneElement(el, {
         "aria-describedby": describedBy,
         "aria-invalid": error ? true : undefined,
-      } as Record<string, unknown>)
-    : children;
+      } as Record<string, unknown>);
+    }
+    if (el.props.children) {
+      const nextChildren = Array.isArray(el.props.children)
+        ? el.props.children.map((c) => attachAria(c))
+        : attachAria(el.props.children);
+      return cloneElement(el, undefined, nextChildren);
+    }
+    return cloneElement(el, {
+      "aria-describedby": describedBy,
+      "aria-invalid": error ? true : undefined,
+    } as Record<string, unknown>);
+  };
+  const control = attachAria(children);
   return (
     <div className="mb-2">
       <label htmlFor={htmlFor} className="mb-1 block text-[13px] font-semibold text-ink">
@@ -187,6 +205,155 @@ export function SuccessNote({ children }: { children: ReactNode }) {
   );
 }
 
+/** Compact contextual alert with honest tone (never green SuccessNote for
+ *  warnings or errors). One shared pattern across Business / Store screens. */
+export function InlineAlert({
+  tone = "info",
+  children,
+  action,
+  className = "",
+}: {
+  tone?: "info" | "warning" | "danger" | "success";
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const styles = {
+    info: "border border-brand/25 bg-brand-soft/60 text-ink",
+    warning: "border border-warning/45 bg-warning-soft text-ink",
+    danger: "border border-danger/40 bg-danger/10 text-danger",
+    success: "border border-success/30 bg-success/10 text-success",
+  }[tone];
+  const Icon =
+    tone === "success" ? CheckCircle2 : tone === "info" ? Info : AlertTriangle;
+  const iconCls =
+    tone === "warning" ? "text-warning" : tone === "info" ? "text-brand-deep" : "";
+  return (
+    <div
+      role={tone === "danger" || tone === "warning" ? "alert" : "status"}
+      className={`flex items-start gap-2 rounded-control px-3 py-2 text-sm font-medium ${styles} ${className}`}
+    >
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconCls}`} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div>{children}</div>
+        {action ? <div className="mt-2 flex flex-wrap gap-2">{action}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+/** One-line load failure with retry — replaces hand-rolled inline errors. */
+export function InlineLoadError({
+  message,
+  onRetry,
+  className = "",
+}: {
+  message: string;
+  onRetry?: () => void;
+  className?: string;
+}) {
+  return (
+    <p
+      role="alert"
+      className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control border border-warning/45 bg-warning-soft px-3 py-2 text-sm text-ink ${className}`}
+    >
+      <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden />
+      <span className="min-w-0 flex-1">{message}</span>
+      {onRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex min-h-touch items-center font-semibold text-brand underline lg:min-h-8"
+        >
+          Try again
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
+/** Compact focusable summary of form validation errors; jumps to each field. */
+export function ErrorSummary({
+  errors,
+  submitCount,
+  title = "Please fix these problems:",
+}: {
+  errors: Record<string, string | { message?: string } | undefined>;
+  submitCount: number;
+  title?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const entries = Object.entries(errors)
+    .map(([id, e]) => [id, typeof e === "string" ? e : e?.message] as const)
+    .filter((pair): pair is readonly [string, string] => Boolean(pair[1]));
+  const visible = submitCount > 0 && entries.length > 0;
+  useEffect(() => {
+    if (visible) ref.current?.focus();
+  }, [visible, submitCount]);
+  if (!visible) return null;
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="alert"
+      className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
+    >
+      <p className="mb-1 text-sm font-semibold text-danger">{title}</p>
+      <ul className="list-inside list-disc text-sm text-danger">
+        {entries.map(([id, message]) => (
+          <li key={id}>
+            <a
+              href={`#${id}`}
+              className="inline-flex min-h-touch items-center underline lg:min-h-8"
+              onClick={(ev) => {
+                ev.preventDefault();
+                document.getElementById(id)?.focus();
+              }}
+            >
+              {message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Progressive disclosure wrapper (Essential / Helpful / Advanced) using native
+ *  <details> so keyboard and screen-reader behavior work out of the box. */
+export function OptionalDisclosure({
+  summary,
+  hint,
+  defaultOpen = false,
+  className = "",
+  children,
+}: {
+  summary: string;
+  hint?: string;
+  defaultOpen?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      open={defaultOpen}
+      className={`group rounded-card border border-line bg-surface px-3 py-2 ${className}`}
+    >
+      <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-ink lg:min-h-9">
+        <span className="min-w-0">
+          {summary}
+          {hint ? <span className="ms-1.5 font-normal text-muted">{hint}</span> : null}
+        </span>
+        <ChevronDown
+          className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      <div className="pt-2.5">{children}</div>
+    </details>
+  );
+}
+
 /** Confirmation for consequential actions, in simple language. `typed` requires
  *  typing the given word (erasure-class actions). `children` renders extra
  *  content (e.g. an optional reason field) between the body and the buttons. */
@@ -214,6 +381,10 @@ export function ConfirmDialog({
   children?: ReactNode;
 }) {
   const [text, setText] = useState("");
+  const inputId = useId();
+  useEffect(() => {
+    if (open) setText("");
+  }, [open]);
   const ok = !typed || text.trim() === typed;
   return (
     <Dialog
@@ -241,11 +412,11 @@ export function ConfirmDialog({
       {children}
       {typed ? (
         <div className="mt-3">
-          <label htmlFor="confirm-type" className="mb-1 block text-[13px] font-medium">
+          <label htmlFor={inputId} className="mb-1 block text-[13px] font-medium">
             Type <bdi className="font-bold">{typed}</bdi> to confirm
           </label>
           <input
-            id="confirm-type"
+            id={inputId}
             value={text}
             onChange={(e) => setText(e.target.value)}
             className="min-h-touch w-full rounded-control border border-strong px-3 text-base lg:min-h-control lg:text-sm"
@@ -337,15 +508,18 @@ export function ScopeBanner({ scope }: { scope: "shop" | string }) {
 export function AccessDeniedState({
   title = "You don't have access to this",
   body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Team page.",
+  action,
 }: {
   title?: string;
   body?: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="mx-auto max-w-md px-4 py-10 text-center" role="alert">
       <ShieldAlert className="mx-auto mb-3 h-8 w-8 text-warning" aria-hidden />
       <h1 className="mb-2 text-xl font-semibold">{title}</h1>
       <p className="text-muted">{body}</p>
+      {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }

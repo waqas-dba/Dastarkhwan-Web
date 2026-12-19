@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { PERM } from "@/lib/permissions";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
@@ -161,8 +161,8 @@ export default function BranchPricingPage() {
           title={branches.data.length === 0 ? "No branches yet" : "You have one branch"}
           body="With one branch, every food has one price. Change prices in Menu builder."
           action={
-            <Link to="/app/menu/builder">
-              <Button size="compact">Open Menu builder</Button>
+            <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
+              Open Menu builder
             </Link>
           }
         />

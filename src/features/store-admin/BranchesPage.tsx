@@ -201,7 +201,7 @@ export default function BranchesPage() {
                   </p>
                   <p className="mt-1 text-sm text-muted">{b.phone ?? b.whatsAppNumber ?? "No branch number yet — add one before opening"}</p>
                   <p className="mt-1 text-sm text-muted">
-                    {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
+                    {[b.takeawayEnabled ? "Takeaway" : null, deliveryOn.get(b.id) ? "Delivery" : null, b.dineInEnabled ? "Dine-in" : null, b.whatsAppOrderingEnabled ? "WhatsApp" : null].filter(Boolean).join(" · ") || (deliveryOn.get(b.id) === null && canReadDelivery && canManage ? "Ways to order could not be checked yet" : "No ways to order yet — open the branch to set them up")}
                     {status === "Draft" ? " · Not finished yet" : ""}
                   </p>
                 </Link>
@@ -319,6 +319,7 @@ export default function BranchesPage() {
                   copyFromId ?? data.items.find((b) => b.isMain)?.id ?? data.items[0]?.id ?? "";
                 const source = data.items.find((b) => b.id === sourceId);
                 let copied = false;
+                let copyNote = "";
                 if (source) {
                   const result = await copyBranchSettings(source, created.id, {
                     getHours: storeApi.getHours,
@@ -328,6 +329,9 @@ export default function BranchesPage() {
                     updateDeliverySettings: deliveryApi.updateSettings,
                   });
                   copied = result.copied.length > 0;
+                  if (result.failed.length > 0) {
+                    copyNote = `?copyFailed=${encodeURIComponent(result.failed.join(", "))}`;
+                  }
                 }
                 setOpen(false);
                 setName("");
@@ -337,9 +341,9 @@ export default function BranchesPage() {
                 setCopyFromId(null);
                 await queryClient.invalidateQueries({ queryKey: qk.branches });
                 navigate(
-                  copied
+                  (copied
                     ? `/app/store/branches/${created.id}/basics`
-                    : `/app/store/branches/${created.id}/address`,
+                    : `/app/store/branches/${created.id}/address`) + copyNote,
                 );
               } catch (e) {
                 setErr(problemMessage(e));

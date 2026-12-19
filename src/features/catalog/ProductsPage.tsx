@@ -3,7 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, LayoutGrid, List, Plus, Search, Table2, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { PageHeader, ErrorState, EmptyState, SuccessNote, problemMessage } from "@/components/shared";
@@ -177,7 +177,8 @@ export default function ProductsPage() {
       a.href = url;
       a.download = "menu.csv";
       a.click();
-      URL.revokeObjectURL(url);
+      // Defer revoke so downloads are not cancelled in browsers that read asynchronously.
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMsg("Menu copy saved.");
     } catch (e) {
       setErr(`Could not download the file. ${problemMessage(e)}`);
@@ -195,10 +196,8 @@ export default function ProductsPage() {
         action={
           <div className="flex flex-wrap gap-2">
             {canManage ? (
-              <Link to="/app/menu/import">
-                <Button variant="outline">
-                  <Upload className="h-5 w-5" aria-hidden /> Bring in a list
-                </Button>
+              <Link to="/app/menu/import" className={buttonClasses({ variant: "outline" })}>
+                <Upload className="h-5 w-5" aria-hidden /> Bring in a list
               </Link>
             ) : null}
             {canExport ? (
@@ -215,17 +214,13 @@ export default function ProductsPage() {
               </>
             ) : null}
             {canManage ? (
-              <Link to="/app/menu/products/new?deal=1">
-                <Button variant="outline">
-                  <Plus className="h-5 w-5" aria-hidden /> Add deal
-                </Button>
+              <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ variant: "outline" })}>
+                <Plus className="h-5 w-5" aria-hidden /> Add deal
               </Link>
             ) : null}
             {canManage ? (
-              <Link to="/app/menu/products/new">
-                <Button>
-                  <Plus className="h-5 w-5" aria-hidden /> Add food
-                </Button>
+              <Link to="/app/menu/products/new" className={buttonClasses()}>
+                <Plus className="h-5 w-5" aria-hidden /> Add food
               </Link>
             ) : null}
           </div>
@@ -348,18 +343,31 @@ export default function ProductsPage() {
           }
         />
       ) : null}
-      {products.data && products.data.items.length === 0 && !debouncedSearch && status === "all" ? (
+      {products.data && products.data.items.length === 0 && !debouncedSearch && !statusFilter ? (
         <EmptyState
           title="No foods yet"
-          body="Add your first food — its name and price are enough to start."
+          body="Add your first food item — its name, group and price are enough to start."
           action={
             canManage ? (
-              <Link to="/app/menu/products/new">
-                <Button>
-                  <Plus className="h-5 w-5" aria-hidden /> Add food
-                </Button>
+              <Link to="/app/menu/products/new" className={buttonClasses()}>
+                <Plus className="h-5 w-5" aria-hidden /> Add your first food
               </Link>
             ) : undefined
+          }
+        />
+      ) : null}
+      {products.data && products.data.items.length === 0 && !debouncedSearch && statusFilter ? (
+        <EmptyState
+          title={statusFilter === "selling" ? "No foods are selling right now" : "No paused foods"}
+          body={
+            statusFilter === "selling"
+              ? "Switch to All foods to see paused items and start selling them."
+              : "Every food is currently selling."
+          }
+          action={
+            <Button variant="outline" onClick={() => setParam("status", "")}>
+              Show all foods
+            </Button>
           }
         />
       ) : null}
@@ -385,8 +393,8 @@ export default function ProductsPage() {
                 <SizesAddonsSummary p={p} />
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   {p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}
-                  <Link to={`/app/menu/products/${p.id}`}>
-                    <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
+                  <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "min-h-touch" })}>
+                    {canManage ? "Change" : "View"}
                   </Link>
                   {canManage ? (
                     <Button className="min-h-touch" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
@@ -428,8 +436,8 @@ export default function ProductsPage() {
                   <td className="px-3 py-2">{p.isActive ? <Badge tone="success">Selling</Badge> : <Badge tone="neutral">Not selling</Badge>}</td>
                   <td className="px-3 py-2">
                     <span className="flex flex-wrap gap-1">
-                      <Link to={`/app/menu/products/${p.id}`}>
-                        <Button className="min-h-touch" variant="outline">{canManage ? "Change" : "View"}</Button>
+                      <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline", className: "min-h-touch" })}>
+                        {canManage ? "Change" : "View"}
                       </Link>
                       {canManage ? (
                         <Button className="min-h-touch" variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
@@ -467,8 +475,8 @@ export default function ProductsPage() {
               <p className="text-sm text-muted">{p.basePrice != null ? `${p.isDeal ? "Deal price" : "Price"} ${money(p.basePrice, p.currency)}` : p.variantFromPrice != null ? `Sizes from ${money(p.variantFromPrice, p.currency)}` : "No price yet — priced by sizes"}</p>
               <SizesAddonsSummary p={p} />
               <div className="mt-2 flex flex-wrap gap-2">
-                <Link to={`/app/menu/products/${p.id}`}>
-                  <Button variant="outline">{canManage ? "Change" : "View"}</Button>
+                <Link to={`/app/menu/products/${p.id}`} className={buttonClasses({ variant: "outline" })}>
+                  {canManage ? "Change" : "View"}
                 </Link>
                 {canManage ? (
                   <>

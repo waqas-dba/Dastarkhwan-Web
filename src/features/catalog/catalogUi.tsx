@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { Download, Eye } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { ConfirmDialog, problemMessage } from "@/components/shared";
 import { storeApi } from "@/features/store-admin/api";
 import { catalogApi } from "./api";
@@ -85,10 +85,8 @@ export function SeeAsCustomerLink({ className }: { className?: string }) {
   const slug = store.data?.slug?.trim();
   if (!slug) return null;
   return (
-    <a href={`/s/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className={className}>
-      <Button size="sm" variant="outline">
-        <Eye className="h-4 w-4" aria-hidden /> See as customer
-      </Button>
+    <a href={`/s/${encodeURIComponent(slug)}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", size: "sm", className })}>
+      <Eye className="h-4 w-4" aria-hidden /> See as customer
     </a>
   );
 }
@@ -226,10 +224,8 @@ export function MenuScreenLinks({
   return (
     <nav aria-label={label} className="flex flex-wrap gap-1.5 sm:gap-2">
       {links.map((link) => (
-        <Link key={link.to} to={link.to}>
-          <Button size="compact" variant="outline" className="whitespace-nowrap">
-            {link.label}
-          </Button>
+        <Link key={link.to} to={link.to} className={buttonClasses({ variant: "outline", size: "compact", className: "whitespace-nowrap" })}>
+          {link.label}
         </Link>
       ))}
     </nav>

@@ -6,7 +6,7 @@ import { ArrowLeft, Check, MessageCircle, Phone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
+import { ConfirmDialog, Field, PageHeader, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { FulfillmentBadge, OrderStatusBadge, PaymentStatusBadge, orderStatusName } from "@/components/shared/StatusBadge";
 import {
@@ -127,6 +127,7 @@ export default function OrderDetailPage() {
   const [pendingAction, setPendingAction] = useState<NextAction | null>(null);
   const [reasonChoice, setReasonChoice] = useState("");
   const [reasonNote, setReasonNote] = useState("");
+  const [pendingRefund, setPendingRefund] = useState<{ method: number; reference: string | null; amount: number } | null>(null);
   // UX-017: ONE busy state for every transition/collect action on this
   // page. While any request is in flight all of them are disabled, and
   // the ref guard ignores a second tap that lands before React
@@ -720,11 +721,35 @@ export default function OrderDetailPage() {
                 editableAmount
                 submitLabel="Give refund"
                 onSubmit={(method, reference, amount) =>
-                  void run(async () => {
-                    await ordersApi.refund(o.id, { amount, method, idempotencyKey: refundKey.current, reference });
-                    refundKey.current = newIdempotencyKey();
-                  }, "Refund recorded.")
+                  setPendingRefund({ method, reference, amount })
                 }
+              />
+              <ConfirmDialog
+                open={pendingRefund !== null}
+                title={pendingRefund ? `Refund ${pkr(pendingRefund.amount)}?` : "Give refund?"}
+                body={
+                  pendingRefund
+                    ? `This records giving ${pkr(pendingRefund.amount)} back to the customer for order ${o.orderNumber}.`
+                    : ""
+                }
+                confirmLabel="Yes, record refund"
+                destructive
+                busy={busy}
+                onClose={() => setPendingRefund(null)}
+                onConfirm={() => {
+                  const req = pendingRefund;
+                  setPendingRefund(null);
+                  if (!req) return;
+                  void run(async () => {
+                    await ordersApi.refund(o.id, {
+                      amount: req.amount,
+                      method: req.method,
+                      idempotencyKey: refundKey.current,
+                      reference: req.reference,
+                    });
+                    refundKey.current = newIdempotencyKey();
+                  }, "Refund recorded.");
+                }}
               />
             </section>
           ) : null}

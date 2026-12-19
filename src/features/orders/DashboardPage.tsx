@@ -18,7 +18,7 @@ import {
   Store as StoreIcon,
   UtensilsCrossed,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { ErrorState, SuccessNote, problemMessage } from "@/components/shared";
@@ -353,7 +353,7 @@ export default function DashboardPage() {
       : undefined;
   const onboardingIncomplete = setupStep !== null;
   const menuNotLive =
-    canSeeShopCard && !!menu.data && !menu.data.isPublished && setupStep === null;
+    canSeeShopCard && !!menu.data && !menu.data.isPublished && setupResult.kind === "ready";
 
   // Owner live report 2026-12-18: sketches showed over a silently
   // empty Today. Home is ungated, so access pending/errored/empty
@@ -430,24 +430,24 @@ export default function DashboardPage() {
           <ul className="mb-3 space-y-1 text-base">
             {onboardingIncomplete && setupStep !== null ? (
               <li>
-                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]} is next.
-                {readinessNextLabel ? ` Next: ${readinessNextLabel}.` : ""} A few steps are
-                left before customers can order.
+                Step {setupStep} of 9 — {ONBOARDING_STEP_NAMES[setupStep - 1]}.
+                {readinessNextLabel && readinessNextLabel !== ONBOARDING_STEP_NAMES[setupStep - 1]
+                  ? ` Next task: ${readinessNextLabel}.`
+                  : ""}{" "}
+                Finish this before customers can order.
               </li>
             ) : null}
             {menuNotLive ? <li>Your menu is not live yet — customers cannot see it.</li> : null}
           </ul>
           <div className="flex flex-wrap gap-2">
             {onboardingIncomplete ? (
-              <Link to="/onboarding">
-                <Button size="lg" className="min-h-touchxl">Continue setup</Button>
+              <Link to="/onboarding" className={buttonClasses({ size: "lg", className: "min-h-touchxl" })}>
+                Continue setup
               </Link>
             ) : null}
             {menuNotLive && canTenant(PERM.catalogManage) ? (
-              <Link to="/app/menu/builder">
-                <Button size="lg" variant="outline" className="min-h-touchxl">
-                  Put menu live
-                </Button>
+              <Link to="/app/menu/builder" className={buttonClasses({ variant: "outline", size: "lg", className: "min-h-touchxl" })}>
+                Put menu live
               </Link>
             ) : null}
           </div>
@@ -845,17 +845,13 @@ export default function DashboardPage() {
           ) : null}
 
           {can(PERM.kitchenView) ? (
-            <Link to="/app/kitchen">
-              <Button variant="outline" size="lg" className="w-full min-h-touchxl">
-                Open kitchen screen
-              </Button>
+            <Link to="/app/kitchen" className={buttonClasses({ variant: "outline", size: "lg", className: "w-full min-h-touchxl" })}>
+              Open kitchen screen
             </Link>
           ) : null}
           {canTenant(PERM.catalogManage) ? (
-            <Link to="/app/menu/products/new">
-              <Button variant="outline" size="lg" className="w-full min-h-touchxl">
-                <Plus className="h-5 w-5" aria-hidden /> Add a menu item
-              </Button>
+            <Link to="/app/menu/products/new" className={buttonClasses({ variant: "outline", size: "lg", className: "w-full min-h-touchxl" })}>
+              <Plus className="h-5 w-5" aria-hidden /> Add a menu item
             </Link>
           ) : null}
         </div>
@@ -864,7 +860,10 @@ export default function DashboardPage() {
       <Dialog
         open={refusing !== null}
         onClose={() => {
-          if (busyId === null) setRefusing(null);
+          if (busyId === null) {
+            setRefusing(null);
+            setErr(null);
+          }
         }}
         title={refusing ? `Refuse order ${refusing.orderNumber}?` : "Refuse order?"}
       >
@@ -893,7 +892,10 @@ export default function DashboardPage() {
             size="lg"
             className="flex-1 min-h-touchxl"
             disabled={busyId !== null}
-            onClick={() => setRefusing(null)}
+            onClick={() => {
+              setRefusing(null);
+              setErr(null);
+            }}
           >
             Go back
           </Button>
@@ -910,13 +912,21 @@ export default function DashboardPage() {
                 refuseReason,
                 `Order ${refusing.orderNumber} refused.`,
               ).then((ok) => {
-                if (ok) setRefusing(null);
+                if (ok) {
+                  setRefusing(null);
+                  setErr(null);
+                }
               });
             }}
           >
             {busyId !== null ? "Please wait…" : "Refuse order"}
           </Button>
         </div>
+        {!refusingDetailReady && busyId === null ? (
+          <p className="mt-2 text-sm text-muted" role="status">
+            Loading order details before refusing — wait a moment.
+          </p>
+        ) : null}
       </Dialog>
     </div>
   );

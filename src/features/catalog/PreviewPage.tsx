@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
@@ -112,8 +112,8 @@ export default function PreviewPage() {
         title="Preview your menu"
         subtitle="Your menu as customers see it."
         action={
-          <Link to="/app/menu/builder">
-            <Button size="compact" variant="outline">Back to Menu builder</Button>
+          <Link to="/app/menu/builder" className={buttonClasses({ variant: "outline", size: "compact" })}>
+            Back to Menu builder
           </Link>
         }
       />
@@ -284,8 +284,8 @@ export default function PreviewPage() {
           title="Nothing to preview yet"
           body="Add groups and foods in the Menu builder, then come back here to see them as a customer would."
           action={
-            <Link to="/app/menu/builder">
-              <Button size="compact">Open Menu builder</Button>
+            <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
+              Open Menu builder
             </Link>
           }
         />

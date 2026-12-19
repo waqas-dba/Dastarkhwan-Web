@@ -799,6 +799,10 @@ export function SessionDetailPage() {
       }
       idem.current = newIdempotencyKey();
       failedPayload.current = null;
+      // Reset round discount so it never carries over to the next round.
+      setDiscountType("0");
+      setDiscountValue("");
+      setDiscountReason("");
       if (guestName.trim() || guestPhone.trim())
         rememberSessionGuest(session.id, { name: guestName, phone: guestPhone });
     }, `${line.name} added to the table's bill.`);

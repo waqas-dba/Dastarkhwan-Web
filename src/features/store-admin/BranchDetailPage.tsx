@@ -860,7 +860,15 @@ function AddressTab({ b, canManage, canManageShop, canManageTables, run, onDirty
       <h3 className="mb-2 mt-8 text-base font-semibold">Where is the branch on the map?</h3>
       <p className="mb-2 text-sm text-muted">
         Put the pin on your branch — it is needed before the branch can open, and delivery
-        distance is measured from it. Delivery itself (on/off, fee and areas) is set on the{" "}
+        distance is measured from it. Delivery on/off and fee are in{" "}
+        {canManageShop ? (
+          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
+            Shop → Delivery
+          </Link>
+        ) : (
+          "Shop → Delivery"
+        )}
+        ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />
         .
       </p>
@@ -1447,9 +1455,16 @@ function ChannelsTab({ b, deliveryEnabled, canManage, canOpenTables, canManageSh
       </p>
       {channelRow("takeaway", "ordering.takeaway", "Takeaway — customers order and collect")}
       <p className="mb-2 rounded-control bg-brand-soft/60 px-3 py-2 text-sm font-medium text-ink" role="note">
-        Delivery {deliveryEnabled ? "is on" : "is set"} on the{" "}
-        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />{" "}
-        — turn it on or off there, and set the fee and delivery areas.
+        Delivery {deliveryEnabled ? "is on" : "is turned off"} — change it and the fee in{" "}
+        {canManageShop ? (
+          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
+            Shop → Delivery
+          </Link>
+        ) : (
+          "Shop → Delivery"
+        )}
+        , and draw delivery areas on{" "}
+        <DeliveryAreaLink branchId={b.id} canManage={canManageShop} />.
       </p>
       {channelRow("dineIn", "ordering.dine_in", "Dine-in — customers order at the table")}
       {channelRow("whatsApp", "ordering.whatsapp", "WhatsApp ordering — customers send their placed order on WhatsApp")}
@@ -1542,7 +1557,15 @@ export function PaymentTab({
   return (
     <section className="rounded-card border border-line bg-surface p-4">
       <p className="mb-3 text-sm text-muted">
-        Delivery fee and areas are set on the{" "}
+        Delivery on/off and fee are in{" "}
+        {canManage ? (
+          <Link to={`/app/store?tab=delivery&branchId=${b.id}`} className="font-semibold text-brand underline">
+            Shop → Delivery
+          </Link>
+        ) : (
+          "Shop → Delivery"
+        )}
+        ; areas are on{" "}
         <DeliveryAreaLink branchId={b.id} canManage={canManage} />
         .
       </p>
@@ -1567,7 +1590,7 @@ export function PaymentTab({
                 storeApi.updatePaymentMethods(b.id, {
                   cashAtCounterEnabled: methods.cashAtCounter,
                   cashOnDeliveryEnabled: methods.cashOnDelivery,
-                  manualTransferEnabled: false,
+                  manualTransferEnabled: methods.manualTransfer,
                 }),
               "Payment ways saved.",
             )
@@ -1718,8 +1741,8 @@ export function QrTab({ b, canManage, run }: { b: BranchDto; canManage: boolean;
   };
   return (
     <section className="rounded-card border border-line bg-surface p-4">
-      <h3 className="mb-2 text-base font-semibold">Shop QR code</h3>
-      <p className="mb-3 text-sm text-muted">Print this and put it where customers can scan it. It opens your online menu.</p>
+      <h3 className="mb-1 text-base font-semibold">Shop QR code <span className="ms-1 text-xs font-normal text-muted">(whole shop)</span></h3>
+      <p className="mb-3 text-sm text-muted">Changes your whole shop — opens the main online menu for any branch.</p>
       {stateLine(storeState)}
       {link?.kind === "store" ? <div className="mb-3 rounded-control bg-brand-soft px-3 py-2 text-sm" role="status">Shop QR link: <bdi className="break-all font-semibold">{link.url}</bdi></div> : null}
       {canManage ? (

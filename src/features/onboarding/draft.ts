@@ -24,6 +24,8 @@ export interface OnboardingDraft {
   openTime?: string;
   closeTime?: string;
   channels?: { takeaway: boolean; delivery: boolean; dineIn: boolean; whatsApp: boolean };
+  cashAtCounter?: boolean;
+  cashOnDelivery?: boolean;
   pin?: { latitude: number | null; longitude: number | null; radiusKm: number | null };
   deliveryRadius?: string;
   deliveryFee?: string;

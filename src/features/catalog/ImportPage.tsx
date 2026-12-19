@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowDown, ArrowUp, FileSpreadsheet, Trash2, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
@@ -581,11 +581,11 @@ export default function ImportPage() {
           ))}
           <p className="mb-3 text-base text-muted">{importResult.publicationNote}</p>
           <div className="flex flex-wrap gap-2">
-            <Link to="/app/menu/builder">
-              <Button size="compact">Open your menu</Button>
+            <Link to="/app/menu/builder" className={buttonClasses({ size: "compact" })}>
+              Open your menu
             </Link>
-            <Link to="/app/menu/products">
-              <Button size="compact" variant="outline">See all foods</Button>
+            <Link to="/app/menu/products" className={buttonClasses({ variant: "outline", size: "compact" })}>
+              See all foods
             </Link>
             <Button size="compact" variant="ghost" onClick={() => setImportResult(null)}>
               Hide this result

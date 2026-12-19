@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Pencil, Plus, Search } from "lucide-react";
 import { PERM } from "@/lib/permissions";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import { EmptyState, ErrorState, PageHeader, SuccessNote, problemMessage } from "@/components/shared";
@@ -102,10 +102,8 @@ export default function DealsPage() {
         subtitle="Foods sold together for one price."
         action={
           canManage ? (
-            <Link to="/app/menu/products/new?deal=1">
-              <Button size="compact">
-                <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
-              </Button>
+            <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
+              <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
             </Link>
           ) : undefined
         }
@@ -158,10 +156,8 @@ export default function DealsPage() {
           body="Make your first deal from foods you already sell — pick the foods, then write one price for all of them together."
           action={
             canManage ? (
-              <Link to="/app/menu/products/new?deal=1">
-                <Button size="compact">
-                  <Plus className="h-4 w-4" aria-hidden /> Add deal
-                </Button>
+              <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
+                <Plus className="h-4 w-4" aria-hidden /> Add deal
               </Link>
             ) : undefined
           }
@@ -220,10 +216,8 @@ export default function DealsPage() {
               </div>
               {canManage ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  <Link to={`/app/menu/products/${deal.id}`}>
-                    <Button size="compact" variant="outline" className="whitespace-nowrap">
-                      <Pencil className="h-4 w-4 shrink-0" aria-hidden /> Change
-                    </Button>
+                  <Link to={`/app/menu/products/${deal.id}`} className={buttonClasses({ variant: "outline", size: "compact", className: "whitespace-nowrap" })}>
+                    <Pencil className="h-4 w-4 shrink-0" aria-hidden /> Change
                   </Link>
                   <Button
                     size="compact" variant="ghost" className="whitespace-nowrap" disabled={busy}

@@ -3,10 +3,10 @@ import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Copy, GripVertical, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, SkeletonPage, Switch } from "@/components/ui/misc";
-import { ErrorState, Field, PageHeader, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { ErrorState, Field, OptionalDisclosure, PageHeader, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { Dialog } from "@/components/ui/dialog";
 import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -487,7 +487,7 @@ export default function MenuBuilderPage() {
                 {publishCheck.isPublished
                   ? "Customers still see the previous menu exactly as it was — nothing was half-published."
                   : "Customers do not see this menu yet."}{" "}
-                Fix the problem shown on the page, then tap “Put live now” again.
+                Fix the problem shown below, then tap “Put live now” again.
               </p>
             ) : null}
             {publishCheck.problems.length > 0 ? (
@@ -546,8 +546,8 @@ export default function MenuBuilderPage() {
               >
                 {busy ? "Putting live…" : "Put live now"}
               </Button>
-              <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"}>
-                <Button size="compact" variant="outline">Preview first</Button>
+              <Link to={menuId ? `/app/menu/preview?menuId=${menuId}` : "/app/menu/preview"} className={buttonClasses({ variant: "outline", size: "compact" })}>
+                Preview first
               </Link>
               <Button size="compact" variant="ghost" onClick={() => setPublishCheckOpen(false)}>
                 Not yet
@@ -2205,11 +2205,18 @@ function AddFoodPanel({
   onDirtyChange?: (dirty: boolean) => void;
   onClose: () => void;
 }) {
+  const isFirstFood = !isDealMode && detail.items.length === 0;
   const [photo, setPhoto] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
-  const [groupId, setGroupId] = useState<string | null>(presetGroupId);
-  const [newGroup, setNewGroup] = useState<string | null>(null); // null = not creating
+  const [groupId, setGroupId] = useState<string | null>(
+    presetGroupId ?? sections.find((s) => s.isActive)?.id ?? null,
+  );
+  // When no groups exist yet, open inline new-group input right away so saving
+  // never dead-ends on a hidden required group picker.
+  const [newGroup, setNewGroup] = useState<string | null>(
+    sections.length === 0 && !presetGroupId ? "" : null,
+  ); // null = not creating
   const [moreOpen, setMoreOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [kitchenNote, setKitchenNote] = useState("");
@@ -2273,7 +2280,7 @@ function AddFoodPanel({
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
       setError("Please fix the marked fields below, then save again.");
-      if (nextErrors.kitchenNote || nextErrors.group) setMoreOpen(true);
+      if (nextErrors.kitchenNote || nextErrors.discount) setMoreOpen(true);
       const firstId = nextErrors.name ? "addFoodName"
         : nextErrors.description ? "addFoodDesc"
         : nextErrors.price ? "addFoodPrice"
@@ -2392,53 +2399,25 @@ function AddFoodPanel({
 
   return (
     <div className="mb-3 rounded-card border-2 border-brand/40 bg-surface p-3.5">
-      <h3 className="mb-2 text-base font-semibold sm:text-base">{isDealMode ? "Add a deal" : "Add a food"}</h3>
+      <h3 className="text-base font-semibold">
+        {isDealMode ? "Add a deal" : isFirstFood ? "Add your first food item" : "Add a food"}
+      </h3>
+      <p className="mb-3 text-sm text-muted">
+        {isDealMode
+          ? "Combine foods you already sell into one deal price."
+          : "Add a food item so customers can see it in your menu. Name, group and price are enough to start."}
+      </p>
       {error ? (
         <div className="mb-3">
           <ErrorState message={error} />
         </div>
       ) : null}
-      <div className="mb-2.5">
-        <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
-        <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
-      </div>
       <Field label={isDealMode ? "Deal name" : "Food name"} htmlFor="addFoodName" error={fieldErrors.name}>
         <Input id="addFoodName" maxLength={CATALOG_LIMITS.productName} value={name} onChange={(e) => setName(e.target.value)} placeholder={isDealMode ? "e.g. Burger Deal" : "e.g. Chicken Burger"} autoFocus />
       </Field>
-      <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
-      <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} >
-        <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
-      </Field>
-      {isDealMode ? (
-        <DealComponentsEditor
-          idPrefix="addFood"
-          components={dealComponents}
-          onChange={setDealComponents}
-          products={existingProducts}
-          error={fieldErrors.dealComponents}
-          dealPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
-          discount={discount}
-        />
-      ) : null}
-      <DiscountFields
-        idPrefix="addFood"
-        draft={discount}
-        onChange={setDiscount}
-        error={fieldErrors.discount}
-        usualPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
-      />
-      {isDealMode ? (
-        <div className="mb-1">
-          <Switch label="Selling this deal" checked={dealSelling} onChange={setDealSelling} />
-          <p className="text-sm text-muted">
-            {dealSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
-          </p>
-        </div>
-      ) : null}
-      {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
-      {fieldErrors.group ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
+      {fieldErrors.group ? <p role="alert" className="mb-2 text-sm font-medium text-danger">{fieldErrors.group}</p> : null}
       <div className="mb-2.5">
-        <p className="mb-1.5 text-sm font-semibold">Group</p>
+        <p className="mb-1.5 text-sm font-semibold">Group <span className="font-normal text-muted">(required)</span></p>
         {sections.length === 0 && newGroup === null ? (
           <p className="mb-2 text-sm text-muted">No groups yet — tap “+ New group”. A food needs a group.</p>
         ) : null}
@@ -2462,7 +2441,7 @@ function AddFoodPanel({
             type="button"
             aria-pressed={newGroup !== null}
             className={chipClass(newGroup !== null)}
-            onClick={() => setNewGroup("")}
+            onClick={() => setNewGroup(newGroup ?? "")}
           >
             + New group
           </button>
@@ -2473,33 +2452,73 @@ function AddFoodPanel({
             maxLength={CATALOG_LIMITS.sectionName}
             value={newGroup}
             onChange={(e) => setNewGroup(e.target.value)}
-            placeholder="New group name, e.g. Breakfast"
+            placeholder="New group name, e.g. Burgers"
             className="mt-2 max-w-[300px]"
-            autoFocus
           />
         ) : null}
       </div>
-
       {newGroup === null && groupId !== null && sections.find((sec) => sec.id === groupId)?.isActive === false ? (
         <p className="mb-3 text-sm font-medium text-warning" role="status">
           This group is hidden from customers, so the food will not show until you show the group again.
         </p>
       ) : null}
+      <Field label={isDealMode ? `Deal price (${currencyLabel()})` : `Price (${currencyLabel()})`} htmlFor="addFoodPrice" error={fieldErrors.price} helper={isDealMode ? undefined : "Leave empty only if you will add sizes after saving."}>
+        <Input id="addFoodPrice" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={isDealMode ? "e.g. 799" : "e.g. 450"} className="max-w-[200px]" />
+      </Field>
+      {isDealMode ? (
+        <DealComponentsEditor
+          idPrefix="addFood"
+          components={dealComponents}
+          onChange={setDealComponents}
+          products={existingProducts}
+          error={fieldErrors.dealComponents}
+          dealPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+          discount={discount}
+        />
+      ) : null}
+      {isDealMode ? (
+        <div className="mb-2">
+          <Switch label="Selling this deal" checked={dealSelling} onChange={setDealSelling} />
+          <p className="text-sm text-muted">
+            {dealSelling ? "Customers can order this deal." : "Turned off: customers will not see this deal until you turn it on."}
+          </p>
+        </div>
+      ) : null}
+      {fieldErrors.imageUrl ? <p role="alert" className="mb-3 text-sm font-medium text-danger">{fieldErrors.imageUrl}</p> : null}
+      <OptionalDisclosure
+        summary="Description & photo"
+        hint="(optional)"
+        defaultOpen={Boolean(description || photo || fieldErrors.description || fieldErrors.imageUrl)}
+        className="mb-2.5"
+      >
+        <DescriptionField id="addFoodDesc" value={description} onChange={setDescription} error={fieldErrors.description} />
+        <div className="mb-1">
+          <p className="mb-1 text-sm font-semibold">Photo <span className="font-normal text-muted">(optional)</span></p>
+          <ImageUpload id="addFoodPhoto" purpose="menu-item" value={photo} onChange={(url) => setPhoto(url)} onUploadingChange={setPhotoUploading} collapsible />
+        </div>
+      </OptionalDisclosure>
       <button
         type="button"
         aria-expanded={moreOpen}
         className="mb-2 flex min-h-touch items-center gap-1 text-sm font-semibold text-brand sm:min-h-9"
         onClick={() => setMoreOpen((v) => !v)}
       >
-        More options <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
+        More options (discount, kitchen note) <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {moreOpen ? (
-        <div className="mb-4">
+        <div className="mb-4 rounded-card border border-line bg-surface p-3">
+          <DiscountFields
+            idPrefix="addFood"
+            draft={discount}
+            onChange={setDiscount}
+            error={fieldErrors.discount}
+            usualPrice={(() => { const v = parseMoney(price, { allowEmpty: true }); return "error" in v ? null : v.value; })()}
+          />
           <Field label="Note for the kitchen" htmlFor="addFoodNote" optional helper="Staff only." error={fieldErrors.kitchenNote}>
             <Input maxLength={CATALOG_LIMITS.prepNotes} id="addFoodNote" value={kitchenNote} onChange={(e) => setKitchenNote(e.target.value)} placeholder="e.g. Always well done" />
           </Field>
           {!isDealMode ? (
-            <p className="text-sm text-muted">Sizes and extras can be added after saving — tap Edit.</p>
+            <p className="text-sm text-muted">Sizes and extras can be added right after saving — tap Edit on the food.</p>
           ) : null}
         </div>
       ) : null}

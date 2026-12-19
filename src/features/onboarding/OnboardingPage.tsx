@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleX, PartyPopper } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { CheckCircle2, CircleX, HelpCircle, PartyPopper } from "lucide-react";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Switch, SkeletonPage } from "@/components/ui/misc";
 import { Field, ErrorState, SuccessNote, problemMessage } from "@/components/shared";
@@ -183,7 +183,7 @@ function OnboardingWizard() {
   // a reload/close mid-step loses nothing. Keyed by account (the wizard
   // serves the owner's one setup); drafted fields win over server
   // prefill below, saved records remain the resume/progress truth.
-  const draftStorageKey = draftKey(getTenantSession()?.user.id);
+  const draftStorageKey = draftKey(getTenantSession()?.user.id, getSessionTenantId());
   const initialDraft = useRef<OnboardingDraft | null>(null);
   if (initialDraft.current === null) initialDraft.current = loadDraft(draftStorageKey);
   const draft = initialDraft.current;
@@ -198,6 +198,7 @@ function OnboardingWizard() {
     district: "", province: "", street: "", openTime: "09:00",
     closeTime: "23:00",
     channels: { takeaway: true, delivery: false, dineIn: false, whatsApp: false },
+    cashAtCounter: true, cashOnDelivery: true,
     pin: { latitude: null, longitude: null, radiusKm: null },
     deliveryRadius: "", deliveryFee: "", itemName: "", itemPrice: "",
     itemGroup: "Menu",
@@ -228,8 +229,8 @@ function OnboardingWizard() {
   );
   // U-02: backend readiness maps branch.payment_method to Step 7, so
   // Step 7 owns cash-at-counter / cash-on-delivery alongside channels.
-  const [cashAtCounter, setCashAtCounter] = useState(true);
-  const [cashOnDelivery, setCashOnDelivery] = useState(true);
+  const [cashAtCounter, setCashAtCounter] = useState(draft.cashAtCounter ?? true);
+  const [cashOnDelivery, setCashOnDelivery] = useState(draft.cashOnDelivery ?? true);
   // Completeness-before-public (backend store.incomplete): the branch pin
   // and, when delivery is on, a delivery distance are REQUIRED before the
   // branch may open — the wizard collects both instead of letting the
@@ -285,7 +286,8 @@ function OnboardingWizard() {
     const current: OnboardingDraft = {
       businessName, storeName, slug, businessType, phone, whatsApp,
       sameAsMine, branchName, city, district, province, street,
-      openTime, closeTime, channels, pin, deliveryRadius, deliveryFee,
+      openTime, closeTime, channels, cashAtCounter, cashOnDelivery,
+      pin, deliveryRadius, deliveryFee,
       itemName, itemPrice, itemGroup,
     };
     const diff: OnboardingDraft = {};
@@ -301,7 +303,8 @@ function OnboardingWizard() {
   }, [
     draftStorageKey, businessName, storeName, slug, businessType, phone,
     whatsApp, sameAsMine, branchName, city, district, province, street,
-    openTime, closeTime, channels, pin, deliveryRadius, deliveryFee,
+    openTime, closeTime, channels, cashAtCounter, cashOnDelivery,
+    pin, deliveryRadius, deliveryFee,
     itemName, itemPrice, itemGroup,
   ]);
 
@@ -597,23 +600,23 @@ function OnboardingWizard() {
     weekly: !branch
       ? []
       : hours.isError
-        ? []
+        ? undefined
         : hours.isFetched
           ? (hours.data?.weekly ?? [])
           : undefined,
     delivery: !branch
       ? null
       : deliverySettings.isError
-        ? null
+        ? undefined
         : deliverySettings.isFetched
           ? (deliverySettings.data ?? null)
           : undefined,
     menu: defaultMenu.isError
-      ? null
+      ? undefined
       : !defaultMenu.isFetched
         ? undefined
         : menuDetail.isError
-          ? { itemCount: 0, isPublished: false }
+          ? undefined
           : menuDetail.isFetched && menuDetail.data
             ? {
                 itemCount: menuDetail.data.items.length,
@@ -1568,7 +1571,7 @@ function OnboardingWizard() {
                   await storeApi.updatePaymentMethods(branch.id, {
                     cashAtCounterEnabled: cashAtCounter,
                     cashOnDeliveryEnabled: cashOnDelivery,
-                    manualTransferEnabled: false,
+                    manualTransferEnabled: branch.manualTransferEnabled,
                   });
                   channelsSaved = true;
                   // Delivery lives in the Delivery module. Keep the
@@ -1687,12 +1690,20 @@ function OnboardingWizard() {
                     );
                     return;
                   }
-                  const freshDelivery = await deliveryApi.getSettings(main.id);
+                  const otherOn = main.dineInEnabled || main.takeawayEnabled || main.whatsAppOrderingEnabled;
+                  let deliveryOn = false;
+                  try {
+                    const freshDelivery = await deliveryApi.getSettings(main.id);
+                    deliveryOn = freshDelivery.enabled;
+                  } catch (deliveryErr) {
+                    // Only block when no other ordering way can carry the first food.
+                    if (!otherOn) throw deliveryErr;
+                  }
                   flags = {
                     dineIn: main.dineInEnabled,
                     takeaway: main.takeawayEnabled,
                     whatsAppOrdering: main.whatsAppOrderingEnabled,
-                    delivery: freshDelivery.enabled,
+                    delivery: deliveryOn,
                   };
                   if (!Object.values(flags).some(Boolean)) {
                     setBusy(false);
@@ -1880,9 +1891,9 @@ function OnboardingWizard() {
               9,
               () =>
                 stage === "placed"
-                  ? "Your food is on the menu, but putting the menu live did not finish. Press Add and finish again:"
+                  ? "Your food is on the menu, but putting the menu live did not finish. Press Add and continue again:"
                   : stage === "food"
-                    ? "Your food was saved, but putting it on the menu did not finish. Press Add and finish again — it will not be added twice:"
+                    ? "Your food was saved, but putting it on the menu did not finish. Press Add and continue again — it will not be added twice:"
                     : undefined,
             );
             })();
@@ -1894,6 +1905,7 @@ function OnboardingWizard() {
         <FinishStep
           slug={store.data?.slug ?? slug}
           onStep={(n) => setStep(n)}
+          onOpened={() => clearDraft(draftStorageKey)}
           onGo={() => {
             clearDraft(draftStorageKey);
             navigate("/app", { replace: true });
@@ -1982,7 +1994,7 @@ function FirstItemStep({
           disabled={busy || adoptionState !== "ready"}
           onClick={() => onDone(false)}
         >
-          {busy ? "Please wait…" : "Add and finish"}
+          {busy ? "Please wait…" : "Add and continue"}
         </Button>
       </div>
       <p className="mt-2 text-sm text-muted">
@@ -2014,10 +2026,12 @@ function subscriptionState(status: string | number | undefined): "trial" | "acti
 function FinishStep({
   slug,
   onStep,
+  onOpened,
   onGo,
 }: {
   slug: string;
   onStep: (step: number) => void;
+  onOpened?: () => void;
   onGo: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -2150,6 +2164,7 @@ function FinishStep({
               : enumIndex(BUSINESS_TYPES, enumName(freshStore.businessType, BUSINESS_TYPES)),
         });
       }
+      onOpened?.();
       await refresh();
     } catch (e) {
       setActionError(problemMessage(e));
@@ -2253,6 +2268,8 @@ function FinishStep({
             <p className="flex items-center gap-2 font-semibold">
               {leg.ok ? (
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden />
+              ) : leg.unknown ? (
+                <HelpCircle className="h-5 w-5 shrink-0 text-warning" aria-hidden />
               ) : (
                 <CircleX className="h-5 w-5 shrink-0 text-warning" aria-hidden />
               )}
@@ -2316,16 +2333,16 @@ function FinishStep({
       ) : null}
       <div className="mt-4 flex flex-col gap-2">
         {ready ? (
-          <a href={`/s/${slug}`} target="_blank" rel="noreferrer">
-            <Button variant="outline" className="w-full">See my shop as customers see it</Button>
+          <a href={`/s/${slug}`} target="_blank" rel="noreferrer" className={buttonClasses({ variant: "outline", className: "w-full" })}>
+            See my shop as customers see it
           </a>
         ) : null}
-        <Button size="lg" className="w-full" onClick={onGo}>
-          Go to my restaurant home
+        <Button size="lg" variant={ready ? "primary" : "outline"} className="w-full" onClick={onGo}>
+          {ready ? "Go to my restaurant home" : "Finish later — go to home"}
         </Button>
         {!ready && branch ? (
-          <Link to={`/app/store/branches/${branch.id}/basics`}>
-            <Button variant="outline" className="w-full">Finish my branch details</Button>
+          <Link to={`/app/store/branches/${branch.id}/basics`} className={buttonClasses({ variant: "outline", className: "w-full" })}>
+            Finish my branch details
           </Link>
         ) : null}
         <Link to="/pricing" className="text-center text-sm font-semibold text-brand">

@@ -140,13 +140,13 @@ export function VariantsEditor({ productId, variants, currency, canManage, onCha
                 </span>
               ) : (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="compact" variant="ghost" aria-label={`Move size ${v.name} up`} onClick={() => move(v, -1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move size ${v.name} up`} onClick={() => move(v, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button size="compact" variant="ghost" aria-label={`Move size ${v.name} down`} onClick={() => move(v, 1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move size ${v.name} down`} onClick={() => move(v, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button size="compact" variant="outline" onClick={() => void act(() => catalogApi.toggleVariant(productId, v.id, !v.isActive), v.isActive ? `Size “${v.name}” turned off.` : `Size “${v.name}” turned on.`)}>
+                  <Button size="compact" variant="outline" disabled={busy} onClick={() => void act(() => catalogApi.toggleVariant(productId, v.id, !v.isActive), v.isActive ? `Size “${v.name}” turned off.` : `Size “${v.name}” turned on.`)}>
                     {v.isActive ? "Turn off" : "Turn on"}
                   </Button>
                   <Button
@@ -350,14 +350,15 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
               </span>
               {canManage ? (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="compact" variant="ghost" aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move group ${g.name} up`} onClick={() => moveGroup(g, -1)}>
                     <ArrowUp className="h-4 w-4" aria-hidden />
                   </Button>
-                  <Button size="compact" variant="ghost" aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
+                  <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move group ${g.name} down`} onClick={() => moveGroup(g, 1)}>
                     <ArrowDown className="h-4 w-4" aria-hidden />
                   </Button>
                   <Button
                     variant="ghost"
+                    disabled={busy}
                     onClick={() => {
                       setGroupDraft({ name: g.name, required: g.isRequired, min: String(g.minSelections), max: String(g.maxSelections) });
                       setEditingGroupId(editingGroupId === g.id ? null : g.id);
@@ -365,7 +366,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                   >
                     Change rules
                   </Button>
-                  <Button size="compact" variant="outline" onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
+                  <Button size="compact" variant="outline" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifierGroup(productId, g.id, !g.isActive), g.isActive ? `Group “${g.name}” turned off.` : `Group “${g.name}” turned on.`, g.id)}>
                     {g.isActive ? "Turn off" : "Turn on"}
                   </Button>
                   <Button size="compact" variant="ghost" aria-label={`Remove group ${g.name} from this food`} onClick={() => setDeleteGroupId(g.id)}>
@@ -491,14 +492,15 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                       </span>
                     ) : (
                       <span className="flex flex-wrap gap-1">
-                        <Button size="compact" variant="ghost" aria-label={`Move choice ${m.name} up`} onClick={() => moveModifier(g, m, -1)}>
+                        <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move choice ${m.name} up`} onClick={() => moveModifier(g, m, -1)}>
                           <ArrowUp className="h-4 w-4" aria-hidden />
                         </Button>
-                        <Button size="compact" variant="ghost" aria-label={`Move choice ${m.name} down`} onClick={() => moveModifier(g, m, 1)}>
+                        <Button size="compact" variant="ghost" disabled={busy} aria-label={`Move choice ${m.name} down`} onClick={() => moveModifier(g, m, 1)}>
                           <ArrowDown className="h-4 w-4" aria-hidden />
                         </Button>
                         <Button
                           variant="ghost"
+                          disabled={busy}
                           onClick={() => {
                             setModDraft({ name: m.name, price: String(m.priceDelta) });
                             setEditingModId(m.id);
@@ -506,7 +508,7 @@ export function ModifierGroupsEditor({ productId, groups, currency, canManage, o
                         >
                           Change
                         </Button>
-                        <Button size="compact" variant="ghost" onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
+                        <Button size="compact" variant="ghost" disabled={busy} onClick={() => void act(() => catalogApi.toggleModifier(productId, g.id, m.id, !m.isActive), m.isActive ? `Choice “${m.name}” turned off.` : `Choice “${m.name}” turned on.`, g.id)}>
                           {m.isActive ? "Turn off" : "Turn on"}
                         </Button>
                         <Button size="compact" variant="ghost" aria-label={`Delete choice ${m.name}`} onClick={() => setDeleteMod({ groupId: g.id, modId: m.id, name: m.name })}>

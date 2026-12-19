@@ -275,8 +275,17 @@ function BranchDeliverySettings({
 
       {enabled && !hasActiveZone ? (
         <p className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
-          Delivery is on but no delivery area is on — add an area below, or the branch cannot
-          open and customers cannot order delivery.
+          Delivery is on but no delivery area is on —{" "}
+          {mode === "all" ? (
+            "add an area below"
+          ) : branchId ? (
+            <Link to={`/app/store/branches/${branchId}/delivery`} className="font-semibold underline">
+              add an area in Branch → Delivery areas
+            </Link>
+          ) : (
+            "add an area on your branch's Delivery areas tab"
+          )}
+          , or the branch cannot open and customers cannot order delivery.
         </p>
       ) : null}
       {hasActiveZone ? (

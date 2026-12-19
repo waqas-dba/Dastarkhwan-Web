@@ -22,6 +22,7 @@ export interface CopyBranchDeps {
 export interface CopyBranchResult {
   copied: string[];
   failed: string[];
+  skipped: string[];
 }
 
 export async function copyBranchSettings(
@@ -31,10 +32,12 @@ export async function copyBranchSettings(
 ): Promise<CopyBranchResult> {
   const copied: string[] = [];
   const failed: string[] = [];
-  const attempt = async (label: string, run: () => Promise<void>) => {
+  const skipped: string[] = [];
+  const attempt = async (label: string, run: () => Promise<boolean | void>) => {
     try {
-      await run();
-      copied.push(label);
+      const done = await run();
+      if (done === false) skipped.push(label);
+      else copied.push(label);
     } catch {
       failed.push(label);
     }
@@ -42,8 +45,9 @@ export async function copyBranchSettings(
 
   await attempt("opening hours", async () => {
     const hours = await deps.getHours(source.id);
-    if (hours.weekly.some((d) => d.intervals.length > 0))
-      await deps.updateHours(newBranchId, hours.weekly);
+    if (!hours.weekly.some((d) => d.intervals.length > 0)) return false;
+    await deps.updateHours(newBranchId, hours.weekly);
+    return true;
   });
   await attempt("ways to order", async () => {
     await deps.updateChannels(newBranchId, {
@@ -67,5 +71,5 @@ export async function copyBranchSettings(
     });
   });
 
-  return { copied, failed };
+  return { copied, failed, skipped };
 }

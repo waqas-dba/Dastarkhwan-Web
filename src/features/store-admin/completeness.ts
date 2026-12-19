@@ -127,14 +127,17 @@ export function branchChecklist(
     },
     {
       id: "payment",
-      // E-03: delivery on requires cash on delivery (its only payment).
+      // E-03: single accurate payment-ways row (no duplicate delivery/counter rows).
       label:
         delivery?.enabled && !b.cashOnDeliveryEnabled
-          ? "Cash on delivery turned on (delivery orders are paid when they arrive)"
-          : "At least one way for customers to pay",
+          ? "Turn on Cash on delivery (delivery orders are paid when they arrive)"
+          : (b.takeawayEnabled || b.dineInEnabled) && !b.cashAtCounterEnabled
+            ? "Turn on Cash at the counter for takeaway and dine-in"
+            : "At least one way for customers to pay",
       done:
         (b.cashAtCounterEnabled || b.cashOnDeliveryEnabled) &&
-        (!delivery?.enabled || b.cashOnDeliveryEnabled),
+        (!delivery?.enabled || b.cashOnDeliveryEnabled) &&
+        (!(b.takeawayEnabled || b.dineInEnabled) || b.cashAtCounterEnabled),
       unknown: deliveryUnknown && !b.cashOnDeliveryEnabled,
       fixHref: `/app/store/branches/${b.id}/orders-payments`,
       fixLabel: "Set payment ways",
@@ -161,28 +164,6 @@ export function branchChecklist(
             done: nonEmpty(b.whatsAppNumber),
             fixHref: `/app/store/branches/${b.id}/basics`,
             fixLabel: "Add number",
-          },
-        ]
-      : []),
-    ...(delivery?.enabled
-      ? [
-          {
-            id: "delivery-payment",
-            label: "Cash on delivery turned on for delivery orders",
-            done: b.cashOnDeliveryEnabled,
-            fixHref: `/app/store/branches/${b.id}/orders-payments`,
-            fixLabel: "Set payment ways",
-          },
-        ]
-      : []),
-    ...(b.takeawayEnabled || b.dineInEnabled
-      ? [
-          {
-            id: "counter-payment",
-            label: "Cash at the counter turned on for takeaway and dine-in",
-            done: b.cashAtCounterEnabled,
-            fixHref: `/app/store/branches/${b.id}/orders-payments`,
-            fixLabel: "Set payment ways",
           },
         ]
       : []),

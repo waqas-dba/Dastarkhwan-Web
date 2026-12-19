@@ -87,10 +87,12 @@ export default function OrdersPage() {
   const orders = useQuery({
     queryKey: ["orders", "list", JSON.stringify(filters)],
     queryFn: () => ordersApi.list(filters),
+    enabled: !(range.fromUtc && range.toUtc && range.fromUtc > range.toUtc),
     refetchInterval: visibleRefetchInterval(60_000) /* reconciler; 5s changes feed drives freshness */,
   });
 
   const setParam = (key: string, value: string) => {
+    if ((params.get(key) ?? "") === value) return;
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
@@ -126,6 +128,7 @@ export default function OrdersPage() {
     if (filters.channel) qs.set("channel", filters.channel);
     if (filters.orderType) qs.set("orderType", filters.orderType);
     if (filters.paymentStatus) qs.set("paymentStatus", filters.paymentStatus);
+    if (filters.needsCheck) qs.set("needsCheck", "1");
     if (filters.branchId) qs.set("branchId", filters.branchId);
     if (filters.search) qs.set("search", filters.search);
     if (filters.fromUtc) qs.set("fromUtc", filters.fromUtc);

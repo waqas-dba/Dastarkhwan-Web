@@ -5,6 +5,7 @@ import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Field, PageHeader, ErrorState, ScopeLabel, SectionCard, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
 import { SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
@@ -373,10 +374,15 @@ export default function SettingsPage() {
                   queryClient.clear();
                   navigate("/login?deleted=1", { replace: true });
                 } catch (e) {
-                  setDeletePwError(
-                    "That password was not accepted. Check it and try again — your account has not been deleted.",
-                  );
-                  setErr(problemMessage(e));
+                  if (e instanceof ApiProblem && (e.status === 400 || e.status === 401 || e.status === 403 || e.code.includes("password"))) {
+                    setDeletePwError(
+                      "That password was not accepted. Check it and try again — your account has not been deleted.",
+                    );
+                  } else {
+                    setDeletePwError(
+                      `${problemMessage(e)} Your account has not been deleted.`,
+                    );
+                  }
                   setDeleteBusy(false);
                 }
               })();

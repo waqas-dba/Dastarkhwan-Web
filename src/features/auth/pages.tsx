@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertTriangle, Eye, EyeOff, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, SuccessNote } from "@/components/shared";
+import { ErrorSummary, Field, InlineAlert, SuccessNote, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import {
   activateEmployee,
@@ -22,6 +22,10 @@ import {
   emailSchema,
   loginSchema,
   PASSWORD_HELPER,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_TOO_LONG,
+  PASSWORD_TOO_SHORT,
   registerSchema,
   resetSchema,
   type LoginInput,
@@ -40,7 +44,8 @@ import { probeTenantSession } from "@/lib/api/client";
 export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { label: string }>(
   function PasswordInput(props, ref) {
   const [show, setShow] = useState(false);
-  const { label, id, className, ...rest } = props;
+  const { label: _unusedLabel, id, className, ...rest } = props;
+  void _unusedLabel;
   return (
     <div className="relative">
       {/* pe-12: typed characters must clear the absolutely-positioned
@@ -54,7 +59,6 @@ export const PasswordInput = forwardRef<HTMLInputElement, React.InputHTMLAttribu
       >
         {show ? <EyeOff className="h-5 w-5" aria-hidden /> : <Eye className="h-5 w-5" aria-hidden />}
       </button>
-      <span className="sr-only">{label}</span>
     </div>
   );
   },
@@ -105,52 +109,6 @@ function FormError({ message }: { message: string | null }) {
   );
 }
 
-/** GOV.UK-style error summary (Auth Forms Review F8): on a phone the first
- *  inline error can be off-screen, so a submit with field errors also shows
- *  this summary at the top of the card and moves focus to it. Each entry
- *  jumps to (and focuses) its field. Renders only after a submit attempt. */
-function ErrorSummary({
-  errors,
-  submitCount,
-}: {
-  errors: Record<string, { message?: string } | undefined>;
-  submitCount: number;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const entries = Object.entries(errors).filter(([, e]) => e?.message);
-  const visible = submitCount > 0 && entries.length > 0;
-  useEffect(() => {
-    if (visible) ref.current?.focus();
-  }, [visible, submitCount]);
-  if (!visible) return null;
-  return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      role="alert"
-      className="mb-4 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 outline-none"
-    >
-      <p className="mb-1 font-semibold text-danger">Please fix these problems:</p>
-      <ul className="list-inside list-disc text-sm text-danger">
-        {entries.map(([id, e]) => (
-          <li key={id}>
-            <a
-              href={`#${id}`}
-              className="inline-flex min-h-touch sm:min-h-[38px] items-center underline"
-              onClick={(ev) => {
-                ev.preventDefault();
-                document.getElementById(id)?.focus();
-              }}
-            >
-              {e?.message}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 /** "Send the confirmation email again" — the anonymous resend endpoint
  *  takes an EMAIL address and answers silently either way, so this form
  *  always asks for (or is handed) an email, never a mobile number, and
@@ -182,7 +140,13 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
     );
   }
   return (
-    <div>
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
       <Field
         label="Email address"
         htmlFor="resendEmail"
@@ -201,7 +165,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
           }}
         />
       </Field>
-      <Button variant="outline" size="lg" className="min-h-touchlg w-full" disabled={state === "sending"} onClick={() => void send()}>
+      <Button type="submit" variant="outline" size="lg" className="min-h-touchlg w-full" disabled={state === "sending"}>
         {state === "sending" ? "Please wait…" : "Send the email again"}
       </Button>
       {state === "failed" ? (
@@ -209,7 +173,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
           We could not send it just now. Please wait a moment and try again.
         </p>
       ) : null}
-    </div>
+    </form>
   );
 }
 
@@ -233,7 +197,7 @@ export function RegisterPage() {
       // True cause, plain words: a validation refusal says what to fix, a
       // rate limit says wait, a network failure says so — never a raw
       // server string for anything else.
-      if (e instanceof ApiProblem && e.code.includes("validation")) setServerError(e.detail);
+      if (e instanceof ApiProblem && e.code.includes("validation")) setServerError(problemMessage(e));
       else if (e instanceof ApiProblem && e.isRateLimited)
         setServerError("Too many tries. Please wait a few minutes and try again.");
       else if (e instanceof ApiProblem && e.code.startsWith("network.")) setServerError(e.detail);
@@ -261,7 +225,10 @@ export function RegisterPage() {
   return (
     <div>
       <h1 className="mb-1 text-xl font-semibold">Create your account</h1>
-      <p className="mb-6 text-muted">For restaurant and café owners and their staff. Owners choose a plan when setting up the shop; staff sign up here, confirm their email, then the owner adds them by email or mobile.</p>
+      <p className="mb-4 text-sm text-muted">
+        <strong className="text-ink">Owners:</strong> create your account, then follow the quick setup to open your shop.{" "}
+        <strong className="text-ink">Staff:</strong> sign up and confirm your email, then your manager adds you.
+      </p>
       <FormError message={serverError} />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
@@ -400,25 +367,25 @@ export function LoginPage() {
       <p className="mb-6 text-muted">Sign in to manage your restaurant.</p>
       {params.get("expired") ? (
         <div className="mb-4">
-          <SuccessNote>Your session ended. Please sign in again.</SuccessNote>
+          <InlineAlert tone="warning">Your session ended. Please sign in again.</InlineAlert>
         </div>
       ) : null}
       {params.get("logoutFailed") ? (
         <div className="mb-4">
-          <SuccessNote>
+          <InlineAlert tone="warning">
             You are signed out on this device, but we could not confirm the sign-out with the
             server. We will keep retrying it. On a shared device, please close the browser too.
-          </SuccessNote>
+          </InlineAlert>
         </div>
       ) : null}
       {params.get("mustChange") ? (
         <div className="mb-4">
-          <SuccessNote>
+          <InlineAlert tone="info">
             First, choose your own password: sign in here with the same email and the one-time
             password you were given, and you will go straight to the change-password screen.
             After that, sign in again with your new password — including on the platform
             sign-in, if you are staff.
-          </SuccessNote>
+          </InlineAlert>
         </div>
       ) : null}
       {params.get("changed") ? (
@@ -428,9 +395,9 @@ export function LoginPage() {
       ) : null}
       {params.get("deleted") ? (
         <div className="mb-4">
-          <SuccessNote>
+          <InlineAlert tone="info">
             Your account has been closed and you have been signed out. If this was a mistake, please contact support.
-          </SuccessNote>
+          </InlineAlert>
         </div>
       ) : null}
       <FormError message={serverError} />
@@ -571,14 +538,12 @@ export function ForgotPasswordPage() {
       <div className="text-center">
         <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
         <h1 className="mb-2 text-xl font-semibold">Check your email</h1>
-        <p className="text-muted">If an account exists for that email, we sent a link to set a new password.</p>
-        {forPlatform ? (
-          <p className="mt-4 text-sm">
-            <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/platform/login">
-              Back to staff sign in
-            </Link>
-          </p>
-        ) : null}
+        <p className="text-muted">If an account exists for that email, we sent a link to set a new password. It works for 24 hours — check your spam folder too.</p>
+        <p className="mt-4 text-sm">
+          <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to={forPlatform ? "/platform/login" : "/login"}>
+            {forPlatform ? "Back to staff sign in" : "Back to sign in"}
+          </Link>
+        </p>
       </div>
     );
   }
@@ -600,6 +565,11 @@ export function ForgotPasswordPage() {
           {"Send the link"}
         </Button>
       </form>
+      <p className="mt-4 text-center text-sm">
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to={forPlatform ? "/platform/login" : "/login"}>
+          {forPlatform ? "Back to staff sign in" : "Back to sign in"}
+        </Link>
+      </p>
     </div>
   );
 }
@@ -624,12 +594,12 @@ export function ResetPasswordPage() {
     setServerError(null);
     try {
       await resetPassword(token, v.newPassword);
-      navigate(forPlatform ? "/platform/login" : "/login", { replace: true });
+      navigate(forPlatform ? "/platform/login" : "/login?changed=1", { replace: true });
     } catch (e) {
       // A password the server refuses (too short, same as before, …) is NOT
       // a dead link — telling the user to request a new link loops forever.
       if (e instanceof ApiProblem && e.code.includes("validation")) {
-        setServerError(e.detail);
+        setServerError(problemMessage(e));
       } else if (e instanceof ApiProblem && e.isRateLimited) {
         setServerError("Too many tries. Please wait a few minutes and try again.");
       } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {
@@ -692,6 +662,7 @@ export function ChangePasswordPage() {
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitCount, setSubmitCount] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -701,14 +672,15 @@ export function ChangePasswordPage() {
   }, [isSignedIn, user, navigate]);
 
   const submit = async () => {
+    setSubmitCount((c) => c + 1);
     const errs: Record<string, string> = {};
-    if (!currentPw) errs.currentPw = "Please write the password you were given.";
-    if (newPw.length < 10) errs.newPw = "Your new password needs at least 10 characters.";
-    else if (newPw.length > 256) errs.newPw = "Your new password can be at most 256 characters.";
-    else if (newPw === currentPw) errs.newPw = "Your new password must be different from the one you were given.";
+    if (!currentPw) errs["cp-current"] = "Please write the password you were given.";
+    if (newPw.length < PASSWORD_MIN_LENGTH) errs["cp-new"] = PASSWORD_TOO_SHORT;
+    else if (newPw.length > PASSWORD_MAX_LENGTH) errs["cp-new"] = PASSWORD_TOO_LONG;
+    else if (newPw === currentPw) errs["cp-new"] = "Your new password must be different from the one you were given.";
     else if (user?.email && newPw.toLowerCase() === user.email.toLowerCase())
-      errs.newPw = "Your password cannot be your email address.";
-    if (confirmPw !== newPw) errs.confirmPw = "The two passwords do not match.";
+      errs["cp-new"] = "Your password cannot be your email address.";
+    if (confirmPw !== newPw) errs["cp-confirm"] = "The two passwords do not match.";
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setServerError(null);
@@ -724,7 +696,7 @@ export function ChangePasswordPage() {
           : e instanceof ApiProblem && e.code.includes("wrong_current_password")
             ? "The password you were given is not correct. Please check it and try again."
             : e instanceof ApiProblem && e.code.includes("validation")
-              ? e.detail
+              ? problemMessage(e)
               : "That did not work. Check the password you were given and try again.",
       );
       setBusy(false);
@@ -746,14 +718,15 @@ export function ChangePasswordPage() {
           void submit();
         }}
       >
-        <Field label="Password you were given" htmlFor="cp-current" error={errors.currentPw}>
-          <PasswordInput label="Password you were given" id="cp-current" maxLength={256} value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
+        <ErrorSummary errors={errors} submitCount={submitCount} />
+        <Field label="Password you were given" htmlFor="cp-current" error={errors["cp-current"]}>
+          <PasswordInput label="Password you were given" id="cp-current" maxLength={PASSWORD_MAX_LENGTH} value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
         </Field>
-        <Field label="Your new password" htmlFor="cp-new" helper={PASSWORD_HELPER} error={errors.newPw}>
-          <PasswordInput label="Your new password" id="cp-new" autoComplete="new-password" maxLength={256} value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+        <Field label="Your new password" htmlFor="cp-new" helper={PASSWORD_HELPER} error={errors["cp-new"]}>
+          <PasswordInput label="Your new password" id="cp-new" autoComplete="new-password" maxLength={PASSWORD_MAX_LENGTH} value={newPw} onChange={(e) => setNewPw(e.target.value)} />
         </Field>
-        <Field label="Write the new password again" htmlFor="cp-confirm" error={errors.confirmPw}>
-          <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" maxLength={256} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
+        <Field label="Write the new password again" htmlFor="cp-confirm" error={errors["cp-confirm"]}>
+          <PasswordInput label="Write the new password again" id="cp-confirm" autoComplete="new-password" maxLength={PASSWORD_MAX_LENGTH} value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} />
         </Field>
         <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy}>
           {busy ? "Please wait…" : "Change my password"}
@@ -804,7 +777,7 @@ export function ActivateEmployeePage() {
       setDone(true);
     } catch (e) {
       if (e instanceof ApiProblem && e.code.includes("validation")) {
-        setServerError(e.detail);
+        setServerError(problemMessage(e));
       } else if (e instanceof ApiProblem && e.isRateLimited) {
         setServerError("Too many tries. Please wait a few minutes and try again.");
       } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {

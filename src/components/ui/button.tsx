@@ -31,6 +31,24 @@ const sizes: Record<Size, string> = {
   compact: "min-h-touch gap-1 px-2.5 text-[13px] lg:min-h-[34px] lg:gap-1.5 lg:px-3 lg:text-sm",
 };
 
+export function buttonClasses({
+  variant = "primary",
+  size = "default",
+  className,
+}: {
+  variant?: Variant;
+  size?: Size;
+  className?: string;
+} = {}): string {
+  return cn(
+    "inline-flex items-center justify-center rounded-control font-semibold transition active:scale-[.985]",
+    "disabled:pointer-events-none disabled:opacity-50",
+    variants[variant],
+    sizes[size],
+    className,
+  );
+}
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
@@ -41,13 +59,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     <button
       ref={ref}
       type={type}
-      className={cn(
-        "inline-flex items-center justify-center rounded-control font-semibold transition active:scale-[.985]",
-        "disabled:pointer-events-none disabled:opacity-50",
-        variants[variant],
-        sizes[size],
-        className,
-      )}
+      className={buttonClasses({ variant, size, className })}
       {...props}
     />
   ),

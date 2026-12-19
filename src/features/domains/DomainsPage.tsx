@@ -43,14 +43,16 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
   // included" disables adding — when the plan cannot be read here
   // (no subscription.view, no plan yet) the server still gates and its
   // refusal is shown in plain words, never a guessed lockout.
+  const canReadPlan = canTenant(PERM.subscriptionView);
   const currentSub = useQuery({
     queryKey: ["subscription", "current"],
     queryFn: subscriptionApi.current,
+    enabled: canReadPlan,
     retry: false,
   });
   const entitled: boolean | null = currentSub.data
     ? (currentSub.data.entitlements ?? []).some(
-        (e) => e.featureKey === "store.custom_domain" && e.booleanValue === true,
+        (e) => e.featureKey === "store.custom_domain" && (e.booleanValue === true || e.unlimited === true),
       )
     : null;
 
@@ -225,9 +227,10 @@ export default function DomainsPage({ embedded = false, onDirtyChange }: StoreTa
               verification={proofs[d.id] ?? null}
               onVerify={() =>
                 void run(async () => {
-                  await domainsApi.verifyDomain(d.id);
+                  const updated = await domainsApi.verifyDomain(d.id);
                   setCheckedId(d.id);
-                }, "Checked — we found the proof line. This address is proved as yours.")
+                  return updated;
+                }, "Check finished. If this address is now proved, tap “Choose as main address” to make it live.")
               }
               onPrimary={() => setConfirm({ kind: "primary", domain: d })}
               onDelete={() => setConfirm({ kind: "delete", domain: d })}

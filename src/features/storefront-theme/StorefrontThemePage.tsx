@@ -218,7 +218,7 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
       <p className="mb-4 text-sm text-muted">
         The cover picture and whether it shows are with your pictures in{" "}
         <Link className="font-semibold text-brand" to="/app/store?tab=details">
-          Details &amp; pictures
+          Profile
         </Link>
         .
       </p>
@@ -381,8 +381,9 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
                   size="lg"
                   disabled={!canManage || busy}
                   onClick={() => {
-                    setDraft({ ...published, sectionOrder: [...published.sectionOrder] });
-                    setMsg("Back to the look customers see now. Save draft or publish to keep any new changes.");
+                    const reverted = { ...published, sectionOrder: [...published.sectionOrder] };
+                    setDraft(reverted);
+                    setMsg("Back to the look customers see now. Tap Save draft to clear the saved draft, or Publish to keep it.");
                     setErr(null);
                   }}
                 >

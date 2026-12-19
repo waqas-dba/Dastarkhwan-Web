@@ -26,6 +26,7 @@ export function TeamMemberPicker({
   onChange,
   nobodyLabel,
   disabled,
+  branchId,
 }: {
   id: string;
   /** Selected user ID; "" means nobody. */
@@ -34,6 +35,8 @@ export function TeamMemberPicker({
   /** Label for the empty choice, e.g. "No rider" / "No waiter". */
   nobodyLabel: string;
   disabled?: boolean;
+  /** Override branch scope (e.g. Delivery/Tables row under "All branches"). */
+  branchId?: string | null;
 }) {
   const tenant = useCurrentTenant();
   const { user } = useTenantSession();
@@ -49,7 +52,7 @@ export function TeamMemberPicker({
   });
   // Working in a branch: offer the people who work at that branch first
   // (branch staff), not the whole business list.
-  const selectedBranchId = branchCtx.selectedBranchId;
+  const selectedBranchId = branchId ?? branchCtx.selectedBranchId;
   const branchStaff = useQuery({
     queryKey: ["access", "branch-staff", selectedBranchId ?? ""],
     queryFn: () => teamApi.branchStaff(selectedBranchId as string),

@@ -1,6 +1,6 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
@@ -595,6 +595,7 @@ function DeliveryCard({
           <Field label="Who will deliver?" htmlFor={`rider-${item.orderId}`} helper="Only someone who works at this branch can be the rider.">
             <TeamMemberPicker
               id={`rider-${item.orderId}`}
+              branchId={item.branchId}
               value={riderValue}
               onChange={setRiderId}
               nobodyLabel="No rider"
@@ -676,6 +677,13 @@ function FailureDialog({
 }) {
   const [picked, setPicked] = useState<string>(FAILURE_REASONS[0]);
   const [note, setNote] = useState("");
+  const itemId = item?.orderId ?? null;
+  useEffect(() => {
+    if (itemId) {
+      setPicked(FAILURE_REASONS[0]);
+      setNote("");
+    }
+  }, [itemId]);
   return (
     <Dialog
       open={item !== null}

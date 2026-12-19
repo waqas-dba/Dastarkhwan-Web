@@ -60,7 +60,7 @@ function BusinessProfile({ tenantId, canUpdate, onDirtyChange }: { tenantId: str
       <h2 className="mb-2 text-base font-semibold">Your business</h2>
       <p className="mb-4 text-sm text-muted">
         This is the name of your business account with Dastarkhwan — for bills and records.
-        Customers don&apos;t see this; they see your shop name in Details &amp; pictures.
+        Customers don&apos;t see this; they see your shop name in Profile.
       </p>
       {profile.data ? (
         <p className="mb-4 text-sm text-ink" role="status">

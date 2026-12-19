@@ -380,6 +380,8 @@ function RoleEditor({
   const [name, setName] = useState(role.name);
   const [description, setDescription] = useState(role.description ?? "");
   const [perms, setPerms] = useState<string[]>(role.permissions);
+  const [roleStamp, setRoleStamp] = useState(role.concurrencyStamp);
+  const [dialogErr, setDialogErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const isNew = !role.id;
   // T-2: the Owner job cannot be renamed or re-permissioned; only its
@@ -440,21 +442,30 @@ function RoleEditor({
         const updated = await teamApi.updateRole(role.id, {
           name: name.trim(),
           description: description.trim(),
-          concurrencyStamp: role.concurrencyStamp,
+          concurrencyStamp: roleStamp,
         });
+        setRoleStamp(updated.concurrencyStamp);
         await teamApi.setRolePermissions(role.id, perms, updated.concurrencyStamp);
         onSaved("Job updated.");
       }
     } catch (e) {
-      // Keep the dialog (and the ticked permissions) on failure.
-      onError(problemMessage(e));
+      // Keep the dialog (and the ticked permissions) on failure, and show
+      // the error inside the dialog so it is never hidden behind the backdrop.
+      const text = problemMessage(e);
+      setDialogErr(text);
+      onError(text);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open onClose={onClose} title={isNew ? "New job (role)" : `Change job: ${roleLabel(role.name)}`} wide>
+    <Dialog open onClose={busy ? () => undefined : onClose} title={isNew ? "New job (role)" : `Change job: ${roleLabel(role.name)}`} wide>
+      {dialogErr ? (
+        <p role="alert" className="mb-3 rounded-control border border-danger/40 bg-danger/10 px-3 py-2 text-sm font-medium text-danger">
+          {dialogErr}
+        </p>
+      ) : null}
       <Field
         label="Job name"
         htmlFor="roleName"

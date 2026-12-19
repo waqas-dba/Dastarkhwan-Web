@@ -527,15 +527,19 @@ export default function SubscriptionPage() {
                 Earlier messages ({readAlerts.length})
               </summary>
               <ul className="mt-1 space-y-1 text-sm text-muted">
-                {readAlerts.slice(0, visible.alerts).map((a) => (
-                  <li key={a.id}>
-                    {isGraceEndingAlert(a.kind) ? "Last chance to pay — " : ""}
-                    {alertKindLabel(a.kind)} — {a.planName}{a.amountDue ? `: ${money(a.amountDue, a.currency)} due` : ""}
-                    {a.invoiceNumber ? ` · Bill ${a.invoiceNumber}` : ""}
-                    {a.graceEndsAtUtc ? ` · pay by ${formatDate(a.graceEndsAtUtc)}` : ""}
-                    {` · ${formatDate(a.createdAtUtc)}`}
-                  </li>
-                ))}
+                {readAlerts.slice(0, visible.alerts).map((a) => {
+                  const paid = alertBillPaid(a, invoiceItems);
+                  return (
+                    <li key={a.id}>
+                      {isGraceEndingAlert(a.kind) ? "Last chance to pay — " : ""}
+                      {alertKindLabel(a.kind)} — {a.planName}
+                      {a.amountDue ? `: ${money(a.amountDue, a.currency)} ${paid ? "paid" : "due"}` : ""}
+                      {a.invoiceNumber ? ` · Bill ${a.invoiceNumber}` : ""}
+                      {!paid && a.graceEndsAtUtc ? ` · pay by ${formatDate(a.graceEndsAtUtc)}` : ""}
+                      {` · ${formatDate(a.createdAtUtc)}`}
+                    </li>
+                  );
+                })}
               </ul>
             </details>
           ) : null}
@@ -586,7 +590,7 @@ export default function SubscriptionPage() {
                 onClick={() =>
                   void run("renew", async () => {
                     await subscriptionApi.renew();
-                    return "Your renewal bill is ready below — pay the exact amount on it and tell us, and we will confirm.";
+                    return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
                   })
                 }
               >
@@ -691,7 +695,7 @@ export default function SubscriptionPage() {
             You asked to change to <strong>{sub.pendingPlanName ?? "another plan"}</strong> ({Number(sub.pendingBillingCycle ?? 0) === 1 ? "yearly" : "monthly"})
             at renewal{(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc) ? ` on ${formatDate(sub.pendingChangeAtUtc ?? sub.currentPeriodEndsAtUtc)}` : ""}. It will start then — never in the middle of a paid period.
             {unpaidInvoices.length > 0
-              ? " The bill for the new plan is ready below — pay it and tell us, and the change goes ahead at renewal."
+              ? " The bill for the new plan is ready in the “Pay a bill” tab — pay it and tell us, and the change goes ahead at renewal."
               : ""}
           </p>
           {unpaidInvoices.length > 0 && canSubmit ? (
@@ -741,7 +745,7 @@ export default function SubscriptionPage() {
                 onClick={() =>
                   void run("renew", async () => {
                     await subscriptionApi.renew();
-                    return "Your renewal bill is ready below — pay the exact amount on it and tell us, and we will confirm.";
+                    return "Your renewal bill is ready in the “Pay a bill” tab — pay the exact amount on it and tell us, and we will confirm.";
                   })
                 }
               >
@@ -774,7 +778,7 @@ export default function SubscriptionPage() {
             : " — at your next renewal"}
           , never in the middle.{" "}
           {sub.pendingPlanChangeStatus && unpaidInvoices.length > 0
-            ? "The bill for your new plan is ready below."
+            ? "The bill for your new plan is ready in the “Pay a bill” tab."
             : "There is no charge today."}{" "}
           You can also keep the same plan and only change monthly/yearly.
           {!canManage ? " Ask the shop owner to make a change — your job does not include managing the plan." : ""}
@@ -976,8 +980,8 @@ export default function SubscriptionPage() {
               : price === 0
                 ? `Plan chosen — ${created.planName} does not cost anything, so there is nothing to pay.`
                 : created.trialAlreadyUsed
-                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — pay the bill below and tell us, and your ${created.planName} plan starts when we confirm your payment.`
-                  : `Plan chosen. Pay the bill below and tell us — your ${created.planName} plan starts when we confirm your payment.`;
+                  ? `Plan chosen. Your shop already had its free trial, so there is no trial this time — open the “Pay a bill” tab to pay and tell us, and your ${created.planName} plan starts when we confirm your payment.`
+                  : `Plan chosen. Open the “Pay a bill” tab to pay and tell us — your ${created.planName} plan starts when we confirm your payment.`;
         },
       };
     }
