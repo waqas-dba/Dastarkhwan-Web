@@ -4,7 +4,7 @@ import type { Dict as ApiDict } from "./api";
 import { shortId } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { AlertTriangle } from "lucide-react";
-import { SuccessNote, problemMessage } from "@/components/shared";
+import { SectionCard, SuccessNote, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 type Dict = ApiDict;
@@ -118,17 +118,13 @@ export function pick(obj: Dict | null | undefined, ...keys: string[]): unknown {
   return undefined;
 }
 
+/** Platform card = the shared SectionCard (one card language across
+ *  portals); kept as a named export so platform pages don't churn. */
 export function Card({ title, children, action }: { title?: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="rounded-card border border-line bg-surface p-4">
-      {title ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink">{title}</h2>
-          {action}
-        </div>
-      ) : null}
+    <SectionCard title={title} action={action}>
       {children}
-    </section>
+    </SectionCard>
   );
 }
 
@@ -137,7 +133,7 @@ export function Card({ title, children, action }: { title?: string; children: Re
  * if it is missing, show the honest short id. Either way the cell links
  * to the tenant.
  */
-export function TenantCell({ tenantId, tenantName }: { tenantId?: string | null; tenantName?: string | null }) {
+export function TenantCell({ tenantId, tenantName, tab = "billing" }: { tenantId?: string | null; tenantName?: string | null; tab?: string }) {
   // Tenant detail is a support read; without that permission the name is
   // plain text, never a link into a screen the role cannot open.
   const { can } = usePlatformAccess();
@@ -146,7 +142,7 @@ export function TenantCell({ tenantId, tenantName }: { tenantId?: string | null;
   const label = name ?? <span className="font-mono text-xs">{shortId(tenantId)}</span>;
   if (!can(P.supportRead)) return <span className="font-medium">{label}</span>;
   return (
-    <Link to={`/platform/tenants/${tenantId}`} className="font-medium text-brand underline">
+    <Link to={`/platform/tenants/${tenantId}?tab=${tab}`} className="font-medium text-brand underline">
       {label}
     </Link>
   );

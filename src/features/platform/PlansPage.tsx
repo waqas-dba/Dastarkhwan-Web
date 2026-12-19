@@ -61,7 +61,6 @@ import {
 import { FeatureFormDialog } from "./FeatureFormDialog";
 import { featureKindLabel } from "./featureKeys";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const PLANS_PAGE_SIZE = 20;
 
@@ -189,10 +188,9 @@ export default function PlansPage() {
           </Button>
         }
       />
-      <ShowMeHow section="platform-plans" />
       <p className="text-sm text-muted">
         A plan includes features from the catalogue.{" "}
-        <Link to="/platform/features" className="font-medium text-brand underline">
+        <Link to="/platform/plans?view=features" className="font-medium text-brand underline">
           Go to Features
         </Link>{" "}
         to see or create them — or create one from inside the plan designer, on the Features &amp;
@@ -887,7 +885,7 @@ export function PlanWizard({
             plan does not include it. Only features marked “shown on pricing” appear on the public
             pricing page. Need a feature that is not here? Create it now and you will come straight
             back to this step — or see the whole catalogue on the{" "}
-            <Link to="/platform/features" className="font-medium text-brand underline">
+            <Link to="/platform/plans?view=features" className="font-medium text-brand underline">
               Features page
             </Link>
             .
@@ -923,7 +921,7 @@ export function PlanWizard({
               custom keys, so they cannot be put on this plan or any plan — entering a limit here
               cannot fix it. Switch off “Required in every plan” for{" "}
               {mandatoryCustom.length === 1 ? "it" : "them"} on the{" "}
-              <Link to="/platform/features" className="font-medium text-brand underline">
+              <Link to="/platform/plans?view=features" className="font-medium text-brand underline">
                 Features page
               </Link>{" "}
               (or delete the feature), then come back. Until then this plan cannot be saved.

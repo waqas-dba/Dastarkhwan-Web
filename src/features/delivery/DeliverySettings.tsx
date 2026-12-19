@@ -12,6 +12,7 @@ import { deliveryApi } from "./api";
 import { DeliveryZones } from "./DeliveryZones";
 import { amountError } from "@/features/store-admin/validate";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { GeoConcepts } from "@/features/store-admin/GeoConcepts";
 import { PERM } from "@/lib/permissions";
 import { usePermissions } from "@/lib/auth/useSession";
@@ -22,9 +23,10 @@ import { currencyLabel } from "@/lib/format";
  * Delivery settings for one branch (whole-business store.manage):
  * on/off, the flat fee, and the branch's delivery areas (zones — many
  * per branch, each drawn or a distance around the branch pin). One
- * editor, two homes (B3): the branch workspace Delivery tab (branch
- * fixed, no picker) and the Delivery area settings tab (picker synced
- * to the shell working branch — one picker source, UX-029).
+ * editor, split by scope (admin IA): Shop > Delivery owns on/off + fee
+ * per branch (mode="settings", picker synced to the shell working
+ * branch); the branch page owns that branch's delivery areas
+ * (mode="zones", branch fixed). Default renders both (tests).
  */
 export function DeliverySettings({
   initialBranchId,
@@ -32,19 +34,28 @@ export function DeliverySettings({
   embedded = false,
   onDirtyChange,
   readOnly = false,
+  mode = "all",
 }: {
   initialBranchId?: string;
   fixedBranchId?: string;
   embedded?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   readOnly?: boolean;
+  mode?: "all" | "settings" | "zones";
 }) {
+  const branchCtx = useBranch();
+  // Branch-only managers (Shop > Delivery admits branches.manage) may
+  // not read the whole-shop branch list — BranchesPage/DeliveryBoard
+  // gate it the same way. Their picker is their authorized branches
+  // only, so the tab works for their own branch and offers no other.
   const branches = useQuery({
     queryKey: qk.branches,
     queryFn: storeApi.listBranches,
-    enabled: !fixedBranchId,
+    enabled: !fixedBranchId && branchCtx.hasTenantWideAccess,
   });
-  const items = branches.data?.items ?? [];
+  const items = branchCtx.hasTenantWideAccess
+    ? (branches.data?.items ?? [])
+    : branchCtx.branches.map((b) => ({ id: b.branchId, name: b.name, isMain: b.isMain }));
   const [settingsDirty, setSettingsDirty] = useState(false);
   const picker = useSyncedBranchPicker(
     items.map((b) => ({ id: b.id, name: b.name, isMain: b.isMain })),
@@ -55,8 +66,8 @@ export function DeliverySettings({
   const selectedId = picker.branchId;
   const selectedName = items.find((b) => b.id === selectedId)?.name;
 
-  if (!fixedBranchId && branches.isLoading) return <SkeletonPage />;
-  if (!fixedBranchId && branches.isError)
+  if (!fixedBranchId && (branches.isLoading || branchCtx.isLoading)) return <SkeletonPage />;
+  if (!fixedBranchId && branchCtx.hasTenantWideAccess && branches.isError)
     return (
       <ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} />
     );
@@ -94,6 +105,7 @@ export function DeliverySettings({
       <BranchDeliverySettings
         key={selectedId}
         branchId={selectedId}
+        mode={mode}
         embedded={embedded}
         onDirtyChange={(d) => {
           setSettingsDirty(d);
@@ -111,11 +123,13 @@ function BranchDeliverySettings({
   embedded = false,
   onDirtyChange,
   readOnly = false,
+  mode = "all",
 }: {
   branchId: string;
   embedded?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   readOnly?: boolean;
+  mode?: "all" | "settings" | "zones";
 }) {
   const { can, canTenant } = usePermissions();
   const queryClient = useQueryClient();
@@ -140,6 +154,7 @@ function BranchDeliverySettings({
   }, [saved, branchId]);
 
   const dirty =
+    mode !== "zones" &&
     !!saved &&
     initializedFor.current === branchId &&
     (enabled !== saved.enabled || fee !== String(saved.deliveryFeeAmount ?? 0));
@@ -220,6 +235,8 @@ function BranchDeliverySettings({
         </div>
       ) : null}
 
+      {mode !== "zones" ? (
+      <>
       <Switch
         checked={enabled}
         disabled={busy || readOnly || (notInPlan && !enabled)}
@@ -270,13 +287,26 @@ function BranchDeliverySettings({
         </p>
       ) : null}
 
+      {mode === "settings" ? (
+        <p className="mt-3 text-sm text-muted">
+          Delivery areas for this branch are drawn on its{" "}
+          <Link className="font-semibold text-brand" to={`/app/store/branches/${branchId}/delivery`}>
+            branch page — Delivery areas
+          </Link>
+          .
+        </p>
+      ) : null}
+      </>
+      ) : null}
       {unsavedDialog}
+      {mode !== "settings" ? (
       <DeliveryZones
         branchId={branchId}
         branchLatitude={saved.branchLatitude}
         branchLongitude={saved.branchLongitude}
         readOnly={readOnly}
       />
+      ) : null}
     </section>
   );
 }

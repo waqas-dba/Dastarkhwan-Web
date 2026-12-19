@@ -46,12 +46,29 @@ function stubFetch(handler: FetchHandler): void {
   );
   vi.stubGlobal("fetch", fetchMock);
 }
-function blobText(blob: Blob): Promise<string> {
+async function blobText(blob: Blob): Promise<string> {
+  // Cross-realm: in tests the download Blob comes from Node's fetch
+  // Response (undici realm), while FileReader is jsdom's and rejects a
+  // Blob it did not create ("parameter 1 is not of type 'Blob'"). In a
+  // real browser both are same-realm. Blob.text() is the standard
+  // same-object read and works in both realms; the FileReader fallback
+  // re-wraps the bytes in this realm's Blob first.
+  if (typeof blob.text === "function") return blob.text();
+  // jsdom's Blob has neither text() nor arrayBuffer(), but it is the
+  // same realm FileReader expects, so it can be read directly.
+  const foreign = blob as unknown as {
+    arrayBuffer: () => Promise<ArrayBuffer>;
+    type: string;
+  };
+  const sameRealm =
+    blob instanceof Blob
+      ? blob
+      : new Blob([await foreign.arrayBuffer()], { type: foreign.type });
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error);
-    reader.readAsText(blob);
+    reader.readAsText(sameRealm);
   });
 }
 function callsTo(path: string): [string, RequestInit][] {
@@ -866,7 +883,7 @@ describe("Q-17 (L12-04): empty/null success is a plain retryable error", () => {
   it("JSON null success rejects unless allowNull", async () => {
     stubFetch(() => new Response("null", { status: 200, headers: { "Content-Type": "application/json" } }));
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({
-      code: "network.empty_response",
+      code: "server.empty_response",
     });
     await expect(
       client.apiRequest("/store/boundary", { allowNull: true }),
@@ -876,14 +893,14 @@ describe("Q-17 (L12-04): empty/null success is a plain retryable error", () => {
   it("empty 200 body rejects unless allowNull; 204 stays undefined", async () => {
     stubFetch(() => new Response("", { status: 200 }));
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({
-      code: "network.empty_response",
+      code: "server.empty_response",
     });
     stubFetch(() => new Response(null, { status: 204 }));
     await expect(client.apiRequest("/orders/1", { method: "DELETE" })).resolves.toBeUndefined();
   });
 });
 
-describe("non-JSON success is a network error, never data (regression hardening)", () => {
+describe("non-JSON success is a server error, never data (H4)", () => {
   it("HTML 200 (SPA/proxy fallback) rejects instead of reading as empty data", async () => {
     stubFetch(
       () =>
@@ -893,15 +910,15 @@ describe("non-JSON success is a network error, never data (regression hardening)
         }),
     );
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({
-      status: 0,
-      code: "network.invalid_response",
+      status: 500,
+      code: "server.invalid_response",
     });
   });
 
   it("plain-text 200 rejects by default; responseType text opts in explicitly", async () => {
     stubFetch(() => new Response("plain answer", { status: 200 }));
     await expect(client.apiRequest("/orders")).rejects.toMatchObject({
-      code: "network.invalid_response",
+      code: "server.invalid_response",
     });
     await expect(
       client.apiRequest<string>("/orders", { responseType: "text" }),
@@ -913,5 +930,122 @@ describe("non-JSON success is a network error, never data (regression hardening)
     await expect(client.apiRequest<string>("/platform/users/u1/mfa/enrollment-token")).resolves.toBe(
       "token-value",
     );
+  });
+});
+
+describe("server-down circuit breaker (owner console 2026-12-19)", () => {
+  it("connection refused: 3 network failures open the circuit and refresh/probe stop fetching", async () => {
+    stubFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(client.refreshSession("platform")).resolves.toBe("transient");
+    await expect(client.refreshSession("platform")).resolves.toBe("transient");
+    expect(client.isServerDown()).toBe(false);
+    await expect(client.refreshSession("platform")).resolves.toBe("transient");
+    expect(client.isServerDown()).toBe(true);
+    const callsWhenOpen = fetchMock.mock.calls.length;
+    // Automatic traffic pauses: no more refused requests in the console.
+    await expect(client.refreshSession("platform")).resolves.toBe("transient");
+    await expect(client.probePlatformSession()).resolves.toBe("transient");
+    await expect(client.probeTenantSession()).resolves.toBe("transient");
+    expect(fetchMock.mock.calls.length).toBe(callsWhenOpen);
+  });
+
+  it("a user-initiated request still attempts while open, and any HTTP answer closes the circuit", async () => {
+    let down = true;
+    stubFetch(() => {
+      if (down) throw new TypeError("Failed to fetch");
+      return jsonResponse(200, { ok: true });
+    });
+    for (let i = 0; i < 3; i++) await client.refreshSession("tenant");
+    expect(client.isServerDown()).toBe(true);
+    down = false;
+    await expect(client.apiRequest("/orders")).resolves.toEqual({ ok: true });
+    expect(client.isServerDown()).toBe(false);
+  });
+
+  it("HTTP refusals never open the circuit (server is up; login 401 is an auth answer)", async () => {
+    stubFetch(() => problem(401, "auth.expired"));
+    for (let i = 0; i < 5; i++)
+      await expect(client.refreshSession("platform")).resolves.toBe("rejected");
+    expect(client.isServerDown()).toBe(false);
+    expect(fetchMock.mock.calls.length).toBe(5);
+  });
+
+  it("H4: bare 500 is a server error and never opens the circuit", async () => {
+    stubFetch(() => new Response("Internal Server Error", { status: 500 }));
+    for (let i = 0; i < 5; i++)
+      await expect(client.apiRequest("/s/shop", { auth: "none" })).rejects.toMatchObject({
+        status: 500,
+        code: "http.500",
+      });
+    expect(client.isServerDown()).toBe(false);
+  });
+
+  it("H4: proxy 502/503/504 opens the circuit (fetch resolves, API never answered)", async () => {
+    const statuses = [502, 503, 504];
+    let i = 0;
+    stubFetch(() => new Response("Bad Gateway", { status: statuses[i++] ?? 502 }));
+    for (let n = 0; n < 3; n++)
+      await expect(client.apiRequest("/s/shop", { auth: "none" })).rejects.toMatchObject({
+        code: "network.server_unreachable",
+      });
+    expect(client.isServerDown()).toBe(true);
+    const callsWhenOpen = fetchMock.mock.calls.length;
+    await expect(client.refreshSession("tenant")).resolves.toBe("transient");
+    expect(fetchMock.mock.calls.length).toBe(callsWhenOpen);
+  });
+
+  it("H4: empty/invalid 200 is a server error and never opens the circuit", async () => {
+    stubFetch(() => new Response("", { status: 200 }));
+    for (let i = 0; i < 3; i++)
+      await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+        status: 500,
+        code: "server.empty_response",
+      });
+    stubFetch(() => new Response("<html>nope</html>", { status: 200 }));
+    for (let i = 0; i < 3; i++)
+      await expect(client.apiRequest("/orders")).rejects.toMatchObject({
+        status: 500,
+        code: "server.invalid_response",
+      });
+    expect(client.isServerDown()).toBe(false);
+  });
+
+  it("a real backend 5xx (dotted code) never opens the circuit", async () => {
+    stubFetch(() => problem(500, "orders.boom"));
+    for (let i = 0; i < 5; i++)
+      await expect(client.apiRequest("/orders")).rejects.toMatchObject({ code: "orders.boom" });
+    expect(client.isServerDown()).toBe(false);
+  });
+
+  it("caller abort is silent and never counts toward the circuit (NET-02)", async () => {
+    stubFetch((_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      }),
+    );
+    for (let i = 0; i < 3; i++) {
+      const controller = new AbortController();
+      const pending = client.apiRequest("/orders", { signal: controller.signal });
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    }
+    expect(client.isServerDown()).toBe(false);
+  });
+
+  it("manual reset re-enables refresh immediately", async () => {
+    stubFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    for (let i = 0; i < 3; i++) await client.refreshSession("platform");
+    expect(client.isServerDown()).toBe(true);
+    client.resetServerDownCircuit();
+    expect(client.isServerDown()).toBe(false);
+    const before = fetchMock.mock.calls.length;
+    await client.refreshSession("platform");
+    expect(fetchMock.mock.calls.length).toBe(before + 1);
   });
 });

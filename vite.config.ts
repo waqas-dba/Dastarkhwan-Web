@@ -20,6 +20,31 @@ export default defineConfig(({ mode, command }) => ({
           ],
         }]
       : []),
+    // WS-11 P1 CLS: preload the two Inter weights used above the fold
+    // (400 body / 700 headings) so they are discovered from the HTML
+    // instead of after the CSS bundle parses — the late font swap was
+    // a measured 0.067–0.207 CLS source. Hashed asset names are read
+    // from the emitted bundle; dev serves fonts through Vite directly.
+    ...(command === "build"
+      ? [{
+          name: "dk-font-preload",
+          transformIndexHtml: (_html: string, ctx: { bundle?: Record<string, unknown> }) =>
+            Object.keys(ctx.bundle ?? {})
+              .filter((name) => /inter-latin-(400|700)-normal-[^/]*\.woff2$/.test(name))
+              .sort()
+              .map((name) => ({
+                tag: "link",
+                attrs: {
+                  rel: "preload",
+                  as: "font",
+                  type: "font/woff2",
+                  href: `/${name}`,
+                  crossorigin: "",
+                },
+                injectTo: "head" as const,
+              })),
+        }]
+      : []),
     ...(mode === "analyze"
       ? [visualizer({ filename: "dist/stats.html", gzipSize: true })]
       : []),

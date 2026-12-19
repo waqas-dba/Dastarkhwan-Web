@@ -31,7 +31,6 @@ import {
   type SummaryDto,
   type TopProductRow,
 } from "./model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const Charts = lazy(() => import("./ReportCharts"));
 
@@ -193,7 +192,6 @@ export default function ReportsPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="reports" />
       {downloadErr ? <div className="mb-4"><ErrorState message={downloadErr} /></div> : null}
       <p className="mb-4 text-sm text-muted">
         The download holds the orders in the time period and branch chosen below, as a spreadsheet file for Excel or

@@ -23,7 +23,7 @@ Binding product decisions live in the backend repo: root `decisions.md` + `docs/
 - `npm run test:e2e` — Playwright mock-API journeys (desktop + mobile).
 - Real-backend journeys: `e2e-real/README.md` (needs a running API+DB;
   mock-API green is never proof against the real contract).
-- Bilingual tutorials are the one scoped exception to English-only UI.
+- Tutorials/help UI removed 2026-12-18 on owner order ("remove the tutorial for now"); backend tutorial endpoints stay dormant, no FE catalogue ships.
 - FE validation mirrors backend validation; server refusals are shown
   in plain words, never raw codes.
 - Shell CSP lives in `vite.config.ts` and must stay in parity with the

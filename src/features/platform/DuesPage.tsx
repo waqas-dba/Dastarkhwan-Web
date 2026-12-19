@@ -9,7 +9,6 @@ import { money } from "@/features/subscription/model";
 import { listDues } from "./api";
 import { duePurposeLabel, duesTotalsByCurrency, duesWhatsAppUrl } from "./dues";
 import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Outstanding dues (all pages — P-15). WhatsApp reminder is a manual send
  *  by the admin personally; nothing is sent automatically. */
@@ -26,7 +25,6 @@ export default function DuesPage() {
         title="Dues to chase"
         subtitle={items.length > 0 ? `${items.length} open due(s) — ${totals} outstanding in total. A due date is 14 days after the bill was sent; the shop's grace deadline can differ.` : "Who owes what, and since when."}
       />
-      <ShowMeHow section="platform-dues" />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError ? (

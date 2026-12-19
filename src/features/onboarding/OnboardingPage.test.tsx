@@ -60,10 +60,6 @@ vi.mock("@/lib/api/client", () => ({
         ],
       };
     }
-    if (path === "/identity/auth/me/tutorials") {
-      return { language: "en", welcomeState: "unseen", welcomeRemindAfterUtc: null, progress: [] };
-    }
-    if (path.startsWith("/identity/auth/me/tutorials/")) return {};
     if (path === "/onboarding/status") {
       return {
         stage: state.stage,
@@ -373,19 +369,6 @@ describe("onboarding wizard resume", () => {
     expect(screen.getByLabelText(/Your business name/)).toBeInTheDocument();
   });
 
-  it("per-step Show me how entry opens the lesson in place; welcome never auto-opens in the wizard", async () => {
-    renderWizard();
-    expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
-    // Tutorial state is unseen, yet no welcome over setup.
-    await waitFor(() =>
-      expect(state.calls.some((c) => c.path === "/identity/auth/me/tutorials")).toBe(true),
-    );
-    expect(screen.queryByText("Welcome to Dastarkhwan")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Show me how/ }));
-    expect(await screen.findByRole("dialog", { name: "Getting started: your first day" })).toBeInTheDocument();
-    // Wizard state untouched behind the lesson dialog.
-    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
-  });
 
   it("resumes at step 2 (restaurant) when the business exists but no store does", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
@@ -603,7 +586,10 @@ describe("onboarding wizard resume", () => {
       items: [],
     };
     renderWizard();
-    expect(await screen.findByLabelText(/^Group/)).toHaveValue("Burgers");
+    // Prefill lands in an effect after the menu read; wait for it.
+    await waitFor(async () =>
+      expect(await screen.findByLabelText(/^Group/)).toHaveValue("Burgers"),
+    );
     fireEvent.change(screen.getByLabelText(/Item name/), { target: { value: "Zinger" } });
     fireEvent.change(screen.getByLabelText(/Price/), { target: { value: "550" } });
     await addAndFinish();

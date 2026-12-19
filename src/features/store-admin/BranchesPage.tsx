@@ -21,7 +21,6 @@ import { branchCodeError, slugifyBranchCode } from "./validate";
 import { deliveryApi } from "@/features/delivery/api";
 import { copyBranchSettings } from "./copyBranch";
 import { canReadDeliverySettings } from "@/features/delivery/model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -145,7 +144,6 @@ export default function BranchesPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="branches" />
       {canManage && data.isOverLimit ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="alert">
           Your plan now allows fewer branches than you have. Your branches keep working — nothing was deleted — but

@@ -5,6 +5,7 @@ import { ordersApi, type OrderSummary } from "@/features/orders/api";
 import { dineInTableLabel } from "@/features/orders/model";
 import { enumName } from "@/lib/utils";
 import { ApiProblem } from "@/lib/api/problem";
+import { isServerDown } from "@/lib/api/circuit";
 import { ORDER_STATUS } from "@/lib/enums";
 
 /**
@@ -150,6 +151,9 @@ export function useOrderAlerts(enabled: boolean) {
     const poll = async () => {
       if (stopped || inFlight) return;
       if (typeof document !== "undefined" && document.hidden) return;
+      // NET-01: circuit open (backend unreachable) — skip the fetch;
+      // the 5s tick stays armed and polling resumes after cooldown.
+      if (isServerDown()) return;
       inFlight = true;
       try {
         const feed = await ordersApi.changes(cursorRef.current);

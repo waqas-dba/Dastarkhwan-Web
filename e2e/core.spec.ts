@@ -52,8 +52,8 @@ test("storefront + checkout smoke: location popup, add, place pickup order", asy
   await page.getByRole("button", { name: "Pickup", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Ordering: Pickup · Main/ })).toBeVisible();
-  await page.getByRole("button", { name: "Add Zinger Burger to cart" }).first().click();
+  await expect(page.getByRole("button", { name: /Pickup · Main.*Change/ })).toBeVisible();
+  await page.getByRole("button", { name: "Add to Cart — Zinger Burger" }).first().click();
   // Navbar Cart opens the order drawer at every width (no sticky
   // cart bar since owner ruling 2026-12-16).
   await page.getByRole("button", { name: /Cart/ }).first().click();

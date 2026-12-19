@@ -1,12 +1,13 @@
 /**
  * Platform portal scope (owner directive 2026-12-10): the portal is
  * permission-true — a limited platform role sees only the screens its
- * backend permissions open, grouped around the admin's jobs:
- *   Today      — daily work: payments to review, dues to chase
- *   Businesses — tenants, their subscriptions, custom domains
- *   Setup      — plans, features, payment instructions
- *   Control    — staff members & roles, users, audit, operations
- *   Danger     — irreversible erasure, kept apart
+ * backend permissions open. Admin IA (2026-12-19): six destinations —
+ * Overview / Tenants / Plans / Money / Platform access / Settings —
+ * each with permission-true views (tabs) inside it. The old fifteen
+ * routes redirect to their section + view, preserving the query string,
+ * so no deep link or capability is lost. Money views are filtered
+ * queues; the one authoritative place to change a tenant's money is
+ * that tenant's Subscription tab.
  *
  * Every requirement below is the exact permission the screen's own API
  * enforces (RequirePlatformScopePermission / identity admin operation),
@@ -85,111 +86,156 @@ export function usePlatformAccess() {
 
 export type Can = (permission: string) => boolean;
 
+export interface PlatformView {
+  /** ?view= value; the first view of a section is its default (no param). */
+  key: string;
+  label: string;
+  /** Any one of these opens the view; empty = every platform member. */
+  anyOf: string[];
+  /** Old route that redirects here (deep links keep working). */
+  legacyPath?: string;
+}
+
+export interface PlatformSection {
+  key: string;
+  to: string;
+  label: string;
+  end?: boolean;
+  views: PlatformView[];
+}
+
+export const PLATFORM_SECTIONS: PlatformSection[] = [
+  {
+    key: "overview", to: "/platform", label: "Overview", end: true,
+    views: [
+      { key: "overview", label: "Needs you", anyOf: [] },
+      { key: "operations", label: "System health", anyOf: [P.supportRead], legacyPath: "/platform/operations" },
+    ],
+  },
+  {
+    key: "tenants", to: "/platform/tenants", label: "Tenants",
+    views: [
+      { key: "tenants", label: "All tenants", anyOf: [P.tenantsPlatform] },
+      { key: "domains", label: "Domains", anyOf: [P.supportRead], legacyPath: "/platform/domains" },
+    ],
+  },
+  {
+    key: "plans", to: "/platform/plans", label: "Plans",
+    views: [
+      { key: "plans", label: "Plans", anyOf: [P.subscriptionsManage] },
+      { key: "features", label: "Plan features", anyOf: [P.subscriptionsManage], legacyPath: "/platform/features" },
+    ],
+  },
+  {
+    key: "money", to: "/platform/money", label: "Money",
+    views: [
+      { key: "payments", label: "Payments to review", anyOf: [P.subscriptionsManage], legacyPath: "/platform/payments" },
+      { key: "dues", label: "Dues to chase", anyOf: [P.subscriptionsManage], legacyPath: "/platform/dues" },
+      { key: "subscriptions", label: "All subscriptions", anyOf: [P.subscriptionsManage], legacyPath: "/platform/subscriptions" },
+    ],
+  },
+  {
+    key: "access", to: "/platform/access", label: "Platform access",
+    views: [
+      { key: "members", label: "Staff & roles", anyOf: [P.rolesRead, P.assignmentsRead, P.membersManage], legacyPath: "/platform/members" },
+      { key: "users", label: "Users", anyOf: [P.usersRead], legacyPath: "/platform/users" },
+      { key: "activity", label: "Activity", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead], legacyPath: "/platform/audit" },
+    ],
+  },
+  {
+    key: "settings", to: "/platform/settings", label: "Settings",
+    views: [
+      { key: "instructions", label: "How tenants pay", anyOf: [P.subscriptionsManage], legacyPath: "/platform/instructions" },
+      { key: "erasure", label: "Danger zone", anyOf: [P.dataErasure], legacyPath: "/platform/erasure" },
+    ],
+  },
+];
+
 export interface PlatformNavItem {
   to: string;
   label: string;
-  /** Any one of these opens the screen; empty = every platform member. */
-  anyOf: string[];
   end?: boolean;
 }
 
-export interface PlatformNavGroup {
-  label: string;
-  items: PlatformNavItem[];
+export function viewVisible(view: PlatformView, can: Can): boolean {
+  return view.anyOf.length === 0 || view.anyOf.some(can);
 }
 
-export const PLATFORM_NAV: PlatformNavGroup[] = [
-  {
-    label: "Today",
-    items: [
-      { to: "/platform", label: "Overview", anyOf: [], end: true },
-      { to: "/platform/payments", label: "Payments to review", anyOf: [P.subscriptionsManage] },
-      { to: "/platform/dues", label: "Dues to chase", anyOf: [P.subscriptionsManage] },
-    ],
-  },
-  {
-    label: "Businesses",
-    items: [
-      { to: "/platform/tenants", label: "Tenants", anyOf: [P.tenantsPlatform] },
-      { to: "/platform/subscriptions", label: "Subscriptions", anyOf: [P.subscriptionsManage] },
-      { to: "/platform/domains", label: "Domains", anyOf: [P.supportRead] },
-    ],
-  },
-  {
-    label: "Setup",
-    items: [
-      { to: "/platform/plans", label: "Plans", anyOf: [P.subscriptionsManage] },
-      { to: "/platform/features", label: "Features", anyOf: [P.subscriptionsManage] },
-      { to: "/platform/instructions", label: "Payment instructions", anyOf: [P.subscriptionsManage] },
-    ],
-  },
-  {
-    label: "Control",
-    items: [
-      {
-        to: "/platform/members",
-        label: "Members & roles",
-        anyOf: [P.rolesRead, P.assignmentsRead, P.membersManage],
-      },
-      { to: "/platform/users", label: "Users", anyOf: [P.usersRead] },
-      { to: "/platform/audit", label: "Audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead] },
-      { to: "/platform/operations", label: "Operations", anyOf: [P.supportRead] },
-      { to: "/platform/guide", label: "Guide", anyOf: [] },
-    ],
-  },
-  {
-    label: "Danger",
-    items: [{ to: "/platform/erasure", label: "Danger zone", anyOf: [P.dataErasure] }],
-  },
-];
-
-export function itemVisible(item: PlatformNavItem, can: Can): boolean {
-  return item.anyOf.length === 0 || item.anyOf.some(can);
+export function visibleViews(section: PlatformSection, can: Can): PlatformView[] {
+  return section.views.filter((v) => viewVisible(v, can));
 }
 
-/** Groups with at least one visible item, in job order. */
-export function visiblePlatformNav(can: Can): PlatformNavGroup[] {
-  return PLATFORM_NAV.map((g) => ({ ...g, items: g.items.filter((i) => itemVisible(i, can)) })).filter(
-    (g) => g.items.length > 0,
-  );
+/** The six destinations, permission-true: a section shows only when at
+ *  least one of its views opens for this person (Overview always). */
+export function visiblePlatformNav(can: Can): PlatformNavItem[] {
+  return PLATFORM_SECTIONS
+    .filter((s) => visibleViews(s, can).length > 0)
+    .map((s) => ({ to: s.to, label: s.label, end: s.end }));
+}
+
+export function platformSectionFor(pathname: string): PlatformSection | null {
+  if (pathname === "/platform") return PLATFORM_SECTIONS[0]!;
+  return PLATFORM_SECTIONS.find(
+    (s) => s.to !== "/platform" && (pathname === s.to || pathname.startsWith(`${s.to}/`)),
+  ) ?? null;
+}
+
+/** Canonical URL for a section view (default view carries no ?view=). */
+export function platformViewUrl(section: PlatformSection, viewKey: string): string {
+  return viewKey === section.views[0]!.key
+    ? section.to
+    : `${section.to}?view=${encodeURIComponent(viewKey)}`;
+}
+
+/** Old route → canonical section+view, preserving other query params.
+ *  Returns null for paths that are not legacy platform routes. */
+export function platformLegacyRedirect(pathname: string, search: string): string | null {
+  for (const section of PLATFORM_SECTIONS) {
+    const view = section.views.find((v) => v.legacyPath === pathname);
+    if (!view) continue;
+    const incoming = new URLSearchParams(search);
+    incoming.delete("view");
+    const params = new URLSearchParams();
+    if (view.key !== section.views[0]!.key) params.set("view", view.key);
+    incoming.forEach((value, key) => params.append(key, value));
+    const qs = params.toString();
+    return qs ? `${section.to}?${qs}` : section.to;
+  }
+  return null;
 }
 
 /**
- * Direct-URL guard: the same requirements as the nav. Tenant detail is a
- * support read (platform.support.read), even though it hangs under the
- * tenants list (tenants.platform) — the backend gates them differently,
- * so the UI must too. Returns null for Overview/unknown paths.
+ * Direct-URL guard: the same requirements as the nav/views. Tenant
+ * detail is a support read (platform.support.read), even though it
+ * hangs under the tenants list (tenants.platform) — the backend gates
+ * them differently, so the UI must too. Legacy paths keep their own
+ * view's requirement, so a redirect never widens access. A section URL
+ * with a named ?view= needs that view; without one, any visible view
+ * opens it (the section lands on the first view this person may see).
  */
-const ROUTE_REQUIREMENTS: { prefix: string; anyOf: string[] }[] = [
-  { prefix: "/platform/payments", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/dues", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/tenants/", anyOf: [P.supportRead] },
-  { prefix: "/platform/tenants", anyOf: [P.tenantsPlatform] },
-  { prefix: "/platform/subscriptions", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/domains", anyOf: [P.supportRead] },
-  { prefix: "/platform/plans", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/features", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/instructions", anyOf: [P.subscriptionsManage] },
-  { prefix: "/platform/members", anyOf: [P.rolesRead, P.assignmentsRead, P.membersManage] },
-  { prefix: "/platform/users", anyOf: [P.usersRead] },
-  { prefix: "/platform/audit", anyOf: [P.subscriptionsAudit, P.accessAuditRead, P.usersRead] },
-  { prefix: "/platform/operations", anyOf: [P.supportRead] },
-  { prefix: "/platform/erasure", anyOf: [P.dataErasure] },
-];
-
-export function platformRouteAllowed(pathname: string, can: Can): boolean {
-  const match = ROUTE_REQUIREMENTS.filter(
-    (r) => pathname === r.prefix || pathname.startsWith(r.prefix.endsWith("/") ? r.prefix : `${r.prefix}/`),
-  ).sort((a, b) => b.prefix.length - a.prefix.length)[0];
-  if (!match) return true;
-  return match.anyOf.some(can);
+export function platformRouteAllowed(pathname: string, can: Can, search = ""): boolean {
+  if (/^\/platform\/tenants\/.+/.test(pathname)) return can(P.supportRead);
+  for (const section of PLATFORM_SECTIONS) {
+    const legacy = section.views.find((v) => v.legacyPath === pathname);
+    if (legacy) return viewVisible(legacy, can);
+  }
+  const section = platformSectionFor(pathname);
+  if (!section) return true;
+  const wanted = new URLSearchParams(search).get("view");
+  const view = wanted ? section.views.find((v) => v.key === wanted) : undefined;
+  if (view) return viewVisible(view, can);
+  return visibleViews(section, can).length > 0;
 }
 
 /** First screen this person can actually open (for guard redirects). */
 export function firstAllowedPath(can: Can): string {
-  for (const group of visiblePlatformNav(can)) {
-    const item = group.items.find((i) => i.to !== "/platform" && i.to !== "/platform/guide");
-    if (item) return item.to;
+  // Waiting money is the daily job: a subscriptions manager lands on
+  // Payments to review, not on the Plans catalogue that precedes it.
+  if (can(P.subscriptionsManage)) return "/platform/money";
+  for (const section of PLATFORM_SECTIONS) {
+    if (section.key === "overview") continue;
+    const view = visibleViews(section, can)[0];
+    if (view) return platformViewUrl(section, view.key);
   }
   return "/platform";
 }

@@ -1,4 +1,4 @@
-import { visibleRefetchInterval } from "@/lib/polling";
+import { circuitPollDelay, visibleRefetchInterval } from "@/lib/polling";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +30,7 @@ import {
   placeTableOrder,
   validateTable,
   type TableLocationStatus,
+  firstPaintRetry,
   type TableOrderLocation,
 } from "./api";
 import { isGeolocationSupported, requestCurrentPosition } from "@/lib/geolocation";
@@ -673,7 +674,7 @@ export default function TablePage() {
     refetchInterval: (query) => {
       const data = query.state.data;
       if (liveSeenRef.current && data?.sessionStatus === "None") return false;
-      return data && data.sessionStatus !== "Open" ? 10_000 : 30_000;
+      return circuitPollDelay(data && data.sessionStatus !== "Open" ? 10_000 : 30_000);
     },
   });
   const ctx = tableQuery.data;
@@ -736,7 +737,7 @@ export default function TablePage() {
       const status = data ? enumName(data.status ?? "", SESSION_STATUS) : "";
       if (data?.isFinal === true || status === "Closed" || status === "Cancelled")
         return false;
-      return 15_000;
+      return circuitPollDelay(15_000);
     },
   });
   const bill = billQuery.data ?? null;
@@ -754,7 +755,8 @@ export default function TablePage() {
   // them; the public profile is only the old-backend fallback.
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
-    queryFn: () => getProfile(slug ?? ""),
+    queryFn: ({ signal }) => getProfile(slug ?? "", signal),
+    retry: firstPaintRetry,
     enabled: !!slug, // also carries the published theme for .sf-root
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,

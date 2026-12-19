@@ -22,7 +22,6 @@ import { deliveryApi } from "@/features/delivery/api";
 import { customersApi } from "@/features/customers/api";
 import { canReadDeliverySettings, deliveryAreaUnavailable, deliveryCheckReason, deliveryPinRequired } from "@/features/delivery/model";
 import { qk } from "@/lib/api/queryKeys";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 // Leaflet map (free/OpenStreetMap), loaded only when a delivery pin is needed.
 const MapPicker = lazy(() =>
@@ -342,7 +341,6 @@ export default function NewOrderPage() {
   return (
     <div>
       <PageHeader title="New order" subtitle="For counter, phone and WhatsApp orders. The final total is calculated by the shop's system when you save." />
-      <ShowMeHow section="new-order" />
       {unsavedDialog}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {branches.isError ? <div className="mb-4"><ErrorState message={problemMessage(branches.error)} onRetry={() => void branches.refetch()} /></div> : null}

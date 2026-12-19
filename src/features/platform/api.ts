@@ -7,6 +7,7 @@
  * is the exception and arrives as a string.
  */
 import { apiRequest, logoutSession } from "@/lib/api/client";
+import { ApiProblem } from "@/lib/api/problem";
 import { setPlatformMustChangePassword, setPlatformToken } from "@/lib/auth/session";
 import { toPage, type Page } from "@/lib/utils";
 import {
@@ -369,24 +370,68 @@ function asCaptchaConfig(raw: unknown): PlatformCaptchaConfig | null {
  * enabled:false — and never falls through. Both failing = no widget;
  * the server still enforces its gate and says so on submit.
  */
-export async function getPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
+const CAPTCHA_OFF: PlatformCaptchaConfig = {
+  enabled: false,
+  mode: "off",
+  provider: null,
+  siteKey: null,
+};
+/** Failure cooldown + shared in-flight (owner console 2026-12-19):
+ *  backend down must not mean two refused captcha-config requests
+ *  per login mount. A network failure (status 0) also skips the
+ *  tenant-plane fallback — the same dead server cannot answer it;
+ *  fallback is only for an HTTP answer (older backend, no endpoint). */
+const PLATFORM_CAPTCHA_FAILURE_COOLDOWN_MS = 30_000;
+let platformCaptchaFailedAt = 0;
+let platformCaptchaInFlight: Promise<PlatformCaptchaConfig> | null = null;
+
+/** Test seam: forget the failure cooldown / in-flight share. */
+export function resetPlatformCaptchaConfigCache(): void {
+  platformCaptchaFailedAt = 0;
+  platformCaptchaInFlight = null;
+}
+
+export function getPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
+  if (
+    platformCaptchaFailedAt &&
+    Date.now() - platformCaptchaFailedAt < PLATFORM_CAPTCHA_FAILURE_COOLDOWN_MS
+  )
+    return Promise.resolve(CAPTCHA_OFF);
+  platformCaptchaInFlight ??= loadPlatformCaptchaConfig().finally(() => {
+    platformCaptchaInFlight = null;
+  });
+  return platformCaptchaInFlight;
+}
+
+async function loadPlatformCaptchaConfig(): Promise<PlatformCaptchaConfig> {
   try {
     const platform = asCaptchaConfig(
       await apiRequest<unknown>("/platform/auth/captcha-config", { auth: "none" }),
     );
-    if (platform) return platform;
-  } catch {
+    if (platform) {
+      platformCaptchaFailedAt = 0;
+      return platform;
+    }
+  } catch (e) {
+    if (e instanceof ApiProblem && e.status === 0) {
+      platformCaptchaFailedAt = Date.now();
+      return CAPTCHA_OFF;
+    }
     // Older backend without the platform endpoint — fall through.
   }
   try {
     const tenant = asCaptchaConfig(
       await apiRequest<unknown>("/identity/auth/captcha-config", { auth: "none" }),
     );
-    if (tenant) return tenant;
+    if (tenant) {
+      platformCaptchaFailedAt = 0;
+      return tenant;
+    }
   } catch {
     // Config unreadable either way.
   }
-  return { enabled: false, mode: "off", provider: null, siteKey: null };
+  platformCaptchaFailedAt = Date.now();
+  return CAPTCHA_OFF;
 }
 
 /** Adopt a platform sign-in result (login / MFA confirm / setup):

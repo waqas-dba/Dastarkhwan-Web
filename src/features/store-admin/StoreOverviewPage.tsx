@@ -3,13 +3,7 @@ import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Bike,
   ExternalLink,
-  LayoutGrid,
-  Palette,
-  QrCode,
-  ReceiptText,
-  Store as StoreIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
@@ -157,17 +151,6 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
       }
     });
 
-  const shortcuts = [
-    { to: "/app/store?tab=details", label: "Details & pictures", hint: "Name, pictures, phone and WhatsApp", icon: StoreIcon },
-    { to: "/app/store/branches", label: "Branches", hint: "Address, opening time, ways to order", icon: LayoutGrid },
-    { to: "/app/store?tab=tables-qr", label: "Tables & QR", hint: "Table areas, tables and QR codes", icon: QrCode },
-    { to: "/app/store?tab=orders-payments", label: "Orders & payments", hint: "Tax, service charge and how customers pay", icon: ReceiptText },
-    { to: "/app/delivery?tab=settings", label: "Delivery", hint: "Delivery on/off, fee and area per branch", icon: Bike },
-    { to: "/app/store?tab=online", label: "Online shop", hint: "Web address, sharing and QR codes", icon: Palette },
-    { to: "/app/store?tab=boundary", label: "Building boundary", hint: "The boundary around your building — same for every branch", icon: LayoutGrid },
-    { to: "/app/store?tab=business", label: "Business", hint: "Your business name and account status — customers don't see this", icon: StoreIcon },
-  ];
-
   return (
     <div>
       <PageHeader
@@ -240,25 +223,6 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
       </SectionCard>
 
       {statusName === "Draft" || statusName === "Suspended" ? <BeforeYouOpen items={checklist} /> : null}
-
-      <SectionCard title="Manage your shop" ariaLabel="Manage your shop">
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {shortcuts.map((item) => (
-            <li key={item.to}>
-              <Link
-                to={item.to}
-                className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60"
-              >
-                <item.icon className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
-                <span>
-                  <span className="block font-semibold text-ink">{item.label}</span>
-                  <span className="block text-sm text-muted">{item.hint}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </SectionCard>
 
       {canManage && statusName !== "Closed" ? (
         <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Open, pause or close">

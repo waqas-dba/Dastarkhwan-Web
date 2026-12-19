@@ -207,8 +207,12 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
   it("first visit: mandatory popup, menu not rendered, no dismissal, Continue required", async () => {
     renderShop();
     expect(await screen.findByRole("heading", { name: "Choose your location" })).toBeTruthy();
-    // Real branch-derived city/branch, never invented; single branch preselects.
-    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Mirpur");
+    // Real branch-derived city/branch, never invented; single branch
+    // preselects once the branches read lands (the gate heading can
+    // render first — asserting synchronously raced that read).
+    await waitFor(() =>
+      expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Mirpur"),
+    );
     expect((screen.getByLabelText("Branch") as HTMLInputElement).value).toBe("Main");
     // No close-to-browse any more (owner 2026-12-16): no X, no Cancel,
     // Escape does nothing, and the menu is not in the DOM behind it.
@@ -246,7 +250,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Delivery"))).toBe(true),
     );
-    expect(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ }).length).toBeGreaterThan(0);
   });
 
   it("remembered valid location loads directly with no popup", async () => {
@@ -260,7 +264,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     await waitFor(() =>
       expect(fixture.paths.some((p) => p.includes("channel=Takeaway"))).toBe(true),
     );
-    expect(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ }).length).toBeGreaterThan(0);
   });
 
   it("stale saved branch reopens the popup with a plain explanation", async () => {
@@ -282,7 +286,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ })[0]!);
     fireEvent.click(await screen.findByRole("button", { name: "Pickup" }));
     fireEvent.click(screen.getByRole("button", { name: "Open Store" }));
     await waitFor(() =>
@@ -303,7 +307,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(screen.queryByRole("button", { name: "Pickup — You come and take it" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Branch Main, Cantt, Mirpur/ })).toBeNull();
     // Method/branch change still reachable from the top bar.
-    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Delivery · Main, Cantt/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Delivery · Main, Cantt.*Change/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
   });
 
@@ -317,7 +321,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
     expect(screen.getAllByText(/Closed now/).length).toBeGreaterThan(0);
     // Add stays on the card, disabled with the plain reason — never missing.
-    const add = screen.getByRole("button", { name: "Zinger Burger: Closed now" }) as HTMLButtonElement;
+    const add = screen.getByRole("button", { name: "Closed now — Zinger Burger" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     expect(add.textContent).toContain("Closed now");
   });
@@ -366,7 +370,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(screen.getByText(/Starting/)).toBeTruthy();
     expect(screen.getByText(/2 sizes/)).toBeTruthy();
     expect(screen.getByText(/Add-ons/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: /Choose options for Zinger Burger/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add to Cart — choose options for Zinger Burger/ }));
     // Sheet: variant prices + add-on prices + must-pick plain words.
     expect(await screen.findByText(/Small/)).toBeTruthy();
     expect(screen.getByText(/Large/)).toBeTruthy();
@@ -383,7 +387,8 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     fixture.menuFails = true;
     localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
     renderShop();
-    expect(await screen.findByText(/could not load the menu/)).toBeTruthy();
+    // First-paint retry (WS-11) runs once before the error state shows.
+    expect(await screen.findByText(/could not load the menu/, undefined, { timeout: 3000 })).toBeTruthy();
     fixture.menuFails = false;
     fixture.manyItems = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -452,7 +457,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       seedLocation();
       renderShop();
       await pickLayout();
-      const add = await screen.findByRole("button", { name: "Add Zinger Burger to cart" });
+      const add = await screen.findByRole("button", { name: "Add to Cart — Zinger Burger" });
       fireEvent.click(add);
       // Added ✓ feedback on text buttons; the List + shows ✓.
       expect(add.textContent).toContain("✓");
@@ -475,7 +480,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       // Continue (single branch preselected) is the way in; then Add works.
       fireEvent.click(screen.getByRole("button", { name: "Continue" }));
       await pickLayout();
-      expect(screen.getByRole("button", { name: "Add Zinger Burger to cart" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Add to Cart — Zinger Burger" })).toBeTruthy();
     });
 
     it("closed: Add visible but disabled with the reason", async () => {
@@ -483,7 +488,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       seedLocation();
       renderShop();
       await pickLayout();
-      const add = screen.getByRole("button", { name: "Zinger Burger: Closed now" }) as HTMLButtonElement;
+      const add = screen.getByRole("button", { name: "Closed now — Zinger Burger" }) as HTMLButtonElement;
       expect(add.disabled).toBe(true);
     });
 
@@ -501,7 +506,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
       seedLocation();
       renderShop();
       await pickLayout();
-      fireEvent.click(await screen.findByRole("button", { name: "Choose options for Zinger Burger" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add to Cart — choose options for Zinger Burger" }));
       expect(await screen.findByText(/Must pick/)).toBeTruthy();
       expect(storedCartLines("shop", "main")).toHaveLength(0);
     });
@@ -513,7 +518,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     renderShop();
     await screen.findByText("Zinger Burger");
     fireEvent.change(screen.getByLabelText("Search food…"), { target: { value: "zinger" } });
-    expect(screen.getByRole("button", { name: "Add Zinger Burger to cart" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add to Cart — Zinger Burger" })).toBeTruthy();
     expect(screen.queryByText("Side 1")).toBeNull();
   });
 
@@ -539,7 +544,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
   it("Change in the cart drawer edits size/extras in place; totals update", async () => {
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(await screen.findByRole("button", { name: /Choose options for Zinger Burger/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add to Cart — choose options for Zinger Burger/ }));
     fireEvent.click(await screen.findByText(/Large/));
     fireEvent.click(screen.getByText(/Garlic sauce/));
     fireEvent.click(screen.getByRole("button", { name: /^Add ·/ }));
@@ -573,7 +578,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
@@ -598,7 +603,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     );
     renderShop();
     await screen.findByText("Zinger Burger");
-    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · Main, Cantt/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · Main, Cantt.*Change/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /West/ }));
@@ -614,7 +619,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     // provider re-keying to West in the same tap.
     expect(storedCartLines("shop", "main")).toHaveLength(0);
     // Switch back to Main: still empty, no resurrection.
-    fireEvent.click(screen.getAllByRole("button", { name: /Ordering: Pickup · West/ })[0]!);
+    fireEvent.click(screen.getAllByRole("button", { name: /Pickup · West.*Change/ })[0]!);
     expect(await screen.findByRole("heading", { name: "Open Store" })).toBeTruthy();
     fireEvent.focus(screen.getByLabelText("Branch"));
     fireEvent.click(screen.getByRole("option", { name: /Main/ }));
@@ -631,7 +636,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     localStorage.setItem("dk.location.shop", JSON.stringify({ method: "pickup", branchCode: "main", city: "Mirpur", area: "Cantt" }));
     renderShop();
     const see = await screen.findByRole("button", { name: "See Zinger Burger" });
-    const add = await screen.findByRole("button", { name: "Add Zinger Burger to cart" });
+    const add = await screen.findByRole("button", { name: "Add to Cart — Zinger Burger" });
     // No nested interactives: neither button contains the other, and
     // no ancestor is itself a button-role card.
     expect(see.contains(add)).toBe(false);
@@ -650,7 +655,7 @@ describe("E-14 shop cart Change + E-06 branch switch warning", () => {
     expect(await screen.findByText("Zinger Burger")).toBeTruthy();
     expect(screen.getByText(/Dine-in only at Main/)).toBeTruthy();
     expect(screen.getByText(/scan the QR code on your table/)).toBeTruthy();
-    const add = screen.getByRole("button", { name: "Zinger Burger: Order at your table" }) as HTMLButtonElement;
+    const add = screen.getByRole("button", { name: "Order at your table — Zinger Burger" }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
     // Menu was read on the dine-in channel, not delivery/pickup.
     expect(fixture.paths.some((path) => path.includes("channel=DineIn"))).toBe(true);

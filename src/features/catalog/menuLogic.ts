@@ -24,6 +24,24 @@ export function sortByDisplayOrder<T extends { displayOrder: number }>(items: re
     .map(({ item }) => item);
 }
 
+/** WS-11: group items by section in ONE pass, each group in display
+ *  order. Menu Builder previously re-filtered + re-sorted the full
+ *  item list per section per render/keystroke — O(sections × items).
+ *  Callers memoise this map on the items array identity. */
+export function groupItemsBySection<T extends { sectionId?: string | null; displayOrder: number }>(
+  items: readonly T[],
+): Map<string | null, T[]> {
+  const groups = new Map<string | null, T[]>();
+  for (const item of items) {
+    const key = item.sectionId ?? null;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+  for (const [key, group] of groups) groups.set(key, sortByDisplayOrder(group));
+  return groups;
+}
+
 /** Display order for a new item appended to a group: max + 1 (0 if empty). */
 export function nextDisplayOrder(items: readonly { displayOrder: number }[]): number {
   if (items.length === 0) return 0;

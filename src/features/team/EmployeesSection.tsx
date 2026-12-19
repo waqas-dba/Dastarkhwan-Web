@@ -15,7 +15,6 @@ import {
   problemMessage,
 } from "@/components/shared";
 import { PERM } from "@/lib/permissions";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 import { roleLabel } from "@/lib/rolePresentation";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { usePermissions, useTenantSession } from "@/lib/auth/useSession";
@@ -253,8 +252,6 @@ export function EmployeesSection({
           <ErrorState message={err} />
         </div>
       ) : null}
-
-      <EmployeeTutorial />
 
       {!fixedBranchId && branches.length > 1 ? (
         <div className="mb-3 flex flex-wrap gap-2">
@@ -686,12 +683,6 @@ export function EmployeeUsageCard({
   );
 }
 
-/** Bilingual tutorial entry (Phase B): the old always-expanded English
- * cards are replaced by the in-context "Show me how" lesson, same
- * placement under the Employees header. */
-export function EmployeeTutorial() {
-  return <ShowMeHow section="employees" />;
-}
 function EditEmployeeDialog({
   tenantId,
   employee,

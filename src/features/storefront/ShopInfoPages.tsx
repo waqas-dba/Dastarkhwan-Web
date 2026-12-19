@@ -14,7 +14,7 @@ import { ErrorState } from "@/components/shared";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
-import { getBranches, getProfile, whatsAppLink } from "./api";
+import { getBranches, getProfile, whatsAppLink, firstPaintRetry } from "./api";
 import { areaOf, branchLabel, CallLink, DirectionsLink, directionsUrl, fullAddress, OpenDot, selectedBranchFirst, statusLineOf, telHref } from "./shopInfo";
 import { ShopFooter, shopLookRootProps } from "./shopLook";
 import { mergeBranches } from "./location";
@@ -38,7 +38,8 @@ import "./storefront.css";
 function useShop(slug: string) {
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
-    queryFn: () => getProfile(slug),
+    queryFn: ({ signal }) => getProfile(slug, signal),
+    retry: firstPaintRetry,
     enabled: !!slug,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
@@ -49,7 +50,8 @@ function useShop(slug: string) {
   });
   const branchesQuery = useQuery({
     queryKey: ["public", "branches", slug],
-    queryFn: () => getBranches(slug),
+    queryFn: ({ signal }) => getBranches(slug, signal),
+    retry: firstPaintRetry,
     enabled: !!slug,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
@@ -147,7 +149,7 @@ function ShopInfoShell({
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading}
+      branchesLoading={branchesQuery.isLoading && branches.length === 0}
       branchesError={branchesQuery.isError}
       onRetryBranches={() => void branchesQuery.refetch()}
       onConfirmed={(location) => setSaved(location)}

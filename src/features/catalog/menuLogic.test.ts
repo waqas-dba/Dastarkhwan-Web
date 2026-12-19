@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildOverridePayload,
+  groupItemsBySection,
   isRedundantOverride,
   menuBranchLabel,
   nextDisplayOrder,
@@ -69,6 +70,20 @@ describe("sortByDisplayOrder", () => {
   it("keeps server order for ties instead of shuffling", () => {
     const sorted = sortByDisplayOrder([item("b", 0), item("a", 0), item("c", -1)]);
     expect(sorted.map((i) => i.id)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("groupItemsBySection (WS-11 memoisation)", () => {
+  it("groups by section (null = unsectioned), each in display order", () => {
+    const groups = groupItemsBySection([
+      { id: "a", sectionId: "s1", displayOrder: 2 },
+      { id: "b", sectionId: null, displayOrder: 0 },
+      { id: "c", sectionId: "s1", displayOrder: 1 },
+      { id: "d", displayOrder: 0 },
+    ]);
+    expect(groups.get("s1")?.map((i) => i.id)).toEqual(["c", "a"]);
+    expect(groups.get(null)?.map((i) => i.id)).toEqual(["b", "d"]);
+    expect(groups.get("missing")).toBeUndefined();
   });
 });
 

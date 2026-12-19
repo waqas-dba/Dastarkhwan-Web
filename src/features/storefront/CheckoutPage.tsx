@@ -28,7 +28,7 @@ import { ApiProblem } from "@/lib/api/problem";
 import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
-import { getBranches, getMenu, getOrderStatus, getProfile, placeOrder } from "./api";
+import { getBranches, getMenu, getOrderStatus, getProfile, placeOrder, firstPaintRetry } from "./api";
 import { orderStatusPath, stashOrderAccess, stashedAccessToken, stashedOrderPhone } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, mergeBranches, saveLocation } from "./location";
@@ -411,8 +411,10 @@ function CheckoutForm({
           // silently (no error UI exists for these two fields) and the
           // order could never be placed. Coerce instead (found by the
           // completion-program Playwright battery, 2026-12-10).
+          // Zod 4 types coerce input as unknown; <number> pins the form's
+          // input type while runtime still coerces the radio string.
           orderType: z.coerce
-            .number()
+            .number<number>()
             .refine(
               (v) => v === ORDER_TYPE_TAKEAWAY || v === ORDER_TYPE_DELIVERY,
               "Please choose delivery or pickup",
@@ -424,7 +426,7 @@ function CheckoutForm({
         .superRefine((v, ctx) => {
           if (v.orderType === ORDER_TYPE_DELIVERY && !v.deliveryAddress?.trim()) {
             ctx.addIssue({
-              code: z.ZodIssueCode.custom,
+              code: "custom",
               path: ["deliveryAddress"],
               message: "Please write your delivery address so the rider can find you",
             });
@@ -530,7 +532,8 @@ function CheckoutForm({
   // are channel-agnostic (backend D-143), so they compare directly.
   const channelMenuQuery = useQuery({
     queryKey: ["public", "menu", slug, branch?.code ?? null, channelName(currentChoice)],
-    queryFn: () => getMenu(slug, branch?.code ?? null, channelName(currentChoice)),
+    queryFn: ({ signal }) => getMenu(slug, branch?.code ?? null, channelName(currentChoice), signal),
+    retry: firstPaintRetry,
     enabled: !!branch && hasChoice && (isDelivery ? canDelivery : canTakeaway),
     // Q-01: live refresh while visible (60s) + on return to the tab,
     // so open/closed, sold-out and prices never go stale on a page
@@ -2181,7 +2184,8 @@ function CheckoutInner({
   const navigate = useNavigate();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
-    queryFn: () => getProfile(slug),
+    queryFn: ({ signal }) => getProfile(slug, signal),
+    retry: firstPaintRetry,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
     // so open/closed, sold-out and prices never go stale on a page
@@ -2194,7 +2198,8 @@ function CheckoutInner({
   // so the mandatory location gate validates against live branches.
   const branchesQuery = useQuery({
     queryKey: ["public", "branches", slug],
-    queryFn: () => getBranches(slug),
+    queryFn: ({ signal }) => getBranches(slug, signal),
+    retry: firstPaintRetry,
     enabled: !!slug,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
@@ -2367,7 +2372,7 @@ function CheckoutInner({
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading}
+      branchesLoading={branchesQuery.isLoading && branches.length === 0}
       branchesError={branchesQuery.isError}
       onRetryBranches={() => void branchesQuery.refetch()}
       // Only an explicit ?branch= is required/preselected; without

@@ -40,7 +40,6 @@ import { CONFLICT_MESSAGE, isConcurrencyConflict } from "./menuLogic";
 import { PutOnMenu } from "./PutOnMenu";
 import { BranchSizePriceRows } from "./BranchSizePrices";
 import { ModifierGroupsEditor, VariantsEditor, type OnChanged } from "./VariantsExtrasEditor";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * One food: name/photo/usual price, sizes, extras.
@@ -379,7 +378,6 @@ export default function ProductEditorPage() {
         title={isNew ? (isDeal ? "Add a deal" : "Add a food") : isDeal ? "Change deal" : "Change food"}
         subtitle={isDeal ? "Foods sold together for one price." : undefined}
       />
-      <ShowMeHow section="product-form" />
       {isDeal && detail.data ? (
         <p className="mb-2"><DealBadge product={detail.data.product} /></p>
       ) : null}

@@ -20,7 +20,6 @@ import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Deals (2026-12-16): every deal in one findable list. A deal is foods
@@ -111,7 +110,6 @@ export default function DealsPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="deals" />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
         <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">

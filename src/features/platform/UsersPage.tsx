@@ -13,7 +13,6 @@ import { createUser, deleteUser, executeDeletion, getUser, listDeletionRequests,
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
 import { shortId } from "./contract";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** All user accounts (platform view). Support actions: reset a user's MFA, or
  *  issue an MFA enrollment token. No impersonation — none exists. */
@@ -165,7 +164,6 @@ export default function UsersPage() {
     <div className="space-y-4">
       <PageHeader title="Users" subtitle="Every account. Reset an authenticator only when the person has lost it."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
-      <ShowMeHow section="platform-users" />
       <Feedback success={success} error={error} />
       {issuedToken ? (
         <div className="rounded-control bg-brand-soft px-3 py-3" role="status">

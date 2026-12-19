@@ -16,7 +16,6 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { customersApi } from "./api";
 import type { OrderSummary } from "@/features/orders/api";
 import type { CustomerAddress } from "./api";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Who may see the customer book. The server enforces this same rule:
@@ -87,7 +86,6 @@ export function CustomersPage() {
   return (
     <div>
       <PageHeader title="Customers" subtitle={branchCtx.isBranchOnly ? "People who have ordered from your branch." : "People who have ordered from you. Shown only to the owner, managers and cashiers."} />
-      <ShowMeHow section="customers" />
       <div className="relative mb-4">
         <Search className="absolute start-3 top-3 h-5 w-5 text-muted" aria-hidden />
         <Input

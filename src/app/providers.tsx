@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { probePlatformSession, probeTenantSession, refreshSession } from "@/lib/api/client";
+import {
+  isServerDown,
+  probePlatformSession,
+  probeTenantSession,
+  refreshSession,
+  resetServerDownCircuit,
+  serverDownRetryAt,
+  subscribeServerDown,
+} from "@/lib/api/client";
 import {
   getPlatformToken,
   getSessionTenantId,
@@ -21,37 +29,43 @@ import { ApiProblem } from "@/lib/api/problem";
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
  *  explicit user retry, not by silent replays. */
-function makeClient(): QueryClient {
+export function makeClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
+        // Never pause offline (owner stuck-skeleton report
+        // 2026-12-18): React Query's default networkMode "online"
+        // parks a query in fetchStatus "paused" with isLoading true
+        // for as long as the browser reports offline — an indefinite
+        // skeleton with no error and no retry. "always" attempts the
+        // request, so it settles as success or as the client's plain
+        // network error (bounded by the request timeout) and every
+        // screen reaches its success/empty/error+retry state.
+        networkMode: "always",
         // MVP-21 (L8-16): a refusal the server already decided
         // (400/401/403/404/409/422) will not change by asking again —
-        // retry only transient failures, at most twice.
+        // retry only transient failures, at most twice. NET-01: while
+        // the server-down circuit is open automatic retries stop
+        // entirely (polling stretches past the cooldown in
+        // lib/polling.ts); a user-initiated request still attempts and
+        // any real HTTP answer closes the circuit.
         retry: (failureCount, error) =>
-          failureCount < 2
+          !isServerDown()
+          && failureCount < 2
           && !(error instanceof ApiProblem
             && [400, 401, 403, 404, 409, 422].includes(error.status)),
         staleTime: 5_000, refetchOnWindowFocus: false,
       },
-      mutations: { retry: 0 },
+      // Same offline rule for submits: a paused mutation is a button
+      // stuck on "Please wait…" forever; attempting it surfaces the
+      // network error and the person's explicit retry instead.
+      mutations: { retry: 0, networkMode: "always" },
     },
   });
 }
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const [client] = useState(makeClient);
-  const [booted, setBooted] = useState(false);
-  // Owner report 2026-12-15: stuck on the boot logo with no explanation
-  // (backend paused in the debugger; the session probe waits bounded
-  // retries). After a few seconds the loading screen says so plainly
-  // instead of sitting silent.
-  const [bootSlow, setBootSlow] = useState(false);
-  useEffect(() => {
-    if (booted) return;
-    const timer = window.setTimeout(() => setBootSlow(true), 4_000);
-    return () => window.clearTimeout(timer);
-  }, [booted]);
 
   // G-01: cached server state must never outlive the identity it was
   // fetched for (shared shop phones). Clear the whole cache whenever the
@@ -101,7 +115,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Silent refresh attempt on load: the HttpOnly refresh cookie (if
     // the user is still signed in) is exchanged for a fresh in-memory
-    // access token before rendering guards. No token is ever read
+    // access token IN THE BACKGROUND (H1). The router renders at
+    // once — public, storefront and auth routes never wait on this
+    // probe (a hung/down server previously held the whole app,
+    // customers included, on a boot logo for ~32s of bounded probe
+    // retries). Only the guards that require a session
+    // (RequireTenant / PlatformShell) wait for the probe outcome,
+    // and they run their own single-flight probe on a guard miss;
+    // auth pages render their form and navigate away reactively
+    // when the session lands. No token is ever read
     // from storage. Gating (AUTH-FE-01/03):
     // - Tenant: probe when a hint says a cookie may exist, or on a
     //   path that needs a session (hint may be missing while the
@@ -137,17 +159,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     ) {
       probes.push(probePlatformSession());
     }
-    if (probes.length === 0) {
-      setBooted(true);
-      return;
-    }
-    let cancelled = false;
-    void Promise.allSettled(probes).then(() => {
-      if (!cancelled) setBooted(true);
-    });
-    return () => {
-      cancelled = true;
-    };
+    // Fire and forget: outcomes land through the session store
+    // (success) or the guards' own probe (rejected/transient).
+    void Promise.allSettled(probes);
   }, []);
 
   // Login persistence: refresh proactively before each access token
@@ -214,25 +228,65 @@ export function AppProviders({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  if (!booted) {
-    return (
-      <ThemeProvider>
-        <div className="flex min-h-screen flex-col items-center justify-center gap-2 px-4 text-center" role="status" aria-label="Loading">
-          <p className="text-base font-semibold text-brand">Dastarkhwan</p>
-          {bootSlow ? (
-            <p className="max-w-sm text-sm font-medium text-muted">
-              This is taking longer than usual — the server is not answering yet. Please wait a
-              moment, or check the server is running, then refresh.
-            </p>
-          ) : null}
-        </div>
-      </ThemeProvider>
-    );
-  }
   return (
     <ThemeProvider>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <ServerDownBanner />
+        {children}
+      </QueryClientProvider>
     </ThemeProvider>
+  );
+}
+
+/** Plain server-down state (owner console 2026-12-19): when the
+ *  circuit breaker opens (backend unreachable, automatic refresh
+ *  paused), say so at the top of every screen instead of leaving a
+ *  skeleton or a silent login form. "Try again now" closes the
+ *  circuit and re-probes once; any HTTP answer clears the banner. */
+function ServerDownBanner() {
+  const [down, setDown] = useState(isServerDown());
+  useEffect(() => {
+    const update = () => setDown(isServerDown());
+    update();
+    const unsub = subscribeServerDown(update);
+    // Re-check at cooldown end so the banner lifts by itself.
+    const timer = window.setInterval(update, 5_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, []);
+  if (!down) return null;
+  const retryInSeconds = Math.max(1, Math.ceil((serverDownRetryAt() - Date.now()) / 1000));
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-danger px-4 py-2 text-center text-sm font-medium text-on-danger"
+    >
+      <span>
+        We cannot reach the server right now. Please try again in a moment. Automatic retries
+        are paused for about {retryInSeconds} seconds.
+      </span>
+      <button
+        type="button"
+        className="min-h-touch rounded-control bg-surface px-3 font-semibold text-danger"
+        onClick={() => {
+          resetServerDownCircuit();
+          setDown(false);
+          // NET-04: re-probe only the session this page could hold —
+          // a platform refresh must never fire from a public/tenant
+          // page (and vice versa), except a pending-logout retry,
+          // which is owed on any path.
+          const pathname = window.location.pathname;
+          if (pathNeedsPlatformSession(pathname) || hasPendingLogout("platform"))
+            void probePlatformSession({ backoff: false });
+          if (!pathNeedsPlatformSession(pathname) || hasPendingLogout("tenant"))
+            void probeTenantSession({ backoff: false });
+        }}
+      >
+        Try again now
+      </button>
+    </div>
   );
 }
 

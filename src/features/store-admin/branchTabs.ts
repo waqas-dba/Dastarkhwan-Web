@@ -43,10 +43,10 @@ export const BRANCH_TABS: BranchTab[] = [
   { key: "address", label: "Address & map" },
   { key: "hours", label: "Opening hours" },
   { key: "ways-to-order", label: "Ways to order" },
-  { key: "delivery", label: "Delivery" },
-  { key: "orders-payments", label: "Orders & payments" },
+  { key: "delivery", label: "Delivery areas" },
+  { key: "orders-payments", label: "Payment ways" },
   { key: "tables-qr", label: "Tables & QR" },
-  { key: "people", label: "Employees" },
+  { key: "people", label: "Team at this branch" },
 ];
 
 export function branchTab(key: string | null | undefined): BranchTab | null {

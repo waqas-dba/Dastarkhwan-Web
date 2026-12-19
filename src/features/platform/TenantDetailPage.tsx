@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader, ScopeLabel } from "@/components/shared";
+import { Tabs } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -22,11 +23,10 @@ import {
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, Pager, TableShell, errText, num, pick, str, tdCls, thCls } from "./shared";
 import TenantDetailBilling, { type Notify } from "./TenantDetailBilling";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Platform tenant detail as a tabbed workspace (B4, UX-015): Overview /
- * Business & Store / Subscription & Billing / Orders (support) /
+ * Store & branches / Subscription / Orders (support) /
  * Activity & Audit, replacing the old 9-card scroll where feedback landed
  * off-screen. Rules that shape this page:
  *  - Per-tab lazy queries: only the tenant summary loads up front (header,
@@ -50,8 +50,8 @@ type TabId = "overview" | "business" | "billing" | "orders" | "activity";
 
 const TAB_LABEL: Record<TabId, string> = {
   overview: "Overview",
-  business: "Business & Store",
-  billing: "Subscription & Billing",
+  business: "Store & branches",
+  billing: "Subscription",
   orders: "Orders (support)",
   activity: "Activity & Audit",
 };
@@ -257,7 +257,8 @@ export default function TenantDetailPage() {
   const tabs: TabId[] = canAudit
     ? ["overview", "business", "billing", "orders", "activity"]
     : ["overview", "business", "billing", "orders"];
-  const requestedTab = searchParams.get("tab") as TabId | null;
+  const rawTab = searchParams.get("tab");
+  const requestedTab = (rawTab === "store" ? "business" : rawTab === "subscription" ? "billing" : rawTab) as TabId | null;
   const tab: TabId = requestedTab && tabs.includes(requestedTab) ? requestedTab : "overview";
   // Tabs stay mounted after first open so form state, loaded queries and
   // in-tab feedback survive switching; unvisited tabs fetch nothing.
@@ -273,11 +274,15 @@ export default function TenantDetailPage() {
     setSearchParams(params);
   }
 
-  // Back preserves the tenant list's search/filter/page (UX-067): the list
-  // keeps that state in its URL and hands the URL over in router state.
+  // Back preserves the tenant list's search/filter/page (UX-067): the
+  // list keeps that state in its URL and hands it over in ?from= (a
+  // search param, so it survives reload/share; router state from older
+  // links still works). Only a tenants-list URL is ever honoured.
+  const fromParam = searchParams.get("from");
   const fromState = (location.state as { from?: unknown } | null)?.from;
-  const backTo = typeof fromState === "string" && /^\/platform\/tenants(\?|$)/.test(fromState)
-    ? fromState
+  const backCandidate = fromParam ?? (typeof fromState === "string" ? fromState : null);
+  const backTo = backCandidate && /^\/platform\/tenants(\?|$)/.test(backCandidate)
+    ? backCandidate
     : "/platform/tenants";
 
   // Feedback per tab, rendered inside that tab's panel.
@@ -380,7 +385,7 @@ export default function TenantDetailPage() {
     attention.push({ text: "Subscription is pending — first payment is still awaited.", tab: "billing" });
   }
   if (payableCount > 0) {
-    attention.push({ text: `${payableCount} invoice(s) still owed — cash can be recorded in Subscription & Billing.`, tab: "billing" });
+    attention.push({ text: `${payableCount} invoice(s) still owed — cash can be recorded in Subscription.`, tab: "billing" });
   }
   if (!store) {
     attention.push({ text: "No store found for this business yet.", tab: "business" });
@@ -406,42 +411,27 @@ export default function TenantDetailPage() {
     : !canSubs
       ? "Invoices still owed are not visible to your role, so this summary cannot rule out money waiting to be collected."
         + (domains.isError
-          ? " Custom domains could not be loaded, so domains waiting for DNS proof could not be checked — open Business & Store and retry."
+          ? " Custom domains could not be loaded, so domains waiting for DNS proof could not be checked — open Store & branches and retry."
           : domainCheckPending
-            ? " Custom domains waiting for DNS proof are checked when you open Business & Store."
+            ? " Custom domains waiting for DNS proof are checked when you open Store & branches."
             : "")
       : invoices.isError && domains.isError
-        ? "Invoices and custom domains could not be loaded, so money still owed and domains waiting for DNS proof could not be checked — open Subscription & Billing and Business & Store and retry."
+        ? "Invoices and custom domains could not be loaded, so money still owed and domains waiting for DNS proof could not be checked — open Subscription and Store & branches and retry."
         : invoices.isError
-          ? "Invoices could not be loaded, so money still owed could not be checked — open Subscription & Billing and retry."
+          ? "Invoices could not be loaded, so money still owed could not be checked — open Subscription and retry."
             + (domainCheckPending
-              ? " Custom domains waiting for DNS proof are checked when you open Business & Store."
+              ? " Custom domains waiting for DNS proof are checked when you open Store & branches."
               : "")
           : domains.isError
-            ? "Custom domains could not be loaded, so domains waiting for DNS proof could not be checked — open Business & Store and retry."
+            ? "Custom domains could not be loaded, so domains waiting for DNS proof could not be checked — open Store & branches and retry."
               + (invoiceCheckPending
-                ? " Invoices still owed are checked when you open Subscription & Billing."
+                ? " Invoices still owed are checked when you open Subscription."
                 : "")
             : invoiceCheckPending && domainCheckPending
-              ? "Invoices still owed and custom domains waiting for DNS proof are checked when you open Subscription & Billing and Business & Store — open those tabs for the full picture."
+              ? "Invoices still owed and custom domains waiting for DNS proof are checked when you open Subscription and Store & branches — open those tabs for the full picture."
               : invoiceCheckPending
-                ? "Invoices still owed are checked when you open Subscription & Billing — open that tab for the full picture."
-                : "Custom domains waiting for DNS proof are checked when you open Business & Store — open that tab for the full picture.";
-
-  const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
-  function onTabKeyDown(e: KeyboardEvent, current: TabId) {
-    const idx = tabs.indexOf(current);
-    let next: TabId | null | undefined = null;
-    if (e.key === "ArrowRight") next = tabs[(idx + 1) % tabs.length];
-    else if (e.key === "ArrowLeft") next = tabs[(idx - 1 + tabs.length) % tabs.length];
-    else if (e.key === "Home") next = tabs[0];
-    else if (e.key === "End") next = tabs[tabs.length - 1];
-    if (next) {
-      e.preventDefault();
-      selectTab(next);
-      tabRefs.current[next]?.focus();
-    }
-  }
+                ? "Invoices still owed are checked when you open Subscription — open that tab for the full picture."
+                : "Custom domains waiting for DNS proof are checked when you open Store & branches — open that tab for the full picture.";
 
   if (detail.isLoading) {
     return <div className="space-y-3"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-32 w-full" /></div>;
@@ -458,7 +448,7 @@ export default function TenantDetailPage() {
     switch (action) {
       case "suspend":
         return `This suspends the whole business: ${tenant.name}'s people cannot sign in or trade, and order and store operations stop until you activate the business again. ` +
-          "This is stronger than “Suspend subscription” in Subscription & Billing, which only turns off paid plan access. The subscription itself is not changed.";
+          "This is stronger than “Suspend subscription” in Subscription, which only turns off paid plan access. The subscription itself is not changed.";
       case "activate":
         return `${tenant.name} becomes Active again: its people can sign in and trade, subject to their subscription.`;
       case "archive":
@@ -470,7 +460,7 @@ export default function TenantDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Link to={backTo} className="inline-flex items-center gap-1 text-sm font-medium text-brand underline">
+      <Link to={backTo} className="inline-flex min-h-touch items-center gap-1 text-sm font-medium text-brand underline lg:min-h-[38px]">
         <ArrowLeft className="h-4 w-4" aria-hidden /> All tenants
       </Link>
       <PageHeader
@@ -478,42 +468,33 @@ export default function TenantDetailPage() {
         subtitle="Business details, subscription, store and orders — plus the platform actions your role allows."
         action={<Badge tone="brand">{tenant.status}</Badge>}
       />
-      <ShowMeHow section="platform-tenants" />
+      <div><ScopeLabel>Platform · one business: {tenant.name}</ScopeLabel></div>
       <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
         {canSubs || canLifecycle || canDeleteTenant
           ? "You are viewing this business with platform support access (read-only). Action cards appear only where your role also holds the matching admin permission — each action is checked again by the server."
           : "You are viewing this business with platform support access only: everything here is read-only for your role. Subscription and lifecycle changes need the matching admin permissions."}
       </p>
 
-      <div className="flex gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Tenant detail">
-        {tabs.map((t) => {
+      <Tabs
+        idPrefix="td"
+        label="Tenant detail"
+        variant="filled"
+        items={tabs.map((t) => {
           const count = badgeCount(t);
-          return (
-            <Button
-              key={t}
-              ref={(el) => { tabRefs.current[t] = el; }}
-              size="sm"
-              role="tab"
-              id={`td-tab-${t}`}
-              aria-selected={tab === t}
-              aria-controls={`td-panel-${t}`}
-              tabIndex={tab === t ? 0 : -1}
-              variant={tab === t ? "primary" : "outline"}
-              className="shrink-0"
-              onClick={() => selectTab(t)}
-              onKeyDown={(e) => onTabKeyDown(e, t)}
-            >
-              {TAB_LABEL[t]}
-              {count > 0 ? (
-                <>
-                  <Badge tone="warning">{count}</Badge>
-                  <span className="sr-only">, {count} item(s) need attention</span>
-                </>
-              ) : null}
-            </Button>
-          );
+          return {
+            value: t,
+            ariaLabel: count > 0 ? `${TAB_LABEL[t]}, ${count} item(s) need attention` : TAB_LABEL[t],
+            label: (
+              <>
+                {TAB_LABEL[t]}
+                {count > 0 ? <Badge tone="warning" className="ms-1.5">{count}</Badge> : null}
+              </>
+            ),
+          };
         })}
-      </div>
+        value={tab}
+        onChange={selectTab}
+      />
 
       {/* Overview ---------------------------------------------------------- */}
       {visited.has("overview") ? (
@@ -616,7 +597,7 @@ export default function TenantDetailPage() {
         </div>
       ) : null}
 
-      {/* Business & Store ---------------------------------------------------- */}
+      {/* Store & branches ---------------------------------------------------- */}
       {visited.has("business") ? (
         <div role="tabpanel" id="td-panel-business" aria-labelledby="td-tab-business" hidden={tab !== "business"} className="space-y-4">
           {tabFeedback("business")}
@@ -680,7 +661,7 @@ export default function TenantDetailPage() {
         </div>
       ) : null}
 
-      {/* Subscription & Billing ---------------------------------------------- */}
+      {/* Subscription ---------------------------------------------- */}
       {visited.has("billing") ? (
         <div role="tabpanel" id="td-panel-billing" aria-labelledby="td-tab-billing" hidden={tab !== "billing"} className="space-y-4">
           {tabFeedback("billing")}

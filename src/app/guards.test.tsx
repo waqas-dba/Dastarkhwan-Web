@@ -6,13 +6,13 @@ import { RequireTenant } from "./shells";
 import { TenantShell } from "./shell/TenantShell";
 import { setTenantSession } from "@/lib/auth/session";
 
-const mockState = vi.hoisted(() => ({ tenantsMeFails: false, switchFailures: 0, switchCalls: 0, accessMeCalls: 0 }));
+const mockState = vi.hoisted(() => ({ tenantsMeFails: false, switchFailures: 0, switchCalls: 0, accessMeCalls: 0, probeOutcomes: [] as string[] }));
 
 // The API client is mocked: the guard/nav tests never touch the network.
 vi.mock("@/lib/api/client", async () => {
   const { ApiProblem } = await import("@/lib/api/problem");
   return {
-  probeTenantSession: vi.fn(async () => "rejected"),
+  probeTenantSession: vi.fn(async () => mockState.probeOutcomes.shift() ?? "rejected"),
   apiRequest: vi.fn(async (path: string) => {
     if (path === "/tenants/me") {
       if (mockState.tenantsMeFails)
@@ -72,6 +72,7 @@ describe("tenant auth guard", () => {
     mockState.switchFailures = 0;
     mockState.switchCalls = 0;
     mockState.accessMeCalls = 0;
+    mockState.probeOutcomes = [];
     setTenantSession(null);
     sessionStorage.clear();
   });
@@ -79,6 +80,17 @@ describe("tenant auth guard", () => {
   it("sends a signed-out visitor to the login screen", async () => {
     renderAt("/app");
     // Guard-miss cookie probe first, then the redirect.
+    expect(await screen.findByText("Login screen")).toBeInTheDocument();
+  });
+
+  it("H2: transient probe shows plain server-down + retry, never bounces to login", async () => {
+    mockState.probeOutcomes = ["transient", "rejected"];
+    renderAt("/app/orders");
+    expect(await screen.findByText(/cannot reach the server/i)).toBeInTheDocument();
+    expect(screen.queryByText("Login screen")).not.toBeInTheDocument();
+    // Retry re-probes; only the definitive rejection redirects,
+    // preserving the destination.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Login screen")).toBeInTheDocument();
   });
 
@@ -128,6 +140,7 @@ describe("permission-aware navigation", () => {
     mockState.switchFailures = 0;
     mockState.switchCalls = 0;
     mockState.accessMeCalls = 0;
+    mockState.probeOutcomes = [];
     setTenantSession(null);
     sessionStorage.clear();
     setTenantSession({ accessToken: "tok", user: { id: "u1", email: "a@b.c" } });

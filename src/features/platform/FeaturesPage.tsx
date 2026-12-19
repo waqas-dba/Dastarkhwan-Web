@@ -24,7 +24,6 @@ import {
 } from "./planContract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 type FeatureFilter = "all" | "active" | "inactive" | "mandatory" | "custom";
 
@@ -162,7 +161,6 @@ export default function FeaturesPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="platform-features" />
       <p className="text-sm text-muted">
         Features only take effect once a plan includes them.{" "}
         <Link to="/platform/plans" className="font-medium text-brand underline">

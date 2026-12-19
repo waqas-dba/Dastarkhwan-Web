@@ -7,7 +7,6 @@ import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
 import { operationsSummary } from "./contract";
 import { Card, TableShell, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** P-13: the real payload is {outboxes:[{module,pendingCount,failedCount}],
  *  subscriptionLifecycle:{...}} — there is no overall status or checks list. */
@@ -27,7 +26,6 @@ export default function OperationsPage() {
           </Button>
         }
       />
-      <ShowMeHow section="platform-operations" />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError || !data ? (

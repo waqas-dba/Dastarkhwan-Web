@@ -48,7 +48,6 @@ import { useMenuPlanBlocked } from "@/features/catalog/PlanMenuNote";
 import { ordersApi, type OrderSummary } from "./api";
 import { REFUSE_REASONS, ReasonPicker, composeReason, reasonReady } from "./ReasonPicker";
 import { dineInTableLabel, orderTypeLabel, zonedDayWindow } from "./model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** A count that is honest about its state: "…" while loading, "—" when the
  *  request failed. A failed or pending request must never read as "0". */
@@ -403,7 +402,6 @@ export default function DashboardPage() {
       <header className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-ink text-title">Today</h1>
-          <ShowMeHow section="home" />
           {selectedBranch ? (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-base text-muted">
               <span className="font-medium text-ink">{selectedBranch.name}</span>
@@ -462,7 +460,7 @@ export default function DashboardPage() {
           <p className="mt-1 text-base text-muted">
             Your sign-in worked, but this business has not given your account any job yet, so
             there is nothing to show here. Ask the owner to check your role and branch on the
-            Manage employees page. If you are the owner, tap Try again — if this stays, the
+            Team page. If you are the owner, tap Try again — if this stays, the
             server is not returning your permissions.
           </p>
           <Button variant="outline" className="mt-2 min-h-touch" onClick={() => void refetchAccess()}>

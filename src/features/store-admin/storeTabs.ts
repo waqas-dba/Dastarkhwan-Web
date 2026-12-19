@@ -17,12 +17,13 @@ import type { PermissionRequirement } from "@/app/nav";
 export type StoreTabKey =
   | "overview"
   | "details"
+  | "branches"
   | "online"
-  | "look"
-  | "domain"
-  | "boundary"
-  | "orders-payments"
+  | "delivery"
   | "tables-qr"
+  | "domain"
+  | "look"
+  | "boundary"
   | "business";
 
 export interface StoreTab {
@@ -41,18 +42,32 @@ const WHOLE_SHOP_MANAGE: PermissionRequirement = {
 
 export const STORE_TABS: StoreTab[] = [
   { key: "overview", label: "Overview", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "details", label: "Details & pictures", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "details", label: "Profile", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  {
+    key: "branches",
+    label: "Branches",
+    requirement: { allOf: [PERM.storeView] },
+    wholeShop: false,
+  },
   { key: "online", label: "Online shop", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
-  { key: "orders-payments", label: "Orders & payments", requirement: WHOLE_SHOP_MANAGE, wholeShop: false },
+  {
+    // One home for delivery on/off + fee (branch delivery areas stay
+    // on the branch page). Branch managers keep access via
+    // branches.manage, exactly as the old branch Delivery tab allowed.
+    key: "delivery",
+    label: "Delivery",
+    requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] },
+    wholeShop: false,
+  },
   {
     key: "tables-qr",
     label: "Tables & QR",
     requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] },
     wholeShop: false,
   },
+  { key: "domain", label: "Own web address", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
+  { key: "boundary", label: "Building boundary", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
   { key: "business", label: "Business", requirement: WHOLE_SHOP_MANAGE, wholeShop: true },
 ];
 
@@ -77,11 +92,15 @@ const OLD_STORE_ROUTES: Record<string, StoreTabKey> = {
   "/app/store/online": "online",
   "/app/store/storefront": "look",
   "/app/store/domains": "domain",
-  "/app/store/orders-payments": "orders-payments",
   "/app/store/tables-qr": "tables-qr",
 };
 
+/** Tax & charges moved to Settings > My shop (admin IA); branch payment
+ *  ways stayed on the branch page. Old tab/route land on the tax home. */
+export const TAX_SETTINGS_URL = "/app/settings?section=shop";
+
 export function storeTabRedirect(pathname: string, search: string): string | null {
+  if (pathname === "/app/store/orders-payments") return TAX_SETTINGS_URL;
   const tab = OLD_STORE_ROUTES[pathname];
   if (!tab) return null;
   const incoming = new URLSearchParams(search);
@@ -102,7 +121,7 @@ export function storeWorkspaceRequirement(search: string): PermissionRequirement
   const tab = storeTab(new URLSearchParams(search).get("tab"));
   return tab
     ? tab.requirement
-    : { anyOf: [PERM.tablesManage, PERM.storeManage] };
+    : { anyOf: [PERM.tablesManage, PERM.storeManage, PERM.branchesManage] };
 }
 
 /** Props every tab page accepts when embedded in the workspace: the

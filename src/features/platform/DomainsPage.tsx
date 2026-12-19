@@ -9,7 +9,6 @@ import { formatDate } from "@/lib/format";
 import { listAllPlatformDomains } from "./api";
 import { domainStatusView, shortId } from "./contract";
 import { Pager, TableShell, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Platform oversight of tenant custom domains — read-only. Row carries
  *  storeSlug + tenantId (no store/tenant names) and a NUMERIC status (P-14);
@@ -33,7 +32,6 @@ export default function PlatformDomainsPage() {
   return (
     <div>
       <PageHeader title="Domains" subtitle="Custom web addresses tenants have connected to their shops. Read-only — tenants manage these themselves." />
-      <ShowMeHow section="platform-domains" />
       {all.length > 0 ? (
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />

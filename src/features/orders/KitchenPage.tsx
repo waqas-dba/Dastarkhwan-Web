@@ -16,7 +16,6 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 
 /**
@@ -121,7 +120,6 @@ export default function KitchenPage() {
         <h1 className="flex items-center gap-2 text-title">
           <ChefHat className="h-8 w-8" aria-hidden /> Kitchen
         </h1>
-          <ShowMeHow section="kitchen" />
         {namedBranches.length > 0 || derivedBranchIds.length > 1 ? (
           <Select
             aria-label="Branch"

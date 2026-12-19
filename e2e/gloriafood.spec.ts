@@ -36,7 +36,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
     page.getByRole("button", { name: "Delivery — We bring it to your home" }),
   ).toHaveCount(0);
   const location = page
-    .getByRole("button", { name: /Ordering: Delivery · Main/ })
+    .getByRole("button", { name: /Delivery · Main.*Change/ })
     .first();
   await expect(location).toBeVisible();
   const box = await location.boundingBox();
@@ -47,7 +47,7 @@ test("confirmed location: header location button, no Delivery|Pickup strip", asy
   await page.getByRole("button", { name: /Pickup/ }).click();
   await page.getByRole("button", { name: /Open Store|Continue/ }).click();
   await expect(
-    page.getByRole("button", { name: /Ordering: Pickup · Main/ }).first(),
+    page.getByRole("button", { name: /Pickup · Main.*Change/ }).first(),
   ).toBeVisible();
 });
 
@@ -56,7 +56,7 @@ test("sold-out item is shown and cannot be added", async ({ page }) => {
   await seedLocation(page);
   await page.goto("/s/shop");
   await expect(page.getByText("Sold Out Karahi").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add Sold Out Karahi to cart" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add to Cart — Sold Out Karahi" })).toHaveCount(0);
 });
 
 test("remembered guest details prefill checkout and clear in one tap", async ({ page }) => {

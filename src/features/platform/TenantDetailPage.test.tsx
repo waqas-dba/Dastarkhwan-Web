@@ -247,7 +247,7 @@ beforeEach(() => {
 describe("TenantDetailPage tabs (UX-015)", () => {
   it("renders the five tabs, loads only the summary up front, lazy-loads per tab", async () => {
     wrap();
-    for (const name of [/Overview/, /Business & Store/, /Subscription & Billing/, /Orders \(support\)/, /Activity & Audit/]) {
+    for (const name of [/Overview/, /Store & branches/, /^Subscription/, /Orders \(support\)/, /Activity & Audit/]) {
       expect(await screen.findByRole("tab", { name })).toBeInTheDocument();
     }
     // Nothing tab-scoped fetched before its tab opens.
@@ -271,9 +271,9 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     detailFixture = activeDetail(subscriptionFixture({ status: "PastDue", graceEndsAtUtc: "2026-12-20T00:00:00Z" }));
     wrap(`/platform/tenants/${TENANT_ID}?tab=billing`);
     expect(await screen.findByRole("heading", { name: "Invoices" })).toBeInTheDocument();
-    const billingTab = screen.getByRole("tab", { name: /Subscription & Billing/ });
+    const billingTab = screen.getByRole("tab", { name: /^Subscription/ });
     expect(billingTab).toHaveAttribute("aria-selected", "true");
-    expect(within(billingTab).getByText(/need attention/)).toBeInTheDocument();
+    expect(billingTab.getAttribute("aria-label")).toMatch(/need attention/);
   });
 
   it("permission matrix: support-read only sees read views, no Activity tab, no actions, no admin fetches", async () => {
@@ -285,7 +285,7 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     expect(screen.queryByRole("button", { name: /Suspend business/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete tenant" })).not.toBeInTheDocument();
 
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     expect(await screen.findByText(/Invoices and subscription changes need the subscription admin permission/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Invoices" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Assign plan/ })).not.toBeInTheDocument();
@@ -315,12 +315,12 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     wrap();
     // Summary is clean but Billing/Business never opened: qualified claim.
     expect(await screen.findByText(/Nothing in the summary needs attention/)).toBeInTheDocument();
-    expect(screen.getByText(/checked when you open Subscription & Billing and Business & Store/)).toBeInTheDocument();
+    expect(screen.getByText(/checked when you open Subscription and Store & branches/)).toBeInTheDocument();
     expect(screen.queryByText(/^Nothing needs attention:/)).not.toBeInTheDocument();
 
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     await screen.findByRole("heading", { name: "Invoices" });
-    await openTab(/Business & Store/);
+    await openTab(/Store & branches/);
     await screen.findByRole("heading", { name: "Custom domains" });
     await openTab(/Overview/);
     // Both checks have now run and found nothing: full claim is honest.
@@ -335,9 +335,9 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     wrap();
     expect(await screen.findByText(/Nothing in the summary needs attention/)).toBeInTheDocument();
 
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     expect(await screen.findByText("Invoices could not be loaded.")).toBeInTheDocument();
-    await openTab(/Business & Store/);
+    await openTab(/Store & branches/);
     await screen.findByRole("heading", { name: "Custom domains" });
     await openTab(/Overview/);
     // Billing was visited but its query errored: check never ran.
@@ -353,9 +353,9 @@ describe("TenantDetailPage tabs (UX-015)", () => {
     };
     listDomainsMock.mockRejectedValue(new Error("boom"));
     wrap();
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     await screen.findByRole("heading", { name: "Invoices" });
-    await openTab(/Business & Store/);
+    await openTab(/Store & branches/);
     expect(await screen.findByText("Custom domains could not be loaded.")).toBeInTheDocument();
     await openTab(/Overview/);
     expect(await screen.findByText(/Custom domains could not be loaded, so domains waiting for DNS proof could not be checked/)).toBeInTheDocument();
@@ -365,7 +365,7 @@ describe("TenantDetailPage tabs (UX-015)", () => {
 describe("TenantDetailPage invoices (UX-013)", () => {
   it("renders exactly one invoices table with the merged columns, in the billing tab", async () => {
     wrap();
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     expect(await screen.findByText("INV-2026-001")).toBeInTheDocument();
     expect(screen.getAllByText("INV-2026-001")).toHaveLength(1);
     expect(screen.getAllByText("INV-2026-002")).toHaveLength(1);
@@ -573,7 +573,7 @@ describe("money confirm + read-back and distinct Suspend labels (UX-045)", () =>
     fireEvent.click(within(dialog).getByRole("button", { name: "Go back" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await openTab(/Subscription & Billing/);
+    await openTab(/^Subscription/);
     fireEvent.click(await screen.findByRole("button", { name: "Suspend subscription" }));
     dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/only the paid plan — it does not suspend the whole business/)).toBeInTheDocument();

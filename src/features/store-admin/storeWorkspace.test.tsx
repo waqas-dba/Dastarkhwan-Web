@@ -105,7 +105,7 @@ describe("old store routes redirect to the correct tab", () => {
     ["/app/store/online", "", "/app/store?tab=online"],
     ["/app/store/storefront", "", "/app/store?tab=look"],
     ["/app/store/domains", "", "/app/store?tab=domain"],
-    ["/app/store/orders-payments", "?branchId=b1", "/app/store?tab=orders-payments&branchId=b1"],
+    ["/app/store/orders-payments", "?branchId=b1", "/app/settings?section=shop"],
     ["/app/store/tables-qr", "?branchId=b2", "/app/store?tab=tables-qr&branchId=b2"],
   ])("%s%s -> %s", (path, search, expected) => {
     expect(storeTabRedirect(path, search)).toBe(expected);
@@ -125,7 +125,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
       expect(await screen.findByRole("tab", { name: new RegExp(tab.label.replace(/[&]/g, "\\&")) })).toBeTruthy();
   });
 
-  it("tables manager (no whole-business store.manage) sees only Tables & QR", async () => {
+  it("tables manager (no whole-business store.manage) sees only Tables & QR and Branches", async () => {
     fx.can = (p) => ["tables.manage", "store.view"].includes(p);
     fx.canTenant = () => false;
     renderWorkspace("/app/store?tab=tables-qr");
@@ -136,7 +136,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     // Guard: same person refused every other tab, allowed tables-qr.
     for (const tab of STORE_TABS) {
       const req = routeRequirement("/app/store", `?tab=${tab.key}`);
-      expect(requirementMet(fx.can, fx.canTenant, req), tab.key).toBe(tab.key === "tables-qr");
+      expect(requirementMet(fx.can, fx.canTenant, req), tab.key).toBe(tab.key === "tables-qr" || tab.key === "branches");
     }
     // Bare / unknown-tab /app/store: enters and lands on Tables & QR.
     expect(requirementMet(fx.can, fx.canTenant, routeRequirement("/app/store"))).toBe(true);
@@ -151,7 +151,7 @@ describe("role matrix: tab visibility and direct-URL guard agree", () => {
     for (const tab of STORE_TABS) {
       const req = routeRequirement("/app/store", `?tab=${tab.key}`);
       expect(requirementMet(branchEffective, noTenant, req), tab.key).toBe(
-        tab.key === "tables-qr",
+        tab.key === "tables-qr" || tab.key === "delivery",
       );
     }
   });
@@ -175,9 +175,9 @@ describe("dirty guard: edits survive a tab switch, with a warning", () => {
     expect(await screen.findByText(/unsaved changes here/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Switch tab — keep my changes/ }));
     expect(await screen.findByText("Online tab content")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Details & pictures/ }).textContent).toContain("unsaved");
+    expect(screen.getByRole("tab", { name: /Profile/ }).textContent).toContain("unsaved");
 
-    fireEvent.click(screen.getByRole("tab", { name: /Details & pictures/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Profile/ }));
     const back = await screen.findByLabelText(/Details note/);
     expect((back as HTMLInputElement).value).toBe("unsaved name");
   });

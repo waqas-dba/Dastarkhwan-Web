@@ -1,4 +1,23 @@
 import { apiRequest } from "@/lib/api/client";
+import { isServerDown } from "@/lib/api/circuit";
+
+/** WS-11 P0: first-paint public queries (profile/branches/menu) get
+ *  an 8s bound instead of the ordinary 30s — see firstPaintRetry. */
+export const FIRST_PAINT_TIMEOUT_MS = 8_000;
+import { ApiProblem } from "@/lib/api/problem";
+
+/** WS-11 P0 first-paint retry bound: at most ONE retry for the public
+ *  profile/branches/menu queries, and none while the server-down
+ *  circuit is open or the server already refused (4xx). With
+ *  FIRST_PAINT_TIMEOUT_MS this caps a hanging first paint near 17s
+ *  instead of the measured ~97s (30s × 3 attempts + backoff). */
+export function firstPaintRetry(failureCount: number, error: unknown): boolean {
+  return (
+    failureCount < 1 &&
+    !isServerDown() &&
+    !(error instanceof ApiProblem && [400, 401, 403, 404, 409, 422].includes(error.status))
+  );
+}
 import { whatsAppContactLink } from "@/lib/whatsapp";
 import type {
   PublicBranch,
@@ -14,15 +33,23 @@ import type {
 
 const enc = encodeURIComponent;
 
-export function getProfile(slug: string): Promise<StoreProfile> {
-  return apiRequest<StoreProfile>(`/s/${enc(slug)}`, { auth: "none" });
+export function getProfile(slug: string, signal?: AbortSignal): Promise<StoreProfile> {
+  return apiRequest<StoreProfile>(`/s/${enc(slug)}`, {
+    auth: "none",
+    signal,
+    timeoutMs: FIRST_PAINT_TIMEOUT_MS,
+  });
 }
 
 /** GET /s/{slug}/branches — the store's live branch list (address, open
  *  state, channels, delivery economics) without any menu or other UI data.
  *  Cities are derived from each branch's address. */
-export function getBranches(slug: string): Promise<PublicBranch[]> {
-  return apiRequest<PublicBranch[]>(`/s/${enc(slug)}/branches`, { auth: "none" });
+export function getBranches(slug: string, signal?: AbortSignal): Promise<PublicBranch[]> {
+  return apiRequest<PublicBranch[]>(`/s/${enc(slug)}/branches`, {
+    auth: "none",
+    signal,
+    timeoutMs: FIRST_PAINT_TIMEOUT_MS,
+  });
 }
 
 /** Menu for the whole store, or for one branch when branchCode is given.
@@ -31,12 +58,17 @@ export function getMenu(
   slug: string,
   branchCode?: string | null,
   channel?: string | null,
+  signal?: AbortSignal,
 ): Promise<PublicMenu> {
   const base = branchCode
     ? `/s/${enc(slug)}/branches/${enc(branchCode)}/menu`
     : `/s/${enc(slug)}/menu`;
   const path = channel ? `${base}?channel=${enc(channel)}` : base;
-  return apiRequest<PublicMenu>(path, { auth: "none" });
+  return apiRequest<PublicMenu>(path, {
+    auth: "none",
+    signal,
+    timeoutMs: FIRST_PAINT_TIMEOUT_MS,
+  });
 }
 
 export function placeOrder(

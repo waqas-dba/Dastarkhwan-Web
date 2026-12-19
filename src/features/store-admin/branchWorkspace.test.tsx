@@ -188,7 +188,7 @@ describe("redirect matrix", () => {
   });
 
   it("old standalone routes still redirect to the Shop tab, branchId preserved (guard-safe)", () => {
-    expect(storeTabRedirect("/app/store/orders-payments", "?branchId=b1")).toBe("/app/store?tab=orders-payments&branchId=b1");
+    expect(storeTabRedirect("/app/store/orders-payments", "?branchId=b1")).toBe("/app/settings?section=shop");
     expect(storeTabRedirect("/app/store/tables-qr", "?branchId=b2")).toBe("/app/store?tab=tables-qr&branchId=b2");
     expect(storeTabRedirect("/app/store/branches/b1/delivery", "")).toBeNull();
   });
@@ -268,13 +268,14 @@ describe("branch workspace component", () => {
     expect((await screen.findByLabelText(/Branch name/i) as HTMLInputElement).value).toBe("Main renamed");
   });
 
-  it("alias deep link /payment lands inside the branch Orders & payments tab, branch fixed", async () => {
+  it("alias deep link /payment lands inside the branch Payment ways tab, branch fixed", async () => {
     renderBranch("/app/store/branches/b1/payment");
     expect(await screen.findByText(/How customers can pay at this branch/i, {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/orders-payments");
     expect(screen.queryByLabelText(/Branch you are working in/i)).toBeNull();
-    // Whole-shop tax keeps its own banner/save above the branch payment ways.
-    expect(screen.getByText(/This changes your whole shop/i)).toBeInTheDocument();
+    // Whole-shop tax is NOT here any more — it lives in Settings.
+    expect(screen.queryByText(/This changes your whole shop/i)).toBeNull();
+    expect(screen.queryByLabelText(/Tax percent/i)).toBeNull();
     expect(screen.getByText(/Only for Main/i)).toBeInTheDocument();
   });
 
@@ -285,20 +286,20 @@ describe("branch workspace component", () => {
     expect(await screen.findByLabelText(/Branch name/i)).toBeInTheDocument();
     expect(screen.getByTestId("path").textContent).toBe("/app/store/branches/b1/basics");
     expect(screen.queryByRole("tab", { name: /^Delivery/ })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Orders & payments/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Payment ways/i })).toBeNull();
     expect(screen.queryByRole("tab", { name: /Tables & QR/i })).toBeNull();
-    expect(screen.queryByRole("tab", { name: /Employees/i })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Team at this branch/i })).toBeNull();
   });
 
   it("address tab names all four map places with links to their homes", async () => {
     renderBranch("/app/store/branches/b1/address");
     expect(await screen.findByText("Branch pin")).toBeInTheDocument();
     expect(screen.getByText("Building boundary (whole shop)")).toBeInTheDocument();
-    expect(screen.getByText("Delivery areas")).toBeInTheDocument();
+    expect(screen.getAllByText("Delivery areas").length).toBeGreaterThan(0);
     expect(screen.getByText("Dine-in check (table guests)")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open building boundary" }).getAttribute("href")).toBe("/app/store?tab=boundary");
     expect(screen.getByRole("link", { name: "Open delivery areas" }).getAttribute("href")).toBe("/app/store/branches/b1/delivery");
-    expect(screen.getByRole("link", { name: "Open dine-in check" }).getAttribute("href")).toBe("/app/store/branches/b1/tables-qr");
+    expect(screen.getByRole("link", { name: "Open dine-in check" }).getAttribute("href")).toBe("/app/store?tab=tables-qr&branchId=b1");
   });
 });
 

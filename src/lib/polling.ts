@@ -1,3 +1,5 @@
+import { serverDownRetryAt } from "./api/circuit";
+
 /** Visibility-aware polling (G-12, Q-01): background tabs on low-end
  *  phones must not keep fetching, and returning to a tab must show
  *  current state without a manual reload.
@@ -12,8 +14,23 @@
  *  always arms the interval and lets TanStack's background pause do
  *  the visibility work; callers that must refresh the moment the
  *  customer returns also set refetchOnWindowFocus: true. */
+
+/** NET-01: while the server-down circuit is open, automatic polling
+ *  stretches to just past the cooldown instead of firing into a dead
+ *  backend at full cadence. Returning a longer delay (never false)
+ *  keeps the timer armed, so polling resumes by itself when the
+ *  cooldown ends — the same reason visibleRefetchInterval never
+ *  returns false for hidden tabs. */
+export function circuitPollDelay(
+  ms: number,
+  retryAt: number = serverDownRetryAt(),
+  now: number = Date.now(),
+): number {
+  return retryAt > now ? Math.max(ms, retryAt - now + 250) : ms;
+}
+
 export function visibleRefetchInterval(ms: number): () => number {
-  return () => ms;
+  return () => circuitPollDelay(ms);
 }
 
 /** Q-01: delay before the next manual poll (order-status loop).

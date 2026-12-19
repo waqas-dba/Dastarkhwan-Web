@@ -8,7 +8,6 @@ import { PageHeader, ErrorState, EmptyState, problemMessage } from "@/components
 import { formatDateTime, pkr } from "@/lib/format";
 import { dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { ordersApi } from "./api";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { qk } from "@/lib/api/queryKeys";
 
@@ -76,7 +75,6 @@ export default function NotificationsPage() {
           </Button>
         }
       />
-      <ShowMeHow section="alerts" />
       {markError ? (
         <p className="mb-3 rounded-control bg-danger/10 px-3 py-2 text-base font-medium text-danger" role="alert">
           {markError}

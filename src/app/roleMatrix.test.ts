@@ -34,7 +34,7 @@ describe("role matrix", () => {
     expect(labels).toContain("All foods");
     expect(labels).toContain("Branches");
     expect(labels).not.toContain("Reports");
-    expect(labels).not.toContain("Manage employees");
+    expect(labels).not.toContain("Team");
   });
   it("kitchen: kitchen screen, no new order", () => {
     const labels = visibleNav(can(KITCHEN)).map((i) => i.label);
@@ -70,7 +70,7 @@ describe("management shell role matrix", () => {
     expect(kitchen).toContain("Kitchen");
   });
   it("groups are the management hierarchy for every role", () => {
-    const order = ["Overview","Operations","Menu","Store","Customers","Business","Team","Settings"];
+    const order = ["Today","Orders","Menu","Shop","Team","Reports","Plan & bills","Settings"];
     for (const role of [OWNER, MANAGER, STAFF, KITCHEN, CASHIER, WAITER]) {
       const groups = [...new Set(visibleNav(can(role)).map((i) => i.group))];
       expect(groups).toEqual(order.filter((g) => groups.includes(g)));

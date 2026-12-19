@@ -39,7 +39,6 @@ import { BranchSizePriceRows } from "./BranchSizePrices";
 import { AvailabilitySwitch, invalidateCatalogAndStorefront, useZeroPriceConfirm } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Branch prices (2026-12-16): one branch at a time, plain words. Every
@@ -131,7 +130,6 @@ export default function BranchPricingPage() {
         title="Branch prices"
         subtitle="Only where one branch is different."
       />
-      <ShowMeHow section="branch-prices" />
       <PlanMenuNote />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}

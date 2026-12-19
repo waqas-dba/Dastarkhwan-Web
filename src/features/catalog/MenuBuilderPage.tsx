@@ -34,6 +34,7 @@ import {
   buildSectionDragReorderPayload,
   branchStatusWord,
   builderItemMatches,
+  groupItemsBySection,
   publishCheckSummary,
   publishWarningTexts,
   sortBuilderItems,
@@ -76,8 +77,10 @@ import {
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { AvailabilitySwitch, ExportMenuButton, invalidateCatalogAndStorefront, MenuScreenLinks, PublishBar, SeeAsCustomerLink, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
 import { ModifierGroupsEditor, VariantsEditor } from "./VariantsExtrasEditor";
+
+/** Shared empty group (stable identity for memoised lookups). */
+const EMPTY_ITEMS: MenuItemDto[] = [];
 import { DealBadge, DealComponentsEditor, DealComponentsLine, DeleteProductDialog, DescriptionField, DiscountBadge, DiscountFields, type DeleteProductResult } from "./productForm";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * "Your menu" — one screen, plain words.
@@ -334,7 +337,6 @@ export default function MenuBuilderPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="menu-builder" />
       <PlanMenuNote />
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <SeeAsCustomerLink />
@@ -746,49 +748,75 @@ function Builder({
     ],
     [detail.items],
   );
+  // WS-11: combine gives a structurally-shared result, so the derived
+  // maps below recompute only when variant data/errors actually
+  // change — the raw useQueries array identity changed every render.
   const variantQueries = useQueries({
     queries: variantOnlyIds.map((productId) => ({
       queryKey: ["catalog", "product-detail", productId],
       queryFn: () => catalogApi.getProductDetail(productId),
     })),
+    combine: (results) => ({
+      datas: results.map((q) => q.data),
+      errors: results.map((q) => q.isError),
+      refetchErrors: () =>
+        results.forEach((q) => {
+          if (q.isError) void q.refetch();
+        }),
+    }),
   });
   const variantFromByProduct = useMemo(() => {
     const map = new Map<string, number>();
     for (const i of detail.items)
       if (i.variantFromPrice != null) map.set(i.productId, i.variantFromPrice);
-    variantQueries.forEach((q, idx) => {
-      const active = (q.data?.variants ?? []).filter((v) => v.isActive);
+    variantQueries.datas.forEach((data, idx) => {
+      const active = (data?.variants ?? []).filter((v) => v.isActive);
       const productId = variantOnlyIds[idx];
       if (productId && active.length > 0) map.set(productId, Math.min(...active.map((v) => v.price)));
     });
     return map;
-  }, [variantQueries, variantOnlyIds, detail.items]);
+  }, [variantQueries.datas, variantOnlyIds, detail.items]);
 
   const variantErrorProducts = useMemo(() => {
     const set = new Set<string>();
-    variantQueries.forEach((q, idx) => {
+    variantQueries.errors.forEach((isError, idx) => {
       const productId = variantOnlyIds[idx];
-      if (q.isError && productId) set.add(productId);
+      if (isError && productId) set.add(productId);
     });
     return set;
-  }, [variantQueries, variantOnlyIds]);
+  }, [variantQueries.errors, variantOnlyIds]);
   const sectionsSorted = useMemo(() => sortByDisplayOrder(detail.sections), [detail.sections]);
-  const itemsOf = (sectionId: string | null) =>
-    sortByDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
+  // WS-11: one grouping pass memoised on the items identity, and one
+  // visible-items map per search/filter/sort change — previously
+  // itemsOf/visibleItemsOf re-filtered + re-sorted the full list for
+  // every section on every render and search keystroke.
+  const itemsBySection = useMemo(() => groupItemsBySection(detail.items), [detail.items]);
+  const itemsOf = (sectionId: string | null) => itemsBySection.get(sectionId) ?? EMPTY_ITEMS;
   const searching = search.trim() !== "";
   const filtering = searching || filter !== "all";
   const dragEnabled = canManage && sort === "menu" && !filtering;
+  const visibleBySection = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const map = new Map<string | null, MenuItemDto[]>();
+    for (const [sectionId, group] of itemsBySection) {
+      map.set(
+        sectionId,
+        sortBuilderItems(
+          group.filter(
+            (i) =>
+              (!searching || i.productName.toLowerCase().includes(q)) &&
+              builderItemMatches(i, productById.get(i.productId), filter, variantFromByProduct.get(i.productId)),
+          ),
+          sort,
+          productById,
+          variantFromByProduct,
+        ),
+      );
+    }
+    return map;
+  }, [itemsBySection, search, searching, filter, sort, productById, variantFromByProduct]);
   const visibleItemsOf = (sectionId: string | null) =>
-    sortBuilderItems(
-      itemsOf(sectionId).filter(
-        (i) =>
-          (!searching || i.productName.toLowerCase().includes(search.trim().toLowerCase())) &&
-          builderItemMatches(i, productById.get(i.productId), filter, variantFromByProduct.get(i.productId)),
-      ),
-      sort,
-      productById,
-      variantFromByProduct,
-    );
+    visibleBySection.get(sectionId) ?? EMPTY_ITEMS;
   const isEmptyMenu = detail.sections.length === 0 && detail.items.length === 0;
   // Ticked foods hidden by search/filter: bulk actions would still
   // change them, so the bulk panel names that instead of hiding it.
@@ -1329,7 +1357,7 @@ function Builder({
                   product={productById.get(item.productId)}
                   variantFrom={variantFromByProduct.get(item.productId)}
                   variantError={variantErrorProducts.has(item.productId)}
-                  onRetryVariant={() => void variantQueries.forEach((q) => q.isError && void q.refetch())}
+                  onRetryVariant={variantQueries.refetchErrors}
                   canManage={canManage}
                   bulkOpen={bulkOpen}
                   bulkChecked={selectedItems.includes(item.id)}
@@ -1437,7 +1465,7 @@ function Builder({
                 product={productById.get(item.productId)}
                 variantFrom={variantFromByProduct.get(item.productId)}
                 variantError={variantErrorProducts.has(item.productId)}
-                onRetryVariant={() => void variantQueries.forEach((q) => q.isError && void q.refetch())}
+                onRetryVariant={variantQueries.refetchErrors}
                 canManage={canManage}
                 bulkOpen={bulkOpen}
                 bulkChecked={selectedItems.includes(item.id)}
@@ -3453,8 +3481,8 @@ function BranchView({
   const [groupRemaining, setGroupRemaining] = useState<{ section: MenuSectionDto; sold: boolean; batches: string[][] } | null>(null);
   const overrideOf = (itemId: string) =>
     (overridesQuery.data ?? []).find((o) => o.menuItemId === itemId && o.branchId === branch.id);
-  const itemsOf = (sectionId: string | null) =>
-    sortByDisplayOrder(detail.items.filter((i) => (i.sectionId ?? null) === sectionId));
+  const itemsBySection = useMemo(() => groupItemsBySection(detail.items), [detail.items]);
+  const itemsOf = (sectionId: string | null) => itemsBySection.get(sectionId) ?? EMPTY_ITEMS;
 
   const setOverride = (item: MenuItemDto, price: number | null, isAvailable: boolean, ok: string) => {
     const existing = overrideOf(item.id);

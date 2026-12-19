@@ -6,6 +6,7 @@ import {
   isEnforcedPermission,
   isGuid,
   permissionPlainName,
+  platformLegacyRedirect,
   platformRouteAllowed,
   roleNameError,
   tenantNameError,
@@ -13,8 +14,7 @@ import {
 } from "./platformAccess";
 
 const canFor = (perms: string[]) => (p: string) => perms.includes(p);
-const labels = (perms: string[]) =>
-  visiblePlatformNav(canFor(perms)).flatMap((g) => g.items.map((i) => i.label));
+const labels = (perms: string[]) => visiblePlatformNav(canFor(perms)).map((i) => i.label);
 
 const ADMIN = Object.values(P);
 // A limited billing helper: reviews payments and chases dues, nothing else.
@@ -22,40 +22,41 @@ const BILLING = [P.subscriptionsManage];
 // A limited support reader: looks at tenants/domains/health, changes nothing.
 const SUPPORT = [P.supportRead, P.tenantsPlatform];
 
-describe("platform scope nav", () => {
-  it("full admin sees every job group in order", () => {
-    expect(visiblePlatformNav(canFor(ADMIN)).map((g) => g.label)).toEqual([
-      "Today",
-      "Businesses",
-      "Setup",
-      "Control",
-      "Danger",
-    ]);
-    expect(labels(ADMIN)).toContain("Danger zone");
-  });
-
-  it("billing-only role sees payments/dues/setup, never users, members or danger", () => {
-    const seen = labels(BILLING);
-    expect(seen).toEqual([
-      "Overview",
-      "Payments to review",
-      "Dues to chase",
-      "Subscriptions",
-      "Plans",
-      "Features",
-      "Payment instructions",
-      "Guide",
+describe("platform scope nav (six sections)", () => {
+  it("full admin sees the six destinations in order", () => {
+    expect(labels(ADMIN)).toEqual([
+      "Overview", "Tenants", "Plans", "Money", "Platform access", "Settings",
     ]);
   });
 
-  it("support reader sees tenants/domains/operations, no money screens", () => {
-    expect(labels(SUPPORT)).toEqual(["Overview", "Tenants", "Domains", "Operations", "Guide"]);
+  it("billing-only role sees Overview/Plans/Money/Settings, never access", () => {
+    expect(labels(BILLING)).toEqual(["Overview", "Plans", "Money", "Settings"]);
   });
 
-  it("no permissions = overview and guide only", () => {
-    expect(labels([])).toEqual(["Overview", "Guide"]);
+  it("support reader sees Overview/Tenants only, no money screens", () => {
+    expect(labels(SUPPORT)).toEqual(["Overview", "Tenants"]);
+  });
+
+  it("no permissions = overview only", () => {
+    expect(labels([])).toEqual(["Overview"]);
     expect(firstAllowedPath(canFor([]))).toBe("/platform");
-    expect(firstAllowedPath(canFor(BILLING))).toBe("/platform/payments");
+    expect(firstAllowedPath(canFor(BILLING))).toBe("/platform/money");
+  });
+
+  it("every old route redirects to its section + view, preserving params", () => {
+    expect(platformLegacyRedirect("/platform/payments", "")).toBe("/platform/money");
+    expect(platformLegacyRedirect("/platform/dues", "?page=2")).toBe("/platform/money?view=dues&page=2");
+    expect(platformLegacyRedirect("/platform/subscriptions", "")).toBe("/platform/money?view=subscriptions");
+    expect(platformLegacyRedirect("/platform/features", "")).toBe("/platform/plans?view=features");
+    expect(platformLegacyRedirect("/platform/domains", "?q=x")).toBe("/platform/tenants?view=domains&q=x");
+    expect(platformLegacyRedirect("/platform/members", "")).toBe("/platform/access");
+    expect(platformLegacyRedirect("/platform/users", "")).toBe("/platform/access?view=users");
+    expect(platformLegacyRedirect("/platform/audit", "?tab=access")).toBe("/platform/access?view=activity&tab=access");
+    expect(platformLegacyRedirect("/platform/operations", "")).toBe("/platform?view=operations");
+    expect(platformLegacyRedirect("/platform/instructions", "")).toBe("/platform/settings");
+    expect(platformLegacyRedirect("/platform/erasure", "")).toBe("/platform/settings?view=erasure");
+    expect(platformLegacyRedirect("/platform/tenants", "")).toBeNull();
+    expect(platformLegacyRedirect("/platform/money", "")).toBeNull();
   });
 });
 
@@ -71,7 +72,14 @@ describe("platform route guard", () => {
     const id = "/platform/tenants/11111111-1111-1111-1111-111111111111";
     expect(platformRouteAllowed(id, canFor([P.tenantsPlatform]))).toBe(false);
     expect(platformRouteAllowed(id, canFor([P.supportRead]))).toBe(true);
-    expect(platformRouteAllowed("/platform/tenants", canFor([P.supportRead]))).toBe(false);
+    // Bare section URL opens on the first visible view (Domains for a
+    // support reader); the tenant list view itself still needs
+    // tenants.platform.
+    expect(platformRouteAllowed("/platform/tenants", canFor([P.supportRead]))).toBe(true);
+    expect(platformRouteAllowed("/platform/tenants", canFor([P.supportRead]), "?view=tenants")).toBe(false);
+    expect(platformRouteAllowed("/platform/tenants", canFor([P.supportRead]), "?view=domains")).toBe(true);
+    expect(platformRouteAllowed("/platform/money", canFor(BILLING), "?view=dues")).toBe(true);
+    expect(platformRouteAllowed("/platform/access", canFor(BILLING))).toBe(false);
   });
 
   it("audit opens with either audit permission or users.read (identity tab)", () => {

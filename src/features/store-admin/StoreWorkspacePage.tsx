@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Navigate, useBlocker, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { PERM } from "@/lib/permissions";
@@ -12,19 +12,21 @@ import {
   ErrorState,
   PageHeader,
   ScopeBanner,
+  ScopeLabel,
   SectionCard,
   problemMessage,
 } from "@/components/shared";
+import { Tabs } from "@/components/ui/tabs";
 import { storeApi } from "./api";
 import { BoundaryEditor } from "./BoundaryEditor";
 import { BusinessSettings } from "./BusinessSettings";
 import {
   STORE_TABS,
+  TAX_SETTINGS_URL,
   storeTab,
   type StoreTabKey,
   type StoreTabPageProps,
 } from "./storeTabs";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 // Tab pages stay in their own files/chunks (snapshot pushes cannot
 // delete files, and lazy tabs keep the workspace first paint light).
@@ -34,7 +36,10 @@ const StorePage = lazy(() => import("./StorePage"));
 const OnlineShopPage = lazy(() => import("./OnlineShopPage"));
 const StorefrontThemePage = lazy(() => import("@/features/storefront-theme/StorefrontThemePage"));
 const DomainsPage = lazy(() => import("@/features/domains/DomainsPage"));
-const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+const BranchesPage = lazy(() => import("./BranchesPage"));
+const DeliverySettings = lazy(() =>
+  import("@/features/delivery/DeliverySettings").then((m) => ({ default: m.DeliverySettings })),
+);
 const TablesQrPage = lazy(() => import("./TablesQrPage"));
 
 /**
@@ -90,8 +95,9 @@ export default function StoreWorkspacePage() {
   }
 
   const [pendingTab, setPendingTab] = useState<StoreTabKey | null>(null);
-  const tabRefs = useRef<Partial<Record<StoreTabKey, HTMLButtonElement | null>>>({});
 
+  if (params.get("tab") === "orders-payments")
+    return <Navigate to={TAX_SETTINGS_URL} replace />;
   if (visibleTabs.length === 0) return <AccessDeniedState />;
   // Unknown ?tab= deep link: land on the first tab this person may open,
   // keeping other params (branchId) — never a dead end.
@@ -110,19 +116,6 @@ export default function StoreWorkspacePage() {
     if (key === active) return;
     if (active && dirtyTabs[active]) setPendingTab(key);
     else goToTab(key);
-  };
-  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const last = visibleTabs.length - 1;
-    let nextIndex: number | null = null;
-    if (e.key === "ArrowRight") nextIndex = index === last ? 0 : index + 1;
-    else if (e.key === "ArrowLeft") nextIndex = index === 0 ? last : index - 1;
-    else if (e.key === "Home") nextIndex = 0;
-    else if (e.key === "End") nextIndex = last;
-    if (nextIndex === null) return;
-    e.preventDefault();
-    const tab = visibleTabs[nextIndex]!;
-    tabRefs.current[tab.key]?.focus();
-    requestTab(tab.key);
   };
 
   const renderTab = (key: StoreTabKey) => {
@@ -143,8 +136,17 @@ export default function StoreWorkspacePage() {
         return <DomainsPage {...props} />;
       case "boundary":
         return <BoundaryTab {...props} />;
-      case "orders-payments":
-        return <OrdersPaymentsPage {...props} />;
+      case "branches":
+        return <BranchesPage />;
+      case "delivery":
+        return (
+          <DeliverySettings
+            embedded
+            mode="settings"
+            initialBranchId={params.get("branchId") ?? undefined}
+            onDirtyChange={props.onDirtyChange}
+          />
+        );
       case "tables-qr":
         return <TablesQrPage {...props} />;
       case "business":
@@ -160,41 +162,27 @@ export default function StoreWorkspacePage() {
         title="Shop"
         subtitle="Your whole shop in one place — pick a tab. Each tab saves on its own."
       />
-      <ShowMeHow section="store-settings" />
-      <div
-        role="tablist"
-        aria-label="Shop settings"
-        className="mb-4 flex gap-1 overflow-x-auto pb-1"
-      >
-        {visibleTabs.map((tab, index) => (
-          <button
-            key={tab.key}
-            ref={(el) => {
-              tabRefs.current[tab.key] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`store-tab-${tab.key}`}
-            aria-selected={tab.key === active}
-            aria-controls={`store-panel-${tab.key}`}
-            tabIndex={tab.key === active ? 0 : -1}
-            onClick={() => requestTab(tab.key)}
-            onKeyDown={(e) => onTabKeyDown(e, index)}
-            className={`flex min-h-touch items-center whitespace-nowrap rounded-control px-3 font-medium sm:min-h-[38px] ${
-              tab.key === active
-                ? "bg-brand text-on-brand"
-                : "border border-line bg-surface text-ink"
-            }`}
-          >
-            {tab.label}
-            {dirtyTabs[tab.key] ? (
-              <span className="ms-1.5 text-xs font-semibold" aria-label="(unsaved changes)">
-                • unsaved
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <ScopeLabel>Shop · whole shop, unless a tab names a branch</ScopeLabel>
+      <Tabs
+        idPrefix="store"
+        label="Shop settings"
+        variant="filled"
+        className="mb-4"
+        items={visibleTabs.map((tab) => ({
+          value: tab.key,
+          ariaLabel: dirtyTabs[tab.key] ? `${tab.label} (unsaved changes)` : tab.label,
+          label: (
+            <>
+              {tab.label}
+              {dirtyTabs[tab.key] ? (
+                <span className="ms-1.5 text-xs font-semibold">• unsaved</span>
+              ) : null}
+            </>
+          ),
+        }))}
+        value={active ?? visibleTabs[0]!.key}
+        onChange={requestTab}
+      />
 
       {activeTab?.wholeShop ? <ScopeBanner scope="shop" /> : null}
 

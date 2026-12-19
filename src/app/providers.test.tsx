@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { AppProviders } from "./providers";
-import { probePlatformSession, probeTenantSession, refreshSession } from "@/lib/api/client";
+import { isServerDown, probePlatformSession, probeTenantSession, refreshSession, serverDownRetryAt } from "@/lib/api/client";
 import { setPendingLogout, setPlatformToken, setTenantSession } from "@/lib/auth/session";
 
 /** Boot gating (AUTH-FE-01/03) + proactive refresh (AUTH-FE-05):
@@ -12,17 +12,25 @@ vi.mock("@/lib/api/client", () => ({
   probeTenantSession: vi.fn(async () => "rejected"),
   probePlatformSession: vi.fn(async () => "rejected"),
   refreshSession: vi.fn(async () => "ok"),
+  isServerDown: vi.fn(() => false),
+  serverDownRetryAt: vi.fn(() => 0),
+  subscribeServerDown: vi.fn(() => () => undefined),
+  resetServerDownCircuit: vi.fn(),
 }));
 
 const mockedProbeTenant = vi.mocked(probeTenantSession);
 const mockedProbePlatform = vi.mocked(probePlatformSession);
 const mockedRefresh = vi.mocked(refreshSession);
+const mockedIsServerDown = vi.mocked(isServerDown);
+const mockedRetryAt = vi.mocked(serverDownRetryAt);
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockedProbeTenant.mockResolvedValue("rejected");
   mockedProbePlatform.mockResolvedValue("rejected");
   mockedRefresh.mockResolvedValue("ok");
+  mockedIsServerDown.mockReturnValue(false);
+  mockedRetryAt.mockReturnValue(0);
   setTenantSession(null);
   setPlatformToken(null);
   localStorage.clear();
@@ -146,5 +154,41 @@ describe("proactive refresh timers", () => {
       await vi.advanceTimersByTimeAsync(15_000);
     });
     expect(mockedRefresh).toHaveBeenCalledWith("platform");
+  });
+});
+
+describe("H1: boot probe never gates rendering", () => {
+  it.each(["/s/shop", "/login", "/", "/app/orders", "/platform"])(
+    "renders the router at once at %s while the probe hangs",
+    async (path) => {
+      // A probe that never settles (down/hung server): previously
+      // the whole app sat on the boot logo for ~32s.
+      mockedProbeTenant.mockImplementation(() => new Promise(() => undefined));
+      mockedProbePlatform.mockImplementation(() => new Promise(() => undefined));
+      localStorage.setItem("dk_signed_in", "1");
+      window.history.pushState(null, "", path);
+      render(
+        <AppProviders>
+          <div>app body</div>
+        </AppProviders>,
+      );
+      // Synchronous: no waiting for the probe.
+      expect(screen.getByText("app body")).toBeInTheDocument();
+    },
+  );
+
+  it("server-down banner copy is customer-safe (no 'backend')", async () => {
+    mockedIsServerDown.mockReturnValue(true);
+    mockedRetryAt.mockReturnValue(Date.now() + 30_000);
+    window.history.pushState(null, "", "/s/shop");
+    render(
+      <AppProviders>
+        <div>shop body</div>
+      </AppProviders>,
+    );
+    const banner = await screen.findByRole("alert");
+    expect(banner.textContent).toMatch(/cannot reach the server/i);
+    expect(banner.textContent).not.toMatch(/backend/i);
+    expect(screen.getByText("shop body")).toBeInTheDocument();
   });
 });

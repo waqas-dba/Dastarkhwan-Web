@@ -46,7 +46,6 @@ import {
   type FinishOrderLike,
   type FinishStepResult,
 } from "./finish";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 interface NextAction {
   to: number;
@@ -373,7 +372,6 @@ export default function OrderDetailPage() {
           </Link>
         }
       />
-      <ShowMeHow section="orders" />
       <div className="mb-4 flex flex-wrap gap-2">
         <OrderStatusBadge status={o.status} />
         <PaymentStatusBadge status={o.paymentStatus} />

@@ -284,22 +284,40 @@ export function SectionCard({
   icon,
   children,
   ariaLabel,
+  action,
 }: {
   title?: string;
   icon?: ReactNode;
   children: ReactNode;
   ariaLabel?: string;
+  action?: ReactNode;
 }) {
   return (
     <section className="mb-3 rounded-card border border-line bg-surface p-3.5 shadow-card sm:p-4" aria-label={ariaLabel ?? title}>
-      {title ? (
-        <h2 className="mb-2.5 flex items-center gap-2 text-base font-semibold text-ink">
-          {icon}
-          {title}
-        </h2>
+      {title || action ? (
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          {title ? (
+            <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+              {icon}
+              {title}
+            </h2>
+          ) : <span />}
+          {action}
+        </div>
       ) : null}
       {children}
     </section>
+  );
+}
+
+/** Scope label (admin IA): every admin screen names whose settings it
+ *  changes — platform (all businesses), whole shop, one branch, or my
+ *  account — so identity levels are never guessed from the page title. */
+export function ScopeLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="mb-3 inline-flex min-h-touch items-center rounded-control bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-deep lg:min-h-[38px]" role="note">
+      {children}
+    </p>
   );
 }
 
@@ -318,7 +336,7 @@ export function ScopeBanner({ scope }: { scope: "shop" | string }) {
  *  is not assigned to — never a broken screen or raw server error. */
 export function AccessDeniedState({
   title = "You don't have access to this",
-  body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Manage employees page.",
+  body = "This part of the shop is not part of your job. If you need it, ask the owner to change your job on the Team page.",
 }: {
   title?: string;
   body?: string;

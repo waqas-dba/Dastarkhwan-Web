@@ -258,7 +258,11 @@ export function ShopNavbar({
     <button
       type="button"
       onClick={onChangeLocation}
-      aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
+      aria-label={
+        locationLabel
+          ? `${smallLabel} ${locationLabel} — change location`
+          : `${smallLabel} Select location — choose delivery or pickup and your branch`
+      }
       title={locationLabel ?? undefined}
       className="flex min-h-touch w-full min-w-0 cursor-pointer items-center gap-1.5 px-1 py-1 text-start transition hover:opacity-80 active:scale-[0.99]"
     >
@@ -333,7 +337,11 @@ export function ShopNavbar({
       <button
         type="button"
         onClick={onChangeLocation}
-        aria-label={locationLabel ? `Ordering: ${locationLabel}. Change location` : "Choose delivery or pickup and your branch"}
+        aria-label={
+          locationLabel
+            ? `${locationLabel} Change — change location`
+            : "Select delivery or pickup Change — choose your branch"
+        }
         className="flex min-h-touch w-full items-center gap-2 border-t border-line bg-warm px-4 text-start transition active:scale-[0.99] min-[1080px]:hidden"
       >
         <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />

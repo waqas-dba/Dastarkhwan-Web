@@ -6,10 +6,14 @@ vi.mock("@/lib/api/client", () => ({
   logoutSession: vi.fn(),
 }));
 
-import { getPlatformCaptchaConfig } from "./api";
+import { getPlatformCaptchaConfig, resetPlatformCaptchaConfigCache } from "./api";
+import { ApiProblem } from "@/lib/api/problem";
 
 describe("platform captcha config (defensive across backend generations)", () => {
-  beforeEach(() => apiRequestMock.mockReset());
+  beforeEach(() => {
+    apiRequestMock.mockReset();
+    resetPlatformCaptchaConfigCache();
+  });
 
   it("uses the platform-plane endpoint when it answers", async () => {
     apiRequestMock.mockResolvedValueOnce({
@@ -53,6 +57,7 @@ describe("platform captcha config (defensive across backend generations)", () =>
     expect(apiRequestMock).toHaveBeenCalledTimes(2);
   });
 
+
   it("both failing means no widget, never a throw", async () => {
     apiRequestMock
       .mockRejectedValueOnce(new Error("offline"))
@@ -63,5 +68,16 @@ describe("platform captcha config (defensive across backend generations)", () =>
       provider: null,
       siteKey: null,
     });
+  });
+
+  it("network failure skips the tenant fallback and cools down (backend down)", async () => {
+    apiRequestMock.mockRejectedValue(
+      new ApiProblem(0, "network.server_unreachable", "We could not reach the server."),
+    );
+    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({ enabled: false });
+    // One refused request, not two; remounts inside the cooldown fetch nothing.
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
+    await expect(getPlatformCaptchaConfig()).resolves.toMatchObject({ enabled: false });
+    expect(apiRequestMock).toHaveBeenCalledTimes(1);
   });
 });

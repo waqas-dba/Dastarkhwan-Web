@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, useLocation, useParams } from "react-rou
 import { AuthShell, LoadingFallback, NotFoundPage, PublicShell, RequireTenant, RouteErrorPage, StorefrontShell } from "./shells";
 import { CustomDomainRoot } from "./customDomain";
 import { storeTabRedirect } from "@/features/store-admin/storeTabs";
+import { platformLegacyRedirect } from "@/features/platform/platformAccess";
 
 const lazyDefault = <T extends Record<string, unknown>>(
   loader: () => Promise<T>,
@@ -74,27 +75,12 @@ const BranchDetailPage = lazy(() => import("@/features/store-admin/BranchDetailP
 const TeamPage = lazy(() => import("@/features/team/TeamPage"));
 const SubscriptionPage = lazy(() => import("@/features/subscription/SubscriptionPage"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
-const StoreGuidePage = lazy(() => import("@/features/guide/StoreGuidePage"));
 
 // Platform portal
 const PlatformLoginPage = lazy(() => import("@/features/platform/PlatformLoginPage"));
 const PlatformShell = lazy(() => import("@/features/platform/PlatformShell"));
-const PlatformOverview = lazy(() => import("@/features/platform/OverviewPage"));
-const PlatformTenants = lazy(() => import("@/features/platform/TenantsPage"));
+const PlatformSectionPage = lazy(() => import("@/features/platform/PlatformSectionPage"));
 const PlatformTenantDetail = lazy(() => import("@/features/platform/TenantDetailPage"));
-const PlatformPlans = lazy(() => import("@/features/platform/PlansPage"));
-const PlatformFeatures = lazy(() => import("@/features/platform/FeaturesPage"));
-const PlatformSubscriptions = lazy(() => import("@/features/platform/SubscriptionsPage"));
-const PlatformPayments = lazy(() => import("@/features/platform/PaymentsPage"));
-const PlatformDues = lazy(() => import("@/features/platform/DuesPage"));
-const PlatformInstructions = lazy(() => import("@/features/platform/InstructionsPage"));
-const PlatformMembers = lazy(() => import("@/features/platform/MembersPage"));
-const PlatformUsers = lazy(() => import("@/features/platform/UsersPage"));
-const PlatformAudit = lazy(() => import("@/features/platform/AuditPage"));
-const PlatformOperations = lazy(() => import("@/features/platform/OperationsPage"));
-const PlatformErasure = lazy(() => import("@/features/platform/ErasurePage"));
-const PlatformDomains = lazy(() => import("@/features/platform/DomainsPage"));
-const PlatformGuidePage = lazy(() => import("@/features/platform/PlatformGuidePage"));
 
 /** Duplicate tables alias canonicalised: /app/tables/:sessionId (legacy
  *  deep links) redirects to /app/tables/sessions/:sessionId, preserving
@@ -110,6 +96,15 @@ const wrap = (el: React.ReactNode) => <Suspense fallback={<LoadingFallback />}>{
 /** Old store route → its Shop workspace tab, preserving deep-link
  *  params (branchId). The shell guard has already applied the old
  *  route's own requirement before this redirect runs. */
+/** Old platform route → its section + view (admin IA), preserving the
+ *  query string. The shell guard has already applied the old route's
+ *  own requirement before this redirect runs. */
+function PlatformLegacyRedirect() {
+  const location = useLocation();
+  const target = platformLegacyRedirect(location.pathname, location.search);
+  return <Navigate to={target ?? "/platform"} replace />;
+}
+
 function StoreTabRedirect() {
   const location = useLocation();
   const target = storeTabRedirect(location.pathname, location.search);
@@ -187,17 +182,17 @@ export const router = createBrowserRouter([
       <RequireTenant>{wrap(<TenantShell />)}</RequireTenant>
     ),
     children: [
-      { index: true, handle: { group: "Overview" }, element: wrap(<DashboardPage />) },
-      { path: "orders", handle: { group: "Operations" }, element: wrap(<OrdersPage />) },
-      { path: "orders/new", handle: { group: "Operations" }, element: wrap(<NewOrderPage />) },
-      { path: "orders/:id", handle: { group: "Operations" }, element: wrap(<OrderDetailPage />) },
-      { path: "orders/:id/receipt", handle: { group: "Operations" }, element: wrap(<ReceiptPage />) },
-      { path: "kitchen", handle: { group: "Operations" }, element: wrap(<KitchenPage />) },
-      { path: "delivery", handle: { group: "Operations" }, element: wrap(<DeliveryPage />) },
-      { path: "notifications", handle: { group: "Overview" }, element: wrap(<NotificationsPage />) },
-      { path: "tables", handle: { group: "Operations" }, element: wrap(<TablesPage />) },
-      { path: "tables/sessions/:sessionId", handle: { group: "Operations" }, element: wrap(<SessionDetailPage />) },
-      { path: "tables/:sessionId", handle: { group: "Operations" }, element: <TableSessionAlias /> },
+      { index: true, handle: { group: "Today" }, element: wrap(<DashboardPage />) },
+      { path: "orders", handle: { group: "Orders" }, element: wrap(<OrdersPage />) },
+      { path: "orders/new", handle: { group: "Orders" }, element: wrap(<NewOrderPage />) },
+      { path: "orders/:id", handle: { group: "Orders" }, element: wrap(<OrderDetailPage />) },
+      { path: "orders/:id/receipt", handle: { group: "Orders" }, element: wrap(<ReceiptPage />) },
+      { path: "kitchen", handle: { group: "Orders" }, element: wrap(<KitchenPage />) },
+      { path: "delivery", handle: { group: "Orders" }, element: wrap(<DeliveryPage />) },
+      { path: "notifications", handle: { group: "Today" }, element: wrap(<NotificationsPage />) },
+      { path: "tables", handle: { group: "Orders" }, element: wrap(<TablesPage />) },
+      { path: "tables/sessions/:sessionId", handle: { group: "Orders" }, element: wrap(<SessionDetailPage />) },
+      { path: "tables/:sessionId", handle: { group: "Orders" }, element: <TableSessionAlias /> },
       { path: "menu/products", handle: { group: "Menu" }, element: wrap(<ProductsPage />) },
       { path: "menu/products/new", handle: { group: "Menu" }, element: wrap(<ProductEditorPage />) },
       { path: "menu/products/:id", handle: { group: "Menu" }, element: wrap(<ProductEditorPage />) },
@@ -207,22 +202,21 @@ export const router = createBrowserRouter([
       { path: "menu/branch-prices", handle: { group: "Menu" }, element: wrap(<BranchPricingPage />) },
       { path: "menu/preview", handle: { group: "Menu" }, element: wrap(<PreviewPage />) },
       { path: "menu/import", handle: { group: "Menu" }, element: wrap(<ImportPage />) },
-      { path: "customers", handle: { group: "Customers" }, element: wrap(<CustomersPage />) },
-      { path: "customers/:id", handle: { group: "Customers" }, element: wrap(<CustomerDetailPage />) },
-      { path: "reports", handle: { group: "Business" }, element: wrap(<ReportsPage />) },
-      { path: "store", handle: { group: "Store" }, element: wrap(<StoreWorkspacePage />) },
-      { path: "store/details", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/tables-qr", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/orders-payments", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/online", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/storefront", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/domains", handle: { group: "Store" }, element: <StoreTabRedirect /> },
-      { path: "store/branches", handle: { group: "Store" }, element: wrap(<BranchesPage />) },
-      { path: "store/branches/:branchId/:section?", handle: { group: "Store" }, element: wrap(<BranchDetailPage />) },
+      { path: "customers", handle: { group: "Orders" }, element: wrap(<CustomersPage />) },
+      { path: "customers/:id", handle: { group: "Orders" }, element: wrap(<CustomerDetailPage />) },
+      { path: "reports", handle: { group: "Reports" }, element: wrap(<ReportsPage />) },
+      { path: "store", handle: { group: "Shop" }, element: wrap(<StoreWorkspacePage />) },
+      { path: "store/details", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/tables-qr", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/orders-payments", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/online", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/storefront", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/domains", handle: { group: "Shop" }, element: <StoreTabRedirect /> },
+      { path: "store/branches", handle: { group: "Shop" }, element: wrap(<BranchesPage />) },
+      { path: "store/branches/:branchId/:section?", handle: { group: "Shop" }, element: wrap(<BranchDetailPage />) },
       { path: "team", handle: { group: "Team" }, element: wrap(<TeamPage />) },
-      { path: "subscription", handle: { group: "Business" }, element: wrap(<SubscriptionPage />) },
+      { path: "subscription", handle: { group: "Plan & bills" }, element: wrap(<SubscriptionPage />) },
       { path: "settings", handle: { group: "Settings" }, element: wrap(<SettingsPage />) },
-      { path: "guide", handle: { group: "Settings" }, element: wrap(<StoreGuidePage />) },
       { path: "*", element: <NotFoundPage home="/app" /> },
     ],
   },
@@ -232,31 +226,32 @@ export const router = createBrowserRouter([
     errorElement: <RouteErrorPage />,
     element: wrap(<PlatformShell />),
     children: [
-      { index: true, element: wrap(<PlatformOverview />) },
-      { path: "tenants", element: wrap(<PlatformTenants />) },
-      { path: "domains", element: wrap(<PlatformDomains />) },
+      // Admin IA: six sections; each renders its permission-true views
+      // as tabs. Every old route below redirects to section + view.
+      { index: true, element: wrap(<PlatformSectionPage />) },
+      { path: "tenants", element: wrap(<PlatformSectionPage />) },
       { path: "tenants/:id", element: wrap(<PlatformTenantDetail />) },
-      { path: "plans", element: wrap(<PlatformPlans />) },
-      { path: "features", element: wrap(<PlatformFeatures />) },
-      { path: "subscriptions", element: wrap(<PlatformSubscriptions />) },
-      { path: "payments", element: wrap(<PlatformPayments />) },
-      { path: "dues", element: wrap(<PlatformDues />) },
-      { path: "instructions", element: wrap(<PlatformInstructions />) },
-      { path: "members", element: wrap(<PlatformMembers />) },
-      { path: "users", element: wrap(<PlatformUsers />) },
-      { path: "audit", element: wrap(<PlatformAudit />) },
-      { path: "operations", element: wrap(<PlatformOperations />) },
-      { path: "erasure", element: wrap(<PlatformErasure />) },
-      { path: "guide", element: wrap(<PlatformGuidePage />) },
+      { path: "plans", element: wrap(<PlatformSectionPage />) },
+      { path: "money", element: wrap(<PlatformSectionPage />) },
+      { path: "access", element: wrap(<PlatformSectionPage />) },
+      { path: "settings", element: wrap(<PlatformSectionPage />) },
+      { path: "domains", element: <PlatformLegacyRedirect /> },
+      { path: "features", element: <PlatformLegacyRedirect /> },
+      { path: "subscriptions", element: <PlatformLegacyRedirect /> },
+      { path: "payments", element: <PlatformLegacyRedirect /> },
+      { path: "dues", element: <PlatformLegacyRedirect /> },
+      { path: "instructions", element: <PlatformLegacyRedirect /> },
+      { path: "members", element: <PlatformLegacyRedirect /> },
+      { path: "users", element: <PlatformLegacyRedirect /> },
+      { path: "audit", element: <PlatformLegacyRedirect /> },
+      { path: "operations", element: <PlatformLegacyRedirect /> },
+      { path: "erasure", element: <PlatformLegacyRedirect /> },
       { path: "*", element: <NotFoundPage home="/platform" /> },
     ],
   },
   { path: "/home", errorElement: <RouteErrorPage />, element: <Navigate to="/" replace /> },
   { path: "*", errorElement: <RouteErrorPage />, element: <NotFoundPage /> },
-], {
-  // Opt into React Router v7 behaviours now (owner saw the future-flag
-  // console warning 2026-12-15): navigation state updates wrapped in
-  // React.startTransition, and relative splat-path resolution. Both are
-  // the v7 defaults, so the eventual upgrade changes nothing.
-  future: { v7_relativeSplatPath: true },
-});
+]);
+// React Router v7: startTransition navigation and relative splat-path
+// resolution (the v6 future flags this router opted into on 2026-12-15)
+// are the defaults, so no future option is passed.

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link, Navigate, useBlocker, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6,7 +6,8 @@ import { ArrowLeft, Download, LocateFixed, Map as MapIcon, QrCode } from "lucide
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { Badge, Switch, SkeletonPage } from "@/components/ui/misc";
-import { AccessDeniedState, Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, ScopeBanner, problemMessage } from "@/components/shared";
+import { AccessDeniedState, Field, PageHeader, ErrorState, SectionCard, SuccessNote, ConfirmDialog, ScopeBanner, ScopeLabel, problemMessage } from "@/components/shared";
+import { Tabs } from "@/components/ui/tabs";
 import { useBranch } from "@/lib/branch/BranchContext";
 import { EditedBranchNote } from "@/lib/branch/branchPicker";
 import {
@@ -17,8 +18,6 @@ import {
   type BranchTabKey,
 } from "./branchTabs";
 import { GeoConcepts } from "./GeoConcepts";
-import { useCurrentTenant } from "@/lib/auth/useSession";
-import { EmployeesSection } from "@/features/team/EmployeesSection";
 import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { qk } from "@/lib/api/queryKeys";
@@ -48,7 +47,6 @@ import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
 import { formatClock } from "@/features/storefront/orderType";
 import { shopStatusWords } from "@/lib/shopStatus";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -67,7 +65,6 @@ const DeliverySettings = lazy(() =>
   })),
 );
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
-const TablesQrPage = lazy(() => import("./TablesQrPage"));
 
 export default function BranchDetailPage() {
   const { branchId: id = "", section } = useParams();
@@ -91,7 +88,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
   const { can, canTenant, canInBranch } = usePermissions();
   const canManage = canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, id);
   const branchCtx = useBranch();
-  const tenant = useCurrentTenant();
   const canSeePeople =
     canInBranch(PERM.accessAssignmentsRead, id) || canTenant(PERM.accessAssignmentsRead);
   const sections = visibleBranchTabs({
@@ -186,24 +182,10 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     blocker = null;
   }
   const [pendingTab, setPendingTab] = useState<BranchTabKey | null>(null);
-  const tabRefs = useRef<Partial<Record<BranchTabKey, HTMLButtonElement | null>>>({});
   const requestTab = (key: BranchTabKey) => {
     if (key === activeSection) return;
     if (dirtyTabs[activeSection]) setPendingTab(key);
     else navigate(branchTabUrl(id, key));
-  };
-  const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const last = sections.length - 1;
-    let nextIndex: number | null = null;
-    if (e.key === "ArrowRight") nextIndex = index === last ? 0 : index + 1;
-    else if (e.key === "ArrowLeft") nextIndex = index === 0 ? last : index - 1;
-    else if (e.key === "Home") nextIndex = 0;
-    else if (e.key === "End") nextIndex = last;
-    if (nextIndex === null) return;
-    e.preventDefault();
-    const tab = sections[nextIndex]!;
-    tabRefs.current[tab.key]?.focus();
-    requestTab(tab.key);
   };
   if ("redirect" in resolved) return <Navigate to={resolved.redirect} replace />;
   // Branch detail read is for authorized branches only: a branch-only person
@@ -259,7 +241,6 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
           </div>
         }
       />
-      <ShowMeHow section="hours" />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {frozen ? (
@@ -273,38 +254,31 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
       {!frozen && statusWords.key !== "open-now" && statusWords.key !== "open-hours-unknown" ? (
         <p className="mb-3 text-sm text-muted" role="note">{statusWords.helper}</p>
       ) : null}
+      <div><ScopeLabel>Branch · {b.name} only</ScopeLabel></div>
       <p className="mb-2 text-sm font-medium text-ink" role="note">
         You are editing: <strong>{b.name}</strong>
       </p>
       <EditedBranchNote editedId={id} editedName={b.name} />
       <ScopeBanner scope={b.name} />
-      <div role="tablist" aria-label="Branch settings" className="mb-4 flex gap-1 overflow-x-auto pb-1">
-        {sections.map((t, index) => (
-          <button
-            key={t.key}
-            ref={(el) => {
-              tabRefs.current[t.key] = el;
-            }}
-            type="button"
-            role="tab"
-            id={`branch-tab-${t.key}`}
-            aria-selected={activeSection === t.key}
-            aria-controls={`branch-panel-${t.key}`}
-            tabIndex={activeSection === t.key ? 0 : -1}
-            onClick={() => requestTab(t.key)}
-            onKeyDown={(e) => onTabKeyDown(e, index)}
-            className={`flex min-h-touch items-center whitespace-nowrap rounded-control px-3 font-medium sm:min-h-[38px] ${activeSection === t.key ? "bg-brand text-on-brand" : "border border-line bg-surface text-ink"}`}
-          >
-            {t.label}
-            {dirtyTabs[t.key] ? (
-              <span className="ms-1.5 text-xs font-semibold" aria-label="(unsaved changes)">
-                • unsaved
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
-      <p className="mb-3 text-sm text-muted">Every setting for this branch is in these tabs. Each tab saves on its own.</p>
+      <Tabs
+        idPrefix="branch"
+        label="Branch settings"
+        variant="filled"
+        className="mb-4"
+        items={sections.map((t) => ({
+          value: t.key,
+          ariaLabel: dirtyTabs[t.key] ? `${t.label} (unsaved changes)` : t.label,
+          label: (
+            <>
+              {t.label}
+              {dirtyTabs[t.key] ? <span className="ms-1.5 text-xs font-semibold">• unsaved</span> : null}
+            </>
+          ),
+        }))}
+        value={activeSection}
+        onChange={requestTab}
+      />
+      <p className="mb-3 text-sm text-muted">Settings for this branch are in these tabs. Tables & QR and Team have one home each — those tabs summarise this branch and link there.</p>
       {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
 
       {status === "Draft" || status === "Suspended" ? (
@@ -322,7 +296,18 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             hidden={key !== activeSection}
           >
             {key === "people" ? (
-              <EmployeesSection tenantId={tenant?.tenantId ?? ""} fixedBranchId={id} fixedBranchName={b.name} />
+              <SectionCard title={`Team at ${b.name}`}>
+                <p className="mb-3 text-sm text-muted">
+                  Employees and their jobs are managed in one place — Team — filtered to this
+                  branch. Adding, deactivating and job changes happen there.
+                </p>
+                <Link
+                  className="inline-flex min-h-touch items-center rounded-control bg-brand px-4 font-semibold text-on-brand lg:min-h-[38px]"
+                  to={`/app/team?branchId=${id}`}
+                >
+                  Open Team for {b.name}
+                </Link>
+              </SectionCard>
             ) : key === "basics" ? (
               <BasicsTab
                 b={b}
@@ -355,31 +340,58 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
               />
             ) : key === "delivery" ? (
               <Suspense fallback={<SkeletonPage />}>
-                <DeliverySettings
-                  fixedBranchId={id}
-                  embedded
-                  readOnly={frozen}
-                  onDirtyChange={(d) => reportDirty("delivery", d)}
-                />
+                <>
+                  <SectionCard title="Delivery on/off and fee">
+                    <p className="mb-3 text-sm text-muted">
+                      {delivery.data
+                        ? delivery.data.enabled
+                          ? "Delivery is on for this branch."
+                          : "Delivery is off for this branch."
+                        : "Delivery on/off and fee are set in Shop — Delivery."}{" "}
+                      The areas below are this branch&apos;s own.
+                    </p>
+                    <Link
+                      className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-[38px]"
+                      to={`/app/store?tab=delivery&branchId=${id}`}
+                    >
+                      Delivery settings in Shop
+                    </Link>
+                  </SectionCard>
+                  <DeliverySettings
+                    fixedBranchId={id}
+                    embedded
+                    mode="zones"
+                    readOnly={frozen}
+                    onDirtyChange={(d) => reportDirty("delivery", d)}
+                  />
+                </>
               </Suspense>
             ) : key === "orders-payments" ? (
               <Suspense fallback={<SkeletonPage />}>
                 <OrdersPaymentsPage
                   fixedBranchId={id}
                   embedded
+                  mode="branch-payments"
                   readOnly={frozen}
                   onDirtyChange={(d) => reportDirty("orders-payments", d)}
                 />
               </Suspense>
             ) : (
-              <Suspense fallback={<SkeletonPage />}>
-                <TablesQrPage
-                  fixedBranchId={id}
-                  embedded
-                  readOnly={frozen}
-                  onDirtyChange={(d) => reportDirty("tables-qr", d)}
-                />
-              </Suspense>
+              <SectionCard title={`Tables & QR at ${b.name}`}>
+                <p className="mb-3 text-sm text-muted">
+                  {tables.isSuccess
+                    ? `${tables.data.length} table(s) at this branch. `
+                    : ""}
+                  Table areas, tables, QR codes and dine-in checks are managed in one place —
+                  Shop, Tables &amp; QR — filtered to this branch.
+                </p>
+                <Link
+                  className="inline-flex min-h-touch items-center rounded-control bg-brand px-4 font-semibold text-on-brand lg:min-h-[38px]"
+                  to={`/app/store?tab=tables-qr&branchId=${id}`}
+                >
+                  Open Tables &amp; QR for {b.name}
+                </Link>
+              </SectionCard>
             )}
           </div>
         ))}

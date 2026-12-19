@@ -43,8 +43,7 @@ import {
   saveDraft,
   type OnboardingDraft,
 } from "./draft";
-import { useHasTenantScope, usePermissions, useTenantSession } from "@/lib/auth/useSession";
-import { ShowMeHow, TutorialProvider } from "@/features/tutorials/Tutorials";
+import { useHasTenantScope, useTenantSession } from "@/lib/auth/useSession";
 import {
   firstItemPriceError,
   isPlausiblePhone,
@@ -86,24 +85,8 @@ function slugify(name: string): string {
     .slice(0, 40);
 }
 
-/** Doc 03 §8/§11: the tutorial provider mounts in the wizard too, so
- * each step gets its contextual "Show me how" entry in place — but the
- * welcome NEVER auto-opens over setup (first welcome is the first
- * /app landing after onboarding). */
 export default function OnboardingPage() {
-  const { user } = useTenantSession();
-  const { can, canTenant } = usePermissions();
-  return (
-    <TutorialProvider
-      portal="tenant"
-      identityKey={`${user?.id ?? "user"}:${getSessionTenantId() ?? ""}`}
-      can={can}
-      canTenant={canTenant}
-      welcomeEnabled={false}
-    >
-      <OnboardingWizard />
-    </TutorialProvider>
-  );
+  return <OnboardingWizard />;
 }
 
 /**
@@ -814,7 +797,6 @@ function OnboardingWizard() {
             </li>
           ))}
         </ol>
-        <ShowMeHow section={`onboarding-${step}`} />
         {step < TOTAL_STEPS ? (
           <p className="mt-3 text-sm text-muted">
             Everything you saved so far stays saved, and what you typed on this step is kept on

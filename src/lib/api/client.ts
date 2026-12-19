@@ -22,6 +22,20 @@ import {
   type SessionUser,
 } from "../auth/session";
 import { getSelectedBranchId, notifyBranchForbidden } from "../branch/branchState";
+import {
+  isServerDown,
+  noteNetworkFailure,
+  noteServerReachable,
+} from "./circuit";
+
+export {
+  isServerDown,
+  resetServerDownCircuit,
+  serverDownRetryAt,
+  subscribeServerDown,
+  NETWORK_FAILURE_LIMIT,
+  SERVER_DOWN_COOLDOWNS_MS,
+} from "./circuit";
 
 export type AuthKind = "none" | "tenant" | "platform";
 
@@ -32,7 +46,9 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   noRefreshRetry?: boolean;
   /** Per-request timeout override in ms; null disables the timeout.
    *  Defaults: REQUEST_TIMEOUT_MS, longer for FormData uploads. A caller
-   *  supplied `signal` always wins over the timeout signal. */
+   *  supplied `signal` (NET-02: TanStack Query's per-query signal) is
+   *  COMBINED with the timeout — either one aborts the fetch, so wiring
+   *  cancellation never silently drops the bounded wait. */
   timeoutMs?: number | null;
   /** Q-17 (L12-04): opt in ONLY where a successful null is a real
    *  answer ("no shop boundary saved yet"). Everywhere else an empty
@@ -41,7 +57,7 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
   allowNull?: boolean;
   /** Opt in ONLY where the endpoint genuinely answers plain text.
    *  Default "json": a non-JSON success body (SPA HTML fallback, a
-   *  proxy error page served as 200) is a plain retryable network
+   *  proxy error page served as 200) is a plain retryable server
    *  error, never handed to callers as data — as data it silently
    *  read as empty lists/navigation. Audited 2026-12-18: no current
    *  caller answers plain text (the MFA enrollment token is a bare
@@ -105,6 +121,37 @@ function isTimeoutAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === "TimeoutError";
 }
 
+/** NET-02: a caller-initiated abort (unmount / route / branch switch /
+ *  superseded search via TanStack's signal) is silent — never a
+ *  network failure, never a circuit-breaker count. */
+function isCallerAbort(err: unknown, callerSignal?: AbortSignal | null): boolean {
+  if (isTimeoutAbort(err)) return false;
+  if (callerSignal?.aborted) return true;
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+/** Combine the caller's signal with the timeout signal (either aborts). */
+function requestSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number | null,
+): AbortSignal | undefined {
+  const timeout = timeoutMs === null ? undefined : AbortSignal.timeout(timeoutMs);
+  if (!callerSignal) return timeout;
+  if (!timeout) return callerSignal;
+  return typeof AbortSignal.any === "function"
+    ? AbortSignal.any([callerSignal, timeout])
+    : callerSignal;
+}
+
+/** Proxy/gateway-down answers (502/503/504, no real API code)
+ *  parse to a network.* problem (see parseProblem): the fetch
+ *  RESOLVED, but the API never answered. Those — and fetch
+ *  rejections — are the ONLY circuit counts (H4): a bare 500 or a
+ *  malformed 200 is a server error, proof something answered. */
+function isNetworkProblem(problem: ApiProblem): boolean {
+  return problem.code.startsWith("network.");
+}
+
 const refreshInFlight: Partial<Record<SessionKind, Promise<RefreshOutcome>>> = {};
 
 function sleep(ms: number): Promise<void> {
@@ -137,18 +184,6 @@ interface RefreshPayload {
   // the login/refresh JSON body (HttpOnly cookie only), so none is typed.
 }
 
-async function problemCode(res: Response): Promise<string> {
-  try {
-    const body = (await res.clone().json()) as Record<string, unknown>;
-    const ext = (body.errorCode ?? body.code) as string | undefined;
-    if (ext) return ext;
-    const type = typeof body.type === "string" ? body.type : "";
-    return type.includes("/") ? (type.split("/").pop() ?? "") : type;
-  } catch {
-    return "";
-  }
-}
-
 function endSession(kind: SessionKind): void {
   if (kind === "tenant") endTenantSession();
   else endPlatformSession();
@@ -173,13 +208,18 @@ async function refreshAttempt(
       signal: authTimeoutSignal(),
     });
   } catch {
+    noteNetworkFailure();
     return "transient";
   }
+  if (res.ok) noteServerReachable();
   if (!res.ok) {
     // Concurrent rotation (AUTH-BE-01): another tab/request rotated the
     // cookie first. The family is alive — never clear the session; the
     // caller waits briefly and retries once with the current cookie.
-    const code = await problemCode(res);
+    const problem = await parseProblem(res);
+    if (isNetworkProblem(problem)) noteNetworkFailure();
+    else noteServerReachable();
+    const code = problem.code;
     // Name the refusal in the console (owner live diagnosis 2026-12-15):
     // a bare 401 does not say whether the cookie was missing, expired
     // or revoked. No token material is logged.
@@ -275,6 +315,10 @@ async function fetchMeWithToken(accessToken: string): Promise<SessionUser | null
  *  A 409 auth.refresh_concurrent waits briefly and retries once with
  *  the current cookie; it never clears the session. */
 export function refreshSession(kind: SessionKind): Promise<RefreshOutcome> {
+  // Circuit open (backend unreachable): automatic refresh pauses —
+  // no fetch, no console storm — until the cooldown ends or a
+  // user-initiated request proves the server is back.
+  if (isServerDown()) return Promise.resolve("transient");
   const existing = refreshInFlight[kind];
   if (existing) return existing;
   // Logging-out barrier / pending-logout marker (REV-B-03): a refresh
@@ -380,6 +424,7 @@ export async function probeSession(
   opts: { backoff?: boolean } = {},
 ): Promise<RefreshOutcome> {
   if (hasCurrentSession(kind)) return "ok";
+  if (isServerDown()) return "transient";
   if (!hasPendingLogout(kind) && (probeDefinitive[kind] || wasSessionExplicitlyEnded(kind)))
     return "rejected";
   const attempts = opts.backoff === false ? 1 : PROBE_BACKOFF_MS.length + 1;
@@ -560,10 +605,13 @@ export async function apiRequestWithHeaders<T>(
       headers: finalHeaders,
       body: payload,
       credentials: "include",
-      // A caller-supplied signal (in ...rest) wins; otherwise bound the wait.
-      signal: rest.signal ?? (effectiveTimeout === null ? undefined : AbortSignal.timeout(effectiveTimeout)),
+      signal: requestSignal(rest.signal, effectiveTimeout),
     });
   } catch (err) {
+    // NET-02: caller abort is silent — rethrow untouched so TanStack
+    // treats it as cancellation, and never count it toward the circuit.
+    if (isCallerAbort(err, rest.signal)) throw err;
+    noteNetworkFailure();
     throw isTimeoutAbort(err) ? timeoutProblem() : networkFailureProblem();
   }
 
@@ -587,34 +635,55 @@ export async function apiRequestWithHeaders<T>(
     // selection instead of leaving the person stuck on a dead branch.
     if (res.status === 403 && auth === "tenant" && getSelectedBranchId() && !isBranchHeaderExempt(path))
       notifyBranchForbidden();
-    throw await parseProblem(res);
+    const problem = await parseProblem(res);
+    // H4: proxy 502/503/504 counts toward the circuit; any other
+    // HTTP answer (incl. a bare 500 server error) proves a server
+    // answered and closes it.
+    if (isNetworkProblem(problem)) noteNetworkFailure();
+    else noteServerReachable();
+    throw problem;
   }
-  if (res.status === 204) return { data: undefined as T, headers: res.headers };
+  if (res.status === 204) {
+    noteServerReachable();
+    return { data: undefined as T, headers: res.headers };
+  }
   const text = await res.text();
   // Q-17 (L12-04): an empty or JSON-null success is ambiguous — the
   // boundary-editor bug class. Unless the caller opted in with
   // allowNull (a real "nothing saved yet" answer), surface a plain
   // retryable error instead of handing undefined/null to the UI.
+  // H4: an empty/invalid 200 is a SERVER error (something answered
+  // badly), not a network failure — it never counts toward the
+  // server-down circuit.
   const emptySuccess = () =>
     new ApiProblem(
-      0,
-      "network.empty_response",
+      500,
+      "server.empty_response",
       "The shop did not answer properly. Please try again.",
     );
   if (!text.trim()) {
-    if (allowNull) return { data: null as T, headers: res.headers };
+    if (allowNull) {
+      noteServerReachable();
+      return { data: null as T, headers: res.headers };
+    }
+    noteServerReachable();
     throw emptySuccess();
   }
-  if (responseType === "text") return { data: text as T, headers: res.headers };
+  if (responseType === "text") {
+    noteServerReachable();
+    return { data: text as T, headers: res.headers };
+  }
   try {
     const data = JSON.parse(text) as T;
     if (data === null && !allowNull) throw emptySuccess();
+    noteServerReachable();
     return { data, headers: res.headers };
   } catch (err) {
+    noteServerReachable();
     if (err instanceof ApiProblem) throw err;
     throw new ApiProblem(
-      0,
-      "network.invalid_response",
+      500,
+      "server.invalid_response",
       "The shop did not answer properly. Please try again.",
     );
   }
@@ -630,7 +699,12 @@ export async function apiRequestWithHeaders<T>(
 export async function apiDownload(
   path: string,
   auth: AuthKind = "tenant",
-  options: { method?: string; headers?: HeadersInit; timeoutMs?: number | null } = {},
+  options: {
+    method?: string;
+    headers?: HeadersInit;
+    timeoutMs?: number | null;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<Blob> {
   const attempt = async (): Promise<Response> => {
     const headers = new Headers(options.headers);
@@ -651,12 +725,14 @@ export async function apiDownload(
         method: options.method ?? "GET",
         headers,
         credentials: "include",
-        signal:
-          options.timeoutMs === null
-            ? undefined
-            : AbortSignal.timeout(options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS),
+        signal: requestSignal(
+          options.signal,
+          options.timeoutMs === null ? null : (options.timeoutMs ?? DOWNLOAD_TIMEOUT_MS),
+        ),
       });
     } catch (err) {
+      if (isCallerAbort(err, options.signal)) throw err;
+      noteNetworkFailure();
       throw isTimeoutAbort(err) ? timeoutProblem() : networkFailureProblem();
     }
   };
@@ -669,7 +745,13 @@ export async function apiDownload(
   ) {
     res = await attempt();
   }
-  if (!res.ok) throw await parseProblem(res);
+  if (!res.ok) {
+    const problem = await parseProblem(res);
+    if (isNetworkProblem(problem)) noteNetworkFailure();
+    else noteServerReachable();
+    throw problem;
+  }
+  noteServerReachable();
   return res.blob();
 }
 

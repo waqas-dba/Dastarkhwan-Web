@@ -5,11 +5,12 @@ import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
-import { Field, PageHeader, ErrorState, EmptyState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, EmptyState, ScopeLabel, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { formatDate } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { usePermissions } from "@/lib/auth/useSession";
 import { qk } from "@/lib/api/queryKeys";
+import { circuitPollDelay, visibleRefetchInterval } from "@/lib/polling";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { ProofLink } from "@/features/media/ProofLink";
@@ -48,7 +49,6 @@ import {
   todayInputValue,
   type StatusPanelCtaAction,
 } from "./model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Copy an account number / reference without retyping it (G12). Failure
  *  is said plainly — never a silent no-op. */
@@ -153,11 +153,13 @@ export default function SubscriptionPage() {
     queryKey: qk.subscriptionPayments,
     queryFn: subscriptionApi.payments,
     refetchInterval: (query) =>
-      query.state.data?.some((pay) => isPendingReview(pay.status)) ? 30_000 : false,
+      query.state.data?.some((pay) => isPendingReview(pay.status))
+        ? circuitPollDelay(30_000)
+        : false,
   });
   const paymentItems = payments.data ?? [];
   const paymentPending = paymentItems.some((p) => isPendingReview(p.status));
-  const pollWhilePending = paymentPending ? 30_000 : false;
+  const pollWhilePending = paymentPending ? visibleRefetchInterval(30_000) : false;
 
   const current = useQuery({
     queryKey: qk.subscriptionCurrent,
@@ -1043,7 +1045,7 @@ export default function SubscriptionPage() {
   return (
     <div>
       <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
-      <ShowMeHow section="plan-bills" />
+      <div><ScopeLabel>Plan &amp; bills · whole business</ScopeLabel></div>
       <nav aria-label="Plan and bills sections" className="mb-4 flex flex-wrap gap-2">
         {[
           // Anchors match rendered sections only: while the current plan

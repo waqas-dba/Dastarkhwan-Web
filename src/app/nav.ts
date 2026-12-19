@@ -1,8 +1,6 @@
 import {
   Bell,
   Bike,
-  BookOpen,
-  Briefcase,
   Building2,
   ChefHat,
   ClipboardList,
@@ -27,6 +25,7 @@ import {
   Store as StoreIcon,
   Tags,
   TrendingUp,
+  Truck,
   Upload,
   UserCog,
   Users,
@@ -131,51 +130,54 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
-  // IA (Complete Management shell, owner Parts 1-17): Overview /
-  // Operations / Menu / Store / Customers / Business / Team / Settings.
+  // IA (admin UX 2026-12-19, task nav): Today / Orders / Menu / Shop /
+  // Team / Reports / Plan & bills / Settings. Sub-screens (kitchen,
+  // delivery board, tables, customers, menu tools, branches) stay
+  // reachable inside their task group; gates are unchanged.
   // Labels, paths and gates are unchanged from the jobs IA except the
   // owner-ruled additions: Preview promoted into Menu nav, the store
   // overview item renamed "Shop overview" (group Overview is Home),
   // Reports under Business, and Tax reachable via search synonym on
   // Orders & payments (no invented Tax route). Entitlements never gate
   // nav visibility; plan notes stay in-page.
-  { to: "/app", label: "Home", icon: Home, group: "Overview", synonyms: ["today", "dashboard", "overview"] },
+  { to: "/app", label: "Today", icon: Home, group: "Today", synonyms: ["home", "dashboard", "overview"] },
   {
     to: "/app/notifications",
     label: "Alerts",
     icon: Bell,
-    group: "Overview",
+    group: "Today",
     requirement: { allOf: [PERM.ordersView] },
     synonyms: ["notifications", "new orders", "bell"],
   },
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Operations", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Orders", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
   {
     to: "/app/orders/new",
     label: "New order",
     icon: Plus,
-    group: "Operations",
+    group: "Orders",
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Operations", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Orders", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
   {
     to: "/app/delivery",
     label: "Delivery",
     icon: Bike,
-    group: "Operations",
-    // Board needs orders.view; delivery settings need store.manage.
-    // Either one opens the Delivery area (the other tab stays hidden).
-    requirement: { anyOf: [PERM.ordersView, PERM.storeManage] },
+    group: "Orders",
+    // Board only: delivery settings live in Shop > Delivery (one home).
+    // The old ?tab=settings deep link still redirects there.
+    requirement: { allOf: [PERM.ordersView] },
     synonyms: ["riders", "rider", "delivery area", "delivery fee", "zones"],
   },
   {
     to: "/app/tables",
     label: "Tables now",
     icon: LayoutGrid,
-    group: "Operations",
+    group: "Orders",
     requirement: { allOf: [PERM.tablesView, PERM.ordersView] },
     synonyms: ["tables", "dine in", "table sessions", "live tables", "open tables"],
   },
+  { to: "/app/customers", label: "Customers", icon: Users, group: "Orders", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
   {
     to: "/app/menu/builder",
     label: "Menu builder",
@@ -248,32 +250,28 @@ export const NAV: NavItem[] = [
   // Business). Synonyms carry every old screen's plain words to it.
   // Table setup keeps its own entry because tables.manage holders who
   // are not whole-business store managers must still reach that tab.
-  { to: "/app/store", label: "Shop", icon: StoreIcon, group: "Store", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop overview", "shop status", "pause shop", "close shop"] },
-  { to: "/app/store?tab=details", label: "Details & pictures", icon: PencilLine, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop details", "shop name", "phone", "address", "logo", "cover picture", "contact"] },
-  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address", "slug"] },
-  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
-  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
-  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
-  { to: "/app/store?tab=orders-payments", label: "Orders & payments", icon: Receipt, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "payment ways", "cash on delivery", "cod"] },
-  { to: "/app/store?tab=business", label: "Business", icon: Building2, group: "Store", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
-  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Store", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
-  { to: "/app/store?tab=tables-qr", label: "Table setup", icon: QrCode, group: "Store", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["tables & qr", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas"] },
-  { to: "/app/customers", label: "Customers", icon: Users, group: "Customers", requirement: CUSTOMERS, synonyms: ["customer book", "phone book"] },
-  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Business", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
-  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
+  { to: "/app/store", label: "Shop", icon: StoreIcon, group: "Shop", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["my shop", "shop overview", "shop status", "pause shop", "close shop"] },
+  { to: "/app/store?tab=details", label: "Profile", icon: PencilLine, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["details & pictures", "shop details", "shop name", "phone", "address", "logo", "cover picture", "contact"] },
+  { to: "/app/store?tab=online", label: "Online shop", icon: Globe, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop link", "share shop", "website address", "slug"] },
+  { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
+  { to: "/app/store?tab=domain", label: "Own web address", icon: Link2, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["domain", "website", "custom domain"] },
+  { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary"] },
+  { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", searchOnly: true, requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones"] },
+  { to: "/app/store?tab=business", label: "Business", icon: Building2, group: "Shop", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business name", "business account"] },
+  { to: "/app/store/branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours"] },
+  { to: "/app/store?tab=tables-qr", label: "Table setup", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["tables & qr", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas"] },
   {
     to: "/app/team",
-    label: "Manage employees",
+    label: "Team",
     icon: UserCog,
     group: "Team",
     requirement: { anyOf: [PERM.tenantsMembersRead, PERM.accessRolesRead, PERM.accessAssignmentsRead] },
-    synonyms: ["staff", "employees", "jobs", "roles", "team"],
+    synonyms: ["manage employees", "staff", "employees", "jobs", "roles"],
   },
+  { to: "/app/reports", label: "Reports", icon: TrendingUp, group: "Reports", requirement: REPORTS, synonyms: ["sales", "income", "earnings", "summary"] },
+  { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Plan & bills", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
+  { to: "/app/settings?section=shop", label: "Tax & charges", icon: Receipt, group: "Settings", searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["tax", "service charge", "discount approval"] },
   { to: "/app/settings", label: "Settings", icon: SettingsIcon, group: "Settings", synonyms: ["account", "password", "appearance", "dark mode", "switch business"] },
-  // Store Guide: visual help for every signed-in person; the page itself
-  // permission-gates its sections, so no requirement here (kitchen-only
-  // staff still get their orders section).
-  { to: "/app/guide", label: "Guide", icon: BookOpen, group: "Settings", synonyms: ["help", "how to", "tutorial"] },
 ];
 
 /** One icon per nav group (UX-022/051): the group header button and the
@@ -281,13 +279,13 @@ export const NAV: NavItem[] = [
  *  by picture as well as words. Every group icon differs from the other
  *  groups'; most echo the group's main screen (gear = Settings). */
 export const NAV_GROUP_ICONS: Record<string, LucideIcon> = {
-  Overview: LayoutDashboard,
-  Operations: ClipboardList,
+  Today: LayoutDashboard,
+  Orders: ClipboardList,
   Menu: MenuIcon,
-  Store: StoreIcon,
-  Customers: Users,
-  Business: Briefcase,
+  Shop: StoreIcon,
   Team: UserCog,
+  Reports: TrendingUp,
+  "Plan & bills": CreditCard,
   Settings: SettingsIcon,
 };
 
@@ -453,12 +451,20 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return items;
   const words = q.split(/\s+/);
-  return items.filter((item) => {
+  const matches = items.filter((item) => {
     const hay = [item.label, item.group ?? "", ...(item.synonyms ?? [])]
       .join(" ")
       .toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+  // Exact label first ("settings" -> Settings, not Delivery settings),
+  // then label prefix; stable otherwise.
+  const rank = (item: NavItem) =>
+    item.label.toLowerCase() === q ? 0 : item.label.toLowerCase().startsWith(q) ? 1 : 2;
+  return matches
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.i - b.i)
+    .map(({ item }) => item);
 }
 
 /** Which sidebar/More item is lit: longest matching route wins, so
@@ -593,7 +599,7 @@ const ROUTE_REQUIREMENTS: { prefix: string; requirement: PermissionRequirement }
   { prefix: "/app/orders", requirement: { allOf: [PERM.ordersView] } },
   { prefix: "/app/notifications", requirement: { allOf: [PERM.ordersView] } },
   { prefix: "/app/kitchen", requirement: { allOf: [PERM.kitchenView] } },
-  { prefix: "/app/delivery", requirement: { anyOf: [PERM.ordersView, PERM.storeManage] } },
+  { prefix: "/app/delivery", requirement: { anyOf: [PERM.ordersView, PERM.storeManage, PERM.branchesManage] } },
   { prefix: "/app/tables", requirement: { allOf: [PERM.tablesView, PERM.ordersView] } },
   // Menu: foods list is viewable with catalog.view; building/importing
   // are whole-business catalog.manage. The food editor route also opens

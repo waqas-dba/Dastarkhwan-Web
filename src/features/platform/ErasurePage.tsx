@@ -10,7 +10,6 @@ import { eraseTenantOrders, getTenant, listErasureLog, type TenantDto } from "./
 import { TenantPicker } from "./pickers";
 import { P, isGuid, usePlatformAccess } from "./platformAccess";
 import { Feedback, errText } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * DANGER ZONE — erasure ANONYMISES customer-identifying fields on
@@ -89,7 +88,6 @@ export default function ErasurePage() {
         title="Danger zone"
         subtitle="Actions here cannot be undone. Check the business name twice before continuing."
       />
-      <ShowMeHow section="platform-erasure" />
       <Feedback success={success} error={error} />
       <section className="rounded-card border-2 border-danger/60 bg-danger/5 p-4">
         <div className="mb-3 flex items-center gap-2">

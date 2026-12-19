@@ -29,11 +29,11 @@ for (const layout of ["Compact view", "List view", "Picture view"] as const) {
     if (layout !== "Compact view") {
       await page.getByRole("button", { name: layout }).click();
     }
-    const add = page.getByRole("button", { name: "Add Zinger Burger to cart" });
+    const add = page.getByRole("button", { name: "Add to Cart — Zinger Burger" });
     await expect(add).toBeVisible();
     await expect(add).toBeEnabled();
     // Sold-out food: plain Finished, no Add.
-    await expect(page.getByRole("button", { name: "Add Sold Out Karahi to cart" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add to Cart — Sold Out Karahi" })).toHaveCount(0);
     if (SHOT_DIR) {
       await add.scrollIntoViewIfNeeded();
       await page.screenshot({
@@ -55,7 +55,7 @@ test("no location yet: mandatory gate first, Add appears after Continue", async 
     await page.screenshot({ path: `${SHOT_DIR}/no-location-${testInfo.project.name}.png` });
   }
   await page.getByRole("button", { name: "Continue" }).click();
-  const add = page.getByRole("button", { name: "Add Zinger Burger to cart" });
+  const add = page.getByRole("button", { name: "Add to Cart — Zinger Burger" });
   await expect(add).toBeVisible();
   await expect(add).toBeEnabled();
 });

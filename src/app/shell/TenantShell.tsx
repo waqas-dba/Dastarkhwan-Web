@@ -41,8 +41,6 @@ import { AccessDeniedState, ErrorState, problemMessage } from "@/components/shar
 import { Input, Select } from "@/components/ui/input";
 import { useModalBehaviour } from "@/components/ui/dialog";
 import { PlanGateBanner } from "@/features/subscription/PlanGateBanner";
-import { usePlanGate } from "@/features/subscription/gate";
-import { TutorialProvider } from "@/features/tutorials/Tutorials";
 import { SkipLink, useFocusMainOnRouteChange } from "./shared";
 import { Breadcrumb } from "./Breadcrumb";
 import { NavSearch } from "./NavSearch";
@@ -535,7 +533,6 @@ function TenantShellInner() {
   // Incremental order polling (~5s, cursor) + toast/beep for new orders.
   // Branch/permission scoping is server-side; targeted cache updates only.
   const orderAlerts = useOrderAlerts(can(PERM.ordersView) && !!access);
-  const planGate = usePlanGate(!!access);
   const visible = visibleNav(can, canTenant);
   const searchable = searchableNav(can, canTenant);
   // Phone navigation: Home / Orders / New order (centre) / Menu in the bottom bar
@@ -994,7 +991,7 @@ function TenantShellInner() {
           ) : noBranchAccess ? (
             <AccessDeniedState
               title="No branch yet"
-              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Manage employees page."
+              body="You are not assigned to any branch in this business yet, so there is no work to show. Ask the owner to add you to a branch on the Team page."
             />
           ) : closedOnlyAccess ? (
             <AccessDeniedState
@@ -1016,16 +1013,7 @@ function TenantShellInner() {
                 </div>
               ) : null}
               <PlanGateBanner />
-              <TutorialProvider
-                portal="tenant"
-                identityKey={`${user?.id ?? "user"}:${getSessionTenantId() ?? ""}`}
-                can={can}
-                canTenant={canTenant}
-                welcomeEnabled={!!access && location.pathname !== "/app/guide"}
-                planBlocked={planGate.state !== "loading" && !planGate.entitled}
-              >
-                <Outlet />
-              </TutorialProvider>
+              <Outlet />
               <OrderAlertToasts
                 toasts={orderAlerts.toasts}
                 dismiss={orderAlerts.dismiss}

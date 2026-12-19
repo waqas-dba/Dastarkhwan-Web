@@ -29,6 +29,10 @@ vi.mock("@/lib/api/client", () => ({
   refreshSession: vi.fn(async () => "rejected"),
   probeTenantSession: vi.fn(async () => "rejected"),
   probePlatformSession: vi.fn(async () => "rejected"),
+  isServerDown: vi.fn(() => false),
+  serverDownRetryAt: vi.fn(() => 0),
+  subscribeServerDown: vi.fn(() => () => undefined),
+  resetServerDownCircuit: vi.fn(),
   logoutSession: vi.fn(async () => {
     const { endTenantSession } = await import("@/lib/auth/session");
     endTenantSession();

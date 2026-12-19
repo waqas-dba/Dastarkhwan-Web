@@ -32,7 +32,6 @@ import {
   type ImportMapping,
   type ImportSourceRow,
 } from "./importLogic";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Menu import the owner's way (decision D-100): the file is read and mapped
@@ -41,8 +40,9 @@ import { ShowMeHow } from "@/features/tutorials/Tutorials";
  * columns (Small/Large, including our own export's size columns) are staged
  * as size candidates; formula prices are flagged. Extras/choices cannot be
  * carried by a flat sheet, so columns that look like extras are named in a
- * warning instead of vanishing. A plain .csv can alternatively be sent to
- * the server's own staged upload (POST /catalog/import).
+ * warning instead of vanishing. D-M1 (binding): the original
+ * spreadsheet is NEVER uploaded — there is no server-CSV path in
+ * this UI; only browser-parsed rows are sent.
  */
 const FIELDS: { key: ImportFieldKey; label: string }[] = [
   { key: "productName", label: "Food name" },
@@ -58,7 +58,6 @@ const RESULT_KEY = "catalog-import-result";
 const REVIEW_PAGE_SIZE = 100;
 const MAX_IMPORT_SHEETS = 10;
 const MAX_IMPORT_COLUMNS = 100;
-const SERVER_CSV_MAX_BYTES = 1024 * 1024;
 
 /** Client-generated starter files (FE-10 + CTO-02 per-entity templates)
  *  so owners see the expected shape. CSV opens in Excel; in a workbook,
@@ -341,28 +340,6 @@ export default function ImportPage() {
     }
   };
 
-  const sendCsvToServer = async (file: File) => {
-    if (busyRef.current || planBlocked) return;
-    clearImportOutcome();
-    if (file.size > SERVER_CSV_MAX_BYTES) {
-      setErr("That CSV is too big to send (over 1 MB). Use “Choose your Excel or CSV file” above instead — it is read on your device.");
-      return;
-    }
-    busyRef.current = true;
-    setBusy(true);
-    setErr(null);
-    try {
-      const s = await catalogApi.stageCsvFile(file);
-      rememberSession(s);
-      setMsg("Your list is ready to check below. Nothing is on your menu yet.");
-    } catch (e) {
-      setErr(problemMessage(e));
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  };
-
   const updateRow = async (
     rowId: string,
     patch: Partial<import("./api").ImportRowWrite>,
@@ -567,7 +544,6 @@ export default function ImportPage() {
         title="Import / Export your menu"
         subtitle="Bring in a menu list, or save a copy."
       />
-      <ShowMeHow section="import-export" />
       <PlanMenuNote />
       {msg ? (
         <div className="mb-4">
@@ -687,7 +663,7 @@ export default function ImportPage() {
             <p className="mt-2 text-sm text-muted">
               Limits: file up to 10 MB, up to {MAX_IMPORT_ROWS.toLocaleString()} rows, up to {MAX_IMPORT_SHEETS}{" "}
               sheets. The file is read on your device and a big list is sent in parts for checking — you do not
-              need to split it yourself. The simple CSV option below accepts files up to 1 MB.
+              need to split it yourself.
             </p>
             <p className="mt-3 text-sm font-semibold">Starter files (templates)</p>
             <p className="mt-1 text-sm text-muted">
@@ -899,23 +875,6 @@ export default function ImportPage() {
             </div>
           ) : null}
 
-          <div className="rounded-card border border-dashed border-strong/50 bg-surface p-4">
-            <h2 className="mb-1 font-semibold">Simple CSV instead?</h2>
-            <p className="mb-3 text-sm text-muted">
-              If your file is a plain CSV up to 1 MB, you can also send the file itself and let the shop read it.
-            </p>
-            <input
-              type="file"
-              accept=".csv"
-              disabled={planBlocked || busy}
-              aria-label="Send a CSV file to be read for you"
-              className="min-h-touch w-full"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void sendCsvToServer(f);
-              }}
-            />
-          </div>
         </>
       ) : (
         <div className="rounded-card border border-line bg-surface p-3.5 sm:p-4">

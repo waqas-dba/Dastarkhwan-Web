@@ -7,14 +7,14 @@ import { CoverVisibility } from "./CoverVisibility";
 import StorefrontThemePage from "@/features/storefront-theme/StorefrontThemePage";
 // Pre-warm the workspace's lazy tab chunks so findBy is not racing
 // module loading under parallel-suite CPU starvation.
-import OrdersPaymentsPage from "./OrdersPaymentsPage";
+import { DeliverySettings as DeliverySettingsPage } from "@/features/delivery/DeliverySettings";
 import OnlineShopPage from "./OnlineShopPage";
-void OrdersPaymentsPage;
+void DeliverySettingsPage;
 void OnlineShopPage;
 
 /**
  * Review FAIL fix cycle 1 regressions:
- * MF1 PaymentTab dirty state reaches the workspace (marker + tab-switch
+ * MF1 Delivery-settings dirty state reaches the workspace (marker + tab-switch
  *     warning, no false leave-blocker) with the real sub-form.
  * MF2 Cover switch is not silently reverted by unsaved Look edits:
  *     showCover merges into the dirty Look draft.
@@ -99,6 +99,12 @@ vi.mock("@/lib/api/client", () => ({
       fx.config = { draft: fx.config.draft, published: fx.config.draft };
       return {};
     }
+    if (path === "/delivery/branches/b1/settings")
+      return {
+        branchId: "b1", enabled: true, deliveryFeeAmount: 150,
+        deliveryRadiusKm: 5, deliveryAreaType: "radius", deliveryPolygon: null,
+        branchLatitude: 33.7, branchLongitude: 73, zones: [],
+      };
     if (path === "/subscription/current")
       return { entitlements: [{ featureKey: "storefront.customization", booleanValue: true }] };
     throw new Error(`unexpected ${path}`);
@@ -111,14 +117,14 @@ beforeEach(() => {
   fx.config = { draft: null, published: { ...LIVE } };
 });
 
-describe("MF1 PaymentTab dirty reaches the workspace", () => {
+describe("MF1 Delivery dirty reaches the workspace", () => {
   it("unsaved marker + tab-switch warning, no false leave-blocker, edit survives", { timeout: 20000 }, async () => {
     const router = createMemoryRouter(
       [
         { path: "/app/store", element: <StoreWorkspacePage /> },
         { path: "/app/other", element: <p>Other page</p> },
       ],
-      { initialEntries: ["/app/store?tab=orders-payments"] },
+      { initialEntries: ["/app/store?tab=delivery"] },
     );
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -126,13 +132,13 @@ describe("MF1 PaymentTab dirty reaches the workspace", () => {
         <RouterProvider router={router} />
       </QueryClientProvider>,
     );
-    const paySwitch = await screen.findByRole("switch", { name: /Cash at the counter/ }, { timeout: 8000 });
-    expect(paySwitch.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(paySwitch);
+    const fee = await screen.findByLabelText(/Delivery fee/, undefined, { timeout: 8000 });
+    expect((fee as HTMLInputElement).value).toBe("150");
+    fireEvent.change(fee, { target: { value: "200" } });
 
     // Marker on the tab (dirty aggregated from the real sub-form).
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /Orders & payments/ }).textContent).toContain("unsaved"),
+      expect(screen.getByRole("tab", { name: /^Delivery/ }).textContent).toContain("unsaved"),
     );
 
     // Tab switch: workspace warning (keep changes), NOT a leave-blocker.
@@ -152,10 +158,10 @@ describe("MF1 PaymentTab dirty reaches the workspace", () => {
         ),
       { timeout: 8000 },
     );
-    // Back: the payment edit is still there, still unsaved.
-    fireEvent.click(screen.getByRole("tab", { name: /Orders & payments/ }));
-    const back = await screen.findByRole("switch", { name: /Cash at the counter/ }, { timeout: 8000 });
-    expect(back.getAttribute("aria-checked")).toBe("false");
+    // Back: the delivery edit is still there, still unsaved.
+    fireEvent.click(screen.getByRole("tab", { name: /^Delivery/ }));
+    const back = await screen.findByLabelText(/Delivery fee/, undefined, { timeout: 8000 });
+    expect((back as HTMLInputElement).value).toBe("200");
 
     // Leaving the workspace entirely IS blocked (workspace guard owns it,
     // even with a real tab page mounted).

@@ -9,14 +9,14 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { Skeleton } from "@/components/ui/misc";
+import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
-import { getBranches, getMenu, getProfile } from "./api";
+import { firstPaintRetry, getBranches, getMenu, getProfile } from "./api";
 import { BranchSwitchCartBanner, buildCartLine, CartProvider, clearStoredCart, menuItemForCartLine, noteBranchSwitchCart, replaceCartLine, useCart, type CartLine } from "./cart";
 import { CartDrawer, DealInfo, ItemPriceLabel, ItemSheet, WhatsAppFloatingButton, itemNeedsChoices } from "./components";
 import { LocationSheet } from "./LocationSheet";
@@ -68,8 +68,8 @@ function MenuSkeleton() {
     <div aria-hidden>
       <Skeleton className="mb-2 h-4 w-1/2 rounded-control" />
       <div className="flex gap-2 py-1">
-        <Skeleton className="h-10 w-24 shrink-0 rounded-control" />
-        <Skeleton className="h-10 w-20 shrink-0 rounded-control" />
+        <Skeleton className="h-11 w-24 shrink-0 rounded-control" />
+        <Skeleton className="h-11 w-20 shrink-0 rounded-control" />
       </div>
       {[0, 1].map((section) => (
         <div key={section} className="pt-4">
@@ -88,12 +88,19 @@ function MenuSkeleton() {
 function StorefrontSkeleton() {
   return (
     <main id="main-content" tabIndex={-1} className="w-full pb-8 outline-none" role="status" aria-label="Loading">
-      <Skeleton className="h-12 w-full rounded-none" />
-      <Skeleton className="mb-4 h-16 w-48 rounded-control" />
-      <Skeleton className="mb-2 h-6 w-24 rounded-control" />
-      <div className="mx-auto w-full max-w-6xl px-4">
+      {/* WS-11 CLS: reserve the real header/hero geometry (3px strip +
+          64px bar, 72px at lg; location bar below 1080px; hero
+          h-32/sm:h-44) so content landing does not shift the page. */}
+      <Skeleton className="h-[3px] w-full rounded-none" />
+      <div className="flex min-h-[64px] items-center bg-surface px-4 lg:min-h-[72px]">
+        <Skeleton className="h-6 w-40 rounded-control" />
+      </div>
+      <Skeleton className="h-11 w-full rounded-none min-[1080px]:hidden" />
+      <Skeleton className="h-32 w-full rounded-none sm:h-44" />
+      <div className="mx-auto w-full max-w-6xl px-4 pt-4">
         <MenuSkeleton />
       </div>
+      <SlowLoadingNote />
     </main>
   );
 }
@@ -257,7 +264,8 @@ function StorefrontInner({
   const menuEnabled = !!profile && profile.digitalMenuEnabled;
   const menuQuery = useQuery({
     queryKey: ["public", "menu", slug, branch?.code ?? null, locationConfirmed && savedLocation ? locationChannelName(savedLocation.method) : null],
-    queryFn: () => getMenu(slug, branch?.code ?? null, locationConfirmed && savedLocation ? locationChannelName(savedLocation.method) : null),
+    queryFn: ({ signal }) => getMenu(slug, branch?.code ?? null, locationConfirmed && savedLocation ? locationChannelName(savedLocation.method) : null, signal),
+    retry: firstPaintRetry,
     enabled: menuEnabled,
     placeholderData: (prev) => prev,
     // Q-01: live refresh while visible (60s) + on return to the tab,
@@ -423,14 +431,18 @@ function StorefrontInner({
       markAdded(item.orderCode, item.name);
     }
   };
+  // BR-02 label-in-name (WCAG 2.5.3): the accessible name starts with
+  // the visible button text so voice control ("Add to Cart") matches.
   const cardAddLabel = (item: PublicMenuItem) =>
-    addNeedsLocation
-      ? `Add ${item.name} to cart — choose your location first`
-      : addBlockedReason
-        ? `${item.name}: ${addBlockedReason}`
-        : itemNeedsChoices(item)
-          ? `Choose options for ${item.name}`
-          : `Add ${item.name} to cart`;
+    addedCode === item.orderCode
+      ? `Added ✓ — ${item.name}`
+      : addNeedsLocation
+        ? `Add to Cart — ${item.name}, choose your location first`
+        : addBlockedReason
+          ? `${addBlockedReason} — ${item.name}`
+          : itemNeedsChoices(item)
+            ? `Add to Cart — choose options for ${item.name}`
+            : `Add to Cart — ${item.name}`;
 
   return (
     // Q-04 (L2-12): bottom padding clears the fixed WhatsApp float
@@ -708,7 +720,7 @@ function StorefrontInner({
                             <div
                               key={item.orderCode}
                               className={cn(
-                                "cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md",
+                                "cursor-pointer rounded-control border border-line bg-surface p-3 shadow-sm transition-shadow hover:shadow-md [content-visibility:auto] [contain-intrinsic-size:auto_180px]",
                               )}
                               onClick={() => setSelectedItem(item)}
                             >
@@ -775,7 +787,7 @@ function StorefrontInner({
                               key={item.orderCode}
                               onClick={() => setSelectedItem(item)}
                               className={cn(
-                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand",
+                                "sf-item-card flex w-full cursor-pointer items-start gap-4 border-b border-line bg-surface p-4 text-left last:border-b-0 sm:rounded-card sm:border sm:border-line sm:shadow-card sm:transition sm:hover:border-brand [content-visibility:auto] [contain-intrinsic-size:auto_170px]",
                               )}
                             >
                               <div className="flex min-h-[130px] min-w-0 flex-1 flex-col sm:min-h-[160px]">
@@ -854,7 +866,7 @@ function StorefrontInner({
                               {section.items.map((item) => (
                                 <div
                                   key={item.orderCode}
-                                  className="min-w-0"
+                                  className="min-w-0 [content-visibility:auto] [contain-intrinsic-size:auto_320px]"
                                 >
                                   <div className="sf-item-card relative flex h-full flex-col overflow-hidden rounded-card bg-surface text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-card">
                                     <button type="button" onClick={() => setSelectedItem(item)} className="flex min-w-0 flex-1 flex-col">
@@ -906,7 +918,7 @@ function StorefrontInner({
                                         aria-label={cardAddLabel(item)}
                                         className="absolute inset-x-3 bottom-3 z-10 flex min-h-touch items-center justify-center gap-1 rounded-card bg-brand text-[15px] font-extrabold text-on-brand transition hover:bg-brand-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                                       >
-                                        {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add To Cart")}
+                                        {addedCode === item.orderCode ? "Added ✓" : (addBlockedReason ?? "Add to Cart")}
                                       </button>
                                     )}
                                   </div>
@@ -1028,7 +1040,8 @@ export default function StorefrontPage() {
   const navigate = useNavigate();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
-    queryFn: () => getProfile(slug),
+    queryFn: ({ signal }) => getProfile(slug, signal),
+    retry: firstPaintRetry,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
     // so open/closed, sold-out and prices never go stale on a page
@@ -1042,7 +1055,8 @@ export default function StorefrontPage() {
   // fallback while it loads or if it fails.
   const branchesQuery = useQuery({
     queryKey: ["public", "branches", slug],
-    queryFn: () => getBranches(slug),
+    queryFn: ({ signal }) => getBranches(slug, signal),
+    retry: firstPaintRetry,
     enabled: !!slug,
     staleTime: 60_000,
     // Q-01: live refresh while visible (60s) + on return to the tab,
@@ -1078,7 +1092,8 @@ export default function StorefrontPage() {
     const channel = locationChannelName(saved.method);
     void queryClient.prefetchQuery({
       queryKey: ["public", "menu", slug, prefetchBranch.code, channel],
-      queryFn: () => getMenu(slug, prefetchBranch.code, channel),
+      queryFn: ({ signal }) => getMenu(slug, prefetchBranch.code, channel, signal),
+      retry: firstPaintRetry,
     });
   }, [profile, prefetchBranch, slug, queryClient]);
 
@@ -1109,9 +1124,24 @@ export default function StorefrontPage() {
 
   if (profileQuery.isLoading) return <StorefrontSkeleton />;
   if (profileQuery.isError || !profile) {
+    // BR-05: only a real 404 means the shop does not exist. A network
+    // / server failure must say so — never tell a customer the shop
+    // is gone during an outage.
+    const notFound =
+      profileQuery.error instanceof ApiProblem && profileQuery.error.isNotFound;
     return (
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl p-4 outline-none">
-        <ErrorState message="We could not find this shop." onRetry={() => void profileQuery.refetch()} />
+        <h1 className="mb-3 text-xl font-bold text-ink">
+          {notFound ? "Shop not found" : "We could not load this shop"}
+        </h1>
+        <ErrorState
+          message={
+            notFound
+              ? "We could not find this shop. Please check the link."
+              : "We could not load this shop. Please check your connection and try again."
+          }
+          onRetry={() => void profileQuery.refetch()}
+        />
       </main>
     );
   }
@@ -1134,7 +1164,7 @@ export default function StorefrontPage() {
       slug={slug}
       profile={profile}
       branches={branches}
-      branchesLoading={branchesQuery.isLoading}
+      branchesLoading={branchesQuery.isLoading && branches.length === 0}
       branchesError={branchesQuery.isError}
       onRetryBranches={() => void branchesQuery.refetch()}
       // Only a branch named in the URL is "required" (preselect +

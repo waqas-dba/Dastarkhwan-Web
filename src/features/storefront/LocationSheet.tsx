@@ -400,7 +400,9 @@ export function LocationSheet({
         </div>
       }
     >
-      <div className="space-y-3">
+      {/* WS-11 CLS: reserve the loaded gate height so branches
+          arriving does not resize/recentre the dialog. */}
+      <div className="min-h-[min(27rem,62dvh)] space-y-3">
         <p className="-mt-1 truncate text-sm font-semibold text-muted">{shopName}</p>
         {notice ? (
           <p role="alert" className="rounded-card bg-warm px-3 py-2 text-sm font-semibold text-ink">

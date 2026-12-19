@@ -1,4 +1,8 @@
 import { useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Tabs } from "@/components/ui/tabs";
+import { ScopeLabel } from "@/components/shared";
+import { useBranch } from "@/lib/branch/BranchContext";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -28,7 +32,6 @@ import {
   roleIdsFromResponse,
   toggleRoleId,
 } from "./model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Manage employees (D-154): the employee lifecycle (add, edit, branch/job,
@@ -81,34 +84,71 @@ export default function TeamPage() {
     }
   };
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const branchCtx = useBranch();
+  const fixedBranchId = searchParams.get("branchId") ?? undefined;
+  const fixedBranchName = branchCtx.branches.find((b) => b.branchId === fixedBranchId)?.name;
+  const canSeeActivity = canTenant(PERM.accessAuditRead) || canTenant(PERM.tenantsAuditRead);
+  const teamTabs = [
+    { value: "employees", label: "Employees" },
+    ...(canReadRoles ? [{ value: "jobs", label: "Jobs (roles)" }] : []),
+    ...(canSeeActivity ? [{ value: "activity", label: "Activity" }] : []),
+  ];
+  const requestedTab = searchParams.get("tab");
+  const teamTab = teamTabs.some((t) => t.value === requestedTab) ? requestedTab! : "employees";
+  const setTeamTab = (tab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "employees") next.delete("tab"); else next.set("tab", tab);
+    setSearchParams(next);
+  };
+
   if (!tenantId) return <ErrorState message="We could not find your business. Please sign in again." />;
 
   return (
     <div>
       <PageHeader
-        title="Manage employees"
+        title="Team"
         subtitle="Add employees, choose their branch and job, and share their activation link. Each branch has an employee limit from your plan."
       />
-      <ShowMeHow section="roles" />
-      <nav aria-label="Team sections" className="mb-3 flex gap-1.5">
-        <a href="#team-employees" className="flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-brand-soft">Employees</a>
-        {canReadRoles ? (
-          <a href="#team-jobs" className="flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-ink hover:bg-brand-soft">Jobs (roles)</a>
-        ) : null}
-      </nav>
+      <div>
+        <ScopeLabel>
+          {fixedBranchId
+            ? `Team · ${fixedBranchName ?? "one branch"} only`
+            : "Team · whole business"}
+        </ScopeLabel>
+      </div>
+      {fixedBranchId ? (
+        <p className="mb-3 text-sm text-muted">
+          Showing one branch.{" "}
+          <Link className="font-semibold text-brand underline" to="/app/team">
+            Show the whole team
+          </Link>
+        </p>
+      ) : null}
+      <Tabs
+        idPrefix="team"
+        label="Team sections"
+        variant="filled"
+        className="mb-4"
+        items={teamTabs}
+        value={teamTab}
+        onChange={setTeamTab}
+      />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
 
-      <div id="team-employees" className="scroll-mt-16">
+      <div id="team-employees" className="scroll-mt-16" hidden={teamTab !== "employees"}>
       <EmployeesSection
         tenantId={tenantId}
+        fixedBranchId={fixedBranchId}
+        fixedBranchName={fixedBranchName}
         canAssignWholeBusiness={canAssignWholeBusiness}
         onAssignWholeBusiness={(userId, name) => setAssignFor({ userId, name })}
       />
       </div>
 
       {canReadRoles ? (
-        <section id="team-jobs" className="scroll-mt-16 rounded-card border border-line bg-surface p-4" aria-label="Roles">
+        <section id="team-jobs" hidden={teamTab !== "jobs"} className="scroll-mt-16 rounded-card border border-line bg-surface p-4" aria-label="Roles">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-semibold">
               <ShieldCheck className="h-5 w-5 text-brand" aria-hidden /> Jobs (roles)
@@ -177,12 +217,14 @@ export default function TeamPage() {
         </section>
       ) : null}
 
-      {(canTenant(PERM.accessAuditRead) || canTenant(PERM.tenantsAuditRead)) && tenantId ? (
+      {canSeeActivity && tenantId ? (
+        <div hidden={teamTab !== "activity"}>
         <ActivitySection
           tenantId={tenantId}
           showAccess={canTenant(PERM.accessAuditRead)}
           showTenant={canTenant(PERM.tenantsAuditRead)}
         />
+        </div>
       ) : null}
 
       {editingRole ? (

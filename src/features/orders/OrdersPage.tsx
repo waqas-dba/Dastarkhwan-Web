@@ -23,7 +23,6 @@ import { usePlanGate } from "@/features/subscription/gate";
 import { canDownloadOrdersCsv, dateRangeWindow, dineInTableLabel, orderChannelLabel, orderTypeLabel } from "./model";
 import { suspiciousReasonLabel, suspiciousReasonsOf } from "./suspicious";
 import { ageLabel, isEscalated, unacceptedThresholdMinutes } from "./urgency";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const TABS = [
   { label: "All", status: "" },
@@ -176,7 +175,6 @@ export default function OrdersPage() {
           </div>
         }
       />
-      <ShowMeHow section="orders" />
       {planBlocked && can(PERM.ordersCreate) ? (
         <p id="new-order-plan-note" className="mb-3 text-sm font-medium text-warning" role="note">
           Taking new orders is paused until the shop has an active plan. You can still look at existing orders.

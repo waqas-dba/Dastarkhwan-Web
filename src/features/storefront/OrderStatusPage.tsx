@@ -24,7 +24,7 @@ import { ConfirmDialog, Field } from "@/components/shared";
 import { FULFILLMENT_STATUS, ORDER_STATUS, PAYMENT_INTENT, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
 import { cn, enumName } from "@/lib/utils";
-import { cancelOrder, getOrderStatus, getProfile, getReceipt, whatsAppLink } from "./api";
+import { cancelOrder, getOrderStatus, getProfile, getReceipt, whatsAppLink, firstPaintRetry } from "./api";
 import {
   accessTokenFromHash,
   stashAccessToken,
@@ -344,7 +344,8 @@ export default function OrderStatusPage() {
   const location = useLocation();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
-    queryFn: () => getProfile(slug),
+    queryFn: ({ signal }) => getProfile(slug, signal),
+    retry: firstPaintRetry,
     enabled: !!slug,
     // Q-01: open-state/contact truth refreshes while visible and on return.
     staleTime: 60_000,

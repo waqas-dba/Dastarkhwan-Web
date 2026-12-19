@@ -36,24 +36,24 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/app");
-  // Hierarchy groups + Preview + Shop overview in sidebar.
-  for (const group of ["Overview", "Operations", "Menu", "Store", "Customers", "Business", "Team", "Settings"])
+  // Hierarchy groups + Preview + Shop in sidebar.
+  for (const group of ["Today", "Orders", "Menu", "Shop", "Team", "Reports", "Plan & bills", "Settings"])
     await expect(page.getByText(group, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Preview" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Shop overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Shop", exact: true })).toBeVisible();
   // Desktop density (F-5): nav rows compact 36px at lg, not 44px touch.
   const homeRow = await page.locator("aside nav a").first().boundingBox();
   expect(homeRow?.height).toBeLessThanOrEqual(38);
   await shot(page, "dashboard");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
 
-  // Ctrl+K synonym search: tax -> Orders & payments.
+  // Ctrl+K synonym search: tax -> Tax & charges (Settings > My shop).
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Find a screen" }).fill("tax");
-  await expect(page.getByRole("option", { name: /Orders & payments/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Tax & charges/ })).toBeVisible();
   await shot(page, "search");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/app\/store\/orders-payments/);
+  await expect(page).toHaveURL(/\/app\/settings\?section=shop/);
 
   // Orders + menu representative screens.
   await page.goto("/app/orders");
@@ -69,18 +69,18 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand menu" })).toBeVisible();
   await shot(page, "rail-collapsed");
-  // Rail tooltip (F-2): portal/fixed, painted outside the 72px rail —
-  // not clipped by the nav scroll container.
-  await page.getByRole("link", { name: "Kitchen" }).hover();
-  const tooltip = page.locator("[data-rail-tooltip]");
-  await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText("Kitchen");
-  const tipBox = await tooltip.boundingBox();
-  // Starts at the link's right edge + gap and extends well past the
-  // 72px rail (the old in-scroll tooltip was clipped inside it).
-  expect(tipBox?.x).toBeGreaterThan(60);
-  expect((tipBox?.x ?? 0) + (tipBox?.width ?? 0)).toBeGreaterThan(100);
-  await shot(page, "rail-tooltip");
+  // Rail flyout (UX-022): hovering a group icon opens its labelled
+  // flyout, portal/fixed outside the 72px rail — not clipped by the
+  // nav scroll container.
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  const flyout = page.locator("[data-nav-flyout]");
+  await expect(flyout).toBeVisible();
+  await expect(flyout.getByRole("link", { name: "Kitchen" })).toBeVisible();
+  const flyoutBox = await flyout.boundingBox();
+  expect(flyoutBox?.x).toBeGreaterThan(60);
+  expect((flyoutBox?.x ?? 0) + (flyoutBox?.width ?? 0)).toBeGreaterThan(100);
+  await shot(page, "rail-flyout");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Expand menu" }).click();
 
   // Tablet 768: icon rail + drawer opens with full labels, closes on navigate.
@@ -116,7 +116,7 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   // Workflow tap checks: employee + settings reachable from More search.
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("searchbox", { name: "Find a screen" }).fill("staff");
-  await page.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Manage employees" }).click();
+  await page.getByRole("dialog", { name: "More" }).getByRole("link", { name: "Team", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/team/);
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Find a screen" }).fill("settings");

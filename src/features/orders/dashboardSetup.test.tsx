@@ -51,19 +51,42 @@ const readyStore = (extra: Record<string, unknown> = {}) => ({
 });
 
 vi.mock("@/lib/auth/useSession", () => ({
-  usePermissions: () => ({
-    can: (p: string) =>
-      [
-        "orders.view",
-        "store.view",
-        "store.manage",
-        "catalog.view",
-        "catalog.manage",
-        "subscription.view",
-      ].includes(p),
-    canTenant: (p: string) => ["store.manage", "catalog.manage", "subscription.view"].includes(p),
-    access: { isMember: true, isOwner: true, permissions: [], roles: ["Owner"], branches: [] },
-  }),
+  // Full usePermissions shape (src/lib/auth/useSession.ts): the real hook
+  // always returns effectivePermissions as a Set (empty before access
+  // answers) plus the access query state. A partial mock crashed
+  // DashboardPage on effectivePermissions.size.
+  usePermissions: () => {
+    const permissions = [
+      "orders.view",
+      "store.view",
+      "store.manage",
+      "catalog.view",
+      "catalog.manage",
+      "subscription.view",
+    ];
+    const effectivePermissions = new Set(permissions);
+    return {
+      can: (p: string) => effectivePermissions.has(p),
+      canTenant: (p: string) =>
+        ["store.manage", "catalog.manage", "subscription.view"].includes(p),
+      canInBranch: (p: string) => effectivePermissions.has(p),
+      canAny: (ps: readonly string[]) => ps.some((p) => effectivePermissions.has(p)),
+      canAll: (ps: readonly string[]) => ps.every((p) => effectivePermissions.has(p)),
+      effectivePermissions,
+      selectedBranchId: null,
+      access: {
+        isMember: true,
+        isOwner: true,
+        permissions,
+        roles: ["Owner"],
+        branches: [],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(async () => undefined),
+    };
+  },
   useHasTenantScope: () => true,
   useMyTenants: () => ({ isSuccess: true, isLoading: false, data: state.tenants }),
 }));

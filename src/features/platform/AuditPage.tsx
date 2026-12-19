@@ -20,7 +20,6 @@ import { shortId } from "./contract";
 import { TenantPicker, UserPicker } from "./pickers";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Audit trails, one tab per backend permission — a role holding only one
@@ -82,7 +81,6 @@ export default function AuditPage() {
         title="Audit"
         subtitle="Who changed what, and when. This record cannot be edited. Newest first."
       />
-      <ShowMeHow section="platform-audit" />
       <Tabs
         idPrefix="audit"
         label="Audit type"
@@ -206,7 +204,7 @@ export default function AuditPage() {
                     )}
                   </td>
                   <td className={tdCls}>
-                    <TenantCell tenantId={a.tenantId} tenantName={a.tenantName} />
+                    <TenantCell tenantId={a.tenantId} tenantName={a.tenantName} tab="activity" />
                   </td>
                   <td className={tdCls}>
                     {a.reason ?? "—"}

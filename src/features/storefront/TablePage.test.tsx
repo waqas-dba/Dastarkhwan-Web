@@ -152,14 +152,14 @@ function renderTable() {
 
 async function addBurgerAndOpenDrawer() {
   // PS-13: Burger is plain (no sizes/extras) — one tap adds it, no sheet.
-  fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
   fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
 }
 
 /** E-02: optional details live on the page once food is chosen —
  *  fill them BEFORE opening the cart, like a guest who wants to. */
 async function addBurgerFillGuestAndOpenDrawer() {
-  fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+  fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
   fireEvent.change(document.querySelector("#guestName") as Element, {
     target: { value: "Guest One" },
   });
@@ -225,7 +225,7 @@ describe("table QR dine-in", () => {
     expect(screen.queryByRole("heading", { name: "Choose your location" })).toBeNull();
     expect(localStorage.getItem("dk.location.shop")).toBeNull();
     // Ordering path is live: Add works without any city/branch pick.
-    fireEvent.click(screen.getByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Add — Burger/i }));
     expect(await screen.findByRole("button", { name: /Cart,/i })).toBeTruthy();
   });
 
@@ -327,7 +327,7 @@ describe("table cart survives a reload", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await screen.findByRole("button", { name: /Add Burger/i });
+    await screen.findByRole("button", { name: /Add — Burger/i });
     expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
   });
 });
@@ -341,7 +341,7 @@ describe("table identity + guest details (design lane)", () => {
     expect(screen.getByText(/Your table is open/i)).toBeTruthy();
     // Menu renders only what the published dine-in menu returns — no
     // invented sold-out badge exists in the contract to show.
-    expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Add — Burger/i })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/sold out|finished/i);
   });
 
@@ -368,7 +368,7 @@ describe("table identity + guest details (design lane)", () => {
     fx.sessionStatus = "BillRequested";
     renderTable();
     await screen.findByText(/Your bill has been asked for/i);
-    const add = await screen.findByRole("button", { name: /Add Burger/i });
+    const add = await screen.findByRole("button", { name: /Add — Burger/i });
     expect(add).toBeDisabled();
     expect(screen.getByText(/Bill asked for — please tell our staff/i)).toBeTruthy();
   });
@@ -391,7 +391,7 @@ describe("table identity + guest details (design lane)", () => {
 
   it("E-02: a mistyped mobile is named and blocks; clearing it sends without a number", async () => {
     renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     fireEvent.change(document.querySelector("#guestPhone") as Element, {
       target: { value: "123" },
     });
@@ -412,7 +412,7 @@ describe("table identity + guest details (design lane)", () => {
 
   it("E-02: provided details are remembered only with the tick, prefilled on return, untick/Clear remove them", async () => {
     const first = renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     fireEvent.change(document.querySelector("#guestName") as Element, {
       target: { value: "Guest One" },
     });
@@ -445,7 +445,7 @@ describe("table identity + guest details (design lane)", () => {
     // Return visit: prefilled, saved note + clear control, box ticked
     // (checkout posture) so unticking removes them, no re-ask.
     renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     expect((document.querySelector("#guestName") as HTMLInputElement).value).toBe("Guest One");
     expect((document.querySelector("#guestPhone") as HTMLInputElement).value).toBe("03217778888");
     expect(screen.getByText("Saved on this phone.")).toBeTruthy();
@@ -476,7 +476,7 @@ describe("table identity + guest details (design lane)", () => {
 
   it("E-02: unticked send uses the details for the order but saves nothing", async () => {
     renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     fireEvent.change(document.querySelector("#guestName") as Element, {
       target: { value: "Guest One" },
     });
@@ -504,7 +504,7 @@ describe("table identity + guest details (design lane)", () => {
 describe("plain quick-add + guest form (PS-13/PS-08)", () => {
   it("one tap adds a plain item, stepper steps in place, no sheet opens", async () => {
     renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     // Stepper replaces Add; header Cart shows 1 item. No item sheet.
     expect(await screen.findByRole("button", { name: "More Burger" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add ·/i })).toBeNull();
@@ -514,7 +514,7 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     fireEvent.click(screen.getByRole("button", { name: "Less Burger" }));
     // Back to zero: Add returns, header Cart back to 0.
-    expect(await screen.findByRole("button", { name: /Add Burger/i })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Add — Burger/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Cart, 0 items/i })).toBeTruthy();
   });
 
@@ -531,7 +531,7 @@ describe("plain quick-add + guest form (PS-13/PS-08)", () => {
     );
     renderTable();
     // Menu card itself is greyed Finished; saved line is flagged in the drawer.
-    expect(await screen.findByRole("button", { name: "Burger is finished" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Finished — Burger is finished" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: /Cart,/i }));
     expect(await screen.findByText("Finished — please remove this item")).toBeTruthy();
     expect(screen.getByText(/Finished — please remove Burger from your order/)).toBeTruthy();
@@ -586,7 +586,7 @@ describe("dine-in location verification", () => {
     expect(fx.menuPaths).toContain("/qr/table/menu");
     expect(geo).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     expect(geo).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Cart,/i }));
     const drawer = await screen.findByRole("dialog");
@@ -923,7 +923,7 @@ describe("E-01 activation modes + E-11 plain states", () => {
     fx.activationMode = "waiter_activation";
     fx.sessionStatus = "None";
     renderTable();
-    fireEvent.click(await screen.findByRole("button", { name: /Add Burger/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add — Burger/i }));
     expect(await screen.findByRole("button", { name: /Cart, 1 item/i })).toBeTruthy();
     fx.validateErrors = [{ status: 503, code: "http.503" }];
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

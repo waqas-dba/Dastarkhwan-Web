@@ -225,7 +225,7 @@ export const ItemCard = memo(function ItemCard({
           <button
             type="button"
             disabled
-            aria-label={`${item.name} is finished`}
+            aria-label={`Finished — ${item.name} is finished`}
             className="flex min-h-touch shrink-0 cursor-not-allowed items-center gap-1 rounded-control bg-muted/20 px-3 text-xs font-bold text-muted"
           >
             <CircleSlash className="h-4 w-4" aria-hidden /> Finished
@@ -242,7 +242,7 @@ export const ItemCard = memo(function ItemCard({
             type="button"
             onClick={() => (needsChoices || !onQuickAdd ? onSelect(item) : onQuickAdd(item))}
             disabled={addDisabled}
-            aria-label={needsChoices ? `Choose options for ${item.name}` : `Add ${item.name}`}
+            aria-label={needsChoices ? `Choose — options for ${item.name}` : `Add — ${item.name}`}
             className="flex min-h-touch shrink-0 items-center gap-1 rounded-control bg-brand px-4 text-sm font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-5 w-5" aria-hidden /> {needsChoices ? "Choose" : "Add"}

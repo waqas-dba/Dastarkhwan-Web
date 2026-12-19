@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { PERM } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Globe, MessageCircle, Palette, QrCode } from "lucide-react";
+import { Check, Copy, ExternalLink, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonPage } from "@/components/ui/misc";
@@ -25,7 +25,6 @@ import { storeApi } from "./api";
 import { shopPath, shopUrl, whatsAppShareUrl } from "./shopAddress";
 import { normalizeSlug, slugError } from "./validate";
 import type { StoreTabPageProps } from "./storeTabs";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const STORE_STATUS = ["Draft", "Active", "Suspended", "Closed"] as const;
 
@@ -90,7 +89,6 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             title="Online shop"
             subtitle="The shop page customers see — its web address, look and sharing."
           />
-      <ShowMeHow section="storefront-settings" />
           <ScopeBanner scope="shop" />
         </>
       )}
@@ -201,38 +199,6 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             </Button>
           ) : null}
         </div>
-      </SectionCard>
-
-      <SectionCard title="Shop look and own web address">
-        <ul className="grid gap-2 sm:grid-cols-2">
-          <li>
-            <Link to="/app/store?tab=look" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
-              <Palette className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
-              <span>
-                <span className="block font-semibold text-ink">Shop look & colours</span>
-                <span className="block text-sm text-muted">Colours, layout and what customers see first.</span>
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/app/store?tab=domain" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
-              <Globe className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
-              <span>
-                <span className="block font-semibold text-ink">Your own web address</span>
-                <span className="block text-sm text-muted">Connect a domain you own — once proved, customers can open your shop at it.</span>
-              </span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/app/store?tab=tables-qr" className="flex min-h-touch sm:min-h-[38px] items-start gap-3 rounded-card border border-line p-4 hover:bg-brand-soft/60">
-              <QrCode className="mt-0.5 h-6 w-6 shrink-0 text-brand" aria-hidden />
-              <span>
-                <span className="block font-semibold text-ink">Shop &amp; table QR codes</span>
-                <span className="block text-sm text-muted">Make, print or stop QR codes in Tables &amp; QR.</span>
-              </span>
-            </Link>
-          </li>
-        </ul>
       </SectionCard>
 
       <ConfirmDialog

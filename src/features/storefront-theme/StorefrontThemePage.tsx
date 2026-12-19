@@ -46,7 +46,6 @@ import {
 } from "./theme";
 import { ThemePreview } from "./ThemePreview";
 import type { StoreTabPageProps } from "@/features/store-admin/storeTabs";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const CONFIG_KEY = ["store", "storefront-config"] as const;
 
@@ -215,7 +214,6 @@ export default function StorefrontThemePage({ embedded = false, onDirtyChange }:
         }
       />
       )}
-      <ShowMeHow section="storefront-settings" />
       {embedded ? null : <ScopeBanner scope="shop" />}
       <p className="mb-4 text-sm text-muted">
         The cover picture and whether it shows are with your pictures in{" "}

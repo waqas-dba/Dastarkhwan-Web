@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pollDelayMs, visibleRefetchInterval } from "./polling";
+import { circuitPollDelay, pollDelayMs, visibleRefetchInterval } from "./polling";
 
 describe("visibleRefetchInterval (Q-01)", () => {
   it("always arms the interval — TanStack pauses it in background and resumes on return", () => {
@@ -10,6 +10,17 @@ describe("visibleRefetchInterval (Q-01)", () => {
     Object.defineProperty(document, "hidden", { value: true, configurable: true });
     expect(interval()).toBe(60_000);
     Object.defineProperty(document, "hidden", { value: false, configurable: true });
+  });
+});
+
+describe("circuitPollDelay (NET-01)", () => {
+  it("healthy cadence unchanged when the circuit is closed", () => {
+    expect(circuitPollDelay(5_000, 0, 1_000)).toBe(5_000);
+    expect(circuitPollDelay(5_000, 900, 1_000)).toBe(5_000);
+  });
+  it("stretches past the cooldown while the circuit is open, never disarms", () => {
+    expect(circuitPollDelay(5_000, 31_000, 1_000)).toBe(30_250);
+    expect(circuitPollDelay(60_000, 31_000, 1_000)).toBe(60_000);
   });
 });
 

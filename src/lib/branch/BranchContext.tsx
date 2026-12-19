@@ -96,16 +96,25 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   }, [branches, access, myBranches.isError]);
   const isBranchOnly = !hasTenantWideAccess && branches.length > 0;
 
-  const selectBranch = (branchId: string | null) => {
+  // H3: ONE way to change the working branch — manual pick, initial
+  // pick and revoked/closed drop all go through here, so every
+  // change invalidates branch-scoped queries exactly like a manual
+  // switch (previously the initial pick and the revoked drop set the
+  // selection silently and screens kept data fetched for the old /
+  // no branch). `persist: false` is the provisional pick from the
+  // my-branches ERROR fallback (D-M2): it must not overwrite the
+  // person's real persisted pick before real branch data arrives.
+  const applyBranch = (branchId: string | null, opts: { persist?: boolean } = {}) => {
+    if (opts.persist !== false && tenantId && userId) persistBranch(tenantId, userId, branchId);
     if (getSelectedBranchId() === branchId) return;
     setSelectedBranchId(branchId);
-    if (tenantId && userId) persistBranch(tenantId, userId, branchId);
     // Branch-scoped screens must refetch for the new branch; access and
     // business identity do not change with the branch.
     void queryClient.invalidateQueries({
       predicate: (q) => q.queryKey[0] !== "access" && q.queryKey[0] !== "tenants",
     });
   };
+  const selectBranch = (branchId: string | null) => applyBranch(branchId);
 
   // Initial selection per tenant+user: persisted branch if still authorized
   // (stale selections are dropped), else the only branch, else — for a
@@ -113,34 +122,46 @@ export function BranchProvider({ children }: { children: ReactNode }) {
   // several branches start on "all branches" unless they picked one before.
   // A Closed branch is never picked (R-04): it carries no permissions.
   const initializedFor = useRef<string>("");
-  const loaded = myBranches.isSuccess || myBranches.isError;
+  // Branch truth is known on success, or on error once /access/me
+  // has answered (the fallback branch list derives from it — before
+  // that, an empty list means "not answered yet", not "no branches").
+  const branchesKnown = myBranches.isSuccess || (myBranches.isError && !!access);
   useEffect(() => {
-    if (!loaded || !tenantId || !userId) return;
+    if (!branchesKnown || !tenantId || !userId) return;
     const key = `${tenantId}:${userId}`;
     if (initializedFor.current === key) return;
-    initializedFor.current = key;
+    // D-M2: an error-fallback pick is provisional — do NOT latch
+    // initializedFor and do NOT persist it, so when real branch
+    // data arrives the pick is re-made from the person's persisted
+    // branch against the real list. Only success latches.
+    if (myBranches.isSuccess) initializedFor.current = key;
     const persisted = readPersistedBranch(tenantId, userId);
     const next = pickInitialBranch(branches, persisted, isBranchOnly);
-    setSelectedBranchId(next);
-    persistBranch(tenantId, userId, next);
-    // branches/isBranchOnly are read once at load for this tenant+user.
+    applyBranch(next, { persist: myBranches.isSuccess });
+    // branches/isBranchOnly are read at pick time; the effect
+    // re-runs when branch truth first becomes known and again when
+    // an error fallback is replaced by real data (isSuccess flip).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, tenantId, userId]);
+  }, [branchesKnown, myBranches.isSuccess, tenantId, userId]);
 
   // Revoked/stale/closed selection: once branches are known, a selected
   // branch that is no longer authorized — or has closed — is dropped
   // (branch-only users land on their first remaining open branch instead
   // of a dead screen; with none left the shell shows the closed state).
   useEffect(() => {
-    if (!loaded || !selectedBranchId) return;
+    if (!branchesKnown || !selectedBranchId) return;
     const selected = branches.find((b) => b.branchId === selectedBranchId);
     if (selected && !isClosedBranchStatus(selected.status)) return;
     const next = isBranchOnly
       ? (branches.find((b) => !isClosedBranchStatus(b.status))?.branchId ?? null)
       : null;
-    setSelectedBranchId(next);
-    if (tenantId && userId) persistBranch(tenantId, userId, next);
-  }, [loaded, branches, selectedBranchId, isBranchOnly, tenantId, userId]);
+    // Same applyBranch as a manual switch (invalidation included);
+    // provisional (unpersisted) while only the error fallback is
+    // known, for the same D-M2 reason as the initial pick.
+    applyBranch(next, { persist: myBranches.isSuccess });
+    // applyBranch is recreated per render; its inputs are the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchesKnown, branches, selectedBranchId, isBranchOnly, tenantId, userId, myBranches.isSuccess]);
 
   // 403 while working in a branch: refresh access + branches (debounced) so
   // a revoked assignment drops the branch instead of erroring forever.

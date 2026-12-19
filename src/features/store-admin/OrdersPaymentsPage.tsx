@@ -29,16 +29,15 @@ import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPick
 import { branchTabUrl } from "./branchTabs";
 
 /**
- * Orders & payments (redesign P4; B3 branch tab): store-wide tax /
- * service charge / discount-approval threshold (whole-shop banner,
- * its own save), plus per-branch payment ways (branch banner, its own
- * save) — honest save boundaries, never one fake save. Embedded in a
- * branch workspace the branch is fixed; in the Shop tab the picker is
- * the shell working branch. Delivery fee/areas live on the branch
- * Delivery tab — linked, never duplicated.
+ * Money settings split by scope (admin IA): tax / service charge /
+ * discount-approval threshold are whole-shop and live in
+ * Settings > My shop (mode="tax"); payment ways are per-branch and
+ * live on the branch page (mode="branch-payments", branch fixed).
+ * Default renders both (standalone/tests). Delivery on/off + fee live
+ * in Shop > Delivery; delivery areas on the branch page.
  * The backend calculates every order; the example below is display only.
  */
-export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false }: StoreTabPageProps = {}) {
+export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fixedBranchId, readOnly = false, mode = "all" }: StoreTabPageProps & { mode?: "all" | "tax" | "branch-payments" } = {}) {
   const queryClient = useQueryClient();
   const { canTenant } = usePermissions();
   const canManage = canTenant(PERM.storeManage) && !readOnly;
@@ -69,7 +68,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
     // confirmed switch can never carry branch A's toggles into B.
     { dirty: paymentDirty, dirtyLabel: "payment ways" },
   );
-  const anyDirty = dirty || paymentDirty;
+  const anyDirty = (mode !== "branch-payments" && dirty) || (mode !== "tax" && paymentDirty);
   const unsavedDialog = useUnsavedGuard(anyDirty && !busy, !embedded);
   useEffect(() => {
     onDirtyChange?.(anyDirty);
@@ -162,7 +161,11 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
     <div>
       {embedded ? (
         <p className="mb-3 text-sm text-muted">
-          Tax and charges for the whole shop, and how customers pay at each branch.
+          {mode === "tax"
+            ? "Tax and charges for the whole shop. How customers pay is set on each branch page."
+            : mode === "branch-payments"
+              ? "How customers pay at this branch. Tax and charges for the whole shop are in Settings."
+              : "Tax and charges for the whole shop, and how customers pay at each branch."}
         </p>
       ) : (
         <PageHeader title="Orders & payments" subtitle="Tax and charges for the whole shop, and how customers pay at each branch." />
@@ -178,6 +181,8 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
         </div>
       ) : null}
 
+      {mode !== "branch-payments" ? (
+      <>
       <ScopeBanner scope="shop" />
       <SectionCard title="Tax and charges">
         <div className="grid gap-4 sm:grid-cols-3">
@@ -202,8 +207,10 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           </Button>
         ) : null}
       </SectionCard>
+      </>
+      ) : null}
 
-      {!fixedBranchId && branchItems.length > 1 ? (
+      {mode !== "tax" && !fixedBranchId && branchItems.length > 1 ? (
         <Field label="Branch you are working in" htmlFor="payBranch">
           <Select
             id="payBranch"
@@ -220,7 +227,7 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
         </Field>
       ) : null}
 
-      {branch ? (
+      {mode === "tax" ? null : branch ? (
         <>
           {/* Inside a branch workspace the workspace already banners
               edited branch + scope; in the Shop tab name it here. */}
@@ -240,9 +247,13 @@ export default function OrdersPaymentsPage({ embedded = false, onDirtyChange, fi
           />
           <p className="mt-4 text-sm text-muted">
             <Bike className="me-1 inline h-4 w-4" aria-hidden />
-            Delivery fee and areas for this branch are set on its{" "}
+            Delivery on/off and fee for this branch are set in{" "}
+            <Link className="font-semibold text-brand" to={`/app/store?tab=delivery&branchId=${branch.id}`}>
+              Shop — Delivery
+            </Link>
+            ; its delivery areas are on the{" "}
             <Link className="font-semibold text-brand" to={branchTabUrl(branch.id, "delivery")}>
-              Delivery settings
+              branch page
             </Link>
             .
           </p>

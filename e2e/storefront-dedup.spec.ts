@@ -104,7 +104,7 @@ test("screenshot: closed shop 360px, menu browsable, ordering gated", async ({ p
   await expect(page.locator('[data-shop-section="hours"]')).toHaveCount(0);
   // Menu stays browsable, ordering is gated: no add buttons at all.
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Add .* to cart/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Add to Cart —/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Delivery — Closed now/ })).toBeDisabled();
   await page.screenshot({ path: `${SHOT_DIR}/closed-360.png`, fullPage: true });
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { MemoryRouter, Routes, Route, useSearchParams } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DeliveryPage from "./DeliveryPage";
+import { DeliverySettings } from "./DeliverySettings";
 
 const state = vi.hoisted(() => ({
   permissions: ["orders.view", "orders.update", "store.view", "store.manage"] as string[],
@@ -13,6 +14,7 @@ const state = vi.hoisted(() => ({
   codCollected: false,
   failOrderTransition: false,
   failDeliveryTransition: false,
+  branchOnly: false,
   holdOrderId: null as string | null,
   release: null as null | (() => void),
   calls: [] as { path: string; options?: { method?: string; body?: unknown } }[],
@@ -28,6 +30,20 @@ vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({ can: (p: string) => state.permissions.includes(p), canTenant: (p: string) => state.permissions.includes(p), canInBranch: (p: string) => state.permissions.includes(p), canAny: (ps: string[]) => ps.some((p) => state.permissions.includes(p)), canAll: (ps: string[]) => ps.every((p) => state.permissions.includes(p)) }),
   useCurrentTenant: () => ({ tenantId: "t1" }),
   useTenantSession: () => ({ user: { id: "u1", email: "a@b.c" }, isSignedIn: true }),
+}));
+
+vi.mock("@/lib/branch/BranchContext", () => ({
+  useBranch: () => ({
+    branches: [{ branchId: "b1", name: "Main", status: "Active", isMain: true, accessLevel: state.branchOnly ? "branch" : "tenant", roles: [], permissions: [] }],
+    selectedBranch: null,
+    selectedBranchId: "b1",
+    selectBranch: () => undefined,
+    hasTenantWideAccess: !state.branchOnly,
+    isBranchOnly: state.branchOnly,
+    isLoading: false,
+    branchesUnavailable: false,
+    refetch: () => undefined,
+  }),
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -115,6 +131,8 @@ vi.mock("@/lib/api/client", () => ({
       };
     }
     if (path.startsWith("/store/branches")) {
+      // Whole-shop branch list is tenant-wide only (BranchesPage rule).
+      if (state.branchOnly) throw new Error("forbidden");
       return {
         items: [
           {
@@ -167,6 +185,11 @@ function item(extra: Record<string, unknown> = {}) {
   };
 }
 
+function ShopDeliveryTab() {
+  const [params] = useSearchParams();
+  return <DeliverySettings embedded mode="settings" initialBranchId={params.get("branchId") ?? undefined} />;
+}
+
 function renderPage(entry = "/app/delivery") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
@@ -174,6 +197,7 @@ function renderPage(entry = "/app/delivery") {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/app/delivery" element={<DeliveryPage />} />
+          <Route path="/app/store" element={<ShopDeliveryTab />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -192,6 +216,7 @@ beforeEach(() => {
   state.failDeliveryTransition = false;
   state.holdOrderId = null;
   state.release = null;
+  state.branchOnly = false;
   state.calls = [];
 });
 
@@ -404,7 +429,7 @@ describe("delivery board", () => {
 });
 
 describe("delivery settings", () => {
-  it("store.manage-only user lands on settings; save sends the exact body", async () => {
+  it("store.manage-only user is redirected to Shop delivery settings; save sends the exact body", async () => {
     state.permissions = ["store.manage", "store.view", "subscription.view"];
     renderPage();
     const fee = await screen.findByLabelText(/Delivery fee/);
@@ -427,6 +452,17 @@ describe("delivery settings", () => {
       }),
     );
     expect(await screen.findByText("Delivery settings saved.")).toBeInTheDocument();
+  });
+
+  it("branch-only manager reaches own-branch settings without the whole-shop branch list", async () => {
+    // Admin IA moved on/off + fee to Shop > Delivery; a branch manager
+    // must still reach it for their branch (authorized branches only).
+    state.branchOnly = true;
+    state.permissions = ["branches.manage", "store.view", "orders.view", "subscription.view"];
+    renderPage("/app/store?tab=delivery&branchId=b1");
+    const fee = await screen.findByLabelText(/Delivery fee/);
+    expect((fee as HTMLInputElement).value).toBe("150");
+    expect(state.calls.some((c) => c.path.startsWith("/store/branches"))).toBe(false);
   });
 
   it("a background refetch never wipes half-edited settings", async () => {

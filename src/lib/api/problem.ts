@@ -112,19 +112,19 @@ export async function parseProblem(res: Response): Promise<ApiProblem> {
   } catch {
     /* non-JSON error body */
   }
-  // A 5xx with no REAL backend error code never came from the API
-  // logic: it is the dev proxy or a gateway answering while the
-  // backend is down (owner live bug 2026-12-16: backend not running,
-  // owner saw a bare "Something went wrong"). Shapes seen in the
-  // wild: Vite proxy bare text/plain 500 (verified 2026-12-10), an
-  // HTML error page, gateway JSON with only a title ("Bad Gateway"),
-  // and a generic-detail body whose code is just http.500. All of
-  // these are "server unreachable — start the backend", never a
-  // generic failure and never the user's internet. A real API 5xx
-  // carries a dotted backend code (orders.*, store.*, …) and keeps
-  // its detail.
+  // H4: only a proxy/gateway answer — 502/503/504 with no REAL
+  // backend error code — means the API itself never answered
+  // (gateway JSON with only a title "Bad Gateway", an HTML gateway
+  // page): that is "server unreachable", counts toward the
+  // server-down circuit, and is never the user's internet. A bare
+  // 500 (or any other 5xx) is a SERVER error: something answered
+  // and failed — it keeps its http.<status> code/detail, never
+  // opens the circuit, and is shown as a plain server fault. A
+  // real API 5xx of any status carries a dotted backend code
+  // (orders.*, store.*, …) and keeps its detail.
   const hasRealCode = code !== "" && !code.startsWith("http.");
-  if (res.status >= 500 && (!hasProblemBody || !hasRealCode))
+  const isProxyDownStatus = res.status === 502 || res.status === 503 || res.status === 504;
+  if (isProxyDownStatus && (!hasProblemBody || !hasRealCode))
     return networkFailureProblem();
   return new ApiProblem(res.status, code, detail, problems, fieldErrors);
 }
@@ -160,7 +160,7 @@ export function networkFailureProblem(
     ? new ApiProblem(
         0,
         "network.server_unreachable",
-        "We could not reach the server. Please make sure the backend is running, then try again.",
+        "We could not reach the server. Please try again in a moment.",
       )
     : new ApiProblem(
         0,

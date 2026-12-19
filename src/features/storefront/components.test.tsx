@@ -48,7 +48,7 @@ describe("variant/add-on storefront truth", () => {
 
   it("items needing choices say Choose with size/extras hints, not Add", () => {
     render(<ItemCard item={sized} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Choose options for Burger" })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: "Choose — options for Burger" })).toHaveTextContent(
       "Choose",
     );
     expect(screen.getByText("2 sizes")).toBeTruthy();
@@ -228,7 +228,7 @@ describe("food card layout (screenshot 08 regression)", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Zinger Burger")).toBeTruthy();
     expect(screen.getByText(/450/)).toBeTruthy();
-    const add = screen.getByRole("button", { name: "Add Zinger Burger" });
+    const add = screen.getByRole("button", { name: "Add — Zinger Burger" });
     expect(add.className).toContain("min-h-touch");
     // Price and add button share a row that wraps instead of clipping.
     expect(add.parentElement?.className).toContain("flex");
@@ -242,7 +242,7 @@ describe("food card layout (screenshot 08 regression)", () => {
     // Image is inline after the action row, not wrapped in a tile div.
     expect(img?.parentElement?.tagName).toBe("ARTICLE");
     expect(screen.getByText(/500/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Choose options for Burger" }).className).toContain(
+    expect(screen.getByRole("button", { name: "Choose — options for Burger" }).className).toContain(
       "min-h-touch",
     );
   });
@@ -256,15 +256,15 @@ describe("sold-out honesty", () => {
   it("contract items (no availability field) are orderable", () => {
     expect(itemSoldOut(plain)).toBe(false);
     render(<ItemCard item={plain} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Add Karahi" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add — Karahi" })).toBeTruthy();
     expect(screen.queryByText(/Finished/)).toBeNull();
   });
   it("if the backend projects isAvailable=false, card and sheet refuse plainly", () => {
     const soldOut = { ...plain, isAvailable: false } as PublicMenuItem;
     expect(itemSoldOut(soldOut)).toBe(true);
     const { unmount } = render(<ItemCard item={soldOut} onSelect={vi.fn()} onQuickAdd={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: "Add Karahi" })).toBeNull();
-    const soldOutBtn = screen.getByRole("button", { name: "Karahi is finished" }) as HTMLButtonElement;
+    expect(screen.queryByRole("button", { name: "Add — Karahi" })).toBeNull();
+    const soldOutBtn = screen.getByRole("button", { name: "Finished — Karahi is finished" }) as HTMLButtonElement;
     expect(soldOutBtn.disabled).toBe(true);
     expect(screen.getAllByText("Finished")).toHaveLength(1); // said once, at the action point
     expect(screen.getByText(/1,?200/)).toBeTruthy(); // price still shown

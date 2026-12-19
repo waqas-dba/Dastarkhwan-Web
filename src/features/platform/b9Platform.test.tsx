@@ -179,7 +179,7 @@ describe("audit plain labels + filters (UX-048)", () => {
     expect(await screen.findByText("Ali Raza")).toBeTruthy();
     expect(screen.getAllByText("Payment submitted for review").length).toBeGreaterThan(1);
     const tenantLink = screen.getByRole("link", { name: "Green Grocers" });
-    expect(tenantLink.getAttribute("href")).toBe("/platform/tenants/t1");
+    expect(tenantLink.getAttribute("href")).toBe("/platform/tenants/t1?tab=activity");
 
     fireEvent.change(screen.getByLabelText("Filter by operation"), {
       target: { value: "subscription.grace_extended" },

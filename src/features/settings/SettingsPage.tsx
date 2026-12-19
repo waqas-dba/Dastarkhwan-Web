@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { Field, PageHeader, ErrorState, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { Field, PageHeader, ErrorState, ScopeLabel, SectionCard, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
+import { SkeletonPage } from "@/components/ui/misc";
 import { Dialog } from "@/components/ui/dialog";
 import { clearClientSessionData, endTenantSession, getSessionTenantId, getTenantSession, setTenantSession } from "@/lib/auth/session";
 import { useMyTenants, useTenantSession } from "@/lib/auth/useSession";
@@ -22,7 +23,8 @@ import { OrderSoundSection } from "./OrderSoundSection";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
+
+const OrdersPaymentsPage = lazy(() => import("@/features/store-admin/OrdersPaymentsPage"));
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -31,7 +33,14 @@ export default function SettingsPage() {
   // Order alerts run only for people who can see orders (same gate as
   // TenantShell's useOrderAlerts), so the sound setting shows only to
   // them — nobody else is offered a control that would do nothing.
-  const { can } = usePermissions();
+  const { can, canTenant } = usePermissions();
+  const [searchParams] = useSearchParams();
+  const canManageShop = canTenant(PERM.storeManage);
+  const canSeePlan = canTenant(PERM.subscriptionView);
+  useEffect(() => {
+    if (searchParams.get("section") === "shop")
+      document.getElementById("shop-tax")?.scrollIntoView({ block: "start" });
+  }, [searchParams]);
   const receivesOrderAlerts = can(PERM.ordersView);
   const tenants = useMyTenants();
   const [currentPw, setCurrentPw] = useState("");
@@ -152,8 +161,9 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Your account and safety." />
-      <ShowMeHow section="settings" />
+      <PageHeader title="Settings" subtitle="My account, my shop and plan & bills — grouped, one door." />
+      <div><ScopeLabel>Settings · my account first, shop settings named</ScopeLabel></div>
+      <h2 className="mb-3 mt-2 text-base font-semibold text-ink">My account</h2>
       {unsavedDialog}
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
@@ -265,6 +275,42 @@ export default function SettingsPage() {
           with your new password.
         </p>
       </section>
+
+      {canManageShop || canSeePlan ? (
+        <>
+          <h2 className="mb-3 mt-6 text-base font-semibold text-ink">My shop</h2>
+          {canManageShop ? (
+            <div id="shop-tax" className="scroll-mt-20">
+              <Suspense fallback={<SkeletonPage />}>
+                <OrdersPaymentsPage embedded mode="tax" />
+              </Suspense>
+              <p className="mb-4 text-sm text-muted">
+                Shop name, branches, delivery and tables are in{" "}
+                <Link className="font-semibold text-brand underline" to="/app/store">
+                  Shop
+                </Link>
+                .
+              </p>
+            </div>
+          ) : null}
+          {canSeePlan ? (
+            <>
+              <h2 className="mb-3 mt-6 text-base font-semibold text-ink">Plan &amp; bills</h2>
+              <SectionCard title="Your plan and bills">
+                <p className="mb-3 text-sm text-muted">
+                  Your plan, what it includes, bills and payments live in one place.
+                </p>
+                <Link
+                  className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand lg:min-h-[38px]"
+                  to="/app/subscription"
+                >
+                  Open Plan &amp; bills
+                </Link>
+              </SectionCard>
+            </>
+          ) : null}
+        </>
+      ) : null}
 
       <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Delete account">
         <details open={deletionPending}>

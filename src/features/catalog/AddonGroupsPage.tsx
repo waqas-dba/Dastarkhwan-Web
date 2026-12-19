@@ -31,7 +31,6 @@ import {
 } from "./menuLogic";
 import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, useUnsavedGuard, useZeroPriceConfirm } from "./catalogUi";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Add-on groups (2026-12-16): one group of choices (like "Drink choice"
@@ -145,7 +144,6 @@ export default function AddonGroupsPage() {
           ) : undefined
         }
       />
-      <ShowMeHow section="addon-groups" />
       <PlanMenuNote />
       {!canManage && !planBlocked ? (
         <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">

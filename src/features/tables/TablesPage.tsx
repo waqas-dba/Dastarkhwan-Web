@@ -60,7 +60,6 @@ import {
   visibleInMyTables,
   type TableState,
 } from "./model";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 const STATE_TONE: Record<TableState, "success" | "brand" | "warning" | "neutral"> = {
   free: "success",
@@ -242,7 +241,6 @@ export function TablesPage() {
         title="Tables"
         subtitle="Open a table when guests sit down. They can order from the table's QR code, or you can add food for them. Everything goes on one bill for the table."
       />
-      <ShowMeHow section="tables" />
 
       {!activeBranch && !branches.isLoading ? (
         <EmptyState

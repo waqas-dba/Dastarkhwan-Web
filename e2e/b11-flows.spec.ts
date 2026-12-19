@@ -208,7 +208,7 @@ test("employee create: branch, details, job, check, activation link", async ({ p
     b11: world,
   });
   await loginTo(page, "/app/team");
-  await expect(page.getByRole("heading", { name: "Manage employees" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Add employee" }).first().click();
 
   const dialog = page.getByRole("dialog");

@@ -37,4 +37,16 @@ describe("PublicShell mobile navigation (F-06)", () => {
     expect(await screen.findByText("Prices body")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe("false");
   });
+  it("skip link moves focus to main (BR-04) and header nav waits for lg (BR-01)", () => {
+    renderShell();
+    const skip = screen.getByRole("link", { name: "Skip to main content" });
+    fireEvent.click(skip);
+    expect(document.activeElement?.id).toBe("main");
+    // 768–873px overflow: inline nav must not appear below lg, and the
+    // hamburger must stay available until lg.
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(nav.className).toContain("lg:flex");
+    expect(nav.className).not.toContain("md:flex");
+    expect(screen.getByRole("button", { name: "Open menu" }).className).toContain("lg:hidden");
+  });
 });

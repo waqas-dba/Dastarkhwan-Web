@@ -23,7 +23,6 @@ import { BranchTablesTab, QrTab } from "./BranchDetailPage";
 import { DineInVerificationSection } from "./DineInVerificationSection";
 import type { StoreTabPageProps } from "./storeTabs";
 import { EditedBranchNote, useSyncedBranchPicker } from "@/lib/branch/branchPicker";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Tables & QR (redesign P4): the single setup home for sections, tables,
@@ -147,7 +146,6 @@ export default function TablesQrPage({ embedded = false, onDirtyChange, fixedBra
           subtitle="Set up table areas, tables and QR codes. Open tables and bills are on the Tables screen."
         />
       )}
-      <ShowMeHow section="table-setup" />
       {msg ? (
         <div className="mb-4">
           <SuccessNote>{msg}</SuccessNote>

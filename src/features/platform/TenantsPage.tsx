@@ -12,7 +12,6 @@ import { UserPicker, userLabel } from "./pickers";
 import { TENANT_STATUS } from "./contract";
 import { P, tenantNameError, usePlatformAccess } from "./platformAccess";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 function statusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const s = status.toLowerCase();
@@ -29,7 +28,7 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
  *  placeholder says exactly what search covers.
  *  Search/status/page live in the URL (UX-067) so opening a tenant and
  *  coming Back — browser Back or the detail page's "All tenants" link,
- *  which receives this URL in router state — restores the exact list the
+ *  which receives this URL in its ?from= param — restores the exact list the
  *  admin left instead of a reset first page. */
 export default function TenantsPage() {
   const { can } = usePlatformAccess();
@@ -98,7 +97,6 @@ export default function TenantsPage() {
     <div className="space-y-4">
       <PageHeader title="Tenants" subtitle="Every business on the platform. Open one for support detail and actions."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => setShowCreate((v) => !v)}><Plus className="h-4 w-4" aria-hidden /> New tenant</Button> : undefined} />
-      <ShowMeHow section="platform-tenants" />
       <Feedback success={success} error={error} />
       {showCreate && canCreate ? (
         <Card title="Create a tenant">
@@ -191,7 +189,7 @@ export default function TenantsPage() {
                   <td className={tdCls}>{t.planName ?? <span className="text-muted">—</span>}</td>
                   <td className={tdCls}><Badge tone={statusTone(t.status)}>{t.status}</Badge></td>
                   <td className={tdCls}>{formatDate(t.createdAt)}</td>
-                  <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}`} state={{ from: `${location.pathname}${location.search}` }} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>
+                  <td className={tdCls}>{canOpenDetail ? <Link to={`/platform/tenants/${t.id}?from=${encodeURIComponent(`${location.pathname}${location.search}`)}`} className="font-medium text-brand underline">View</Link> : <span className="text-muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>

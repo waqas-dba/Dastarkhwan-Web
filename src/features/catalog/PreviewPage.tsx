@@ -31,7 +31,6 @@ import {
 import { PlanMenuNote } from "./PlanMenuNote";
 import { DealBadge, DealComponentsLine, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Preview (2026-12-16): the DRAFT menu as a customer would see it,
@@ -118,7 +117,6 @@ export default function PreviewPage() {
           </Link>
         }
       />
-      <ShowMeHow section="preview" />
       <PlanMenuNote />
       <div
         role="status"

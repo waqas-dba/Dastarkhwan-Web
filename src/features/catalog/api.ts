@@ -749,11 +749,6 @@ export const catalogApi = {
       );
     }
   },
-  stageCsvFile: async (file: File): Promise<ImportSessionDetail> => {
-    const form = new FormData();
-    form.append("file", file);
-    return apiRequest<ImportSessionDetail>(`${base}/import`, { method: "POST", body: form });
-  },
   getImportSession: (id: string) => apiRequest<ImportSessionDetail>(`${base}/import/${id}`),
   updateImportRow: (sessionId: string, rowId: string, body: ImportRowWrite) =>
     apiRequest<ImportRow>(`${base}/import/${sessionId}/rows/${rowId}`, { method: "PUT", body }),

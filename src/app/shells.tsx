@@ -3,8 +3,9 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { Menu, Store as StoreIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { probeTenantSession } from "@/lib/api/client";
+import { resetServerDownCircuit } from "@/lib/api/circuit";
 import { useTenantSession } from "@/lib/auth/useSession";
-import { SkeletonPage } from "@/components/ui/misc";
+import { SkeletonPage, SlowLoadingNote } from "@/components/ui/misc";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
 import { SkipLink, useFocusMainOnRouteChange } from "./shell/shared";
 
@@ -39,7 +40,7 @@ export function PublicShell() {
           <Link to="/" className="flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap text-base font-bold text-brand-deep sm:gap-2 sm:text-lg">
             <StoreIcon className="h-5 w-5 shrink-0 sm:h-6 sm:w-6" aria-hidden /> Dastarkhwan
           </Link>
-          <nav className="hidden items-center gap-1 text-sm md:flex" aria-label="Main">
+          <nav className="hidden items-center gap-1 text-sm lg:flex" aria-label="Main">
             {links.map((l) => (
               <NavLink
                 key={l.to}
@@ -65,7 +66,7 @@ export function PublicShell() {
             </Link>
             <button
               type="button"
-              className="flex min-h-touch lg:min-h-[38px] min-w-touch items-center justify-center rounded-control text-brand-deep md:hidden"
+              className="flex min-h-touch lg:min-h-[38px] min-w-touch items-center justify-center rounded-control text-brand-deep lg:hidden"
               aria-expanded={menuOpen}
               aria-controls="public-mobile-nav"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -76,7 +77,7 @@ export function PublicShell() {
           </div>
         </div>
         {menuOpen ? (
-          <nav id="public-mobile-nav" aria-label="Main" className="border-t border-line px-4 py-2 md:hidden">
+          <nav id="public-mobile-nav" aria-label="Main" className="border-t border-line px-4 py-2 lg:hidden">
             {links.map((l) => (
               <Link
                 key={l.to}
@@ -160,10 +161,32 @@ export function StorefrontShell() {
   return (
     <div className="storefront-shell min-h-screen bg-warm text-ink">
       {/* Q-12h (L9-12): first tab stop jumps past header + tabs. */}
-      <a href="#main-content" className="sf-skip-link">
-        Skip to main content
-      </a>
+      <SkipLink targetId="main-content" className="sf-skip-link" />
       <Outlet />
+    </div>
+  );
+}
+
+/** Plain server-down state for a session guard (H2): the probe
+ *  could not reach the server, so we do NOT know whether the person
+ *  is signed in — bouncing them to a credential form would be a
+ *  lie (and, with the server down, a dead end). Say so plainly and
+ *  offer a retry; only a definitive rejection redirects to login. */
+export function SessionServerDown({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-2 px-4 text-center">
+      <p className="text-base font-semibold text-brand">Dastarkhwan</p>
+      <p className="max-w-sm text-sm font-medium text-muted" role="alert">
+        We cannot reach the server right now, so we cannot check your sign-in. Please try again
+        in a moment.
+      </p>
+      <button
+        type="button"
+        className="mt-2 min-h-touch rounded-control bg-brand px-4 font-semibold text-on-brand"
+        onClick={onRetry}
+      >
+        Try again
+      </button>
     </div>
   );
 }
@@ -174,7 +197,10 @@ export function StorefrontShell() {
  *  cookie (hint missing) must not bounce the owner to a credential
  *  ask. The probe is once-per-load/single-flight inside the client
  *  and is suppressed after a deliberate/definitive session end, so a
- *  mid-work expiry still redirects at once. */
+ *  mid-work expiry still redirects at once. H2: a TRANSIENT probe
+ *  outcome (server unreachable / 5xx / 429) never redirects — the
+ *  plain server-down state with a retry shows instead; redirect is
+ *  reserved for a definitive rejection. */
 export function RequireTenant({ children }: { children: React.ReactNode }) {
   // Reactive (G-02): subscribe to the session store so a mid-work session
   // expiry (refresh 401/403 nulls the session) leaves the broken workspace
@@ -184,20 +210,25 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
   const { isSignedIn, user } = useTenantSession();
   const location = useLocation();
   const hadSession = useRef(isSignedIn);
-  const [probeDone, setProbeDone] = useState(isSignedIn);
+  const [probeOutcome, setProbeOutcome] = useState<"pending" | "rejected" | "transient">(
+    isSignedIn ? "rejected" : "pending",
+  );
+  const [probeAttempt, setProbeAttempt] = useState(0);
   useEffect(() => {
-    if (isSignedIn) {
-      setProbeDone(true);
-      return;
-    }
+    if (isSignedIn) return;
     let cancelled = false;
-    void probeTenantSession().finally(() => {
-      if (!cancelled) setProbeDone(true);
+    // A retry from the server-down state goes back to loading; a
+    // mid-work expiry keeps its definitive outcome (immediate
+    // redirect, no loading flash) until the probe says otherwise.
+    setProbeOutcome((prev) => (prev === "transient" ? "pending" : prev));
+    void probeTenantSession().then((outcome) => {
+      if (cancelled || outcome === "ok") return;
+      setProbeOutcome(outcome);
     });
     return () => {
       cancelled = true;
     };
-  }, [isSignedIn]);
+  }, [isSignedIn, probeAttempt]);
   // One-time admin-set password: the server admits only
   // change-password/me until it is changed, so every workspace route
   // goes to the change-password screen first — plainly, not as a
@@ -206,11 +237,24 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
     return <Navigate to="/change-password" replace />;
   }
   if (isSignedIn) hadSession.current = true;
-  if (!isSignedIn && !probeDone) {
+  if (!isSignedIn && probeOutcome === "pending") {
     return (
-      <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading">
+      <div className="flex min-h-screen flex-col items-center justify-center" role="status" aria-label="Loading">
         <p className="text-base font-semibold text-brand">Dastarkhwan</p>
+        <SlowLoadingNote />
       </div>
+    );
+  }
+  if (!isSignedIn && probeOutcome === "transient") {
+    return (
+      <SessionServerDown
+        onRetry={() => {
+          // A user tap is never circuit-blocked: close the circuit
+          // so the re-probe actually attempts.
+          resetServerDownCircuit();
+          setProbeAttempt((n) => n + 1);
+        }}
+      />
     );
   }
   if (!isSignedIn) {
@@ -220,7 +264,6 @@ export function RequireTenant({ children }: { children: React.ReactNode }) {
   }
   return <>{children}</>;
 }
-
 
 export function LoadingFallback() {
   return (

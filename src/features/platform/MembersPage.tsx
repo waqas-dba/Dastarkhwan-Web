@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { Tabs } from "@/components/ui/tabs";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +34,6 @@ import { UserPicker, userLabel } from "./pickers";
 import type { PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Backend PasswordPolicy common-password denylist, copied verbatim
  *  (CoreKit.Identity/Security/PasswordPolicy.cs) so this form refuses
@@ -308,11 +309,41 @@ export default function MembersPage() {
     onError: failed,
   });
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Permission-true tabs: a roles-only reader must not land on an empty
+  // Staff tab (and vice versa) — only tabs with content this role may
+  // open are offered, defaulting to the first of them.
+  const canSeeStaffTab = canListMembers || canMembersManage || canAssignmentsRead;
+  const canSeeRolesTab = canRolesRead;
+  const membersTab =
+    searchParams.get("tab") === "roles" && canSeeRolesTab
+      ? "roles"
+      : canSeeStaffTab
+        ? "staff"
+        : "roles";
+  const setMembersTab = (tab: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "staff") next.delete("tab"); else next.set("tab", tab);
+    setSearchParams(next);
+  };
+
   return (
     <div className="space-y-4">
-      <PageHeader title="Members & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
-      <ShowMeHow section="platform-members" />
+      <PageHeader title="Staff & roles" subtitle="Who on the platform team can do what. Changes apply on the person's next request." />
       <Feedback success={success} error={error} />
+      {canSeeStaffTab && canSeeRolesTab ? (
+        <Tabs
+          idPrefix="members"
+          label="Staff and roles"
+          variant="filled"
+          items={[
+            { value: "staff", label: "Staff" },
+            { value: "roles", label: "Roles — what can each role do?" },
+          ]}
+          value={membersTab}
+          onChange={setMembersTab}
+        />
+      ) : null}
 
       {staffNextSteps ? (
         <div className="rounded-card border border-line bg-surface p-4" role="status">
@@ -325,6 +356,7 @@ export default function MembersPage() {
         </div>
       ) : null}
 
+      <div hidden={membersTab !== "staff"} className="space-y-4">
       {canListMembers ? (
       <Card title="Platform staff">
         <Field label="Search staff" htmlFor="mb-member-search" optional>
@@ -489,6 +521,8 @@ export default function MembersPage() {
       </Card>
       ) : null}
 
+      </div>
+      <div hidden={membersTab !== "roles"} className="space-y-4">
       {canRolesRead ? (
       <Card title="Roles">
         {roles.isLoading ? (
@@ -683,6 +717,8 @@ export default function MembersPage() {
         </Card>
       ) : null}
 
+      </div>
+      <div hidden={membersTab !== "staff"} className="space-y-4">
       {canMembersManage || canAssignmentsRead ? (
       <Card title="Add or check a platform member">
         {canUsersRead ? (
@@ -822,6 +858,7 @@ export default function MembersPage() {
       </Card>
       ) : null}
 
+      </div>
       <ConfirmDialog
         open={!!confirm}
         title={confirm?.title ?? ""}

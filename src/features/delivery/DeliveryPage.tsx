@@ -1,12 +1,12 @@
 import { visibleRefetchInterval } from "@/lib/polling";
 import { PERM } from "@/lib/permissions";
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useRef, useState } from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bike, CircleCheck, CircleX, Clock, MapPin, Phone, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, SkeletonPage } from "@/components/ui/misc";
 import {
   EmptyState,
@@ -38,68 +38,33 @@ import {
   isOrderReady,
   mapsLink,
 } from "./model";
-import { DeliverySettings } from "./DeliverySettings";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
- * The one Delivery area: orders to deliver (board) + delivery settings.
- * The board needs orders.view; settings need store.manage — each tab is
- * shown only to people who may actually use it (permission-true).
- * Delivery steps and rider assignment happen HERE, not on the order page.
+ * Delivery board (admin IA): orders to deliver only. Delivery settings
+ * have one home — Shop > Delivery — and the old ?tab=settings deep
+ * link redirects there with its branch preserved.
  */
 export default function DeliveryPage() {
   const { can, canTenant } = usePermissions();
   const [params] = useSearchParams();
   const canBoard = can(PERM.ordersView);
-  const canSettings = canTenant(PERM.storeManage);
-  const [tab, setTab] = useState<"board" | "settings">(
-    params.get("tab") === "settings" && canSettings ? "settings" : canBoard ? "board" : "settings",
-  );
-  const active = tab === "settings" && canSettings ? "settings" : "board";
-  // Settings stay mounted (hidden) once visited: switching to the
-  // board and back must not lose unsaved delivery edits (B3 dirty
-  // guard, same pattern as the Shop/branch workspaces).
-  const [settingsVisited, setSettingsVisited] = useState(active === "settings");
-  useEffect(() => {
-    if (active === "settings") setSettingsVisited(true);
-  }, [active]);
-
+  const canSettings = canTenant(PERM.storeManage) || can(PERM.branchesManage);
+  if (params.get("tab") === "settings" || (!canBoard && canSettings)) {
+    const branchId = params.get("branchId");
+    return (
+      <Navigate
+        to={`/app/store?tab=delivery${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`}
+        replace
+      />
+    );
+  }
   return (
     <div>
       <PageHeader
         title="Delivery"
-        subtitle="Orders to deliver, who is taking them, and your delivery area and fee."
+        subtitle="Orders to deliver and who is taking them."
       />
-      <ShowMeHow section="delivery" />
-      {canBoard && canSettings ? (
-        <Tabs
-          idPrefix="delivery"
-          label="Delivery"
-          variant="filled"
-          className="mb-3 gap-1"
-          tabClassName={() => "min-w-0 flex-1 px-2 font-medium sm:flex-none sm:px-3"}
-          items={[
-            { value: "board", label: "Orders to deliver" },
-            { value: "settings", label: "Delivery settings" },
-          ]}
-          value={active}
-          onChange={setTab}
-        />
-      ) : null}
-      {canBoard && canSettings ? (
-        <TabPanel idPrefix="delivery" value={active}>
-          {settingsVisited ? (
-            <div hidden={active !== "settings"}>
-              <DeliverySettings initialBranchId={params.get("branchId") ?? undefined} />
-            </div>
-          ) : null}
-          {active === "board" ? <DeliveryBoard /> : null}
-        </TabPanel>
-      ) : active === "settings" ? (
-        <DeliverySettings initialBranchId={params.get("branchId") ?? undefined} />
-      ) : (
-        <DeliveryBoard />
-      )}
+      <DeliveryBoard />
     </div>
   );
 }

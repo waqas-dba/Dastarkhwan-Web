@@ -46,7 +46,7 @@ test("storefront: sizes/add-ons visible, sheet prices and live total", async ({ 
   await expect(page.getByText("2 sizes")).toBeVisible();
   await expect(page.getByText("Add-ons")).toBeVisible();
   await expect(page.getByText(/Starting/)).toBeVisible();
-  await page.getByRole("button", { name: /Choose options for Zinger Burger/ }).click();
+  await page.getByRole("button", { name: /Add to Cart — choose options for Zinger Burger/ }).click();
   await expect(page.getByText(/Large/)).toBeVisible();
   await expect(page.getByText(/Extra cheese/).first()).toBeVisible();
   await expect(page.getByText(/Must pick/).first()).toBeVisible();

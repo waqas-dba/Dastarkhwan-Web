@@ -57,7 +57,7 @@ export default {
         },
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
+        sans: ["Inter", '"Inter Fallback"', "system-ui", '"Segoe UI"', "Roboto", "sans-serif"],
       },
       // Density standard (owner 2026-12-16; breakpoint unified at lg
       // 2026-12-17, UX-021): compact control 38 / button 36 / option

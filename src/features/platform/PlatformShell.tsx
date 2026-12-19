@@ -1,32 +1,29 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Activity,
   BookOpen,
   Building2,
-  CreditCard,
-  FileText,
   Gauge,
-  Globe,
   KeyRound,
   LogOut,
   Menu,
   ScrollText,
   ShieldAlert,
-  Sparkles,
   Users,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/misc";
+import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import {
   getPlatformMustChangePassword,
   getPlatformToken,
   subscribeSession,
 } from "@/lib/auth/session";
 import { probePlatformSession } from "@/lib/api/client";
+import { resetServerDownCircuit } from "@/lib/api/circuit";
+import { SessionServerDown } from "@/app/shells";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clearAllCachedData } from "@/app/providers";
 import { cn } from "@/lib/utils";
@@ -39,24 +36,14 @@ import {
   visiblePlatformNav,
 } from "./platformAccess";
 import { ThemeToggle } from "@/lib/theme/ThemeToggle";
-import { TutorialProvider } from "@/features/tutorials/Tutorials";
 
 const ICONS: Record<string, LucideIcon> = {
   "/platform": Gauge,
-  "/platform/payments": CreditCard,
-  "/platform/dues": Wallet,
   "/platform/tenants": Building2,
-  "/platform/subscriptions": FileText,
-  "/platform/domains": Globe,
   "/platform/plans": BookOpen,
-  "/platform/features": Sparkles,
-  "/platform/instructions": ScrollText,
-  "/platform/members": KeyRound,
-  "/platform/users": Users,
-  "/platform/audit": ScrollText,
-  "/platform/operations": Activity,
-  "/platform/erasure": ShieldAlert,
-  "/platform/guide": BookOpen,
+  "/platform/money": Wallet,
+  "/platform/access": KeyRound,
+  "/platform/settings": ScrollText,
 };
 
 function navCls({ isActive }: { isActive: boolean }): string {
@@ -77,9 +64,10 @@ function sheetCls({ isActive }: { isActive: boolean }): string {
  * Platform staff shell. Guard: no in-memory platform token → one silent
  * cookie refresh (T5 remember-me: reload / browser restart must not ask
  * for credentials while dk_platform_refresh is valid), then login.
- * Permission-true (owner directive 2026-12-10): nav is grouped by admin
- * job (Today / Businesses / Setup / Control / Danger) and shows only the
- * screens the signed-in member's backend permissions open; a direct URL
+ * Permission-true (owner directive 2026-12-10): six destinations
+ * (Overview / Tenants / Plans / Money / Platform access / Settings),
+ * each showing only the views the signed-in member's backend
+ * permissions open; a direct URL
  * outside their scope gets a plain explanation, not a broken screen.
  * Desktop: sidebar. Mobile: top bar with a labelled Menu button opening
  * a grouped bottom sheet (same groups/labels as the sidebar, plus the
@@ -126,10 +114,9 @@ export default function PlatformShell() {
     staleTime: 30_000,
   });
   const navBadge = (to: string): number | null => {
-    const n = to === "/platform/payments" ? pendingCount.data
-      : to === "/platform/dues" ? duesCount.data
-      : undefined;
-    return typeof n === "number" && n > 0 ? n : null;
+    if (to !== "/platform/money") return null;
+    const n = (pendingCount.data ?? 0) + (duesCount.data ?? 0);
+    return n > 0 ? n : null;
   };
   const badgeEl = (to: string, label: string) => {
     const n = navBadge(to);
@@ -156,25 +143,30 @@ export default function PlatformShell() {
   // only runs on load). Once-per-load/single-flight in the client,
   // suppressed after a deliberate/definitive end so mid-work expiry
   // redirects at once with its expired note.
-  const [probeDone, setProbeDone] = useState(!!platformToken);
+  const [probeOutcome, setProbeOutcome] = useState<"pending" | "rejected" | "transient">(
+    platformToken ? "rejected" : "pending",
+  );
+  const [probeAttempt, setProbeAttempt] = useState(0);
   useEffect(() => {
-    if (platformToken) {
-      setProbeDone(true);
-      return;
-    }
+    if (platformToken) return;
     let cancelled = false;
-    void probePlatformSession().finally(() => {
-      if (!cancelled) setProbeDone(true);
+    // Retry from server-down returns to loading; mid-work expiry
+    // keeps its definitive outcome (immediate redirect).
+    setProbeOutcome((prev) => (prev === "transient" ? "pending" : prev));
+    void probePlatformSession().then((outcome) => {
+      if (cancelled || outcome === "ok") return;
+      setProbeOutcome(outcome);
     });
     return () => {
       cancelled = true;
     };
-  }, [platformToken]);
+  }, [platformToken, probeAttempt]);
 
-  if (!platformToken && !probeDone) {
+  if (!platformToken && probeOutcome === "pending") {
     return (
       <div className="platform-shell min-h-screen bg-page p-4" aria-busy="true">
         <Skeleton className="h-20 w-full" />
+        <SlowLoadingNote />
       </div>
     );
   }
@@ -182,6 +174,19 @@ export default function PlatformShell() {
   // changed through the tenant flow.
   if (!platformToken && mustChangePassword) {
     return <Navigate to="/login?mustChange=1" replace />;
+  }
+  // H2: a transient probe outcome (server unreachable) must not
+  // bounce staff to the login form — plain server-down + retry;
+  // only a definitive rejection redirects.
+  if (!platformToken && probeOutcome === "transient") {
+    return (
+      <SessionServerDown
+        onRetry={() => {
+          resetServerDownCircuit();
+          setProbeAttempt((n) => n + 1);
+        }}
+      />
+    );
   }
   if (!platformToken) {
     const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
@@ -201,12 +206,13 @@ export default function PlatformShell() {
     navigate(confirmed ? "/platform/login" : "/platform/login?logoutFailed=1", { replace: true });
   }
 
-  const groups = access.isSuccess ? visiblePlatformNav(access.can) : [];
+  const navItems = access.isSuccess ? visiblePlatformNav(access.can) : [];
   const currentLabel =
-    groups.flatMap((g) => g.items).find((i) =>
+    navItems.find((i) =>
       i.end ? location.pathname === i.to : location.pathname.startsWith(i.to),
     )?.label ?? "Platform";
-  const allowed = access.isSuccess && platformRouteAllowed(location.pathname, access.can);
+  const allowed =
+    access.isSuccess && platformRouteAllowed(location.pathname, access.can, location.search);
 
   return (
     <div className="platform-shell min-h-screen bg-page lg:flex">
@@ -220,18 +226,13 @@ export default function PlatformShell() {
           <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden />
           <span><strong className="block text-xs">Staff workspace</strong><span className="block text-[11px]">Privileged actions are logged</span></span>
         </div>
-        <nav className="platform-rail-nav flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Platform sections">
-          {groups.map((group) => (
-            <div key={group.label}>
-              <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-[0.16em]">{group.label}</p>
-              <div className="flex flex-col gap-1">
-                {group.items.map((item) => {
-                  const Icon = ICONS[item.to] ?? Gauge;
-                  return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
-                })}
-              </div>
-            </div>
-          ))}
+        <nav className="platform-rail-nav flex-1 overflow-y-auto px-3 pb-4" aria-label="Platform sections">
+          <div className="flex flex-col gap-1">
+            {navItems.map((item) => {
+              const Icon = ICONS[item.to] ?? Gauge;
+              return <NavLink key={item.to} to={item.to} end={item.end} className={navCls}><Icon className="h-4 w-4" aria-hidden />{item.label}{badgeEl(item.to, item.label)}</NavLink>;
+            })}
+          </div>
         </nav>
         <div className="platform-rail-footer px-5 py-4 text-xs">
           <button
@@ -279,30 +280,25 @@ export default function PlatformShell() {
           </div>
         </header>
         <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} title="Platform menu" initialFocusClose>
-          <nav aria-label="Platform sections" className="space-y-5">
-            {groups.map((group) => (
-              <div key={group.label}>
-                <p className="px-3 pb-1.5 text-xs font-bold uppercase tracking-[0.14em] text-muted">{group.label}</p>
-                <div className="flex flex-col gap-1">
-                  {group.items.map((item) => {
-                    const Icon = ICONS[item.to] ?? Gauge;
-                    return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        className={sheetCls}
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <Icon className="h-5 w-5 shrink-0" aria-hidden />
-                        {item.label}
-                        {badgeEl(item.to, item.label)}
-                      </NavLink>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+          <nav aria-label="Platform sections">
+            <div className="flex flex-col gap-1">
+              {navItems.map((item) => {
+                const Icon = ICONS[item.to] ?? Gauge;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    className={sheetCls}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                    {item.label}
+                    {badgeEl(item.to, item.label)}
+                  </NavLink>
+                );
+              })}
+            </div>
             <div className="border-t border-line pt-4">
               <p className="px-3 pb-1.5 text-xs font-bold uppercase tracking-[0.14em] text-muted">Your account</p>
               {access.roles.length > 0 ? (
@@ -413,7 +409,7 @@ export default function PlatformShell() {
             <div className="rounded-card border border-line bg-surface p-4 text-center">
               <p className="text-base font-medium text-ink">This account is not a platform member.</p>
               <p className="mt-1 text-sm text-muted">
-                Ask a platform administrator to add you under Members &amp; roles, then sign in again.
+                Ask a platform administrator to add you under Platform access, then sign in again.
               </p>
             </div>
           ) : !allowed ? (
@@ -428,15 +424,7 @@ export default function PlatformShell() {
               </Button>
             </div>
           ) : (
-            <TutorialProvider
-              portal="platform"
-              identityKey={me.data?.id ?? "member"}
-              can={access.can}
-              canTenant={access.can}
-              welcomeEnabled={!!me.data && location.pathname !== "/platform/guide"}
-            >
-              <Outlet />
-            </TutorialProvider>
+            <Outlet />
           )}
         </main>
       </div>

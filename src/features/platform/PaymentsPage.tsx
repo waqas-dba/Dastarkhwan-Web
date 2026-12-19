@@ -11,7 +11,6 @@ import { money, paymentMethodLabel, subscriptionStatusLabel } from "@/features/s
 import { listPendingPayments, rejectPayment, verifyPayment, type PaymentDto } from "./api";
 import { Feedback, Pager, TableShell, TenantCell, errText, tdCls, thCls } from "./shared";
 import { ProofLink } from "@/features/media/ProofLink";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /** Pending payment review queue. Shows the proof link, invoice, plan,
  *  paid-at and remarks the backend sends for exactly this screen (P-8);
@@ -58,7 +57,6 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Payments to review" subtitle="Transfers tenants told us about. Open the proof and verify only when the money has actually arrived." />
-      <ShowMeHow section="platform-payments" />
       <Feedback success={success} error={error} />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />

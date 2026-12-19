@@ -20,7 +20,6 @@ import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { operationsSummary } from "./contract";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card } from "./shared";
-import { ShowMeHow } from "@/features/tutorials/Tutorials";
 
 /**
  * Platform overview, ordered as the admin's day (B9 / UX-047/062): one
@@ -86,31 +85,31 @@ export default function OverviewPage() {
     detail: "Open the screen to try again — this is not a zero.",
   });
   if (canMoney) {
-    if (pending.isError) attention.push(loadFailed("Payments waiting for review", "/platform/payments"));
+    if (pending.isError) attention.push(loadFailed("Payments waiting for review", "/platform/money"));
     else if ((pending.data?.totalCount ?? 0) > 0) attention.push({
-      key: "payments", icon: CreditCard, tone: "danger", to: "/platform/payments",
+      key: "payments", icon: CreditCard, tone: "danger", to: "/platform/money",
       title: `${pending.data!.totalCount} payment submission${pending.data!.totalCount === 1 ? "" : "s"} need a decision`,
       detail: "Review these first — verifying starts the paid period. Check the reference and proof before marking any payment as received.",
     });
-    if (dues.isError) attention.push(loadFailed("Dues", "/platform/dues"));
+    if (dues.isError) attention.push(loadFailed("Dues", "/platform/money?view=dues"));
     else if (overdueCount > 0) attention.push({
-      key: "dues", icon: Wallet, tone: "warning", to: "/platform/dues",
+      key: "dues", icon: Wallet, tone: "warning", to: "/platform/money?view=dues",
       title: `${overdueCount} invoice${overdueCount === 1 ? "" : "s"} overdue`,
       detail: "Chase the owners on WhatsApp from the dues screen.",
     });
-    if (subscriptions.isError) attention.push(loadFailed("Trials and grace periods", "/platform/subscriptions"));
+    if (subscriptions.isError) attention.push(loadFailed("Trials and grace periods", "/platform/money?view=subscriptions"));
     else if (expiringCount > 0) attention.push({
-      key: "expiring", icon: Clock, tone: "warning", to: "/platform/subscriptions",
+      key: "expiring", icon: Clock, tone: "warning", to: "/platform/money?view=subscriptions",
       title: `${expiringCount} trial/grace period${expiringCount === 1 ? "" : "s"} ending within 7 days`,
       detail: "Open Subscriptions to see which businesses end soonest.",
     });
     if ((subscriptions.data?.activeRenewalsDueSoon ?? 0) > 0) attention.push({
-      key: "renewals", icon: RefreshCw, tone: "neutral", to: "/platform/subscriptions",
+      key: "renewals", icon: RefreshCw, tone: "neutral", to: "/platform/money?view=subscriptions",
       title: `${subscriptions.data!.activeRenewalsDueSoon} active plan(s) renew within 7 days`,
       detail: "Renewal bills will be issued automatically; watch for payment submissions.",
     });
     if ((subscriptions.data?.ageingPendingPayments ?? 0) > 0) attention.push({
-      key: "ageing-payments", icon: Clock, tone: "danger", to: "/platform/payments",
+      key: "ageing-payments", icon: Clock, tone: "danger", to: "/platform/money",
       title: `${subscriptions.data!.ageingPendingPayments} payment submission(s) waiting over 3 days`,
       detail: "Ageing review work — decide these before they expire.",
     });
@@ -122,17 +121,17 @@ export default function OverviewPage() {
     });
   }
   if (canUsers) {
-    if (deletions.isError) attention.push(loadFailed("Account deletion requests", "/platform/users"));
+    if (deletions.isError) attention.push(loadFailed("Account deletion requests", "/platform/access?view=users"));
     else if ((deletions.data?.length ?? 0) > 0) attention.push({
-      key: "deletions", icon: Trash2, tone: "danger", to: "/platform/users",
+      key: "deletions", icon: Trash2, tone: "danger", to: "/platform/access?view=users",
       title: `${deletions.data!.length} account deletion request${deletions.data!.length === 1 ? "" : "s"} waiting`,
       detail: "A person asked for their account to be deleted. Review and carry it out from Users.",
     });
   }
   if (canHealth) {
-    if (domains.isError) attention.push(loadFailed("Custom domains", "/platform/domains"));
+    if (domains.isError) attention.push(loadFailed("Custom domains", "/platform/tenants?view=domains"));
     else if (stuck.length > 0) attention.push({
-      key: "domains", icon: Globe, tone: "warning", to: "/platform/domains",
+      key: "domains", icon: Globe, tone: "warning", to: "/platform/tenants?view=domains",
       title: `${stuck.length} custom domain${stuck.length === 1 ? "" : "s"} stuck waiting for DNS proof`,
       detail: `Waiting over 7 days — oldest: ${stuck[0]!.host} (${stuck[0]!.storeSlug}), added ${formatDate(stuck[0]!.createdAtUtc)}.`,
     });
@@ -151,7 +150,7 @@ export default function OverviewPage() {
   const hasAttentionScope = canMoney || canUsers || canHealth || canTenants;
 
   const stats = [
-    canMoney && { label: "Total dues outstanding", hint: dues.isError ? "Could not load — open Dues to chase to try again." : overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : dues.isError ? "—" : duesTotal, icon: Wallet, to: "/platform/dues" },
+    canMoney && { label: "Total dues outstanding", hint: dues.isError ? "Could not load — open Dues to chase to try again." : overdueCount > 0 ? `${overdueCount} invoice(s) overdue — chase on WhatsApp.` : "No overdue invoices.", value: dues.isLoading ? null : dues.isError ? "—" : duesTotal, icon: Wallet, to: "/platform/money?view=dues" },
     canTenants && { label: "Businesses (tenants)", hint: tenants.isError ? "Could not load — open Tenants to try again." : "Open one for support detail and actions.", value: tenants.isLoading ? null : tenants.isError ? "—" : String(tenants.data?.totalCount ?? 0), icon: Building2, to: "/platform/tenants" },
   ].filter(Boolean) as { label: string; hint: string; value: string | null; icon: typeof CreditCard; to: string }[];
 
@@ -173,7 +172,6 @@ export default function OverviewPage() {
           </span>
         ) : undefined}
       />
-      <ShowMeHow section="platform-overview" />
       {!hasAttentionScope ? (
         <div className="mb-4 rounded-card border border-dashed border-strong/50 bg-surface p-4 text-center">
           <p className="text-base text-ink">Your role has no daily screens yet.</p>
@@ -294,7 +292,7 @@ export default function OverviewPage() {
             <p className="flex flex-wrap items-center gap-2 text-base text-ink">
               <Badge tone={summary.tone}>{summary.label}</Badge>
               <span className="text-sm text-muted">{summary.pending} waiting · {summary.failed} failed background message(s)</span>
-              <Link to="/platform/operations" className="text-sm font-medium text-brand underline">Details</Link>
+              <Link to="/platform?view=operations" className="text-sm font-medium text-brand underline">Details</Link>
             </p>
           )}
         </Card>

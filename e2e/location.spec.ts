@@ -64,7 +64,7 @@ test("confirm delivery + branch enables ordering and is remembered", async ({ pa
   await expect(page.getByRole("heading", { name: "Choose your location" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Ordering: Delivery/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Delivery · .* Change/ })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Zinger Burger").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);

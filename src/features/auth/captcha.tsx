@@ -72,6 +72,39 @@ export interface CaptchaState {
   resetKey: number;
 }
 
+/** Config fetch discipline (owner console 2026-12-19): with the
+ *  backend down, every login mount refired captcha-config into
+ *  ERR_CONNECTION_REFUSED. One shared in-flight request, a short
+ *  success cache, and a failure cooldown — remounts inside the
+ *  cooldown render no widget without touching the network. */
+const CAPTCHA_SUCCESS_CACHE_MS = 60_000;
+const CAPTCHA_FAILURE_COOLDOWN_MS = 30_000;
+let captchaCache: { config: CaptchaConfig; at: number } | null = null;
+let captchaFailedAt = 0;
+let captchaInFlight: Promise<CaptchaConfig> | null = null;
+
+function loadCaptchaConfig(): Promise<CaptchaConfig> {
+  const now = Date.now();
+  if (captchaCache && now - captchaCache.at < CAPTCHA_SUCCESS_CACHE_MS)
+    return Promise.resolve(captchaCache.config);
+  if (captchaFailedAt && now - captchaFailedAt < CAPTCHA_FAILURE_COOLDOWN_MS)
+    return Promise.resolve({ enabled: false, mode: "off" });
+  captchaInFlight ??= apiRequest<CaptchaConfig>("/identity/auth/captcha-config", { auth: "none" })
+    .then((c) => {
+      captchaCache = { config: c, at: Date.now() };
+      captchaFailedAt = 0;
+      return c;
+    })
+    .catch(() => {
+      captchaFailedAt = Date.now();
+      return { enabled: false, mode: "off" } as CaptchaConfig;
+    })
+    .finally(() => {
+      captchaInFlight = null;
+    });
+  return captchaInFlight;
+}
+
 export function useCaptcha(): CaptchaState {
   const [config, setConfig] = useState<CaptchaConfig | null>(null);
   const [required, setRequired] = useState(false);
@@ -80,15 +113,11 @@ export function useCaptcha(): CaptchaState {
 
   useEffect(() => {
     let live = true;
-    apiRequest<CaptchaConfig>("/identity/auth/captcha-config", { auth: "none" })
-      .then((c) => {
-        if (live) setConfig(c);
-      })
-      .catch(() => {
-        // Config unreadable: render no widget; the server still enforces
-        // its gate and a captcha error will say so truthfully.
-        if (live) setConfig({ enabled: false, mode: "off" });
-      });
+    void loadCaptchaConfig().then((c) => {
+      // Config unreadable: render no widget; the server still enforces
+      // its gate and a captcha error will say so truthfully.
+      if (live) setConfig(c);
+    });
     return () => {
       live = false;
     };
