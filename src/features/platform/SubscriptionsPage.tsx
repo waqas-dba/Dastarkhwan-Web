@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
-import { money } from "@/features/subscription/model";
+import { money, subscriptionStatusLabel } from "@/features/subscription/model";
 import { Select } from "@/components/ui/input";
 import { listTenantSubscriptions } from "./api";
 import { billingCycleName, subscriptionStatusName } from "./contract";
@@ -13,23 +13,44 @@ import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
  *  one row per business); tenantName rides the DTO (D-146C). Lane D. */
 const STATUSES = ["Pending", "Trialing", "Active", "PastDue", "Suspended", "Expired", "Cancelled"] as const;
 export default function SubscriptionsPage() {
-  const query = useQuery({ queryKey: ["platform", "subscriptions"], queryFn: listTenantSubscriptions });
   const [statusFilter, setStatusFilter] = useState("");
+  const [sort, setSort] = useState<"newest" | "endingSoon">("newest");
+  const query = useQuery({
+    queryKey: ["platform", "subscriptions", sort],
+    queryFn: () => listTenantSubscriptions(sort),
+  });
   const all = query.data?.items ?? [];
-  const items = statusFilter ? all.filter((s) => subscriptionStatusName(s.status) === statusFilter) : all;
+  const filtered = statusFilter ? all.filter((s) => subscriptionStatusName(s.status) === statusFilter) : all;
+  const items =
+    sort === "endingSoon"
+      ? [...filtered].sort((a, b) => {
+          const da = a.trialEndsAtUtc ?? a.currentPeriodEndsAtUtc ?? "9999";
+          const db = b.trialEndsAtUtc ?? b.currentPeriodEndsAtUtc ?? "9999";
+          return da.localeCompare(db);
+        })
+      : filtered;
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 50;
   const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return (
     <div className="space-y-4">
-      <PageHeader title="Subscriptions" subtitle="Every subscription episode, newest first — a business that subscribed again appears more than once. Open a tenant to assign plans, overrides and payments." />
-      <label className="flex items-center gap-2 text-sm">
-        Status
-        <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
-          <option value="">All statuses</option>
-          {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
-        </Select>
-      </label>
+      <PageHeader title="Subscriptions" subtitle="Every subscription episode — open a business to assign plans, overrides and payments." />
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm">
+          Status
+          <Select aria-label="Filter by status" className="w-auto" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+            <option value="">All statuses</option>
+            {STATUSES.map((st) => <option key={st} value={st}>{subscriptionStatusLabel(st)}</option>)}
+          </Select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          Sort
+          <Select aria-label="Sort subscriptions" className="w-auto" value={sort} onChange={(e) => { setSort(e.target.value as "newest" | "endingSoon"); setPage(1); }}>
+            <option value="newest">Newest first</option>
+            <option value="endingSoon">Ending soonest</option>
+          </Select>
+        </label>
+      </div>
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError ? (
@@ -50,7 +71,7 @@ export default function SubscriptionsPage() {
               <tr key={s.id} className="border-b border-line/60 last:border-0">
                 <td className={tdCls}><TenantCell tenantId={s.tenantId} tenantName={s.tenantName} /></td>
                 <td className={tdCls}>{s.planName} <span className="text-muted">v{s.planVersion} · {billingCycleName(s.billingCycle)}</span></td>
-                <td className={tdCls}><Badge tone="brand">{subscriptionStatusName(s.status)}</Badge></td>
+                <td className={tdCls}><Badge tone="brand">{subscriptionStatusLabel(s.status)}</Badge></td>
                 <td className={tdCls}>{money(s.agreedPrice, s.currency)}<span className="block text-xs text-muted">{billingCycleName(s.billingCycle) === "Annual" ? "per year (365 days)" : "per month (30 days)"}</span></td>
                 <td className={tdCls}>
                   {subscriptionStatusName(s.status) === "Trialing"

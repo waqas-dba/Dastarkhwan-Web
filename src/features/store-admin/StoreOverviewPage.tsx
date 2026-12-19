@@ -84,9 +84,12 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
   const s = store.data;
   const statusName = enumName(s.status, STORE_STATUS);
   const shopLive = statusName === "Active" && s.isPublic;
-  const planStatus = plan.data?.status;
   // A-03: loading/unreadable facts are "unknown" — never false-missing and
   // never silently ready (Start stays blocked until they are known).
+  // Use the same entitlement rule as the shell banner and line below
+  // (PastDue inside grace is still entitled).
+  const planKnownActive =
+    mayReadPlan && plan.isSuccess ? planGateState(plan.data) === "entitled" : null;
   const checklist = storeChecklist(s, branches.data?.items ?? [], {
     branchesKnown: branches.isSuccess,
     menuReady:
@@ -98,23 +101,12 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
             ? false
             : "unknown",
     // M1: an unreadable plan is unknown and blocks Start, never omitted.
-    planActive: !mayReadPlan
-      ? "unknown"
-      : plan.isSuccess
-        ? planStatus === 1 || planStatus === 2 || planStatus === "Trialing" || planStatus === "Active"
-        : "unknown",
+    planActive: planKnownActive === null ? "unknown" : planKnownActive,
   });
   const allReady = checklistComplete(checklist);
   const branchItems = branches.data?.items ?? [];
   const mainBranch = branchItems.find((b) => b.isMain);
   const openBranches = branchItems.filter((b) => enumName(b.status, STORE_STATUS) === "Active").length;
-  // One status vocabulary (UX-010): self-paused vs plan-paused vs
-  // outside-hours are different states with different remedies.
-  // Unknown plan/hours are never assumed — the words stay plain.
-  // Same entitlement rule as the shell banner (PastDue inside grace
-  // is still entitled) — never badge plan-paused while entitled.
-  const planKnownActive =
-    mayReadPlan && plan.isSuccess ? planGateState(plan.data) === "entitled" : null;
   // Q-11: backend verdicts, never device-clock recomputation.
   const hoursVerdicts = branchHours.map((q) =>
     q.isSuccess && q.data.status ? q.data.status.withinHours : null,
@@ -223,6 +215,28 @@ export default function StoreOverviewPage(_props: StoreTabPageProps = {}) {
       </SectionCard>
 
       {statusName === "Draft" || statusName === "Suspended" ? <BeforeYouOpen items={checklist} /> : null}
+
+      {canManage ? (
+        <SectionCard title="Quick shop settings" ariaLabel="Quick shop settings">
+          <div className="flex flex-wrap gap-2">
+            <Link to="/app/store?tab=details" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+              Profile &amp; pictures
+            </Link>
+            <Link to="/app/store?tab=online" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+              Online shop link
+            </Link>
+            <Link to="/app/store?tab=delivery" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+              Delivery settings
+            </Link>
+            <Link to="/app/settings?section=shop" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+              Tax &amp; charges
+            </Link>
+            <Link to="/app/store?tab=tables-qr" className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-brand-soft/40 lg:min-h-[38px]">
+              Tables &amp; QR
+            </Link>
+          </div>
+        </SectionCard>
+      ) : null}
 
       {canManage && statusName !== "Closed" ? (
         <section className="rounded-card border border-danger/40 bg-surface p-4" aria-label="Open, pause or close">

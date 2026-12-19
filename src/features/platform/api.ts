@@ -247,6 +247,7 @@ export interface IdentityAuditDto {
 export interface PlatformDomainDto {
   id: string;
   tenantId: string;
+  tenantName?: string | null;
   storeId: string;
   storeSlug: string;
   host: string;
@@ -704,10 +705,11 @@ export function setFeatureActive(key: string, active: boolean) {
 // Tenant subscriptions
 // ---------------------------------------------------------------------------
 
-export function listTenantSubscriptions(): Promise<Page<TenantSubscriptionDto>> {
+export function listTenantSubscriptions(sort?: "newest" | "endingSoon"): Promise<Page<TenantSubscriptionDto>> {
+  const sortParam = sort === "endingSoon" ? "&sort=endingSoon" : "";
   return allPages(async (page) =>
     list<TenantSubscriptionDto>(
-      await apiRequest<unknown>(`/platform/subscriptions/?page=${page}&pageSize=${PAGE_SIZE}`, { auth: "platform" }),
+      await apiRequest<unknown>(`/platform/subscriptions/?page=${page}&pageSize=${PAGE_SIZE}${sortParam}`, { auth: "platform" }),
     ),
   );
 }
@@ -1151,15 +1153,19 @@ export function userMfaEnrollmentToken(id: string) {
 // Custom domains oversight (read-only; B8 paged StorePage)
 // ---------------------------------------------------------------------------
 
-export async function listPlatformDomains(page = 1, pageSize = PAGE_SIZE): Promise<Page<PlatformDomainDto>> {
+export async function listPlatformDomains(
+  page = 1,
+  pageSize = PAGE_SIZE,
+  tenantId?: string,
+): Promise<Page<PlatformDomainDto>> {
   return list<PlatformDomainDto>(
-    await apiRequest<unknown>(`/platform/domains${qs({ page, pageSize })}`, { auth: "platform" }),
+    await apiRequest<unknown>(`/platform/domains${qs({ tenantId, page, pageSize })}`, { auth: "platform" }),
   );
 }
 
 /** Every domain (paged through) — search must cover all, not page 1. */
-export function listAllPlatformDomains(): Promise<Page<PlatformDomainDto>> {
-  return allPages((page) => listPlatformDomains(page, PAGE_SIZE));
+export function listAllPlatformDomains(tenantId?: string): Promise<Page<PlatformDomainDto>> {
+  return allPages((page) => listPlatformDomains(page, PAGE_SIZE, tenantId));
 }
 
 // ---------------------------------------------------------------------------

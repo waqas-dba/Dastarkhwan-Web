@@ -226,6 +226,10 @@ function OnboardingWizard() {
   const [channels, setChannels] = useState(
     draft.channels ?? { takeaway: true, delivery: false, dineIn: false, whatsApp: false },
   );
+  // U-02: backend readiness maps branch.payment_method to Step 7, so
+  // Step 7 owns cash-at-counter / cash-on-delivery alongside channels.
+  const [cashAtCounter, setCashAtCounter] = useState(true);
+  const [cashOnDelivery, setCashOnDelivery] = useState(true);
   // Completeness-before-public (backend store.incomplete): the branch pin
   // and, when delivery is on, a delivery distance are REQUIRED before the
   // branch may open — the wizard collects both instead of letting the
@@ -469,6 +473,8 @@ function OnboardingWizard() {
           dineIn: branch.dineInEnabled,
           whatsApp: branch.whatsAppOrderingEnabled,
         }));
+      setCashAtCounter(branch.cashAtCounterEnabled ?? true);
+      setCashOnDelivery(branch.cashOnDeliveryEnabled ?? true);
     }
   }, [branch]);
   useEffect(() => {
@@ -778,24 +784,40 @@ function OnboardingWizard() {
         >
           <div className="h-2.5 rounded-full bg-brand transition-all" style={{ width: `${progress.percent}%` }} />
         </div>
-        <ol className="mt-3 flex items-center gap-1" aria-label="Setup steps">
-          {STEP_NAMES.map((name, i) => (
-            <li
-              key={name}
-              aria-current={i + 1 === step ? "step" : undefined}
-              title={name}
-              className={
-                progress.doneSteps.has(i + 1)
-                  ? "flex h-7 w-7 items-center justify-center rounded-full bg-brand text-on-brand"
-                  : i + 1 === step
-                    ? "flex h-7 w-7 items-center justify-center rounded-full border-2 border-brand bg-brand-soft text-sm font-bold text-brand-deep"
-                    : "flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-sm font-semibold text-muted"
-              }
-            >
-              {progress.doneSteps.has(i + 1) ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : i + 1}
-              <span className="sr-only">{name}{progress.doneSteps.has(i + 1) ? " (done)" : ""}</span>
-            </li>
-          ))}
+        <ol className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Setup steps">
+          {STEP_NAMES.map((name, i) => {
+            const n = i + 1;
+            const isDone = progress.doneSteps.has(n);
+            const isCurrent = n === step;
+            const canJump = isDone || n < step;
+            const cls = isDone
+              ? "flex min-h-7 min-w-7 items-center justify-center rounded-control bg-brand px-1.5 text-sm font-semibold text-on-brand"
+              : isCurrent
+                ? "flex min-h-7 min-w-7 items-center justify-center rounded-control border-2 border-brand bg-brand-soft px-1.5 text-sm font-bold text-brand-deep"
+                : "flex min-h-7 min-w-7 items-center justify-center rounded-control border border-line bg-surface px-1.5 text-sm font-semibold text-muted";
+            return (
+              <li key={name} aria-current={isCurrent ? "step" : undefined}>
+                {canJump ? (
+                  <button
+                    type="button"
+                    title={`Go to step ${n}: ${name}`}
+                    onClick={() => setStep(n)}
+                    className={`${cls} hover:opacity-90`}
+                  >
+                    {isDone ? <CheckCircle2 className="h-4 w-4" aria-hidden /> : n}
+                    <span className="sr-only">
+                      Step {n}: {name}{isDone ? " (done)" : ""}
+                    </span>
+                  </button>
+                ) : (
+                  <span title={name} className={cls}>
+                    {n}
+                    <span className="sr-only">Step {n}: {name}</span>
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ol>
         {step < TOTAL_STEPS ? (
           <p className="mt-3 text-sm text-muted">
@@ -1463,6 +1485,28 @@ function OnboardingWizard() {
               />
             </Field>
           ) : null}
+          <div className="mt-4 rounded-card border border-line bg-surface p-3">
+            <p className="mb-2 text-sm font-semibold text-ink">How customers pay (required to open)</p>
+            <Switch
+              checked={cashAtCounter}
+              onChange={(v) => {
+                setCashAtCounter(v);
+                clearError("obPayment");
+              }}
+              label="Cash at the counter (takeaway & dine-in)"
+            />
+            <Switch
+              checked={cashOnDelivery}
+              onChange={(v) => {
+                setCashOnDelivery(v);
+                clearError("obPayment");
+              }}
+              label="Cash on delivery (when food arrives)"
+            />
+            {errors.obPayment ? (
+              <p className="mt-2 text-sm font-medium text-danger" role="alert">{errors.obPayment}</p>
+            ) : null}
+          </div>
           {deliverySettings.isError ? (
             <div className="mb-3">
               <ErrorState
@@ -1488,6 +1532,12 @@ function OnboardingWizard() {
                 if (!channels.takeaway && !channels.delivery && !channels.dineIn && !channels.whatsApp)
                   errs.obChannels =
                     "Please turn on at least one way for customers to order — your branch cannot open without one.";
+                if (!cashAtCounter && !cashOnDelivery)
+                  errs.obPayment = "Turn on at least one way for customers to pay.";
+                else if (channels.delivery && !cashOnDelivery)
+                  errs.obPayment = "Delivery needs Cash on delivery turned on.";
+                else if ((channels.takeaway || channels.dineIn) && !cashAtCounter)
+                  errs.obPayment = "Takeaway and dine-in need Cash at the counter turned on.";
                 const radius = Number(deliveryRadius);
                 if (channels.delivery && (deliveryFee.trim() === "" || !Number.isFinite(Number(deliveryFee)) || Number(deliveryFee) < 0))
                   errs.obDeliveryFee = "Please write the delivery fee, like 150 — or 0 for free delivery.";
@@ -1515,6 +1565,11 @@ function OnboardingWizard() {
                     takeawayEnabled: channels.takeaway,
                     whatsAppOrderingEnabled: channels.whatsApp,
                   });
+                  await storeApi.updatePaymentMethods(branch.id, {
+                    cashAtCounterEnabled: cashAtCounter,
+                    cashOnDeliveryEnabled: cashOnDelivery,
+                    manualTransferEnabled: false,
+                  });
                   channelsSaved = true;
                   // Delivery lives in the Delivery module. Keep the
                   // saved fee and drawn area; only on/off and (in
@@ -1537,7 +1592,7 @@ function OnboardingWizard() {
                   });
                 }, 8, () =>
                   channelsSaved
-                    ? "Your ways to order were saved, but the delivery settings were not. Press Save and continue again to finish:"
+                    ? "Your ways to order were saved, but payment ways or delivery settings were not. Press Save and continue again to finish:"
                     : undefined,
                 );
               }}
@@ -1931,7 +1986,8 @@ function FirstItemStep({
         </Button>
       </div>
       <p className="mt-2 text-sm text-muted">
-        You can skip this, but your shop will not open until your menu has food on it and is live.
+        Saving adds this food to your menu and checks it before putting it live — on the next step you open your shop.
+        You can skip this for now, but your shop will not open until your menu has food on it and is live.
       </p>
     </section>
   );
@@ -2302,7 +2358,7 @@ function PlanStep({ onBack, onDone }: { onBack: () => void; onDone: () => void }
   const plans = useQuery({ queryKey: ["subscription", "plans"], queryFn: subscriptionApi.plans });
   const [cycle, setCycle] = useState(0); // 0 = monthly, 1 = yearly
   const [selected, setSelected] = useState<string | null>(null);
-  const [startTrial, setStartTrial] = useState(false); // MVP-18 opt-in
+  const [startTrial, setStartTrial] = useState(true); // Default ON when plan offers trial (avoid surprise unpaid invoice)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

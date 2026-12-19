@@ -262,7 +262,7 @@ function BusinessTab({ onDirtyChange }: StoreTabPageProps) {
     <div>
       <p className="mb-4 text-sm text-muted">
         This is your business account with Dastarkhwan — customers don&apos;t see this. Customers
-        see your shop name in Details &amp; pictures.
+        see your shop name in Profile.
       </p>
       <BusinessSettings onDirtyChange={onDirtyChange} />
     </div>

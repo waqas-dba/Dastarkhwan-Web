@@ -30,7 +30,11 @@ export default function PaymentsPage() {
   function done(msg: string) {
     setSuccess(msg); setError(null); setDialog(null); setReason("");
     void qc.invalidateQueries({ queryKey: ["platform", "payments", "pending"] });
+    void qc.invalidateQueries({ queryKey: ["platform", "payments", "due"] });
+    void qc.invalidateQueries({ queryKey: ["platform", "payments", "pending-count"] });
+    void qc.invalidateQueries({ queryKey: ["platform", "payments", "due-count"] });
     void qc.invalidateQueries({ queryKey: ["platform", "subscriptions"] });
+    void qc.invalidateQueries({ queryKey: ["platform", "subscriptions", "attention"] });
   }
   const verifyMut = useMutation({
     mutationFn: (args: { id: string; reason: string }) => verifyPayment(args.id, args.reason),

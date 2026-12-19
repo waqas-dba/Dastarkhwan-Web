@@ -120,10 +120,14 @@ export default function PlatformShell() {
   };
   const badgeEl = (to: string, label: string) => {
     const n = navBadge(to);
-    return n === null ? null : (
+    if (n === null) return null;
+    const p = pendingCount.data ?? 0;
+    const d = duesCount.data ?? 0;
+    return (
       <span
-        className="ms-auto rounded-full bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-foreground"
-        aria-label={`${n} waiting on ${label}`}
+        className="ms-auto rounded-badge bg-accent px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-foreground"
+        title={`${p} payment(s) to review · ${d} open due(s)`}
+        aria-label={`${n} waiting on ${label} (${p} to review, ${d} due)`}
       >
         {n > 99 ? "99+" : n}
       </span>

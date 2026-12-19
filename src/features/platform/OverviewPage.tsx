@@ -44,7 +44,7 @@ export default function OverviewPage() {
   const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues, enabled: canMoney });
   const subscriptions = useQuery({ queryKey: ["platform", "attention"], queryFn: getPlatformAttention, enabled: canMoney });
   const deletions = useQuery({ queryKey: ["platform", "users", "deletion-requests"], queryFn: listDeletionRequests, enabled: canUsers });
-  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listAllPlatformDomains, enabled: canHealth });
+  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: () => listAllPlatformDomains(), enabled: canHealth });
   const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }), enabled: canTenants });
   const suspended = useQuery({
     queryKey: ["platform", "tenants", "suspended-count"],

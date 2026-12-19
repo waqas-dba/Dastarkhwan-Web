@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { ConfirmDialog, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { Feedback, errText } from "./shared";
  * that the identity cannot be checked here.
  */
 export default function ErasurePage() {
+  const qc = useQueryClient();
   const { can } = usePlatformAccess();
   const canSearchTenants = can(P.tenantsPlatform);
   const canSupportRead = can(P.supportRead);
@@ -64,6 +65,7 @@ export default function ErasurePage() {
       setPicked(null);
       setFallbackId("");
       setReason("");
+      void qc.invalidateQueries({ queryKey: ["platform", "erasure-log"] });
     },
     onError: (e) => {
       setError(errText(e));

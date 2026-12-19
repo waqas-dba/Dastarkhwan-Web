@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
+import { Tabs } from "@/components/ui/tabs";
 import { Badge, Skeleton, SkeletonPage } from "@/components/ui/misc";
 import { Field, PageHeader, ErrorState, EmptyState, ScopeLabel, SuccessNote, ConfirmDialog, problemMessage } from "@/components/shared";
 import { formatDate } from "@/lib/format";
@@ -141,6 +143,7 @@ type ConfirmState =
 
 export default function SubscriptionPage() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { isLoading: permissionsLoading, canTenant } = usePermissions();
   const canManage = canTenant(PERM.subscriptionManage);
   const canSubmit = canTenant(PERM.subscriptionPaymentsSubmit);
@@ -242,7 +245,7 @@ export default function SubscriptionPage() {
   });
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofUploading, setProofUploading] = useState(false);
-  const [startTrial, setStartTrial] = useState(false); // MVP-18: trial opt-in
+  const [startTrial, setStartTrial] = useState(true); // Default ON when plan offers trial (avoid surprise unpaid invoice)
   const [cycle, setCycle] = useState(0);
   const payKey = useRef<string>(newIdempotencyKey());
 
@@ -341,12 +344,35 @@ export default function SubscriptionPage() {
   const scrollTo = (id: string) => {
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   };
+  type SubTab = "overview" | "pay" | "history";
+  const rawTab = searchParams.get("tab");
+  const activeTab: SubTab =
+    rawTab === "pay" || rawTab === "history" || rawTab === "overview"
+      ? rawTab
+      : currentLoadError
+        ? "pay"
+        : "overview";
+  const setTab = (tab: SubTab) => {
+    const next = new URLSearchParams(searchParams);
+    if (tab === "overview") next.delete("tab");
+    else next.set("tab", tab);
+    setSearchParams(next, { replace: true });
+  };
   const onPanelCta = (action: StatusPanelCtaAction) => {
     if (action === "retry") void current.refetch();
-    else if (action === "choose-plan" || action === "view-plans") scrollTo(noSubscription ? "choose-plan" : "change-plan");
-    else if (action === "how-to-pay" || action === "tell-again") scrollTo("how-to-pay");
-    else if (action === "see-payment") scrollTo("payments");
-    else if (action === "view-plan") scrollTo("your-plan");
+    else if (action === "choose-plan" || action === "view-plans") {
+      setTab("overview");
+      setTimeout(() => scrollTo(noSubscription ? "choose-plan" : "change-plan"), 0);
+    } else if (action === "how-to-pay" || action === "tell-again") {
+      setTab("pay");
+      setTimeout(() => scrollTo("how-to-pay"), 0);
+    } else if (action === "see-payment") {
+      setTab("history");
+      setTimeout(() => scrollTo("payments"), 0);
+    } else if (action === "view-plan") {
+      setTab("overview");
+      setTimeout(() => scrollTo("your-plan"), 0);
+    }
   };
 
   const cycleToggle = (
@@ -669,7 +695,7 @@ export default function SubscriptionPage() {
               : ""}
           </p>
           {unpaidInvoices.length > 0 && canSubmit ? (
-            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => scrollTo("how-to-pay")}>
+            <Button variant="outline" className="mt-2 me-2" disabled={busy !== null} onClick={() => { setTab("pay"); setTimeout(() => scrollTo("how-to-pay"), 0); }}>
               See how to pay
             </Button>
           ) : null}
@@ -782,12 +808,14 @@ export default function SubscriptionPage() {
         <ul className="mb-4 space-y-2">
           {activeInstructions.map((i) => (
             <li key={i.id} className="rounded-control bg-brand-soft/60 px-3 py-2 text-sm">
-              <span className="font-semibold">{paymentMethodLabel(i.method)}</span> —{" "}
-              <span className="break-words">{i.accountTitle}</span>
-              <span className="mt-1 flex flex-wrap items-center gap-2">
-                <bdi className="break-all font-medium">{i.accountNumber}</bdi>
-                <CopyButton value={i.accountNumber} label={`${paymentMethodLabel(i.method)} account number`} />
-              </span>
+              <span className="font-semibold">{paymentMethodLabel(i.method)}</span>
+              {i.accountTitle.trim() ? <> — <span className="break-words">{i.accountTitle}</span></> : null}
+              {i.accountNumber.trim() ? (
+                <span className="mt-1 flex flex-wrap items-center gap-2">
+                  <bdi className="break-all font-medium">{i.accountNumber}</bdi>
+                  <CopyButton value={i.accountNumber} label={`${paymentMethodLabel(i.method)} account number`} />
+                </span>
+              ) : null}
               {i.instructions ? <span className="mt-1 block break-words text-muted">{i.instructions}</span> : null}
             </li>
           ))}
@@ -1046,25 +1074,30 @@ export default function SubscriptionPage() {
     <div>
       <PageHeader title="Plan & bills" subtitle="Your Dastarkhwan plan, what it includes, and your bills." />
       <div><ScopeLabel>Plan &amp; bills · whole business</ScopeLabel></div>
-      <nav aria-label="Plan and bills sections" className="mb-4 flex flex-wrap gap-2">
-        {[
-          // Anchors match rendered sections only: while the current plan
-          // failed to load, neither My plan nor Choose a plan is shown.
-          ...(sub
-            ? [["#your-plan", "My plan"]]
-            : currentLoadError
-              ? []
-              : [["#choose-plan", "Choose a plan"]]),
-          ["#how-to-pay", "Pay a bill"],
-          ["#bills", "Bills"],
-          ["#payments", "Payments"],
-          ["#history", "History"],
-        ].map(([href, label]) => (
-          <a key={href} href={href} className="inline-flex min-h-touch items-center rounded-control border border-line bg-surface px-4 font-semibold text-brand">
-            {label}
-          </a>
-        ))}
-      </nav>
+      <Tabs
+        idPrefix="sub"
+        label="Plan and bills sections"
+        variant="filled"
+        className="mb-4"
+        items={[
+          { value: "overview" as SubTab, label: "Overview & plan" },
+          {
+            value: "pay" as SubTab,
+            label: (
+              <>
+                Pay a bill
+                {unpaidInvoices.length > 0 ? (
+                  <Badge tone="warning" className="ms-1.5">{unpaidInvoices.length}</Badge>
+                ) : null}
+              </>
+            ),
+            ariaLabel: unpaidInvoices.length > 0 ? `Pay a bill (${unpaidInvoices.length} open)` : "Pay a bill",
+          },
+          { value: "history" as SubTab, label: "Bills & history" },
+        ]}
+        value={activeTab}
+        onChange={setTab}
+      />
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? <div className="mb-4"><ErrorState message={err} /></div> : null}
       {panelSettling ? (
@@ -1077,27 +1110,23 @@ export default function SubscriptionPage() {
       )}
       {alerts.isError || unreadAlerts.length > 0 ? alertsSection : null}
 
-      {currentLoadError ? (
-        /* Plan unknown, not absent: how-to-pay works from bills +
-           instructions alone; plan sections return when Try again
-           succeeds. */
-        <div>{howToPaySection}</div>
-      ) : sub ? (
-        <>
-          <div className="grid gap-4 lg:grid-cols-2">
+      <div role="tabpanel" id="sub-panel-overview" aria-labelledby="sub-tab-overview" hidden={activeTab !== "overview"} className="space-y-4">
+        {currentLoadError ? null : sub ? (
+          <>
             {planSection}
-            {howToPaySection}
-          </div>
-          {changePlanSection}
-        </>
-      ) : (
-        <div className="space-y-4">
-          {choosePlanSection}
-          {howToPaySection}
-        </div>
-      )}
+            {changePlanSection}
+          </>
+        ) : (
+          choosePlanSection
+        )}
+      </div>
 
-      <section id="bills" className="mt-6 scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Bills">
+      <div role="tabpanel" id="sub-panel-pay" aria-labelledby="sub-tab-pay" hidden={activeTab !== "pay"}>
+        {howToPaySection}
+      </div>
+
+      <div role="tabpanel" id="sub-panel-history" aria-labelledby="sub-tab-history" hidden={activeTab !== "history"}>
+      <section id="bills" className="scroll-mt-20 rounded-card border border-line bg-surface p-4" aria-label="Bills">
         <h2 className="mb-3 text-base font-semibold">Bills</h2>
         {invoices.isLoading ? (
           <SectionSkeleton label="bills" />
@@ -1281,6 +1310,7 @@ export default function SubscriptionPage() {
           )}
         </details>
       </section>
+      </div>
 
       {supportAvailable ? (
         <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted">

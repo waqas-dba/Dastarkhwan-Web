@@ -79,9 +79,8 @@ export default function PlatformSectionPage() {
       ) : null}
       {section.key === "money" ? (
         <p className="mb-4 text-sm text-muted" role="note">
-          These lists are queues across all businesses. To change one business&apos;s plan,
-          payments or corrections, open that tenant&apos;s Subscription tab — that is the one
-          place where its money is changed.
+          Verify or reject submitted transfers in Payments to review. To assign a plan, record cash,
+          or make money corrections for one business, open that business&apos;s Subscription tab.
         </p>
       ) : null}
       <TabPanel idPrefix={`platform-${section.key}`} value={active.key}>

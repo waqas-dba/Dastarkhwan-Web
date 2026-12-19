@@ -82,33 +82,33 @@ export function GeoConcepts({
       <p className="mb-2 text-sm font-semibold text-ink">
         Four different map places — each is set in its own home:
       </p>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((c) => (
           <div
             key={c.key}
             className={
               c.key === current
-                ? "rounded-card border-2 border-brand bg-brand-soft/40 p-3"
-                : "rounded-card border border-line bg-surface p-3"
+                ? "rounded-card border-2 border-brand bg-brand-soft/40 p-2.5"
+                : "rounded-card border border-line bg-surface p-2.5"
             }
           >
             <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
               <c.icon className="h-4 w-4 shrink-0 text-brand" aria-hidden /> {c.title}
             </p>
-            <p className="mt-0.5 text-sm text-muted">{c.body}</p>
+            <p className="mt-0.5 text-xs text-muted">{c.body}</p>
             {c.key === current ? (
-              <p className="inline-flex min-h-touch items-center text-sm font-semibold text-brand-deep lg:min-h-[38px]">
+              <p className="inline-flex min-h-touch items-center text-xs font-semibold text-brand-deep lg:min-h-[34px]">
                 You are setting this here
               </p>
             ) : c.canOpen ? (
               <Link
-                className="inline-flex min-h-touch items-center text-sm font-semibold text-brand lg:min-h-[38px]"
+                className="inline-flex min-h-touch items-center text-xs font-semibold text-brand lg:min-h-[34px]"
                 to={c.to}
               >
                 {c.linkLabel}
               </Link>
             ) : (
-              <p className="mt-1 text-sm text-muted">{c.closedWords}</p>
+              <p className="mt-0.5 text-xs text-muted">{c.closedWords}</p>
             )}
           </div>
         ))}

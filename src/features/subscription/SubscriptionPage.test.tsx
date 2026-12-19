@@ -232,6 +232,7 @@ describe("pay-form guard (G3)", () => {
   it("with account details the form shows, with a copy button for the number", async () => {
     state.current = activeSub({ status: "Pending" });
     renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Pay a bill/ }));
     expect(await screen.findByLabelText("How did you pay?")).toBeInTheDocument();
     expect(screen.getByText("PK00TEST123")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Copy Bank transfer account number/ })).toBeInTheDocument();
@@ -245,6 +246,7 @@ describe("withdraw a payment waiting for checking", () => {
       { id: "p1", invoiceId: "inv1", amount: 2999, currency: "PKR", method: "BankTransfer", reference: "REF1", paidAtUtc: iso(0), status: 0, submittedAtUtc: iso(0) },
     ]);
     renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Bills & history/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Withdraw this payment" }));
     expect(await screen.findByText("Withdraw this payment?")).toBeInTheDocument();
     expect(screen.getByText(/bill stays unpaid/i)).toBeInTheDocument();
@@ -313,6 +315,7 @@ describe("lists never masquerade loading as empty (G2/G5)", () => {
     }));
     state.invoices = { items: bills, totalCount: 25, page: 1, pageSize: 20 };
     renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Bills & history/ }));
     // All pages fetched (derivations see every row); rendering slices.
     expect(await screen.findByRole("button", { name: "Show more bills" })).toBeInTheDocument();
     expect(screen.getByText("Showing 20 of 25")).toBeInTheDocument();
@@ -488,22 +491,20 @@ describe("current plan load failure keeps the rest of the page (Scenario L)", ()
     renderPage();
     expect(await screen.findByText("We could not load your plan")).toBeInTheDocument();
     // Sections that do not depend on the current plan still render.
+    expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Bills & history/ }));
     expect(await screen.findByText("DK-9")).toBeInTheDocument();
     expect(screen.getByText(/REF9/)).toBeInTheDocument();
-    expect(screen.getByText("How to pay your bill")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Bills" })).toBeInTheDocument();
     // Nothing implies there is no plan.
     expect(screen.queryByText("Your shop has no plan yet")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Choose Growth" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Choose a plan" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "My plan" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Your plan:/)).not.toBeInTheDocument();
     // Retry recovers the full page.
     state.currentError = null;
     state.current = activeSub();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Overview & plan/ }));
     expect(await screen.findByText(/Your plan: Growth/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "My plan" })).toBeInTheDocument();
     expect(screen.queryByText("We could not load your plan")).not.toBeInTheDocument();
   });
 });

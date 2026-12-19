@@ -22,7 +22,7 @@ import { useBusyGuard } from "@/features/catalog/catalogUi";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
 import { qk } from "@/lib/api/queryKeys";
 import { enumName } from "@/lib/utils";
-import { usePermissions } from "@/lib/auth/useSession";
+import { useCurrentTenant, usePermissions } from "@/lib/auth/useSession";
 import { downloadQrPng, storeApi, type BranchDto } from "./api";
 import { TableSetup } from "@/features/tables/TableSetup";
 import { tablesApi } from "@/features/tables/api";
@@ -65,6 +65,11 @@ const DeliverySettings = lazy(() =>
   })),
 );
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+const EmployeesSection = lazy(() =>
+  import("@/features/team/EmployeesSection").then((m) => ({
+    default: m.EmployeesSection,
+  })),
+);
 
 export default function BranchDetailPage() {
   const { branchId: id = "", section } = useParams();
@@ -85,6 +90,7 @@ export default function BranchDetailPage() {
 function BranchWorkspace({ branchId: id, section }: { branchId: string; section?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const currentTenant = useCurrentTenant();
   const { can, canTenant, canInBranch } = usePermissions();
   const canManage = canTenant(PERM.storeManage) || canInBranch(PERM.branchesManage, id);
   const branchCtx = useBranch();
@@ -278,7 +284,7 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
         value={activeSection}
         onChange={requestTab}
       />
-      <p className="mb-3 text-sm text-muted">Settings for this branch are in these tabs. Tables & QR and Team have one home each — those tabs summarise this branch and link there.</p>
+      <p className="mb-3 text-sm text-muted">Everything for this branch lives in these tabs — each tab saves on its own.</p>
       {busy ? <p className="mb-3 text-sm text-muted" role="status">Saving…</p> : null}
 
       {status === "Draft" || status === "Suspended" ? (
@@ -296,18 +302,24 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
             hidden={key !== activeSection}
           >
             {key === "people" ? (
-              <SectionCard title={`Team at ${b.name}`}>
-                <p className="mb-3 text-sm text-muted">
-                  Employees and their jobs are managed in one place — Team — filtered to this
-                  branch. Adding, deactivating and job changes happen there.
-                </p>
-                <Link
-                  className="inline-flex min-h-touch items-center rounded-control bg-brand px-4 font-semibold text-on-brand lg:min-h-[38px]"
-                  to={`/app/team?branchId=${id}`}
-                >
-                  Open Team for {b.name}
-                </Link>
-              </SectionCard>
+              <Suspense fallback={<SkeletonPage />}>
+                <div className="space-y-3">
+                  {currentTenant?.tenantId ? (
+                    <EmployeesSection
+                      tenantId={currentTenant.tenantId}
+                      fixedBranchId={id}
+                      fixedBranchName={b.name}
+                    />
+                  ) : null}
+                  <p className="text-sm text-muted">
+                    Need whole-business jobs or team activity?{" "}
+                    <Link className="font-semibold text-brand underline" to={`/app/team?branchId=${id}`}>
+                      Open full Team page
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </Suspense>
             ) : key === "basics" ? (
               <BasicsTab
                 b={b}
@@ -377,21 +389,23 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                 />
               </Suspense>
             ) : (
-              <SectionCard title={`Tables & QR at ${b.name}`}>
-                <p className="mb-3 text-sm text-muted">
-                  {tables.isSuccess
-                    ? `${tables.data.length} table(s) at this branch. `
-                    : ""}
-                  Table areas, tables, QR codes and dine-in checks are managed in one place —
-                  Shop, Tables &amp; QR — filtered to this branch.
+              <div className="space-y-3">
+                <BranchTablesTab
+                  branchId={id}
+                  storeName={store.data?.name ?? b.name}
+                  readOnly={frozen}
+                />
+                <p className="text-sm text-muted">
+                  Need branch QR codes, session lifetime, or dine-in location checks?{" "}
+                  <Link
+                    className="font-semibold text-brand underline"
+                    to={`/app/store?tab=tables-qr&branchId=${id}`}
+                  >
+                    Open full Tables &amp; QR settings
+                  </Link>
+                  .
                 </p>
-                <Link
-                  className="inline-flex min-h-touch items-center rounded-control bg-brand px-4 font-semibold text-on-brand lg:min-h-[38px]"
-                  to={`/app/store?tab=tables-qr&branchId=${id}`}
-                >
-                  Open Tables &amp; QR for {b.name}
-                </Link>
-              </SectionCard>
+              </div>
             )}
           </div>
         ))}

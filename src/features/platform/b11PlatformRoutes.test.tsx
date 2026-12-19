@@ -37,6 +37,7 @@ const api = vi.hoisted(() => ({
   savePaymentInstructions: vi.fn(),
   deletePaymentInstruction: vi.fn(),
   listUsers: vi.fn(),
+  getPlatformMe: vi.fn(),
   getUser: vi.fn(),
   createUser: vi.fn(),
   updateUser: vi.fn(),
@@ -105,6 +106,7 @@ beforeEach(() => {
   api.savePaymentInstructions.mockResolvedValue(undefined);
   api.deletePaymentInstruction.mockResolvedValue({});
   api.listUsers.mockResolvedValue(page([]));
+  api.getPlatformMe.mockResolvedValue({ id: "admin-self-id", email: "admin@dastarkhwan.pk" });
   api.listDeletionRequests.mockResolvedValue([]);
   api.createUser.mockResolvedValue({});
   api.updateUser.mockResolvedValue({});
@@ -124,17 +126,18 @@ beforeEach(() => {
 describe("platform domains (read-only oversight)", () => {
   it("maps numeric status honestly (verified is not live), marks main, links tenant, searches", async () => {
     api.listAllPlatformDomains.mockResolvedValue(page([
-      { id: "d1", tenantId: TENANT_ID, storeId: "s1", storeSlug: "green", host: "shop.green.example", status: 1, isPrimary: false, createdAtUtc: "2026-12-01T00:00:00Z", verifiedAtUtc: "2026-12-02T00:00:00Z" },
-      { id: "d2", tenantId: TENANT_ID, storeId: "s1", storeSlug: "green", host: "green.example", status: 2, isPrimary: true, createdAtUtc: "2026-12-01T00:00:00Z" },
+      { id: "d1", tenantId: TENANT_ID, tenantName: "Green Kitchen", storeId: "s1", storeSlug: "green", host: "shop.green.example", status: 1, isPrimary: false, createdAtUtc: "2026-12-01T00:00:00Z", verifiedAtUtc: "2026-12-02T00:00:00Z" },
+      { id: "d2", tenantId: TENANT_ID, tenantName: "Green Kitchen", storeId: "s1", storeSlug: "green", host: "green.example", status: 2, isPrimary: true, createdAtUtc: "2026-12-01T00:00:00Z" },
       { id: "d3", tenantId: TENANT_ID, storeId: "s2", storeSlug: "blue", host: "blue.example", status: 0, isPrimary: false, createdAtUtc: "2026-12-03T00:00:00Z" },
     ]));
     wrap(<DomainsPage />);
     expect(await screen.findByText("shop.green.example")).toBeTruthy();
+    expect(screen.getAllByText("Green Kitchen").length).toBe(2);
     expect(screen.getByText("Verified — not main yet")).toBeTruthy();
     expect(screen.getByText("Main address (active)")).toBeTruthy();
     expect(screen.getByText("Waiting for DNS proof")).toBeTruthy();
     expect(screen.getByText("Main")).toBeTruthy();
-    expect(screen.getAllByRole("link")[0]!.getAttribute("href")).toBe(`/platform/tenants/${TENANT_ID}`);
+    expect(screen.getAllByRole("link")[0]!.getAttribute("href")).toBe(`/platform/tenants/${TENANT_ID}?tab=business`);
     fireEvent.change(screen.getByLabelText("Search domains"), { target: { value: "blue" } });
     expect(screen.getByText("blue.example")).toBeTruthy();
     expect(screen.queryByText("green.example")).toBeNull();
@@ -174,7 +177,7 @@ describe("platform subscriptions (money list)", () => {
     expect(screen.getByText(/1,500/)).toBeTruthy();
     expect(screen.getByText("per month (30 days)")).toBeTruthy();
     expect(screen.getByText("Changing to Growth at renewal")).toBeTruthy();
-    expect(screen.getAllByText("Trialing").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("Free trial").length).toBeGreaterThan(1);
     expect(screen.getByText(/Trial ends/)).toBeTruthy();
     expect(screen.getByText("per year (365 days)")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Trialing" } });
@@ -303,7 +306,7 @@ describe("platform payment instructions (where tenants send money)", () => {
     api.getPaymentInstructions.mockResolvedValue([row]);
     wrap(<InstructionsPage />);
     await screen.findByLabelText("Method");
-    fireEvent.click(screen.getByRole("button", { name: /Hide from tenants/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Shown to tenants/ }));
     expect(screen.getByText("Hidden from tenants")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Account title"), { target: { value: "  " } });
     expect((screen.getByRole("button", { name: "Save instructions" }) as HTMLButtonElement).disabled).toBe(true);
@@ -427,6 +430,7 @@ describe("platform users (lifecycle + MFA + permission gates)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Enrollment token/ }));
     expect(await screen.findByText("tok-123")).toBeTruthy();
     expect(api.userMfaEnrollmentToken).toHaveBeenCalledWith("u9");
+    fireEvent.click(screen.getByRole("button", { name: "Close and hide" }));
     fireEvent.click(screen.getByRole("button", { name: /Reset authenticator/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Reset authenticator" }));

@@ -1,29 +1,31 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { Globe, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ErrorState, PageHeader } from "@/components/shared";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDate } from "@/lib/format";
 import { listAllPlatformDomains } from "./api";
-import { domainStatusView, shortId } from "./contract";
-import { Pager, TableShell, tdCls, thCls } from "./shared";
+import { domainStatusView } from "./contract";
+import { Pager, TableShell, TenantCell, tdCls, thCls } from "./shared";
 
-/** Platform oversight of tenant custom domains — read-only. Row carries
- *  storeSlug + tenantId (no store/tenant names) and a NUMERIC status (P-14);
- *  the badge is mapped here because the shared domain helper only matched
- *  string names. */
+/** Platform oversight of tenant custom domains — read-only. tenantName rides
+ *  the DTO (G-1) with shortId fallback; status is NUMERIC (P-14). */
 export default function PlatformDomainsPage() {
   // B8: the endpoint is paged now; page through ALL of it so search
   // covers every domain, then page the display.
-  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: listAllPlatformDomains });
+  const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: () => listAllPlatformDomains() });
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const all = domains.data?.items ?? [];
   const q = search.trim().toLowerCase();
   const filtered = q
-    ? all.filter((d) => d.host.toLowerCase().includes(q) || d.storeSlug.toLowerCase().includes(q))
+    ? all.filter(
+        (d) =>
+          d.host.toLowerCase().includes(q)
+          || d.storeSlug.toLowerCase().includes(q)
+          || (d.tenantName ?? "").toLowerCase().includes(q),
+      )
     : all;
   const PAGE = 50;
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
@@ -67,7 +69,7 @@ export default function PlatformDomainsPage() {
                     {d.isPrimary ? <span className="ms-2 text-xs font-semibold text-brand-deep">Main</span> : null}
                   </td>
                   <td className={tdCls}>{d.storeSlug}</td>
-                  <td className={tdCls}><Link className="font-mono text-xs text-brand underline" to={`/platform/tenants/${d.tenantId}`}>{shortId(d.tenantId)}</Link></td>
+                  <td className={tdCls}><TenantCell tenantId={d.tenantId} tenantName={d.tenantName} tab="business" /></td>
                   <td className={tdCls}><Badge tone={view.tone}>{view.label}</Badge>
                     {d.verifiedAtUtc ? <span className="block text-xs text-muted">Verified {formatDate(d.verifiedAtUtc)}</span> : null}</td>
                   <td className={tdCls}>{formatDate(d.createdAtUtc)}</td>

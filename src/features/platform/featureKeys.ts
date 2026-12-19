@@ -129,16 +129,6 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     unit: "employees",
     unlimitedAllowed: true,
   },
-  {
-    key: "delivery.max_zones_per_branch",
-    name: "Delivery areas per branch",
-    purpose:
-      "How many delivery areas each branch may draw. If a plan has no value for this, shops on it cannot add delivery areas at all — so every plan should set it.",
-    type: "Numeric",
-    group: "Ordering",
-    unit: "delivery areas",
-    unlimitedAllowed: true,
-  },
 ];
 
 /** Plain-words kind shown wherever a key/feature is selectable. */

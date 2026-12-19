@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EyeOff, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog, EmptyState, ErrorState, Field, PageHeader } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
@@ -35,8 +35,12 @@ export default function InstructionsPage() {
   const usedMethods = new Set(rows.map((r) => r.method));
   const unused = METHODS.filter((m) => !usedMethods.has(m));
   const duplicate = rows.length !== usedMethods.size;
-  const invalid = rows.some((r) => !r.accountTitle.trim() || r.accountTitle.trim().length > 160
-    || !r.accountNumber.trim() || r.accountNumber.trim().length > 64);
+  const invalid = rows.some((r) => {
+    const titleLen = r.accountTitle.trim().length;
+    const numberLen = r.accountNumber.trim().length;
+    if (r.method === "Cash") return titleLen > 160 || numberLen > 64;
+    return titleLen === 0 || titleLen > 160 || numberLen === 0 || numberLen > 64;
+  });
 
   const saveMut = useMutation({
     mutationFn: () => savePaymentInstructions(rows),
@@ -90,11 +94,7 @@ export default function InstructionsPage() {
               <Card key={`${r.method}-${i}`} title={paymentMethodLabel(r.method)}
                 action={(
                   <span className="flex items-center gap-1">
-                    {r.active ? (
-                      <Button size="sm" variant="ghost" onClick={() => setRow(i, { active: false })}>
-                        <EyeOff className="h-4 w-4" aria-hidden /> Hide from tenants
-                      </Button>
-                    ) : <span className="text-xs font-semibold text-muted">Hidden from tenants</span>}
+                    {!r.active ? <span className="text-xs font-semibold text-muted">Hidden from tenants</span> : null}
                     {r.id ? (
                       <Button size="sm" variant="ghost" onClick={() => setDeleting(r)}>
                         <Trash2 className="h-4 w-4" aria-hidden /> Delete
@@ -113,10 +113,20 @@ export default function InstructionsPage() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Account title" htmlFor={`ins-title-${i}`}>
+                  <Field
+                    label={r.method === "Cash" ? "Location / contact" : "Account title"}
+                    htmlFor={`ins-title-${i}`}
+                    optional={r.method === "Cash"}
+                    helper={r.method === "Cash" ? "Where or who to pay (e.g. Office reception)." : undefined}
+                  >
                     <Input id={`ins-title-${i}`} maxLength={160} value={r.accountTitle} onChange={(e) => setRow(i, { accountTitle: e.target.value })} />
                   </Field>
-                  <Field label="Account number" htmlFor={`ins-number-${i}`}>
+                  <Field
+                    label={r.method === "Cash" ? "Reference / phone" : "Account number"}
+                    htmlFor={`ins-number-${i}`}
+                    optional={r.method === "Cash"}
+                    helper={r.method === "Cash" ? "Optional phone or desk reference." : undefined}
+                  >
                     <Input id={`ins-number-${i}`} maxLength={64} value={r.accountNumber} onChange={(e) => setRow(i, { accountNumber: e.target.value })} />
                   </Field>
                   <div className="flex items-end pb-4">
@@ -130,7 +140,7 @@ export default function InstructionsPage() {
             ))}
           </div>
           {duplicate ? <p role="alert" className="text-sm font-medium text-danger">Two accounts use the same method — keep only one per method.</p> : null}
-          {invalid ? <p className="text-sm text-muted">Every account needs a title (up to 160 characters) and a number (up to 64).</p> : null}
+          {invalid ? <p className="text-sm text-muted">Bank and wallet accounts need a title (up to 160 characters) and a number (up to 64). Cash fields are optional.</p> : null}
           <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending || duplicate || invalid}>
             {saveMut.isPending ? "Saving…" : "Save instructions"}
           </Button>

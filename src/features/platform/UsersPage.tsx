@@ -9,10 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { createUser, deleteUser, executeDeletion, getUser, listDeletionRequests, listUsers, resetUserMfa, updateUser, userMfaEnrollmentToken, type PlatformUserDto } from "./api";
+import { createUser, deleteUser, executeDeletion, getPlatformMe, getUser, listDeletionRequests, listUsers, resetUserMfa, updateUser, userMfaEnrollmentToken, type PlatformUserDto } from "./api";
 import { Card, Feedback, Pager, TableShell, errText, tdCls, thCls } from "./shared";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
-import { shortId } from "./contract";
+import { isCommonPassword, shortId } from "./contract";
 
 /** All user accounts (platform view). Support actions: reset a user's MFA, or
  *  issue an MFA enrollment token. No impersonation — none exists. */
@@ -32,6 +32,8 @@ export default function UsersPage() {
   const [confirm, setConfirm] = useState<{ user: PlatformUserDto } | null>(null);
 
   const qc = useQueryClient();
+  const me = useQuery({ queryKey: ["platform", "auth", "me"], queryFn: getPlatformMe });
+  const myId = me.data?.id ?? null;
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "deactivated">("all");
   const [page, setPage] = useState(1);
@@ -121,6 +123,7 @@ export default function UsersPage() {
   });
 
   const [formOpen, setFormOpen] = useState<"create" | PlatformUserDto | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [fEmail, setFEmail] = useState("");
   const [fMobile, setFMobile] = useState("");
   const [fName, setFName] = useState("");
@@ -128,7 +131,7 @@ export default function UsersPage() {
   const [deactivateConfirm, setDeactivateConfirm] = useState<PlatformUserDto | null>(null);
   const isCreate = formOpen === "create";
   // Validate-first, mirroring CreateUserRequestValidator/PasswordPolicy:
-  // email shape, mobile required, password 10–256 and not the email.
+  // email shape, mobile required, password 10–256, not the email, not common.
   const formErrors: Record<string, string> = {};
   if (isCreate && (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fEmail.trim()) || fEmail.trim().length > 320))
     formErrors.email = "Write a valid email address.";
@@ -140,6 +143,8 @@ export default function UsersPage() {
     formErrors.password = "The password must be 10 to 256 characters long.";
   if (fPassword && fPassword.trim().toLowerCase() === (isCreate ? fEmail : (formOpen as PlatformUserDto)?.email ?? "").trim().toLowerCase())
     formErrors.password = "The password must not be the same as the email address.";
+  else if (fPassword && isCommonPassword(fPassword))
+    formErrors.password = "That password is too common. Choose a less predictable password.";
   const saveUserMut = useMutation({
     mutationFn: () =>
       isCreate
@@ -149,11 +154,12 @@ export default function UsersPage() {
             displayName: fName.trim(),
             ...(fPassword ? { password: fPassword } : {}),
           }),
-    onSuccess: () => { setFormOpen(null); refreshUsers(isCreate ? "User created." : "User saved."); },
-    onError: (e) => setError(errText(e)),
+    onSuccess: () => { setFormOpen(null); setFormError(null); refreshUsers(isCreate ? "User created." : "User saved."); },
+    onError: (e) => setFormError(errText(e)),
   });
   function openForm(target: "create" | PlatformUserDto) {
     setFormOpen(target);
+    setFormError(null);
     setFEmail(target === "create" ? "" : target.email);
     setFMobile(target === "create" ? "" : target.mobile ?? "");
     setFName(target === "create" ? "" : target.displayName ?? "");
@@ -165,36 +171,6 @@ export default function UsersPage() {
       <PageHeader title="Users" subtitle="Every account. Reset an authenticator only when the person has lost it."
         action={canCreate ? <Button size="sm" variant="outline" onClick={() => openForm("create")}>New user</Button> : undefined} />
       <Feedback success={success} error={error} />
-      {issuedToken ? (
-        <div className="rounded-control bg-brand-soft px-3 py-3" role="status">
-          <p className="mb-1 text-sm font-semibold text-ink">
-            Enrollment token for {issuedToken.email}
-          </p>
-          <p className="mb-2 break-all rounded-md bg-surface px-2 py-1.5 font-mono text-sm font-semibold text-ink">
-            {issuedToken.token}
-          </p>
-          <p className="mb-2 text-sm text-muted">
-            Share it through a safe channel and ask them to use it soon — it expires. They enter it on the staff
-            sign-in page under “I have an enrollment token”, together with their email and password.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                void navigator.clipboard?.writeText(issuedToken.token).then(
-                  () => setTokenCopied(true),
-                  () => setTokenCopied(false),
-                );
-              }}
-            >
-              <KeyRound className="h-4 w-4" aria-hidden /> {tokenCopied ? "Token copied" : "Copy token"}
-            </Button>
-            <Button variant="ghost" onClick={() => setIssuedToken(null)}>
-              Hide token
-            </Button>
-          </div>
-        </div>
-      ) : null}
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
@@ -249,10 +225,16 @@ export default function UsersPage() {
                       <Button size="sm" variant="outline" onClick={() => openForm(u)}>Edit</Button>
                     ) : null}
                     {canUpdate && u.isPlatformMember ? (<>
-                      <Button size="sm" variant="outline" disabled={tokenMut.isPending} onClick={() => tokenMut.mutate(u)}>
+                      <Button size="sm" variant="outline"
+                        disabled={tokenMut.isPending || u.id === myId}
+                        title={u.id === myId ? "You cannot issue an enrollment token for your own account" : undefined}
+                        onClick={() => tokenMut.mutate(u)}>
                         <KeyRound className="h-4 w-4" aria-hidden /> Enrollment token
                       </Button>
-                      <Button size="sm" variant="destructive" disabled={!u.mfaEnrolled} title={u.mfaEnrolled ? undefined : "This user has no authenticator set up"} onClick={() => setConfirm({ user: u })}>
+                      <Button size="sm" variant="destructive"
+                        disabled={!u.mfaEnrolled || u.id === myId}
+                        title={u.id === myId ? "You cannot reset your own authenticator" : u.mfaEnrolled ? undefined : "This user has no authenticator set up"}
+                        onClick={() => setConfirm({ user: u })}>
                         <ShieldOff className="h-4 w-4" aria-hidden /> Reset authenticator
                       </Button>
                     </>) : null}
@@ -351,8 +333,9 @@ export default function UsersPage() {
         onClose={() => setDeactivateConfirm(null)}
         onConfirm={() => { if (deactivateConfirm) activeMut.mutate(deactivateConfirm); setDeactivateConfirm(null); }}
       />
-      <Dialog open={!!formOpen} onClose={() => setFormOpen(null)} title={isCreate ? "New user" : `Edit user: ${(formOpen as PlatformUserDto)?.email ?? ""}`}>
-        <form onSubmit={(e) => { e.preventDefault(); if (Object.keys(formErrors).length === 0) saveUserMut.mutate(); }}>
+      <Dialog open={!!formOpen} onClose={() => { setFormOpen(null); setFormError(null); }} title={isCreate ? "New user" : `Edit user: ${(formOpen as PlatformUserDto)?.email ?? ""}`}>
+        <form onSubmit={(e) => { e.preventDefault(); setFormError(null); if (Object.keys(formErrors).length === 0) saveUserMut.mutate(); }}>
+          {formError ? <div className="mb-3"><Feedback error={formError} /></div> : null}
           {isCreate ? (
             <Field label="Email" htmlFor="us-email" error={fEmail ? formErrors.email : undefined} helper="Permanent — the email cannot be changed later.">
               <Input id="us-email" type="email" value={fEmail} onChange={(e) => setFEmail(e.target.value)} required />
@@ -373,6 +356,35 @@ export default function UsersPage() {
             {saveUserMut.isPending ? "Saving…" : isCreate ? "Create user" : "Save user"}
           </Button>
         </form>
+      </Dialog>
+      <Dialog open={!!issuedToken} onClose={() => setIssuedToken(null)} title={issuedToken ? `Enrollment token for ${issuedToken.email}` : "Enrollment token"}>
+        {issuedToken ? (
+          <div className="space-y-3">
+            <p className="break-all rounded-control border border-line bg-page px-3 py-2 font-mono text-sm font-semibold text-ink">
+              {issuedToken.token}
+            </p>
+            <p className="text-sm text-muted">
+              Share it through a safe channel and ask them to use it soon — it expires. They enter it on the staff
+              sign-in page under “I have an enrollment token”, together with their email and password.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(issuedToken.token).then(
+                    () => setTokenCopied(true),
+                    () => setTokenCopied(false),
+                  );
+                }}
+              >
+                <KeyRound className="h-4 w-4" aria-hidden /> {tokenCopied ? "Token copied" : "Copy token"}
+              </Button>
+              <Button variant="ghost" onClick={() => setIssuedToken(null)}>
+                Close and hide
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

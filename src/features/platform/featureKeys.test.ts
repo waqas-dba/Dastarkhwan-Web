@@ -20,7 +20,6 @@ describe("known feature key catalogue", () => {
       ["store.custom_domain", "Boolean"],
       ["delivery.max_zones_per_branch", "Numeric"],
       ["store.max_employees_per_branch", "Numeric"],
-      ["delivery.max_zones_per_branch", "Numeric"],
     ]);
     // Every key has a plain name a non-technical operator can pick by.
     expect(BUNDLED_KNOWN_FEATURE_KEYS.every((k) => k.name.length > 3 && k.purpose.length > 10)).toBe(true);

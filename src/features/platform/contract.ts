@@ -19,6 +19,29 @@ export const invoiceStatusName = (v: unknown) => enumName(v, INVOICE_STATUS) || 
 export const billingCycleName = (v: unknown) => enumName(v, BILLING_CYCLE) || "—";
 export const tenantStatusName = (v: unknown) => enumName(v, TENANT_STATUS) || "—";
 
+/** Backend PasswordPolicy common-password denylist, copied verbatim
+ *  (CoreKit.Identity/Security/PasswordPolicy.cs) so platform forms refuse
+ *  exactly what the server refuses — same trimmed, lower-cased compare. */
+const COMMON_PASSWORDS = new Set([
+  "password123", "password1234", "password12345", "1234567890", "12345678901",
+  "123456789012", "qwerty12345", "qwertyuiop", "letmein123", "welcome123",
+  "admin12345", "administrator", "iloveyou123", "football123", "baseball123",
+  "sunshine123", "princess123", "dragon1234", "monkey1234", "shadow1234",
+  "master1234", "superman123", "batman1234", "login12345", "passw0rd123",
+  "p@ssw0rd123", "changeme123", "secret1234", "pakistan123", "karachi123",
+  "lahore1234", "islamabad1", "dastarkhwan", "restaurant1", "business123",
+  "computer123", "internet123", "samsung123", "iphone1234", "mobile1234",
+  "cricket123", "allah12345", "muhammad123", "ahmed12345", "ali1234567",
+  "qwerty123456", "1q2w3e4r5t", "qazwsx1234", "zxcvbnm123", "abcd123456",
+  "aa12345678", "abc1234567", "1231231234", "1111111111", "0000000000",
+  "9876543210", "0123456789", "0987654321", "password1!", "Password123",
+  "P@ssword123", "starwars123", "pokemon123", "naruto1234", "lol1234567",
+]);
+
+export function isCommonPassword(password: string): boolean {
+  return COMMON_PASSWORDS.has(password.trim().toLowerCase());
+}
+
 /** Honest identity when the DTO carries only an id (no tenantName exists). */
 export function shortId(id: string | null | undefined): string {
   if (!id) return "—";

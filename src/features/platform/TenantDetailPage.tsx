@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Badge, Skeleton } from "@/components/ui/misc";
-import { ORDER_STATUS } from "@/lib/enums";
+import { FULFILLMENT_STATUS, ORDER_STATUS, ORDER_TYPE, PAYMENT_STATUS } from "@/lib/enums";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { money } from "@/features/subscription/model";
 import { enumName } from "@/lib/utils";
@@ -17,6 +17,10 @@ import {
   listAllPlatformDomains, listSubscriptionAuditPage, tenantLifecycle,
   type TenantLifecycleAction,
 } from "./api";
+import {
+  SUBSCRIPTION_OPERATION_OPTIONS,
+  subscriptionOperationLabel,
+} from "./auditLabels";
 import {
   domainStatusView, isPayableInvoice, shortId, subscriptionStatusName, tenantLifecycleActions,
 } from "./contract";
@@ -76,10 +80,10 @@ function SafeOrderSupportDetails({ data }: { data: Record<string, unknown> }) {
     <div className="mt-3 rounded-card border border-line bg-page p-4">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Support view · customer details hidden</p>
       <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-        <div className="flex justify-between gap-3"><dt className="text-muted">Order status</dt><dd className="font-medium">{str(pick(data, "status"))}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted">Payment status</dt><dd className="font-medium">{str(pick(data, "paymentStatus"))}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted">Order type</dt><dd className="font-medium">{str(pick(data, "orderType"))}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted">Fulfilment</dt><dd className="font-medium">{str(pick(data, "fulfillmentStatus"))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Order status</dt><dd className="font-medium">{enumName(pick(data, "status"), ORDER_STATUS) || "—"}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Payment status</dt><dd className="font-medium">{enumName(pick(data, "paymentStatus"), PAYMENT_STATUS) || "—"}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Order type</dt><dd className="font-medium">{enumName(pick(data, "orderType"), ORDER_TYPE) || "—"}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted">Fulfilment</dt><dd className="font-medium">{enumName(pick(data, "fulfillmentStatus"), FULFILLMENT_STATUS) || "—"}</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-muted">Total</dt><dd className="font-medium">{money(total, currency === "—" ? undefined : currency)}</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-muted">Paid</dt><dd className="font-medium">{money(paid, currency === "—" ? undefined : currency)}</dd></div>
       </dl>
@@ -215,32 +219,6 @@ function DeleteTenantDialog({
   );
 }
 
-/** Plain words for subscription audit operations; unknown codes are
- *  humanised, never shown raw (full actor names are B9 — the DTO carries
- *  only an actor id today, shown short and labelled as staff). */
-const AUDIT_ACTION_LABEL: Record<string, string> = {
-  "subscription.assigned": "Plan assigned",
-  "subscription.suspended": "Subscription suspended",
-  "subscription.reactivated": "Subscription reactivated",
-  "subscription.trial_extended": "Free trial extended",
-  "subscription.grace_extended": "Grace period extended",
-  "subscription.overrides_changed": "Custom feature overrides changed",
-  "subscription.cash_payment_recorded": "Cash payment recorded",
-  "subscription.payment_verified": "Payment verified",
-  "subscription.payment_rejected": "Payment rejected",
-  "subscription.plan_changed": "Plan changed",
-  "subscription.cancelled": "Subscription cancelled",
-  "subscription.expired": "Subscription expired",
-};
-
-function auditActionLabel(operation: string): string {
-  const known = AUDIT_ACTION_LABEL[operation];
-  if (known) return known;
-  const tail = operation.split(".").pop() ?? operation;
-  const words = tail.replace(/_/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : operation;
-}
-
 export default function TenantDetailPage() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
@@ -319,22 +297,22 @@ export default function TenantDetailPage() {
     enabled: !!openOrderId && visited.has("orders"),
   });
   const domains = useQuery({
-    queryKey: ["platform", "domains", "all"],
-    queryFn: () => listAllPlatformDomains(),
+    queryKey: ["platform", "domains", id],
+    queryFn: () => listAllPlatformDomains(id),
     enabled: visited.has("business"),
   });
   const tenantDomains = (domains.data?.items ?? []).filter((d) => d.tenantId === id);
   const [auditPage, setAuditPage] = useState(1);
   const [auditFilter, setAuditFilter] = useState("all");
   const audit = useQuery({
-    queryKey: ["platform", "tenant", id, "audit", auditPage],
-    queryFn: () => listSubscriptionAuditPage(auditPage, 50, id),
+    queryKey: ["platform", "tenant", id, "audit", auditPage, auditFilter],
+    queryFn: () =>
+      auditFilter === "all"
+        ? listSubscriptionAuditPage(auditPage, 50, id)
+        : listSubscriptionAuditPage(auditPage, 50, id, auditFilter),
     enabled: !!id && canAudit && visited.has("activity"),
   });
-  const auditOperations = [...new Set((audit.data?.items ?? []).map((a) => a.operation))];
-  const auditRows = (audit.data?.items ?? []).filter(
-    (a) => auditFilter === "all" || a.operation === auditFilter,
-  );
+  const auditRows = audit.data?.items ?? [];
 
   function invalidateTenant() {
     void qc.invalidateQueries({ queryKey: ["platform", "tenant", id] });
@@ -348,6 +326,7 @@ export default function TenantDetailPage() {
     mutationFn: (action: TenantLifecycleAction) => tenantLifecycle(id, action, lifecycleReason),
     onSuccess: (_d, action) => {
       setConfirm(null);
+      setLifecycleReason("");
       notifyFor("overview")("success",
         action === "restore"
           ? "Business restored as Suspended. Activate it when it should trade again."
@@ -471,7 +450,7 @@ export default function TenantDetailPage() {
       <div><ScopeLabel>Platform · one business: {tenant.name}</ScopeLabel></div>
       <p className="rounded-card border border-line bg-surface px-4 py-3 text-sm text-muted" role="note">
         {canSubs || canLifecycle || canDeleteTenant
-          ? "You are viewing this business with platform support access (read-only). Action cards appear only where your role also holds the matching admin permission — each action is checked again by the server."
+          ? "Action cards appear only where your role holds the matching admin permission — every action is checked again by the server."
           : "You are viewing this business with platform support access only: everything here is read-only for your role. Subscription and lifecycle changes need the matching admin permissions."}
       </p>
 
@@ -567,7 +546,7 @@ export default function TenantDetailPage() {
                   </div>
                   <p className="mt-2 text-sm text-muted">
                     “Suspend business” stops the whole business trading. To turn off only the paid
-                    plan, use “Suspend subscription” in Subscription &amp; Billing instead.
+                    plan, use “Suspend subscription” in Subscription instead.
                   </p>
                 </>
               ) : (
@@ -749,13 +728,13 @@ export default function TenantDetailPage() {
           <Card title="Subscription activity for this business">
             <p className="mb-3 text-sm text-muted">
               Who changed this business's subscription, and when. Newest first; this record
-              cannot be edited. Staff are shown by short ID until names are available here.
+              cannot be edited.
             </p>
-            <Field label="Filter this page by action" htmlFor="td-audit-filter">
-              <Select id="td-audit-filter" value={auditFilter} onChange={(e) => setAuditFilter(e.target.value)}>
-                <option value="all">All actions on this page</option>
-                {auditOperations.map((op) => (
-                  <option key={op} value={op}>{auditActionLabel(op)}</option>
+            <Field label="Filter by action" htmlFor="td-audit-filter">
+              <Select id="td-audit-filter" value={auditFilter} onChange={(e) => { setAuditFilter(e.target.value); setAuditPage(1); }}>
+                <option value="all">All actions</option>
+                {SUBSCRIPTION_OPERATION_OPTIONS.map(([code, label]) => (
+                  <option key={code} value={code}>{label}</option>
                 ))}
               </Select>
             </Field>
@@ -764,7 +743,7 @@ export default function TenantDetailPage() {
             ) : audit.isError ? (
               <ErrorState message="Activity could not be loaded." onRetry={() => void audit.refetch()} />
             ) : auditRows.length === 0 ? (
-              <EmptyState title="No activity recorded" body={auditFilter === "all" ? undefined : "No entries of this action on this page — try All actions or another page."} />
+              <EmptyState title="No activity recorded" body={auditFilter === "all" ? undefined : "No entries match this action — try All actions."} />
             ) : (
               <>
                 <TableShell>
@@ -776,15 +755,21 @@ export default function TenantDetailPage() {
                     {auditRows.map((a) => (
                       <tr key={a.id} className="border-b border-line/60 last:border-0">
                         <td className={tdCls}>{formatDateTime(a.occurredAtUtc)}</td>
-                        <td className={`${tdCls} font-medium`}>{auditActionLabel(a.operation)}</td>
-                        <td className={tdCls}>Staff <span className="font-mono text-xs">{shortId(a.actorId)}</span></td>
+                        <td className={`${tdCls} font-medium`} title={a.operation}>{subscriptionOperationLabel(a.operation)}</td>
+                        <td className={tdCls}>
+                          {a.actorName ? (
+                            a.actorName
+                          ) : (
+                            <>Staff <span className="font-mono text-xs">{shortId(a.actorId)}</span></>
+                          )}
+                        </td>
                         <td className={tdCls}>{a.reason ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </TableShell>
                 <div className="mt-3">
-                  <Pager page={auditPage} pageSize={50} totalCount={audit.data?.totalCount ?? 0} onPage={(p) => { setAuditPage(p); setAuditFilter("all"); }} noun="entries" />
+                  <Pager page={auditPage} pageSize={50} totalCount={audit.data?.totalCount ?? 0} onPage={setAuditPage} noun="entries" />
                 </div>
               </>
             )}

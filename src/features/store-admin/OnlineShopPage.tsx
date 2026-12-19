@@ -116,7 +116,7 @@ export default function OnlineShopPage({ embedded = false, onDirtyChange }: Stor
             : "Your shop is hidden from customers online."}{" "}
           Turn this on or off in{" "}
           <Link className="font-semibold text-brand" to="/app/store?tab=details">
-            Details &amp; pictures
+            Profile
           </Link>
           .
         </p>

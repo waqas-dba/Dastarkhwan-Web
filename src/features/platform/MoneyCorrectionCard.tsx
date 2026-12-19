@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, ErrorState, Field } from "@/components/shared";
+import { ConfirmDialog, EmptyState, ErrorState, Field } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -57,6 +57,7 @@ export default function MoneyCorrectionCard({
   const [amount, setAmount] = useState("");
   const [days, setDays] = useState("");
   const [reason, setReason] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const payments = useQuery({
     queryKey: ["platform", "tenant", tenantId, "payments"],
@@ -133,23 +134,58 @@ export default function MoneyCorrectionCard({
     },
     onSuccess: (row) => {
       notify("success", `${correctionKindLabel(row.kind)} for ${tenantName}. ${row.after}`);
+      setConfirmOpen(false);
+      setInvoiceId("");
+      setPaymentId("");
       setReason("");
       setAmount("");
       setDays("");
       void qc.invalidateQueries({ queryKey: ["platform", "tenant", tenantId] });
       void qc.invalidateQueries({ queryKey: ["platform", "subscriptions"] });
+      void qc.invalidateQueries({ queryKey: ["platform", "subscriptions", "attention"] });
       void qc.invalidateQueries({ queryKey: ["platform", "payments", "pending"] });
+      void qc.invalidateQueries({ queryKey: ["platform", "payments", "due"] });
+      void qc.invalidateQueries({ queryKey: ["platform", "payments", "pending-count"] });
+      void qc.invalidateQueries({ queryKey: ["platform", "payments", "due-count"] });
     },
-    onError: (e) => notify("error", errText(e)),
+    onError: (e) => {
+      setConfirmOpen(false);
+      notify("error", errText(e));
+    },
   });
+
+  function changeAction(next: Action) {
+    setAction(next);
+    setInvoiceId("");
+    setPaymentId("");
+    setAmount("");
+    setDays("");
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (valid) mut.mutate();
+    if (valid) setConfirmOpen(true);
   }
 
   const invoiceOptions = action === "void-invoice" ? unpaidInvoices : payableInvoices;
   const paymentOptions = action === "refund" ? approvedPayments : voidablePayments;
+  const chosenInvoice = invoiceOptions.find((inv) => inv.id === invoiceId);
+  const chosenPayment = paymentOptions.find((p) => p.id === paymentId);
+  const confirmBody = (() => {
+    const why = reason.trim() ? ` Reason: "${reason.trim()}".` : "";
+    switch (action) {
+      case "void-invoice":
+        return `Cancel invoice ${chosenInvoice?.number ?? ""} (${chosenInvoice ? money(chosenInvoice.total, chosenInvoice.currency) : ""}) for ${tenantName}? Any credit applied returns to their balance; waiting payments are rejected.${why}`;
+      case "credit":
+        return `Apply ${chosenInvoice ? money(amountNum, chosenInvoice.currency) : amountNum} credit to invoice ${chosenInvoice?.number ?? ""} for ${tenantName}?${why}`;
+      case "void-payment":
+        return `Cancel payment of ${chosenPayment ? money(chosenPayment.amount, chosenPayment.currency) : ""} (${chosenPayment ? paymentMethodLabel(chosenPayment.method) : ""}) for ${tenantName}? An approved payment's amount is removed from the bill.${why}`;
+      case "refund":
+        return `Record a refund of ${chosenPayment ? money(amountNum, chosenPayment.currency) : amountNum} for ${tenantName}? Extra held as credit is handed back first; the bill reopens only after that.${why}`;
+      case "extend":
+        return `Extend ${tenantName}'s current paid period by ${daysNum} day(s)?${why}`;
+    }
+  })();
 
   return (
     <Card title="Fix a money mistake">
@@ -163,7 +199,7 @@ export default function MoneyCorrectionCard({
           <Select
             id="mc-action"
             value={action}
-            onChange={(e) => setAction(e.target.value as Action)}
+            onChange={(e) => changeAction(e.target.value as Action)}
             className="w-full min-h-touch sm:min-h-[38px]"
           >
             {(Object.keys(ACTION_LABELS) as Action[]).map((a) => (
@@ -301,6 +337,16 @@ export default function MoneyCorrectionCard({
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={confirmOpen}
+        title={`${ACTION_LABELS[action]}?`}
+        body={confirmBody}
+        confirmLabel={ACTION_LABELS[action]}
+        destructive={action === "void-invoice" || action === "void-payment" || action === "refund"}
+        busy={mut.isPending}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => mut.mutate()}
+      />
     </Card>
   );
 }

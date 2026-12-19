@@ -227,9 +227,9 @@ export default function TenantDetailBilling({
       "A new plan cannot be assigned until that subscription ends — assigning now would be refused. " +
       "To change what they pay or get, use the actions and overrides below."
     : plans.isSuccess && publishedPlans.length === 0
-      ? "There is no published plan to assign yet. Publish a plan in Setup → Plans first."
+      ? "There is no published plan to assign yet. Publish a plan in Plans first."
       : planId && versions.isSuccess && !assignable
-        ? "This plan has no published version that is effective yet, so it cannot be assigned. Choose another plan, or publish a version in Setup → Plans."
+        ? "This plan has no published version that is effective yet, so it cannot be assigned. Choose another plan, or publish a version in Plans."
         : missingMandatory.length > 0
           ? `This plan version is missing required feature(s): ${missingMandatory.join(", ")}. ` +
             "Assigning it would be refused — publish a new plan version that includes them first."

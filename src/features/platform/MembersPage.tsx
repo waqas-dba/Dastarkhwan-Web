@@ -33,27 +33,8 @@ import {
 import { UserPicker, userLabel } from "./pickers";
 import type { PlatformUserDto } from "./api";
 import { Card, Feedback, TableShell, errText, tdCls, thCls } from "./shared";
+import { isCommonPassword } from "./contract";
 import { normalizeWhatsAppDigits } from "@/lib/whatsapp";
-
-/** Backend PasswordPolicy common-password denylist, copied verbatim
- *  (CoreKit.Identity/Security/PasswordPolicy.cs) so this form refuses
- *  exactly what the server refuses — same trimmed, lower-cased compare,
- *  including its mixed-case entries. Keep in step with the backend. */
-const COMMON_PASSWORDS = new Set([
-  "password123", "password1234", "password12345", "1234567890", "12345678901",
-  "123456789012", "qwerty12345", "qwertyuiop", "letmein123", "welcome123",
-  "admin12345", "administrator", "iloveyou123", "football123", "baseball123",
-  "sunshine123", "princess123", "dragon1234", "monkey1234", "shadow1234",
-  "master1234", "superman123", "batman1234", "login12345", "passw0rd123",
-  "p@ssw0rd123", "changeme123", "secret1234", "pakistan123", "karachi123",
-  "lahore1234", "islamabad1", "dastarkhwan", "restaurant1", "business123",
-  "computer123", "internet123", "samsung123", "iphone1234", "mobile1234",
-  "cricket123", "allah12345", "muhammad123", "ahmed12345", "ali1234567",
-  "qwerty123456", "1q2w3e4r5t", "qazwsx1234", "zxcvbnm123", "abcd123456",
-  "aa12345678", "abc1234567", "1231231234", "1111111111", "0000000000",
-  "9876543210", "0123456789", "0987654321", "password1!", "Password123",
-  "P@ssword123", "starwars123", "pokemon123", "naruto1234", "lol1234567",
-]);
 
 const MEMBERS_PAGE_SIZE = 100; // matches listPlatformMembers pageSize
 
@@ -215,7 +196,7 @@ export default function MembersPage() {
     staffErrors.password = "The password must be 10 to 256 characters long.";
   if (staffPassword && staffPassword.trim().toLowerCase() === staffEmail.trim().toLowerCase())
     staffErrors.password = "The password must not be the same as the email address.";
-  else if (staffPassword && COMMON_PASSWORDS.has(staffPassword.trim().toLowerCase()))
+  else if (staffPassword && isCommonPassword(staffPassword))
     staffErrors.password =
       "That password is too common. Choose a less predictable password.";
   if (staffRoleIds.size === 0) staffErrors.roles = "Choose at least one role for this staff member.";
@@ -299,8 +280,12 @@ export default function MembersPage() {
   // user's current roles were loaded, or an empty checkbox set wipes them.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const loadUserRolesMut = useMutation({
-    mutationFn: () => getUserRoles(assignUserId.trim()),
-    onSuccess: (ids) => { setAssignChecked(new Set(ids)); setLoadedFor(assignUserId.trim()); },
+    mutationFn: (targetId?: string) => getUserRoles((targetId ?? assignUserId).trim()),
+    onSuccess: (ids, targetId) => {
+      const resolvedId = (targetId ?? assignUserId).trim();
+      setAssignChecked(new Set(ids));
+      setLoadedFor(resolvedId);
+    },
     onError: failed,
   });
   const saveUserRolesMut = useMutation({
@@ -392,7 +377,13 @@ export default function MembersPage() {
                   <td className={tdCls}>
                     <div className="flex flex-wrap gap-2">
                       {canAssignmentsRead ? (
-                        <Button size="sm" variant="outline" onClick={() => { setAssignUserId(m.userId); setAssignPicked(null); setLoadedFor(null); }}>
+                        <Button size="sm" variant="outline" onClick={() => {
+                          setAssignUserId(m.userId);
+                          setAssignPicked(null);
+                          setLoadedFor(null);
+                          loadUserRolesMut.mutate(m.userId);
+                          document.getElementById("assign-roles-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}>
                           Roles
                         </Button>
                       ) : null}
@@ -786,6 +777,7 @@ export default function MembersPage() {
       ) : null}
 
       {canAssignmentsRead || canAssignmentsManage ? (
+      <div id="assign-roles-card" className="scroll-mt-16">
       <Card title="Roles for one user">
         {canUsersRead ? (
           <UserPicker
@@ -823,24 +815,35 @@ export default function MembersPage() {
         </div>
         {!canRolesRead ? <p className="mt-2 text-sm text-muted">Your role cannot list roles, so role assignment is not available here.</p> : null}
         <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
-          {(roles.data?.items ?? []).map((r) => (
-            <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-control px-2 text-sm text-ink hover:bg-brand-soft/50">
-              <input
-                type="checkbox"
-                className="h-4 w-4 shrink-0"
-                checked={assignChecked.has(r.id)}
-                onChange={(e) =>
-                  setAssignChecked((prev) => {
-                    const next = new Set(prev);
-                    if (e.target.checked) next.add(r.id);
-                    else next.delete(r.id);
-                    return next;
-                  })
-                }
-              />
-              {r.name}
-            </label>
-          ))}
+          {(roles.data?.items ?? []).map((r) => {
+            const beyondMine = (r.permissions ?? []).some((perm) => !can(perm));
+            return (
+              <label key={r.id} className="flex min-h-touch items-center gap-2 rounded-control px-2 text-sm text-ink hover:bg-brand-soft/50">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0"
+                  disabled={beyondMine}
+                  checked={assignChecked.has(r.id)}
+                  onChange={(e) =>
+                    setAssignChecked((prev) => {
+                      const next = new Set(prev);
+                      if (e.target.checked) next.add(r.id);
+                      else next.delete(r.id);
+                      return next;
+                    })
+                  }
+                />
+                <span>
+                  {r.name}
+                  {beyondMine ? (
+                    <span className="block text-xs text-muted">
+                      Holds permissions outside your own role — you cannot give it
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
         </div>
         {canAssignmentsManage ? (
         <Button className="mt-3" size="sm"
@@ -856,6 +859,7 @@ export default function MembersPage() {
         </Button>
         ) : null}
       </Card>
+      </div>
       ) : null}
 
       </div>
@@ -865,7 +869,13 @@ export default function MembersPage() {
         body={confirm?.body ?? ""}
         confirmLabel={confirm?.label ?? "Confirm"}
         destructive={confirm?.destructive}
-        busy={deleteMut.isPending || removeMemberMut.isPending}
+        busy={
+          deleteMut.isPending ||
+          removeMemberMut.isPending ||
+          removeMemberByIdMut.isPending ||
+          addMemberMut.isPending ||
+          saveUserRolesMut.isPending
+        }
         onClose={() => setConfirm(null)}
         onConfirm={() => confirm?.run()}
       />
