@@ -26,6 +26,7 @@ const fx = vi.hoisted(() => ({
   deliveryFeeAmount: 150 as number | null,
   menuFails: false,
   liveStatus: 0,
+  termsPublished: false,
 }));
 
 vi.mock("@/lib/api/client", () => ({
@@ -34,6 +35,7 @@ vi.mock("@/lib/api/client", () => ({
       return {
         slug: "shop", name: "Shop", phone: "+923001234567",
         whatsAppNumber: fx.whatsAppNumber,
+        hasPublishedOrderingTerms: fx.termsPublished,
         digitalMenuEnabled: true, taxRatePercent: fx.taxRatePercent, serviceChargeRatePercent: fx.serviceChargeRatePercent,
         branches: [{
           name: "Main", code: "main", isMain: true, address: null,
@@ -47,6 +49,11 @@ vi.mock("@/lib/api/client", () => ({
         }],
         theme: null,
       };
+    }
+    if (path === "/s/shop/policies/terms") {
+      if (fx.termsPublished) return { versionId: "terms-v2", version: 2, content: "These are the shop terms.", contentSha256: "abc123", publishedAtUtc: "2026-12-20T00:00:00Z" };
+      const { ApiProblem } = await import("@/lib/api/problem");
+      throw new ApiProblem(404, "store.policy_not_found", "not published");
     }
     if (path.includes("/menu")) {
       if (fx.menuFails) {
@@ -161,6 +168,7 @@ beforeEach(() => {
   fx.deliveryFeeAmount = 150;
   fx.menuFails = false;
   fx.liveStatus = 0;
+  fx.termsPublished = false;
   fakeWindows = [];
   openBlocked = false;
   sessionStorage.clear();
@@ -273,6 +281,25 @@ describe("checkout order-type switch (root-cause regression)", () => {
     renderCheckout("/s/shop/checkout");
     await screen.findByRole("button", { name: /Place order/i });
     expect(screen.queryByText(/Your order is empty/i)).toBeNull();
+  });
+});
+
+describe("published Ordering Terms acceptance", () => {
+  it("requires active agreement and sends the displayed content hash", async () => {
+    fx.termsPublished = true;
+    fx.whatsAppNumber = null;
+    renderCheckout();
+    await fillContact();
+    expect(await screen.findByText(/Please agree to this shop’s Ordering Terms/)).toBeTruthy();
+    expect(placeButton()).toBeDisabled();
+    expect(screen.getAllByRole("link", { name: "Ordering Terms" }).some((link) => link.getAttribute("href") === "/s/shop/ordering-terms")).toBe(true);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /I agree to this shop’s Ordering Terms/ }));
+    await placeReady();
+    fireEvent.click(placeButton());
+    await waitFor(() => expect(fx.placed).toHaveLength(1));
+    expect(fx.placed[0]?.acceptOrderingTerms).toBe(true);
+    expect(fx.placed[0]?.acceptedTermsContentSha256).toBe("abc123");
   });
 });
 

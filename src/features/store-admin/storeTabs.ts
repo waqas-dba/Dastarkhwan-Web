@@ -26,6 +26,7 @@ export type StoreTabKey =
   | "delivery"
   | "tables-qr"
   | "domain"
+  | "policies"
   | "look"
   | "boundary"
   | "tax"
@@ -63,6 +64,7 @@ export const STORE_TABS: StoreTab[] = [
   { key: "online", label: "Link & sharing", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   { key: "look", label: "Look & colours", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   { key: "domain", label: "Custom domain", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
+  { key: "policies", label: "Customer policies", requirement: WHOLE_SHOP_MANAGE, wholeShop: true, group: "Storefront", scope: "Whole shop" },
   {
     // One home for delivery on/off, fee, and delivery areas per branch.
     // Branch managers keep access via branches.manage.

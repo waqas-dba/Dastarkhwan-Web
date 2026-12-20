@@ -118,8 +118,8 @@ describe("ShopContactPage", () => {
       "tel:+923001234567",
     );
     expect(screen.getByRole("link", { name: "WhatsApp us" }).getAttribute("href")).toContain("wa.me");
-    const orderLinks = screen.getAllByRole("link", { name: /Order from this branch/ });
-    expect(orderLinks.map((a) => a.getAttribute("href"))).toContain("/s/shop/b/main");
+    expect(screen.getByRole("link", { name: "Find a branch" }).getAttribute("href")).toBe("/s/shop/branches");
+    expect(screen.queryByRole("link", { name: /Order from this branch/ })).toBeNull();
   });
 
   it("shows no dead call/WhatsApp buttons when numbers are absent", async () => {
@@ -131,8 +131,8 @@ describe("ShopContactPage", () => {
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /WhatsApp/ })).toBeNull();
-    // Address + order link still shown.
-    expect(screen.getAllByText(/Shop 1, Main Road, Cantt, Mirpur/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Find a branch" })).toBeTruthy();
+    expect(screen.queryByText(/Shop 1, Main Road, Cantt, Mirpur/)).toBeNull();
   });
 });
 
@@ -206,22 +206,14 @@ describe("mandatory location gate on shop info pages", () => {
 });
 
 describe("Q-10 info completeness", () => {
-  it("contact: branch without a number falls back to the shop number, labelled; directions where pinned", async () => {
+  it("contact routes branch details to the branch finder without repeating them", async () => {
     renderPage("/s/shop/contact", <ShopContactPage />);
     expect(await screen.findByRole("heading", { name: "Contact us" })).toBeTruthy();
-    // West has no phone of its own: the shop number, said plainly.
-    const fallback = screen.getByRole("link", { name: /Call the shop \+923001234567/ });
-    expect(fallback.getAttribute("href")).toBe("tel:+923001234567");
-    expect(screen.getByRole("link", { name: "WhatsApp the shop" })).toBeTruthy();
-    // Main is pinned: Directions (OSM) on its card. (Owner 99b85f9
-    // simplified the footer to profile-only — no branch facts or
-    // Directions there any more; this expectation was left stale.)
-    // West is not pinned: no dead button for it.
-    const directions = screen.getAllByRole("link", { name: /Directions/ });
-    expect(directions).toHaveLength(1);
-    expect(directions[0]!.getAttribute("href")).toContain("openstreetmap.org/directions");
-    // Saved branch (main) is labelled.
-    expect(screen.getByText("Your branch")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Call +923001234567" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "WhatsApp us" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Find a branch" }).getAttribute("href")).toBe("/s/shop/branches");
+    expect(screen.queryByText("Your branch")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Directions/ })).toBeNull();
   });
 
   it("branches: saved branch first and labelled Your branch", async () => {

@@ -43,6 +43,7 @@ const OrderStatusPage = lazy(() => import("@/features/storefront/OrderStatusPage
 const TablePage = lazy(() => import("@/features/storefront/TablePage"));
 const ShopContactPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopContactPage");
 const ShopBranchesPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopBranchesPage");
+const ShopPolicyPage = lazyDefault(() => import("@/features/storefront/ShopInfoPages"), "ShopPolicyPage");
 
 // Tenant workspace (E-15: shell lazy too — customers never download it)
 const TenantShell = lazyDefault(() => import("./shell/TenantShell"), "TenantShell");
@@ -163,6 +164,8 @@ export const router = createBrowserRouter([
       // working: it has one more segment than /s/:slug/branches.
       { path: "/s/:slug/contact", element: wrap(<ShopContactPage />) },
       { path: "/s/:slug/branches", element: wrap(<ShopBranchesPage />) },
+      { path: "/s/:slug/privacy", element: wrap(<ShopPolicyPage kind="PrivacyPolicy" />) },
+      { path: "/s/:slug/ordering-terms", element: wrap(<ShopPolicyPage kind="OrderingTerms" />) },
       { path: "/s/:slug/checkout", element: wrap(<CheckoutPage />) },
       { path: "/s/:slug/order/:orderNumber", element: wrap(<OrderStatusPage />) },
       { path: "/t/:token", element: wrap(<TablePage />) },

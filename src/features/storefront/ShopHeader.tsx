@@ -11,7 +11,7 @@ import "./storefront.css";
 import { mediaSrcSet, resolveMediaUrl } from "@/lib/mediaUrl";
 import { useModalBehaviour } from "@/components/ui/dialog";
 
-export type InfoPageKey = "contact" | "branches";
+export type InfoPageKey = "contact" | "branches" | "policy";
 
 const NAV: { key: InfoPageKey | "menu"; label: string; shortLabel: string; icon: typeof Clock; path: (slug: string) => string }[] = [
   { key: "menu", label: "Menu", shortLabel: "Menu", icon: UtensilsCrossed, path: (slug) => `/s/${slug}#menu` },

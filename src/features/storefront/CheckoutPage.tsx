@@ -30,6 +30,7 @@ import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
 import { getMenu, getOrderStatus, getProfile, placeOrder, firstPaintRetry } from "./api";
+import { getPublicCustomerPolicy } from "./customerPolicies";
 import { orderStatusPath, stashOrderAccess, stashedAccessToken, stashedOrderPhone } from "./orderAccess";
 import { LocationGate } from "./LocationGate";
 import { loadLocation, saveLocation } from "./location";
@@ -255,6 +256,17 @@ function CheckoutForm({
 }) {
   const cart = useCart();
   const queryClient = useQueryClient();
+  const termsQuery = useQuery({
+    queryKey: ["public", "customer-policy", slug, "OrderingTerms"],
+    queryFn: ({ signal }) => getPublicCustomerPolicy(slug, "OrderingTerms", signal),
+    retry: firstPaintRetry,
+    staleTime: 60_000,
+  });
+  const termsRequired = !!termsQuery.data;
+  const termsMissing = termsQuery.error instanceof ApiProblem && termsQuery.error.status === 404;
+  const termsCheckFailed = termsQuery.isError && !termsMissing;
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  useEffect(() => { setTermsAccepted(false); }, [termsQuery.data?.versionId]);
   // Q-13i: a same-tab draft (refresh mid-checkout) wins over the
   // remembered guest details — it is what the customer last typed.
   const [draft] = useState(() => loadCheckoutDraft(slug, branch?.code));
@@ -701,7 +713,13 @@ function CheckoutForm({
               ? "Checking the menu…"
               : menuCheckFailed
                 ? "We could not check the menu just now. Please try again — your order has not been placed."
-                : null;
+                : termsCheckFailed
+                  ? "We could not load this shop’s Ordering Terms. Please try again before placing your order."
+                  : termsQuery.isLoading
+                    ? "Loading this shop’s Ordering Terms…"
+                    : termsRequired && !termsAccepted
+                      ? "Please agree to this shop’s Ordering Terms before placing your order."
+                      : null;
 
   // Q-13i: keep the draft current on every edit (form, pin, payment);
   // placement clears it (onSuccess) and a placed confirmation never
@@ -801,6 +819,15 @@ function CheckoutForm({
       waWindowRef.current = { attempted: false, win: null };
       if (err instanceof ApiProblem) {
         switch (err.code) {
+          case "orders.terms_changed":
+            setTermsAccepted(false);
+            void termsQuery.refetch();
+            setServerError("The shop updated its Ordering Terms while you were checking out. Please read the new version and agree before placing your order.");
+            return;
+          case "orders.terms_acceptance_required":
+            setTermsAccepted(false);
+            setServerError("Please agree to this shop’s Ordering Terms before placing your order.");
+            return;
           case "orders.price_changed": {
             // Fresh menu/profile refetch reprices the cart (effect above);
             // the customer then sees old -> new before resubmitting. But
@@ -1041,6 +1068,7 @@ function CheckoutForm({
       notes: values.notes?.trim() ?? "",
       total: estimatedTotal,
       paymentIntent,
+      acceptedTermsVersion: termsRequired ? termsQuery.data?.versionId ?? null : null,
     });
     if (!idemRef.current || idemRef.current.fingerprint !== fingerprint) {
       idemRef.current = { key: newIdempotencyKey(), fingerprint };
@@ -1060,6 +1088,8 @@ function CheckoutForm({
       // D-146B: the customer's chosen method, from the branch's accepted
       // set only; null when no choice was offered (never refused).
       paymentIntent,
+      acceptOrderingTerms: termsRequired ? termsAccepted : false,
+      acceptedTermsContentSha256: termsRequired ? termsQuery.data?.contentSha256 ?? null : null,
     };
     setServerError(null);
     mutation.mutate(body);
@@ -2117,6 +2147,30 @@ function CheckoutForm({
         }}
       >
         <div className="mx-auto w-full max-w-3xl space-y-2">
+          {termsQuery.isLoading || termsCheckFailed || termsRequired ? (
+            <div className="rounded-card border border-line bg-surface px-3 py-2">
+              {termsQuery.data ? (
+                <>
+                  <details className="mb-2 rounded-control border border-line bg-warm px-3 py-2">
+                    <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-ink">Read this shop’s Ordering Terms (version {termsQuery.data.version})</summary>
+                    <div className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words border-t border-line py-2 text-sm leading-relaxed text-ink">{termsQuery.data.content}</div>
+                    <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center text-sm font-bold text-brand underline">Open full page</Link>
+                  </details>
+                  <label htmlFor="accept-ordering-terms" className="flex min-h-touch items-center gap-3 text-sm text-ink">
+                    <input id="accept-ordering-terms" type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} className="h-5 w-5 shrink-0 accent-brand" />
+                    <span>I agree to this shop’s <Link to={`/s/${slug}/ordering-terms`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Ordering Terms</Link>. <Link to={`/s/${slug}/privacy`} target="_blank" rel="noreferrer" className="font-bold text-brand underline">Privacy Policy</Link></span>
+                  </label>
+                </>
+              ) : termsCheckFailed ? (
+                <p role={termsQuery.isError ? "alert" : "status"} className="text-sm text-ink">
+                  We could not load the shop’s Ordering Terms.
+                  <button type="button" onClick={() => void termsQuery.refetch()} className="ms-2 min-h-touch font-bold text-brand underline">Try again</button>
+                </p>
+              ) : (
+                <p role="status" className="text-sm text-ink">Loading this shop’s Ordering Terms…</p>
+              )}
+            </div>
+          ) : null}
           {serverError ? (
             <p role="alert" className="rounded-card bg-danger/10 px-3 py-2 text-base font-semibold text-danger">
               {serverError}

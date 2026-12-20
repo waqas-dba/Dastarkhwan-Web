@@ -42,6 +42,7 @@ const DeliverySettings = lazy(() =>
 );
 const TablesQrPage = lazy(() => import("./TablesQrPage"));
 const OrdersPaymentsPage = lazy(() => import("./OrdersPaymentsPage"));
+const CustomerPoliciesPage = lazy(() => import("./CustomerPoliciesPage"));
 
 const STOREFRONT_GROUP: StoreTabKey[] = ["online", "look", "domain"];
 const TABLES_GROUP: StoreTabKey[] = ["tables-qr", "boundary"];
@@ -139,6 +140,8 @@ export default function StoreWorkspacePage() {
         return <StorefrontThemePage {...props} />;
       case "domain":
         return <DomainsPage {...props} />;
+      case "policies":
+        return <CustomerPoliciesPage {...props} />;
       case "boundary":
         return <BoundaryTab {...props} />;
       case "branches":
@@ -202,7 +205,9 @@ export default function StoreWorkspacePage() {
                 ? "Set up table areas, tables, QR codes, and location checks."
                 : active === "branches"
                   ? "Open a branch to edit its address, opening hours, payment ways, and team."
-                  : "See whether customers can order right now and finish anything missing.";
+                  : active === "policies"
+                    ? "Write and publish the Privacy Policy and Ordering Terms customers see for this shop."
+                    : "See whether customers can order right now and finish anything missing.";
 
   return (
     <div>

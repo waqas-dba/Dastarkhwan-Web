@@ -11,9 +11,11 @@ import {
   X,
 } from "lucide-react";
 import { ErrorState, problemMessage } from "@/components/shared";
+import { ApiProblem } from "@/lib/api/problem";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
+import { getPublicCustomerPolicy, type CustomerPolicyKind } from "./customerPolicies";
 import { getProfile, whatsAppLink, firstPaintRetry } from "./api";
 import { areaOf, branchLabel, CallLink, DirectionsLink, directionsUrl, fullAddress, OpenDot, selectedBranchFirst, statusLineOf, telHref } from "./shopInfo";
 import { ShopFooter, shopLookRootProps } from "./shopLook";
@@ -195,6 +197,41 @@ function StatusLine({ branch }: { branch: PublicBranch }) {
   );
 }
 
+function wallTime(value?: string | null): string {
+  if (!value) return "";
+  const match = /^(\d{1,2}):(\d{2})/.exec(value);
+  if (!match) return value;
+  const hour = Number(match[1]);
+  const minute = match[2];
+  if (hour > 23) return value;
+  return `${hour % 12 || 12}:${minute} ${hour >= 12 ? "pm" : "am"}`;
+}
+
+function WeeklyHours({ branch }: { branch: PublicBranch }) {
+  const days = branch.weeklyHours?.days;
+  if (!days?.length) return null;
+  const labels = new Map([[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]]);
+  return (
+    <details className="mt-2 ps-7 text-sm">
+      <summary className="min-h-10 cursor-pointer py-2 font-bold text-brand-deep">Regular opening hours</summary>
+      <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-ink">
+        {days.map((day) => (
+          <div key={day.day} className="contents">
+            <dt className="font-semibold">{labels.get(day.day) ?? "Day"}</dt>
+            <dd>{day.isClosed || day.intervals.length === 0 ? "Closed" : day.intervals.map((interval) => {
+              const start = wallTime(interval.opensAt);
+              const finish = wallTime(interval.closesAt);
+              const overnight = !!start && !!finish && interval.closesAt! < interval.opensAt!;
+              return `${start}–${finish}${overnight ? " next day" : ""}`;
+            }).join(", ")}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-xs text-muted">Times are for this branch. Today’s status above includes any current special hours.</p>
+    </details>
+  );
+}
+
 /* ── Contact us ─────────────────────────────────────────────────────── */
 
 function WhatsAppButton({ number, label }: { number: string | null | undefined; label: string }) {
@@ -215,112 +252,45 @@ function WhatsAppButton({ number, label }: { number: string | null | undefined; 
 export function ShopContactPage() {
   return (
     <ShopInfoShell active="contact" title="Contact us">
-      {(profile, branches, savedCode) => {
+      {(profile) => {
         const hasShopContact = !!(profile.phone || whatsAppLink(profile.whatsAppNumber) || profile.websiteUrl);
-        const hasBranchContact = branches.some(
-          (b) => fullAddress(b) || b.phone || whatsAppLink(b.whatsAppNumber),
-        );
-        if (!hasShopContact && !hasBranchContact) {
-          return (
-            <p className="rounded-card border border-line bg-surface p-5 text-base text-ink shadow-card">
-              This shop has not published a phone number or address yet. You can still order from the menu.
-            </p>
-          );
-        }
         return (
-          <div className="pb-4">
+          <div className="max-w-3xl pb-4">
             {hasShopContact ? (
-              <section
-                aria-label={`Contact ${profile.name}`}
-                className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
-              >
-                <h2 className="text-xl font-extrabold tracking-tight text-ink">{profile.name}</h2>
-                <p className="mt-1 text-base text-muted">Call or message us — we are happy to help.</p>
-                <div className="mt-4 flex flex-wrap gap-2">
+              <section aria-label={`Contact ${profile.name}`} className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card">
+                <h2 className="text-lg font-extrabold tracking-tight text-ink">Contact the shop</h2>
+                <p className="mt-1 text-sm text-muted">For help with an order, use a contact option below.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
                   <CallLink phone={profile.phone} className="min-h-touch lg:min-h-10 px-5">
-                    {profile.phone ? `Call ${profile.phone}` : "Call us"}
+                    {profile.phone ? `Call ${profile.phone}` : "Call the shop"}
                   </CallLink>
                   <WhatsAppButton number={profile.whatsAppNumber} label="WhatsApp us" />
                   {profile.websiteUrl ? (
-                    <a
-                      href={profile.websiteUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95"
-                    >
+                    <a href={profile.websiteUrl} target="_blank" rel="noreferrer" className="flex min-h-touch items-center justify-center gap-2 rounded-control border border-strong bg-surface px-5 py-2.5 text-base font-extrabold text-ink transition hover:bg-brand-soft active:scale-95">
                       <Globe className="h-5 w-5" aria-hidden />
-                      {profile.websiteUrl.replace(/^https?:\/\//, "")}
+                      {profile.websiteUrl.replace("https://", "").replace("http://", "")}
                     </a>
                   ) : null}
                 </div>
               </section>
-            ) : null}
-
-            {branches.length > 0 ? (
-              <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                {selectedBranchFirst(branches, savedCode).map((branch) => {
-                  const address = fullAddress(branch);
-                  const isSaved = branch.code === savedCode;
-                  // Q-10c/L8-11: branch contacts are branch-own only in
-                  // the payload — fall back to the shop number here and
-                  // label it as the shop's, never as the branch's.
-                  const branchPhone = branch.phone ?? null;
-                  const callPhone = branchPhone ?? profile.phone ?? null;
-                  const waNumber = whatsAppLink(branch.whatsAppNumber)
-                    ? branch.whatsAppNumber
-                    : profile.whatsAppNumber;
-                  return (
-                    <section
-                      key={branch.code}
-                      aria-label={`Contact — ${branchLabel(branch)}`}
-                      className="sf-info-card rounded-card border border-line bg-surface p-4 shadow-card sm:p-5"
-                    >
-                      <h2 className="flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight text-ink">
-                        <MapPin className="h-5 w-5 shrink-0 text-brand-deep" aria-hidden />
-                        {branchLabel(branch)}
-                        {isSaved ? (
-                          <span className="rounded-badge bg-brand-soft px-2 py-0.5 text-sm font-extrabold text-brand-deep">
-                            Your branch
-                          </span>
-                        ) : null}
-                      </h2>
-                      <div className="mt-2">
-                        <StatusLine branch={branch} />
-                      </div>
-                      {address ? <p className="mt-2 text-base leading-relaxed text-ink">{address}</p> : null}
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        <CallLink phone={callPhone} className="min-h-touch lg:min-h-10 px-5">
-                          {branchPhone
-                            ? `Call ${branchPhone}`
-                            : callPhone
-                              ? `Call the shop ${callPhone}`
-                              : "Call us"}
-                        </CallLink>
-                        <WhatsAppButton
-                          number={waNumber}
-                          label={whatsAppLink(branch.whatsAppNumber) ? "WhatsApp" : "WhatsApp the shop"}
-                        />
-                        <DirectionsLink branch={branch} className="min-h-touch lg:min-h-10 px-5" />
-                        <Link
-                          to={`/s/${profile.slug}/b/${branch.code}`}
-                          className="flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-5 py-2.5 text-base font-extrabold text-on-brand shadow-card transition hover:bg-brand-deep active:scale-95"
-                        >
-                          <UtensilsCrossed className="h-5 w-5" aria-hidden />
-                          Order from this branch
-                        </Link>
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            ) : null}
+            ) : (
+              <p className="rounded-card border border-line bg-surface p-4 text-sm text-ink">
+                The shop has not added public contact details. You can still browse the menu and place an order.
+              </p>
+            )}
+            <section className="mt-3 rounded-card border border-line bg-surface p-4">
+              <h2 className="text-base font-extrabold text-ink">Find the right branch</h2>
+              <p className="mt-1 text-sm text-muted">See branch addresses, availability and ordering options.</p>
+              <Link to={`/s/${profile.slug}/branches`} className="mt-3 inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-brand px-4 text-sm font-extrabold text-on-brand transition hover:bg-brand-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                <MapPin className="h-5 w-5" aria-hidden /> Find a branch
+              </Link>
+            </section>
           </div>
         );
       }}
     </ShopInfoShell>
   );
 }
-
 /* ── Branches search + map ──────────────────────────────────────────── */
 
 function hasCoords(branch: PublicBranch): branch is PublicBranch & { latitude: number; longitude: number } {
@@ -521,8 +491,39 @@ export function ShopBranchesPage() {
   );
 }
 
+export function ShopPolicyPage({ kind }: { kind: CustomerPolicyKind }) {
+  const { slug = "" } = useParams<{ slug: string }>();
+  const policy = useQuery({
+    queryKey: ["public", "customer-policy", slug, kind],
+    queryFn: ({ signal }) => getPublicCustomerPolicy(slug, kind, signal),
+    enabled: !!slug,
+    retry: firstPaintRetry,
+    staleTime: 60_000,
+  });
+  const title = kind === "PrivacyPolicy" ? "Privacy Policy" : "Ordering Terms";
+  return (
+    <ShopInfoShell active="policy" title={title}>
+      {(profile) => policy.isLoading ? (
+        <div className="min-h-40 rounded-card border border-line bg-surface p-4 text-sm text-muted" role="status">Loading {title.toLowerCase()}…</div>
+      ) : policy.isError && !(policy.error instanceof ApiProblem && policy.error.status === 404) ? (
+        <ErrorState message={problemMessage(policy.error)} onRetry={() => void policy.refetch()} />
+      ) : !policy.data ? (
+        <div className="rounded-card border border-line bg-surface p-4 text-sm text-ink" role="status">
+          {title} has not been published by {profile.name} yet. Contact the shop if you need more information.
+        </div>
+      ) : (
+        <article className="mb-4 max-w-3xl rounded-card border border-line bg-surface p-4 shadow-card">
+          <p className="mb-3 text-xs text-muted">Version {policy.data.version} · Published {new Date(policy.data.publishedAtUtc).toLocaleString()}</p>
+          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">{policy.data.content}</div>
+        </article>
+      )}
+    </ShopInfoShell>
+  );
+}
+
 function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfile; branches: PublicBranch[]; savedCode: string | null }) {
   const [query, setQuery] = useState("");
+  const [showMapOnMobile, setShowMapOnMobile] = useState(false);
   // Q-10c: start on the customer's saved branch, not an arbitrary pin.
   const [selectedCode, setSelectedCode] = useState<string | null>(savedCode);
   const q = query.trim().toLowerCase();
@@ -578,9 +579,19 @@ function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfil
               : `${filtered.length} branches match your search`}
       </p>
 
+      <div className="mt-3 flex flex-wrap items-center gap-2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => setShowMapOnMobile((shown) => !shown)}
+          aria-pressed={showMapOnMobile}
+          className="inline-flex min-h-touch items-center gap-2 rounded-control border border-line bg-surface px-4 text-sm font-bold text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <MapPin className="h-5 w-5" aria-hidden /> {showMapOnMobile ? "Hide map" : "Show map"}
+        </button>
+      </div>
+
       <div className="mt-3 flex flex-col gap-4 lg:grid lg:grid-cols-[380px_1fr] lg:items-start">
-        {/* Map first on mobile, right side on desktop. */}
-        <div className="order-1 lg:order-2 lg:sticky lg:top-4">
+        <div className={cn("order-1", showMapOnMobile ? "block" : "hidden", "lg:order-2 lg:sticky lg:top-4 lg:block")}>
           <BranchMap branches={filtered} selectedCode={selectedCode} onSelect={setSelectedCode} />
         </div>
         <div className="order-2 lg:order-1">
@@ -640,6 +651,12 @@ function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfil
                         <span className="mt-2 block ps-7">
                           <StatusLine branch={branch} />
                         </span>
+                        <WeeklyHours branch={branch} />
+                        <span className="mt-2 flex flex-wrap gap-1.5 ps-7">
+                          {branch.channels?.dineIn ? <span className="rounded-control bg-warm px-2 py-1 text-xs font-semibold text-ink">Dine-in</span> : null}
+                          {branch.channels?.takeaway ? <span className="rounded-control bg-warm px-2 py-1 text-xs font-semibold text-ink">Pickup</span> : null}
+                          {branch.channels?.delivery ? <span className="rounded-control bg-warm px-2 py-1 text-xs font-semibold text-ink">Delivery</span> : null}
+                        </span>
                         {!hasCoords(branch) ? (
                           <span className="mt-1 block ps-7 text-sm font-semibold text-muted">
                             No map pin for this branch yet.
@@ -663,6 +680,10 @@ function BranchesSearch({ profile, branches, savedCode }: { profile: StoreProfil
                         >
                           {branch.phone ? "Call branch" : "Call the shop"}
                         </CallLink>
+                        <WhatsAppButton
+                          number={branch.whatsAppNumber ?? profile.whatsAppNumber}
+                          label={whatsAppLink(branch.whatsAppNumber) ? "WhatsApp branch" : "WhatsApp the shop"}
+                        />
                       </div>
                     </div>
                   </li>

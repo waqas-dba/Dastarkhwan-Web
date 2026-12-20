@@ -299,15 +299,15 @@ describe("E-12 one shop footer", () => {
   it("keeps only Contact and legal links without repeating branch facts", () => {
     render(
       <MemoryRouter>
-        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null }} />
+        <ShopFooter profile={{ ...profile, phone: null, whatsAppNumber: null, hasPublishedPrivacyPolicy: true, hasPublishedOrderingTerms: true }} />
       </MemoryRouter>,
     );
     expect(screen.queryByText(/Main Bazaar Road/)).toBeNull();
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /hours/i })).toBeNull();
     expect(screen.getByRole("link", { name: "Contact" }).getAttribute("href")).toBe("/s/shop/contact");
-    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
-    expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe("/terms");
+    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/s/shop/privacy");
+    expect(screen.getByRole("link", { name: "Ordering Terms" }).getAttribute("href")).toBe("/s/shop/ordering-terms");
   });
 
   it("unconfigured facts hide; no dead call/WhatsApp/about", () => {
@@ -317,6 +317,6 @@ describe("E-12 one shop footer", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: /Call/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "Privacy" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
   });
 });

@@ -99,8 +99,8 @@ export function ShopFooter({ profile }: { profile: StoreProfile | null | undefin
         </div>
         <nav className="flex flex-wrap items-center gap-x-1" aria-label="Shop information">
           <Link to={`/s/${profile.slug}/contact`} className={linkClass}>Contact</Link>
-          <Link to="/privacy" className={linkClass}>Privacy</Link>
-          <Link to="/terms" className={linkClass}>Terms</Link>
+          {profile.hasPublishedPrivacyPolicy ? <Link to={`/s/${profile.slug}/privacy`} className={linkClass}>Privacy</Link> : null}
+          {profile.hasPublishedOrderingTerms ? <Link to={`/s/${profile.slug}/ordering-terms`} className={linkClass}>Ordering Terms</Link> : null}
         </nav>
         <p className="text-xs text-white/85">© {new Date().getFullYear()} {profile.name} · Powered by <span className="font-bold text-white">Dastarkhwan</span></p>
       </div>

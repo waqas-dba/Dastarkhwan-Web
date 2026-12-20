@@ -136,6 +136,8 @@ export interface StoreProfile {
   phone?: string | null;
   whatsAppNumber?: string | null;
   websiteUrl?: string | null;
+  hasPublishedPrivacyPolicy?: boolean;
+  hasPublishedOrderingTerms?: boolean;
   digitalMenuEnabled: boolean;
   branches: PublicBranch[];
   taxRatePercent?: number | null;
@@ -260,6 +262,9 @@ export interface PublicOrderRequest {
   deliveryLongitude?: number | null;
   /** PAYMENT_INTENT number or null: CashAtCounter=0, CashOnDelivery=1, ManualTransfer=2. */
   paymentIntent: number | null;
+  /** Affirmative checkout consent; backend resolves and snapshots the current terms version. */
+  acceptOrderingTerms?: boolean;
+  acceptedTermsContentSha256?: string | null;
 }
 
 export interface PublicOrderPlaced {
