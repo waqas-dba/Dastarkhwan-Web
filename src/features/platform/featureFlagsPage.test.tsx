@@ -8,11 +8,11 @@ import type { FeatureFlagDto } from "./featureFlags";
 const state = vi.hoisted(() => ({
   perms: new Set<string>(["platform.feature_flags.manage", "tenants.platform"]),
   list: vi.fn(),
-  create: vi.fn(),
   update: vi.fn(),
   setOverride: vi.fn(),
   removeOverride: vi.fn(),
   audit: vi.fn(),
+  listOverrides: vi.fn(),
 }));
 
 vi.mock("./featureFlags", async (importOriginal) => {
@@ -20,11 +20,11 @@ vi.mock("./featureFlags", async (importOriginal) => {
   return {
     ...actual,
     listFeatureFlags: (...args: unknown[]) => state.list(...args),
-    createFeatureFlag: (...args: unknown[]) => state.create(...args),
     updateFeatureFlag: (...args: unknown[]) => state.update(...args),
     setTenantOverride: (...args: unknown[]) => state.setOverride(...args),
     removeTenantOverride: (...args: unknown[]) => state.removeOverride(...args),
     listFeatureFlagAudit: (...args: unknown[]) => state.audit(...args),
+    listTenantOverrides: (...args: unknown[]) => state.listOverrides(...args),
   };
 });
 
@@ -96,12 +96,13 @@ function wrap() {
 
 beforeEach(() => {
   state.perms = new Set(["platform.feature_flags.manage", "tenants.platform"]);
-  for (const mock of [state.list, state.create, state.update, state.setOverride, state.removeOverride, state.audit]) {
+  for (const mock of [state.list, state.update, state.setOverride, state.removeOverride, state.audit, state.listOverrides]) {
     mock.mockReset();
   }
   state.list.mockResolvedValue([flag]);
   state.update.mockResolvedValue({ ...flag, killSwitch: true });
   state.setOverride.mockResolvedValue(flag);
+  state.listOverrides.mockResolvedValue({ page: 1, pageSize: 25, total: flag.overrides.length, items: flag.overrides });
   state.audit.mockResolvedValue([
     {
       id: "a1",
@@ -120,19 +121,27 @@ beforeEach(() => {
 describe("feature flags page (VER-02)", () => {
   it("lists flags with plain stage, default, environments and individual counts", async () => {
     wrap();
-    expect(await screen.findByText("Advanced reports")).toBeTruthy();
-    expect(screen.getByText("reports.advanced")).toBeTruthy();
-    expect(screen.getByText("Preview")).toBeTruthy();
-    expect(screen.getByText("Production")).toBeTruthy();
-    expect(screen.getByText(/1 turned on · 0 turned off/)).toBeTruthy();
-    expect(screen.getByText(/also needs plan feature reports\.advanced/)).toBeTruthy();
+    expect((await screen.findAllByText("Advanced reports")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("reports.advanced").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Preview").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Production").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1 turned on · 0 turned off/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/also needs plan feature reports\.advanced/).length).toBeGreaterThan(0);
   });
 
-  it("empty state is honest and offers creation", async () => {
+  it("empty state explains that features are added by developers", async () => {
     state.list.mockResolvedValue([]);
     wrap();
-    expect(await screen.findByText("No feature flags yet")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /New flag/ }).length).toBeGreaterThan(0);
+    expect(await screen.findByText("No registered features to configure")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /New flag/ })).toBeNull();
+  });
+
+  it("keeps legacy unregistered settings visible but disables their actions", async () => {
+    state.list.mockResolvedValue([{ ...flag, isRegistered: false }]);
+    wrap();
+    expect(await screen.findAllByText(/not registered in this app version/i)).not.toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Emergency stop" })).toBeNull();
   });
 
   it("load failure ends in error with retry, never a stuck skeleton", async () => {
@@ -151,7 +160,7 @@ describe("feature flags page (VER-02)", () => {
 
   it("emergency stop needs a reason and confirms before engaging", async () => {
     wrap();
-    fireEvent.click(await screen.findByRole("button", { name: "Emergency stop" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Emergency stop" }))[0]!);
     const engage = await screen.findByRole("button", { name: "Engage emergency stop" });
     expect((engage as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Reason \(required\)/), {
@@ -169,10 +178,10 @@ describe("feature flags page (VER-02)", () => {
 
   it("businesses dialog lists overrides and sets a new one via the picker", async () => {
     wrap();
-    fireEvent.click(await screen.findByRole("button", { name: "Businesses" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Businesses" }))[0]!);
     expect(await screen.findByText("Turned on")).toBeTruthy();
     expect(screen.getByText("pilot")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Pick Pilot Foods" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Pick Pilot Foods" }).at(-1)!);
     fireEvent.click(screen.getByRole("button", { name: "Save business setting" }));
     await waitFor(() =>
       expect(state.setOverride).toHaveBeenCalledWith(
@@ -186,21 +195,20 @@ describe("feature flags page (VER-02)", () => {
 
   it("history shows plain operations with reason and before/after", async () => {
     wrap();
-    await screen.findByText("Advanced reports");
+    await screen.findAllByText("Advanced reports");
     fireEvent.click(screen.getByRole("button", { name: "Show history" }));
     expect(await screen.findByText("Flag created")).toBeTruthy();
     expect(screen.getByText("pilot release")).toBeTruthy();
     expect(screen.getByText(/Before \/ after/)).toBeTruthy();
   });
 
-  it("create form validates the key before any request", async () => {
+  it("configuration keeps registered details read-only", async () => {
     wrap();
-    await screen.findByText("Advanced reports");
-    fireEvent.click(screen.getByRole("button", { name: /New flag/ }));
-    fireEvent.change(await screen.findByLabelText("Key"), { target: { value: "Bad Key" } });
-    fireEvent.change(screen.getByLabelText("Plain name"), { target: { value: "X" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create flag" }));
-    expect(await screen.findByText(/dotted lowercase/)).toBeTruthy();
-    expect(state.create).not.toHaveBeenCalled();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(await screen.findByText("Feature details")).toBeTruthy();
+    expect(screen.getAllByText("reports.advanced").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(screen.queryByLabelText("Plain name")).toBeNull();
   });
 });

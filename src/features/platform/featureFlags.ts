@@ -54,6 +54,18 @@ export interface FeatureFlagDto {
   createdAtUtc: string;
   updatedAtUtc?: string | null;
   overrides: FeatureFlagTenantOverrideDto[];
+  supportedEnvironments?: string[];
+  isRegistered?: boolean;
+  overrideCount?: number;
+  allowOverrideCount?: number;
+  blockOverrideCount?: number;
+}
+
+export interface FeatureFlagTenantOverridePageDto {
+  page: number;
+  pageSize: number;
+  total: number;
+  items: FeatureFlagTenantOverrideDto[];
 }
 
 export interface FeatureFlagAuditDto {
@@ -103,8 +115,8 @@ export const LIFECYCLE_OPTIONS: {
   help: string;
   tone: "neutral" | "success" | "warning" | "danger" | "info" | "brand";
 }[] = [
-  { value: LIFECYCLE.Proposed, label: "Planned", help: "Idea only. Off for every business — unless you turn one on individually below; that Allow setting works even at this stage.", tone: "neutral" },
-  { value: LIFECYCLE.InDevelopment, label: "Being built", help: "Work in progress. Off for every business — unless you turn one on individually below; that Allow setting works even at this stage.", tone: "info" },
+  { value: LIFECYCLE.Proposed, label: "Planned", help: "Idea only. Off for every business. Continue to Being built, then Preview before release.", tone: "neutral" },
+  { value: LIFECYCLE.InDevelopment, label: "Being built", help: "Work in progress and off for every business. Continue to Preview before release.", tone: "info" },
   { value: LIFECYCLE.Preview, label: "Preview", help: "On only for internal/test businesses, plus any business you turn on individually below.", tone: "brand" },
   { value: LIFECYCLE.Released, label: "Released", help: "Live. The default on/off below decides for every business not set individually.", tone: "success" },
   { value: LIFECYCLE.Disabled, label: "Turned off", help: "Off for every business, whatever the other settings say.", tone: "danger" },
@@ -120,15 +132,17 @@ export function lifecycleLabel(value: number): string {
   return lifecycleOption(value).label;
 }
 
-/**
- * Owning-module allowlist, mirrored from the backend validator.
- * Identity/Access/Tenant are deliberately absent: flags must never
- * gate sign-in, permissions or tenant lifecycle.
- */
-export const OWNING_MODULES = [
-  "Catalog", "Orders", "Delivery", "Payments", "Printing",
-  "Store", "Subscription", "FeatureFlags", "Platform",
-] as const;
+export function lifecycleChoices(current: number) {
+  const next: Record<number, number[]> = {
+    [LIFECYCLE.Proposed]: [LIFECYCLE.InDevelopment],
+    [LIFECYCLE.InDevelopment]: [LIFECYCLE.Preview],
+    [LIFECYCLE.Preview]: [LIFECYCLE.Released],
+    [LIFECYCLE.Released]: [LIFECYCLE.Deprecated],
+    [LIFECYCLE.Disabled]: [LIFECYCLE.Proposed],
+  };
+  const allowed = new Set([current, ...(current === LIFECYCLE.Retired ? [] : [LIFECYCLE.Disabled]), ...(next[current] ?? [])]);
+  return LIFECYCLE_OPTIONS.filter((option) => allowed.has(option.value));
+}
 
 /** Environment choices offered first; any other value already saved on
  *  a flag is kept as its own choice so editing never drops it. "*"
@@ -140,77 +154,31 @@ export function environmentLabel(env: string): string {
   return env === "*" ? "Every environment" : env;
 }
 
-export function environmentOptions(existing: string[]): string[] {
-  const out: string[] = [...COMMON_ENVIRONMENTS];
+export function environmentOptions(existing: string[], supported: string[] = [...COMMON_ENVIRONMENTS]): string[] {
+  const out: string[] = [...supported];
   for (const env of existing) {
     if (!out.some((e) => e.toLowerCase() === env.toLowerCase())) out.push(env);
   }
   return out;
 }
 
-/** Backend key rule: dotted lowercase, at least two parts, ≤100 chars. */
-export const FLAG_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})+$/;
-
-export function flagKeyError(key: string): string | null {
-  const trimmed = key.trim();
-  if (!trimmed) return "Write a key, for example reports.advanced.";
-  if (trimmed.length > 100 || !FLAG_KEY_PATTERN.test(trimmed))
-    return "The key must be dotted lowercase, for example reports.advanced.";
-  return null;
-}
-
 /**
- * Validate-first mirror of the backend create/update validators, so a
- * bad form is refused here in plain words instead of after a round
- * trip. `creating` adds the key + owning-module rules (both are fixed
- * once the flag exists). The emergency stop needs a reason — the
- * history row is the incident record.
+ * Validate the settings a platform administrator may change. Registry
+ * metadata (key, name, module and entitlement dependency) is read-only.
  */
 export function validateFeatureFlagForm(
   form: FeatureFlagForm,
-  creating: boolean,
 ): Partial<Record<keyof FeatureFlagForm, string>> {
   const errors: Partial<Record<keyof FeatureFlagForm, string>> = {};
-  if (creating) {
-    const keyError = flagKeyError(form.key);
-    if (keyError) errors.key = keyError;
-    if (!(OWNING_MODULES as readonly string[]).includes(form.owningModule))
-      errors.owningModule = "Choose which part of the system this flag controls.";
-  }
-  if (!form.name.trim()) errors.name = "Write a plain name for this flag.";
-  else if (form.name.trim().length > 160) errors.name = "The name is too long (max 160 characters).";
-  if (form.description.trim().length > 1000)
-    errors.description = "The description is too long (max 1000 characters).";
   if (!LIFECYCLE_OPTIONS.some((o) => o.value === form.lifecycle))
     errors.lifecycle = "Choose a stage.";
   if (form.environments.length === 0)
     errors.environments = "Choose at least one environment (or Every environment).";
-  if (form.entitlementKeyDependency.trim().length > 100)
-    errors.entitlementKeyDependency = "That plan feature key is too long.";
-  if (form.introducedInRelease.trim().length > 40)
-    errors.introducedInRelease = "The release name is too long (max 40 characters).";
   if (form.reason.trim().length > 500)
     errors.reason = "The reason is too long (max 500 characters).";
   else if (form.killSwitch && !form.reason.trim())
     errors.reason = "Give a reason when engaging the emergency stop.";
   return errors;
-}
-
-export function emptyFlagForm(): FeatureFlagForm {
-  return {
-    key: "",
-    name: "",
-    description: "",
-    owningModule: "Platform",
-    // Deploy dark: a new flag starts Planned and off (backend guidance).
-    lifecycle: LIFECYCLE.Proposed,
-    defaultEnabled: false,
-    environments: ["Production"],
-    killSwitch: false,
-    entitlementKeyDependency: "",
-    introducedInRelease: "",
-    reason: "",
-  };
 }
 
 export function flagFormFromDto(flag: FeatureFlagDto): FeatureFlagForm {
@@ -231,23 +199,6 @@ export function flagFormFromDto(flag: FeatureFlagDto): FeatureFlagForm {
 
 const clean = (v: string) => (v.trim() ? v.trim() : null);
 
-/** CreateFeatureFlagRequest body (no kill switch — a new flag cannot
- *  be born stopped; engage the stop after creating if needed). */
-export function createFlagBody(form: FeatureFlagForm) {
-  return {
-    key: form.key.trim().toLowerCase(),
-    name: form.name.trim(),
-    description: clean(form.description),
-    owningModule: form.owningModule,
-    lifecycle: form.lifecycle,
-    defaultEnabled: form.defaultEnabled,
-    environments: form.environments,
-    entitlementKeyDependency: clean(form.entitlementKeyDependency),
-    introducedInRelease: clean(form.introducedInRelease),
-    reason: clean(form.reason),
-  };
-}
-
 /** UpdateFeatureFlagRequest body — full replace of the mutable facts;
  *  key and owning module are identity and are never sent. */
 export function updateFlagBody(form: FeatureFlagForm) {
@@ -267,11 +218,14 @@ export function updateFlagBody(form: FeatureFlagForm) {
 /** Plain words for audit operations; unknown operations show as-is so
  *  a newer backend never renders blank. */
 const AUDIT_OPERATION_LABELS: Record<string, string> = {
+  "feature_flag.registered": "Feature added from the application",
+  "feature_flag.definition_synchronized": "Feature details updated by the application",
   "feature_flag.created": "Flag created",
   "feature_flag.updated": "Flag changed",
   "feature_flag.kill_switch_engaged": "Emergency stop engaged",
   "feature_flag.tenant_override_set": "Business set individually",
   "feature_flag.tenant_override_removed": "Individual business setting removed",
+  "feature_flag.tenant_override_purged": "Business setting removed during account deletion",
 };
 
 export function auditOperationLabel(operation: string): string {
@@ -287,11 +241,13 @@ export function listFeatureFlags() {
   return apiRequest<FeatureFlagDto[]>("/platform/feature-flags", { auth: "platform" });
 }
 
-export function createFeatureFlag(form: FeatureFlagForm) {
-  return apiRequest<FeatureFlagDto>("/platform/feature-flags", {
-    auth: "platform",
-    body: createFlagBody(form),
-  });
+export function listTenantOverrides(key: string, page: number, pageSize = 25, tenantId?: string) {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  if (tenantId) params.set("tenantId", tenantId);
+  return apiRequest<FeatureFlagTenantOverridePageDto>(
+    `/platform/feature-flags/${encodeURIComponent(key)}/tenants?${params.toString()}`,
+    { auth: "platform" },
+  );
 }
 
 export function updateFeatureFlag(key: string, form: FeatureFlagForm) {
