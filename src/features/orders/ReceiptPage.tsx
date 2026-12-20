@@ -15,9 +15,10 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
-import { PRINT_POLICY_DEGRADED_NOTE, useBranchPrintPolicy } from "@/features/printing/api";
+import { PRINT_POLICY_DEGRADED_NOTE, printingApi, useBranchPrintPolicy } from "@/features/printing/api";
 import { usePrinterPrefs } from "@/features/printing/printerPrefs";
-import { printReceipt } from "@/features/printing/receiptHtml";
+import { printReceiptDocument } from "@/features/printing/receiptHtml";
+import { PrintWindowUnavailableError } from "@/features/printing/printDocument";
 
 const INTENT_LABEL: Record<string, string> = {
   CashAtCounter: "Cash at the counter",
@@ -58,9 +59,14 @@ export default function ReceiptPage() {
     setPrintBusy(true);
     setPrintErr(null);
     try {
-      await printReceipt(r, printPolicy.settings, prefs.receiptWidthMm);
-    } catch {
-      setPrintErr("The print window could not be opened. Nothing was printed — please try again.");
+      const doc = await printingApi.getReceiptDocument(id);
+      await printReceiptDocument(doc, prefs.receiptWidthMm);
+    } catch (e) {
+      setPrintErr(
+        e instanceof PrintWindowUnavailableError
+          ? "The print window could not be opened. Nothing was printed — please try again."
+          : problemMessage(e),
+      );
     } finally {
       setPrintBusy(false);
     }

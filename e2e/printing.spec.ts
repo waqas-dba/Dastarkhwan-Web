@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { b11World, mockApi, signIn, type B11World } from "./mockApi";
 
 /**
- * Printer MVP journeys (mock API — browser wiring only, never proof
+ * Printing module journeys (D-173) (mock API — browser wiring only, never proof
  * paper came out of a real printer): print actions on a finished
  * order, branch policy hiding actions end-to-end, device paper
  * width + test print. The browser print window is stubbed by
@@ -144,7 +144,7 @@ test("branch Printers tab: turning kitchen printing off hides the board action",
   await page.getByRole("button", { name: /Save printer settings/ }).click();
   await expect(page.getByText(/Printer settings saved/)).toBeVisible();
   const puts = world.calls.filter(
-    (c) => c.method === "PUT" && c.path === "/store/branches/b1/print-settings",
+    (c) => c.method === "PUT" && c.path === "/printing/branches/b1/settings",
   );
   expect(puts).toHaveLength(1);
   expect(puts[0]!.body).toMatchObject({

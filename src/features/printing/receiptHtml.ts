@@ -3,7 +3,11 @@ import { resolveMediaUrl } from "@/lib/mediaUrl";
 import { enumName } from "@/lib/utils";
 import { paymentStatusLabel } from "@/features/orders/model";
 import type { ReceiptDto } from "@/features/orders/api";
-import { DEFAULT_RECEIPT_FOOTER, type BranchPrintSettingsBody } from "./api";
+import {
+  DEFAULT_RECEIPT_FOOTER,
+  type BranchPrintSettingsBody,
+  type ReceiptPrintDocument,
+} from "./api";
 import { escapeHtml, printHtmlDocument, printNumber } from "./printDocument";
 import type { PaperWidthMm } from "./printerPrefs";
 import {
@@ -11,6 +15,7 @@ import {
   printDateTime,
   printMoney,
   printOrderTypeLabel,
+  receiptItemFromDocument,
   receiptItemFromOrderItem,
   trimmedOrNull,
   type ReceiptItem,
@@ -109,6 +114,52 @@ export function receiptPrintData(
     outstandingAmount: receipt.outstandingAmount,
     paymentStatus: receipt.paymentStatus,
     paymentIntent: receipt.paymentIntent ?? null,
+    footerText: trimmedOrNull(settings.receiptFooterText) ?? DEFAULT_RECEIPT_FOOTER,
+    testBanner: false,
+  };
+}
+
+/** Map the Printing receipt document to the printed receipt. Logo/
+ *  footer come from the policy the document itself carries, so paper
+ *  honours the branch setting even when the policy read degraded. */
+export function receiptPrintDataFromDocument(
+  doc: ReceiptPrintDocument,
+): ReceiptPrintData {
+  const settings = doc.settings;
+  return {
+    storeName: trimmedOrNull(doc.storeName) ?? trimmedOrNull(doc.branchName) ?? "Receipt",
+    logoUrl: settings.showLogoOnReceipt
+      ? resolveMediaUrl(trimmedOrNull(doc.storeLogoUrl))
+      : null,
+    branchName: trimmedOrNull(doc.branchName),
+    branchPhone: trimmedOrNull(doc.branchPhone) ?? trimmedOrNull(doc.storePhone),
+    branchAddress: trimmedOrNull(doc.branchAddress),
+    orderNumber: doc.orderNumber,
+    createdAtUtc: doc.createdAtUtc,
+    branchTimezone: trimmedOrNull(doc.branchTimezone),
+    orderType: doc.orderType,
+    tableName: trimmedOrNull(doc.tableName),
+    sectionName: trimmedOrNull(doc.sectionName),
+    customerName: trimmedOrNull(doc.customerName),
+    customerPhone: trimmedOrNull(doc.customerPhone),
+    deliveryAddress: trimmedOrNull(doc.deliveryAddress),
+    deliveryInstructions: trimmedOrNull(doc.deliveryInstructions),
+    notes: trimmedOrNull(doc.notes),
+    items: (doc.items ?? []).map(receiptItemFromDocument),
+    subtotal: doc.subtotal,
+    discountAmount: doc.discountAmount,
+    taxRatePercent: doc.taxRatePercent,
+    taxAmount: doc.taxAmount,
+    serviceChargeRatePercent: doc.serviceChargeRatePercent,
+    serviceChargeAmount: doc.serviceChargeAmount,
+    deliveryCharge: doc.deliveryCharge,
+    total: doc.total,
+    currency: doc.currency || "PKR",
+    amountPaid: doc.amountPaid,
+    amountRefunded: doc.amountRefunded,
+    outstandingAmount: doc.outstandingAmount,
+    paymentStatus: doc.paymentStatus,
+    paymentIntent: doc.paymentIntent ?? null,
     footerText: trimmedOrNull(settings.receiptFooterText) ?? DEFAULT_RECEIPT_FOOTER,
     testBanner: false,
   };
@@ -273,5 +324,18 @@ export function printReceipt(
     receiptHtml(receiptPrintData(receipt, settings)),
     paperWidthMm,
     `Receipt ${receipt.orderNumber}`,
+  );
+}
+
+/** Open the print window for a customer receipt from the Printing
+ *  document. No API mutation — printing never changes the order. */
+export function printReceiptDocument(
+  doc: ReceiptPrintDocument,
+  paperWidthMm: PaperWidthMm,
+): Promise<void> {
+  return printHtmlDocument(
+    receiptHtml(receiptPrintDataFromDocument(doc)),
+    paperWidthMm,
+    `Receipt ${doc.orderNumber}`,
   );
 }

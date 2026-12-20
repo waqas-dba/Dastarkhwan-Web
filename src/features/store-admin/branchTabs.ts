@@ -17,7 +17,7 @@
  *   backend any-of its Shop tab keeps — a branch manager who could set
  *   up tables before still can, here and there.
  * - Printers: store.manage OR branches.manage in this branch — the
- *   exact write gate of PUT .../print-settings, so the tab is hidden
+ *   exact write gate of PUT /printing/branches/{id}/settings, so the tab is hidden
  *   from people who could only look at disabled controls.
  * - Employees: assignments-read in this branch or whole-business.
  * The Shop-workspace tabs and /app/delivery?tab=settings stay as the
@@ -115,7 +115,7 @@ export interface BranchTabAccess {
   /** access assignments-read in this branch or whole-business. */
   canSeePeople: boolean;
   /** store.manage (whole-business) or branches.manage in this branch:
-   *  the print-settings write gate. */
+   *  the Printing settings write gate. */
   canManagePrinters: boolean;
 }
 

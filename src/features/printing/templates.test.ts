@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { KitchenOrder, ReceiptDto } from "@/features/orders/api";
-import { DEFAULT_PRINT_SETTINGS } from "./api";
 import {
+  DEFAULT_PRINT_SETTINGS,
+  type KitchenPrintDocument,
+  type ReceiptPrintDocument,
+} from "./api";
+import {
+  kitchenTicketFromDocument,
   kitchenTicketFromQueue,
   kitchenTicketFromReceipt,
   kitchenTicketHtml,
@@ -14,7 +19,7 @@ import {
   printableWidthMm,
   pxToMm,
 } from "./printDocument";
-import { receiptHtml, receiptPrintData } from "./receiptHtml";
+import { receiptHtml, receiptPrintData, receiptPrintDataFromDocument } from "./receiptHtml";
 import { testKitchenData, testReceiptData } from "./testPrint";
 
 /** Printer MVP template contract (audit §6/§10): snapshot contents,
@@ -397,5 +402,70 @@ describe("structural omission + numeric coercion (review F-1/F-2)", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("Tax (0%)");
     expect(html).toContain("0 × Burger");
+  });
+});
+
+describe("Printing documents (D-173)", () => {
+  const receiptDoc: ReceiptPrintDocument = {
+    orderId: "o1", branchId: "b1", orderNumber: "DK-main-20261220-0042",
+    storeName: "Khan Foods", branchName: "Main Branch",
+    storeLogoUrl: "/media/files/logo.png", storePhone: "0300 1111111",
+    branchPhone: "0300 2222222", branchAddress: "Main Road, Mirpur",
+    branchTimezone: "Asia/Karachi", orderType: "Takeaway",
+    orderStatus: "Completed", paymentStatus: "Paid",
+    paymentIntent: "CashAtCounter", tableName: null, sectionName: null,
+    customerName: "Ayesha Khan", customerPhone: "0321 5551234",
+    deliveryAddress: null, deliveryInstructions: null, notes: null,
+    items: [{
+      productName: "Zinger Burger", variantName: "Large", quantity: 2,
+      unitPrice: 550, lineTotal: 1100, notes: "No onion",
+      modifiers: [{ name: "Extra cheese", priceDelta: 80 }],
+      isDeal: false, dealComponents: [],
+    }],
+    subtotal: 1100, discountAmount: 0, taxRatePercent: 0, taxAmount: 0,
+    serviceChargeRatePercent: 0, serviceChargeAmount: 0, deliveryCharge: 0,
+    total: 1100, currency: "PKR", amountPaid: 1100, amountRefunded: 0,
+    outstandingAmount: 0, createdAtUtc: "2026-12-20T10:30:00Z",
+    settings: {
+      branchId: "b1", receiptPrintingEnabled: true,
+      kitchenPrintingEnabled: true, showLogoOnReceipt: false,
+      receiptFooterText: "Shukriya!",
+    },
+  };
+
+  it("receipt document renders Pickup, honours document policy, no prep/reason fields", () => {
+    const data = receiptPrintDataFromDocument(receiptDoc);
+    expect(data.logoUrl).toBeNull(); // showLogoOnReceipt false in the document
+    expect(data.footerText).toBe("Shukriya!");
+    expect(data.items[0]).not.toHaveProperty("prepNotes");
+    const html = receiptHtml(data);
+    expect(html).toContain("Pickup");
+    expect(html).toContain("Zinger Burger");
+    expect(html).toContain("Shukriya!");
+    expect(html).not.toContain("SECRET");
+  });
+
+  it("kitchen document renders prep notes and carries no money/contact", () => {
+    const kitchenDoc: KitchenPrintDocument = {
+      orderId: "o1", branchId: "b1", orderNumber: "DK-main-20261220-0042",
+      branchName: "Main Branch", branchTimezone: "Asia/Karachi",
+      orderType: "WalkIn", tableName: null, sectionName: null,
+      customerName: "Ayesha Khan", notes: null,
+      items: [{
+        productName: "Zinger Burger", variantName: "Large", quantity: 2,
+        notes: "No onion", prepNotes: "Extra crispy",
+        modifiers: [{ name: "Extra cheese" }],
+        isDeal: false, dealComponents: [],
+      }],
+      createdAtUtc: "2026-12-20T10:30:00Z", kitchenPrintingEnabled: true,
+    };
+    const data = kitchenTicketFromDocument(kitchenDoc);
+    expect(data.items[0]).not.toHaveProperty("unitPrice");
+    expect(data.items[0]!.modifiers[0]).not.toHaveProperty("priceDelta");
+    const html = kitchenTicketHtml(data);
+    expect(html).toContain("Pickup");
+    expect(html).toContain("Prep: Extra crispy");
+    expect(html).not.toContain("0321");
+    expect(html).not.toContain("550");
   });
 });

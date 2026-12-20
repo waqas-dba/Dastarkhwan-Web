@@ -4,19 +4,25 @@ import { Button } from "@/components/ui/button";
 import { problemMessage } from "@/components/shared";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
-import { ordersApi, type KitchenOrder } from "@/features/orders/api";
-import { PRINT_POLICY_DEGRADED_NOTE, useBranchPrintPolicy } from "./api";
-import { printKitchenTicketFromQueue, printKitchenTicketFromReceipt } from "./kitchenTicketHtml";
+import type { KitchenOrder } from "@/features/orders/api";
+import {
+  PRINT_POLICY_DEGRADED_NOTE,
+  printingApi,
+  useBranchPrintPolicy,
+} from "./api";
+import { printKitchenTicketDocument } from "./kitchenTicketHtml";
 import { usePrinterPrefs } from "./printerPrefs";
-import { printReceipt } from "./receiptHtml";
+import { printReceiptDocument } from "./receiptHtml";
+import { PrintWindowUnavailableError } from "./printDocument";
 
 /**
  * Print actions at the consuming surfaces (audit §6). Permission-true:
  * a button is hidden (never disabled) when the branch policy turns
  * that document off or the person lacks the permission in the
- * ORDER's branch. Printing is read-only — it fetches the receipt
- * snapshot and opens the browser print window; it never changes
- * order status, creates an order, or claims paper came out.
+ * ORDER's branch. Printing is read-only — it fetches the Printing
+ * module's document (D-173) and opens the browser print window; it
+ * never changes order status, creates an order, or claims paper
+ * came out.
  */
 
 const PRINT_FAILED =
@@ -46,18 +52,19 @@ export function OrderPrintButtons({
     setBusy(kind);
     setErr(null);
     try {
-      const receipt = await ordersApi.receipt(orderId);
       if (kind === "receipt") {
-        await printReceipt(receipt, policy.settings, prefs.receiptWidthMm);
+        const doc = await printingApi.getReceiptDocument(orderId);
+        await printReceiptDocument(doc, prefs.receiptWidthMm);
       } else {
-        await printKitchenTicketFromReceipt(receipt, prefs.kitchenWidthMm);
+        const doc = await printingApi.getKitchenDocument(orderId);
+        await printKitchenTicketDocument(doc, prefs.kitchenWidthMm);
       }
     } catch (e) {
       // A failed snapshot read is a server problem (plain words); a
       // failed print window says nothing was printed. Either way the
       // order is untouched and the same button retries.
       setErr(
-        e instanceof Error && e.message.startsWith("print")
+        e instanceof PrintWindowUnavailableError
           ? PRINT_FAILED
           : problemMessage(e),
       );
@@ -107,15 +114,19 @@ export function OrderPrintButtons({
 }
 
 /** Kitchen-board card action. The board owns the policy read (once
- *  per branch, not per card) and the error line; this button only
- *  renders the queue snapshot it already holds. */
+ *  per branch, not per card) and the error line; this button fetches
+ *  the Printing kitchen document by order id (D-173) — the real
+ *  kitchen.view-only path, with branch timezone and prep notes from
+ *  the order snapshot. A failed fetch is a plain error through
+ *  onError, never a silent fallback to the queue snapshot. */
 export function KitchenPrintButton({
   order,
-  branchName,
   onError,
 }: {
   order: KitchenOrder;
-  branchName: string | null;
+  /** Kept for caller compatibility; the document carries the branch
+   *  name from the order snapshot. */
+  branchName?: string | null;
   onError: (message: string) => void;
 }) {
   const { prefs } = usePrinterPrefs();
@@ -129,8 +140,17 @@ export function KitchenPrintButton({
       onClick={() => {
         if (busy) return;
         setBusy(true);
-        void printKitchenTicketFromQueue(order, branchName, prefs.kitchenWidthMm)
-          .catch(() => onError(PRINT_FAILED))
+        void (async () => {
+          const doc = await printingApi.getKitchenDocument(order.id);
+          await printKitchenTicketDocument(doc, prefs.kitchenWidthMm);
+        })()
+          .catch((e: unknown) =>
+            onError(
+              e instanceof PrintWindowUnavailableError
+                ? PRINT_FAILED
+                : problemMessage(e),
+            ),
+          )
           .finally(() => setBusy(false));
       }}
     >

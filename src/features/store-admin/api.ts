@@ -72,13 +72,9 @@ export interface BranchDto {
   pausedAtUtc?: string | null;
   pausedUntilUtc?: string | null;
   isPaused?: boolean;
-  /** Branch printer policy (printer MVP; absent on older backends —
-   *  booleans default true, footer null = "Thank you!"). Written only
-   *  through PUT /store/branches/{id}/print-settings. */
-  receiptPrintingEnabled?: boolean;
-  kitchenPrintingEnabled?: boolean;
-  showLogoOnReceipt?: boolean;
-  receiptFooterText?: string | null;
+  // Branch printer policy is NOT on the branch — the Printing
+  // module owns it (features/printing, GET
+  // /printing/branches/{id}/settings).
   concurrencyStamp?: string | null;
 }
 

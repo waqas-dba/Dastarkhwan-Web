@@ -6,7 +6,7 @@ import { DEFAULT_PRINT_SETTINGS, type BranchPrintSettings } from "./api";
 /** Consuming-surface proof (audit §6/§10): branch policy toggles hide
  *  the print actions on the order itself, permission hides both, a
  *  failed policy read degrades to defaults with a plain notice, and
- *  printing reads the snapshot without any mutation call. */
+ *  printing reads the Printing document without any mutation call. */
 
 const state = vi.hoisted(() => ({
   permissions: ["orders.view"] as string[],
@@ -26,6 +26,17 @@ vi.mock("./api", async (importOriginal) => {
   const original = await importOriginal<typeof import("./api")>();
   return {
     ...original,
+    printingApi: {
+      ...original.printingApi,
+      getReceiptDocument: vi.fn(async (id: string) => {
+        state.receiptCalls.push(id);
+        return { orderId: id, orderNumber: "DK-1", branchId: "b1" };
+      }),
+      getKitchenDocument: vi.fn(async (id: string) => {
+        state.receiptCalls.push(id);
+        return { orderId: id, orderNumber: "DK-1", branchId: "b1" };
+      }),
+    },
     useBranchPrintPolicy: (branchId: string) => ({
       settings: state.settings ?? { branchId, ...original.DEFAULT_PRINT_SETTINGS },
       isLoading: false,
@@ -36,27 +47,15 @@ vi.mock("./api", async (importOriginal) => {
   };
 });
 
-vi.mock("@/features/orders/api", () => ({
-  ordersApi: {
-    receipt: vi.fn(async (id: string) => {
-      state.receiptCalls.push(id);
-      return { orderId: id, orderNumber: "DK-1", branchId: "b1" };
-    }),
-  },
-}));
-
 vi.mock("./receiptHtml", () => ({
-  printReceipt: vi.fn(async () => {
+  printReceiptDocument: vi.fn(async () => {
     state.printed.push("receipt");
   }),
 }));
 
 vi.mock("./kitchenTicketHtml", () => ({
-  printKitchenTicketFromReceipt: vi.fn(async () => {
+  printKitchenTicketDocument: vi.fn(async () => {
     state.printed.push("kitchen");
-  }),
-  printKitchenTicketFromQueue: vi.fn(async () => {
-    state.printed.push("kitchen-queue");
   }),
 }));
 
@@ -70,13 +69,13 @@ beforeEach(() => {
 });
 
 describe("OrderPrintButtons", () => {
-  it("shows both actions and prints from the snapshot with no mutation", async () => {
+  it("shows both actions and prints from the document with no mutation", async () => {
     render(<OrderPrintButtons orderId="o1" branchId="b1" />);
     fireEvent.click(screen.getByRole("button", { name: /Print receipt/ }));
     await waitFor(() => expect(state.printed).toEqual(["receipt"]));
     fireEvent.click(screen.getByRole("button", { name: /Print kitchen ticket/ }));
     await waitFor(() => expect(state.printed).toEqual(["receipt", "kitchen"]));
-    // Only the snapshot read happened — printing creates/changes nothing.
+    // Only the document reads happened — printing creates/changes nothing.
     expect(state.receiptCalls).toEqual(["o1", "o1"]);
   });
 

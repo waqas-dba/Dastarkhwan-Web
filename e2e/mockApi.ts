@@ -147,7 +147,7 @@ export const shopMenu = {
 
 const API_PREFIXES = [
   "/identity/", "/tenants/", "/access/", "/subscription/", "/store", "/payments/",
-  "/catalog/", "/orders", "/delivery/", "/media/", "/qr/", "/onboarding/", "/domains/",
+  "/catalog/", "/orders", "/delivery/", "/printing/", "/media/", "/qr/", "/onboarding/", "/domains/",
   "/platform/", "/health",
 ];
 
@@ -471,9 +471,9 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
         totalCount: 1,
       });
-    // Printer MVP: branch policy defaults (printing on) for journeys
-    // that do not exercise the settings form.
-    const printSettingsMatch = /^\/store\/branches\/([^/]+)\/print-settings$/.exec(path);
+    // Printing module (D-173): branch policy defaults (printing on)
+    // for journeys that do not exercise the settings form.
+    const printSettingsMatch = /^\/printing\/branches\/([^/]+)\/settings$/.exec(path);
     if (printSettingsMatch) {
       const body = req.method() === "PUT" ? requestBody() : {};
       return json({
@@ -526,7 +526,7 @@ export interface B11World {
   staffOrder: Dict | null;
   importSession: { session: Dict; rows: Dict[] } | null;
   employees: Dict[];
-  /** Printer MVP branch policy (defaults: printing on). */
+  /** Printing module branch policy (defaults: printing on). */
   printSettings: Dict;
 }
 
@@ -550,8 +550,6 @@ const b11Branch = (over: Dict = {}): Dict => ({
   latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
   dineInEnabled: true, takeawayEnabled: true, whatsAppOrderingEnabled: true,
   cashAtCounterEnabled: true, cashOnDeliveryEnabled: true,
-  receiptPrintingEnabled: true, kitchenPrintingEnabled: true,
-  showLogoOnReceipt: true, receiptFooterText: null,
   status: 1, ...over,
 });
 
@@ -740,6 +738,16 @@ function b11Handle(
     w.branches = [branch];
     return done(branch);
   }
+  const printSettingsMatch = /^\/printing\/branches\/([^/]+)\/settings$/.exec(path);
+  if (printSettingsMatch) {
+    if (method === "PUT") {
+      record();
+      if (typeof body.receiptFooterText === "string" && body.receiptFooterText.length > 120)
+        return fail(400, "printing.validation", "Receipt footer is too long.");
+      w.printSettings = { branchId: printSettingsMatch[1], ...body };
+    }
+    return done(w.printSettings);
+  }
   const branchMatch = /^\/store\/branches\/([^/]+)(\/.*)?$/.exec(path);
   if (branchMatch) {
     const branch = w.branches.find((b) => b.id === branchMatch[1]) ?? w.branches[0];
@@ -757,15 +765,6 @@ function b11Handle(
         maxAccuracyMeters: 100,
       });
     if (rest === "/qr" && method === "GET") return done({});
-    if (rest === "/print-settings" && method === "GET") return done(w.printSettings);
-    if (rest === "/print-settings" && method === "PUT") {
-      record();
-      if (typeof body.receiptFooterText === "string" && body.receiptFooterText.length > 120)
-        return fail(400, "store.validation", "Receipt footer is too long.");
-      w.printSettings = { branchId: branchMatch[1], ...body };
-      if (branch) Object.assign(branch, body);
-      return done(w.printSettings);
-    }
     if (rest === "/hours" && method === "PUT") {
       record();
       w.hoursWeekly = (body.days as Dict[]) ?? w.hoursWeekly;
@@ -1065,6 +1064,73 @@ function b11Handle(
       outstandingAmount: Math.max(0, Number(o.total) - Number(o.amountPaid ?? 0)),
       createdAtUtc: o.createdAtUtc, payments: o.payments ?? [],
       paymentIntent: o.paymentIntent ?? 0,
+    });
+  }
+  // Printing documents (D-173): split shapes — the receipt document
+  // carries no prep notes / discount reason; the kitchen document
+  // carries prep notes and no phone/money. Derived from the staff
+  // order, or the kitchen queue for board prints.
+  const printDocMatch = /^\/printing\/orders\/([^/]+)\/(receipt|kitchen)-document$/.exec(path);
+  if (printDocMatch && method === "GET") {
+    const orderId = printDocMatch[1];
+    const o = (w.staffOrder && w.staffOrder.id === orderId ? w.staffOrder : null)
+      ?? w.kitchenOrders.find((k) => k.id === orderId)
+      ?? null;
+    if (!o) return fail(404, "printing.not_found", "Order was not found.");
+    const ORDER_TYPES = ["Takeaway", "WalkIn", "Delivery", "DineIn"];
+    const orderType = typeof o.orderType === "number"
+      ? ORDER_TYPES[o.orderType] ?? "Takeaway" : String(o.orderType ?? "Takeaway");
+    const items = ((o.items as Dict[]) ?? []).map((i) => ({
+      productName: i.productName, variantName: i.variantName ?? null,
+      quantity: i.quantity, notes: i.notes ?? null,
+      prepNotes: i.prepNotes ?? null,
+      unitPrice: i.unitPrice ?? 0, lineTotal: i.lineTotal ?? 0,
+      modifiers: ((i.modifiers as Dict[]) ?? []).map((m) => ({
+        name: m.modifierName ?? m.name, priceDelta: m.priceDelta ?? 0,
+      })),
+      isDeal: false, dealComponents: [],
+    }));
+    if (printDocMatch[2] === "kitchen") {
+      return done({
+        orderId: o.id, branchId: o.branchId ?? "b1",
+        orderNumber: o.orderNumber, branchName: "Main Branch",
+        branchTimezone: "Asia/Karachi", orderType,
+        tableName: o.tableName ?? null, sectionName: null,
+        customerName: o.customerName, notes: o.notes ?? null,
+        items: items.map((i) => ({
+          productName: i.productName, variantName: i.variantName,
+          quantity: i.quantity, notes: i.notes, prepNotes: i.prepNotes,
+          modifiers: i.modifiers.map((m) => ({ name: m.name })),
+          isDeal: false, dealComponents: [],
+        })),
+        createdAtUtc: o.createdAtUtc,
+        kitchenPrintingEnabled: w.printSettings.kitchenPrintingEnabled !== false,
+      });
+    }
+    return done({
+      orderId: o.id, branchId: o.branchId ?? "b1",
+      orderNumber: o.orderNumber, storeName: "Shop",
+      branchName: "Main Branch", storeLogoUrl: null,
+      storePhone: "0300 1234567", branchPhone: "0300 1234567",
+      branchAddress: "Main Road, Lahore", branchTimezone: "Asia/Karachi",
+      orderType, orderStatus: "Completed", paymentStatus: "Paid",
+      paymentIntent: "CashAtCounter", tableName: o.tableName ?? null,
+      sectionName: null, customerName: o.customerName,
+      customerPhone: o.customerPhone ?? "", deliveryAddress: o.deliveryAddress ?? null,
+      deliveryInstructions: null, notes: o.notes ?? null,
+      items: items.map((i) => ({
+        productName: i.productName, variantName: i.variantName,
+        quantity: i.quantity, unitPrice: i.unitPrice, lineTotal: i.lineTotal,
+        notes: i.notes, modifiers: i.modifiers,
+        isDeal: false, dealComponents: [],
+      })),
+      subtotal: o.subtotal ?? o.total ?? 0, discountAmount: o.discountAmount ?? 0,
+      taxRatePercent: 0, taxAmount: 0, serviceChargeRatePercent: 0,
+      serviceChargeAmount: 0, deliveryCharge: o.deliveryCharge ?? 0,
+      total: o.total ?? 0, currency: "PKR",
+      amountPaid: o.amountPaid ?? 0, amountRefunded: 0,
+      outstandingAmount: Math.max(0, Number(o.total ?? 0) - Number(o.amountPaid ?? 0)),
+      createdAtUtc: o.createdAtUtc, settings: w.printSettings,
     });
   }
   if (/^\/orders\/[^/]+$/.test(path) && method === "GET") {

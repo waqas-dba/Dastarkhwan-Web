@@ -15,6 +15,16 @@ import type { PaperWidthMm } from "./printerPrefs";
  * succeeded. This helper only opens the browser print window.
  */
 
+/** The browser print window itself could not be opened (as opposed
+ *  to a server failure fetching the document). Callers classify by
+ *  type, never by message text (review F-2). */
+export class PrintWindowUnavailableError extends Error {
+  constructor() {
+    super("print window unavailable");
+    this.name = "PrintWindowUnavailableError";
+  }
+}
+
 export function printableWidthMm(paperWidthMm: PaperWidthMm): number {
   return paperWidthMm === 58 ? 48 : 72;
 }
@@ -239,7 +249,7 @@ export async function printHtmlDocument(
 
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
-    if (!win || !doc) throw new Error("print window unavailable");
+    if (!win || !doc) throw new PrintWindowUnavailableError();
 
     if (doc.fonts?.ready) await withTimeout(doc.fonts.ready, FONT_TIMEOUT_MS);
     await settleImages(doc);

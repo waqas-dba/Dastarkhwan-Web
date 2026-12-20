@@ -106,7 +106,7 @@ vi.mock("@/lib/api/client", () => ({
     if (/^\/store\/branches\/b[12]\/(sections|tables)$/.test(path)) return [];
     if (/^\/store\/branches\/b[12]\/dine-in-verification$/.test(path))
       return { branchId: "b1", areaMode: "disabled", policy: "qr_only", centerLatitude: null, centerLongitude: null, radiusMeters: null, polygon: null, maxAccuracyMeters: 100 };
-    if (/^\/store\/branches\/b[12]\/print-settings$/.test(path))
+    if (/^\/printing\/branches\/b[12]\/settings$/.test(path))
       return { branchId: "b1", receiptPrintingEnabled: true, kitchenPrintingEnabled: true, showLogoOnReceipt: true, receiptFooterText: null };
     if (/^\/store\/branches\/b[12]\/qr$/.test(path)) return {};
     if (path === "/store/qr") return {};

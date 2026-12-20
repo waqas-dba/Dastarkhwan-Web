@@ -1,7 +1,9 @@
 import type { KitchenOrder, ReceiptDto } from "@/features/orders/api";
+import type { KitchenPrintDocument } from "./api";
 import { escapeHtml, printHtmlDocument, printNumber } from "./printDocument";
 import type { PaperWidthMm } from "./printerPrefs";
 import {
+  kitchenItemFromDocument,
   kitchenItemFromOrderItem,
   printDateTime,
   printOrderTypeLabel,
@@ -46,6 +48,26 @@ export function kitchenTicketFromReceipt(receipt: ReceiptDto): KitchenTicketData
     customerName: trimmedOrNull(receipt.customerName),
     notes: trimmedOrNull(receipt.notes),
     items: (receipt.items ?? []).map(kitchenItemFromOrderItem),
+    testBanner: false,
+  };
+}
+
+/** From the Printing kitchen document (D-173) — the kitchen.view
+ *  path: no orders.view needed, timezone from the branch identity. */
+export function kitchenTicketFromDocument(
+  doc: KitchenPrintDocument,
+): KitchenTicketData {
+  return {
+    orderNumber: doc.orderNumber,
+    branchName: trimmedOrNull(doc.branchName),
+    createdAtUtc: doc.createdAtUtc,
+    branchTimezone: trimmedOrNull(doc.branchTimezone),
+    orderType: doc.orderType,
+    tableName: trimmedOrNull(doc.tableName),
+    sectionName: trimmedOrNull(doc.sectionName),
+    customerName: trimmedOrNull(doc.customerName),
+    notes: trimmedOrNull(doc.notes),
+    items: (doc.items ?? []).map(kitchenItemFromDocument),
     testBanner: false,
   };
 }
@@ -156,6 +178,19 @@ export function printKitchenTicketFromReceipt(
 
 /** Open the print window for a kitchen ticket from the board card.
  *  No API mutation — the order status never changes on print. */
+/** Open the print window for a kitchen ticket from the Printing
+ *  document. No API mutation — the order status never changes. */
+export function printKitchenTicketDocument(
+  doc: KitchenPrintDocument,
+  paperWidthMm: PaperWidthMm,
+): Promise<void> {
+  return printHtmlDocument(
+    kitchenTicketHtml(kitchenTicketFromDocument(doc)),
+    paperWidthMm,
+    `Kitchen ticket ${doc.orderNumber}`,
+  );
+}
+
 export function printKitchenTicketFromQueue(
   order: KitchenOrder,
   branchName: string | null,

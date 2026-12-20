@@ -2,6 +2,7 @@ import { ORDER_TYPE } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
 import { enumName } from "@/lib/utils";
 import type { OrderItem } from "@/features/orders/api";
+import type { KitchenPrintItem, ReceiptPrintItem } from "./api";
 
 /**
  * Normalised item shapes for the two printed documents (audit §5.2):
@@ -60,6 +61,43 @@ export function receiptItemFromOrderItem(item: OrderItem): ReceiptItem {
       name: m.modifierName,
       priceDelta: m.priceDelta,
     })),
+  };
+}
+
+/** From the Printing receipt document line (D-173). The document
+ *  shape is already split server-side; this only normalises. */
+export function receiptItemFromDocument(item: ReceiptPrintItem): ReceiptItem {
+  return {
+    quantity: item.quantity,
+    name: item.productName,
+    variantName: item.variantName?.trim() ? item.variantName : null,
+    dealComponents: (item.dealComponents ?? []).map((c) => ({
+      name: c.name,
+      quantity: c.quantity,
+    })),
+    notes: item.notes?.trim() ? item.notes : null,
+    unitPrice: item.unitPrice,
+    lineTotal: item.lineTotal,
+    modifiers: (item.modifiers ?? []).map((m) => ({
+      name: m.name,
+      priceDelta: m.priceDelta,
+    })),
+  };
+}
+
+/** From the Printing kitchen document line (D-173). */
+export function kitchenItemFromDocument(item: KitchenPrintItem): KitchenItem {
+  return {
+    quantity: item.quantity,
+    name: item.productName,
+    variantName: item.variantName?.trim() ? item.variantName : null,
+    dealComponents: (item.dealComponents ?? []).map((c) => ({
+      name: c.name,
+      quantity: c.quantity,
+    })),
+    notes: item.notes?.trim() ? item.notes : null,
+    modifiers: (item.modifiers ?? []).map((m) => ({ name: m.name })),
+    prepNotes: item.prepNotes?.trim() ? item.prepNotes : null,
   };
 }
 
