@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
 import { AppProviders } from "./providers";
 import { isServerDown, probePlatformSession, probeTenantSession, refreshSession, serverDownRetryAt } from "@/lib/api/client";
 import { setPendingLogout, setPlatformToken, setTenantSession } from "@/lib/auth/session";
@@ -16,6 +17,8 @@ vi.mock("@/lib/api/client", () => ({
   serverDownRetryAt: vi.fn(() => 0),
   subscribeServerDown: vi.fn(() => () => undefined),
   resetServerDownCircuit: vi.fn(),
+  // VER-04 version banner: unstamped build, never banners in these tests.
+  apiRequest: vi.fn(async () => ({ commit: "unknown" })),
 }));
 
 const mockedProbeTenant = vi.mocked(probeTenantSession);
@@ -190,5 +193,32 @@ describe("H1: boot probe never gates rendering", () => {
     expect(banner.textContent).toMatch(/cannot reach the server/i);
     expect(banner.textContent).not.toMatch(/backend/i);
     expect(screen.getByText("shop body")).toBeInTheDocument();
+  });
+
+  it("banner Try again now refetches the active errored queries behind it", async () => {
+    // Local "Try again" buttons are suppressed while the banner
+    // shows, so the banner click must retry the page itself —
+    // not only re-probe the session.
+    mockedIsServerDown.mockReturnValue(true);
+    mockedRetryAt.mockReturnValue(Date.now() + 30_000);
+    const queryFn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue("recovered");
+    function FailingQuery() {
+      const q = useQuery({ queryKey: ["banner-retry"], queryFn });
+      if (q.isError) return <div>query failed</div>;
+      return <div>{q.data ?? "loading"}</div>;
+    }
+    window.history.pushState(null, "", "/s/shop");
+    render(
+      <AppProviders>
+        <FailingQuery />
+      </AppProviders>,
+    );
+    expect(await screen.findByText("query failed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }));
+    expect(await screen.findByText("recovered")).toBeInTheDocument();
+    expect(queryFn).toHaveBeenCalledTimes(2);
   });
 });

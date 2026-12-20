@@ -4,6 +4,7 @@ import { AlertTriangle, Check, CheckCircle2, Info, PencilLine, ShieldAlert } fro
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ApiProblem } from "@/lib/api/problem";
+import { useServerDown } from "@/lib/api/useServerDown";
 import { cn } from "@/lib/utils";
 
 /** Form field wrapper: visible label + helper + error. The helper/error
@@ -126,6 +127,10 @@ export function problemMessage(err: unknown): string {
       return "An account with this email or mobile already exists but is not confirmed yet. Ask the person to confirm their email first, then try again.";
     if (err.code === "employee.contact_conflict")
       return "This email and mobile do not belong to the same account. Please check both and try again.";
+    if (err.code === "catalog.deals_not_entitled")
+      return "Your plan does not include deals, so new deals cannot be added or put live. Your existing deals keep working. Choose a plan that includes deals under Plan & bills.";
+    if (err.code === "orders.reports_not_entitled")
+      return "Advanced reports are not included in your plan. Your basic summary and downloading your orders keep working. Choose a plan that includes advanced reports under Plan & bills.";
     if (err.code === "catalog.menu_not_published")
       return "The menu is not published yet. Publish the menu first, then try again.";
     if (err.code === "concurrency_failure" || err.code.endsWith(".concurrency_failure"))
@@ -164,11 +169,18 @@ export function ErrorState({
   message: string;
   onRetry?: () => void;
 }) {
+  // One retry CTA per outage: while the global server-down banner
+  // shows, its "Try again now" is the single retry (it refetches
+  // the active errored queries, this one included), so the local
+  // button is suppressed — the plain error message stays. When
+  // the banner lifts, the local button returns.
+  const serverDown = useServerDown();
+  const showRetry = !!onRetry && !serverDown;
   return (
     <div className="rounded-card border border-line bg-surface p-4 text-center shadow-card" role="alert">
       <AlertTriangle className="mx-auto mb-2 h-6 w-6 text-warning" aria-hidden />
-      <p className="mb-3 text-sm text-ink">{message}</p>
-      {onRetry ? (
+      <p className={showRetry ? "mb-3 text-sm text-ink" : "text-sm text-ink"}>{message}</p>
+      {showRetry ? (
         <Button variant="outline" onClick={onRetry}>
           Try again
         </Button>

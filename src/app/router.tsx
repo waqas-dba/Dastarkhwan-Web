@@ -252,6 +252,7 @@ export const router = createBrowserRouter([
       { path: "users", element: <PlatformLegacyRedirect /> },
       { path: "audit", element: <PlatformLegacyRedirect /> },
       { path: "operations", element: <PlatformLegacyRedirect /> },
+      { path: "feature-flags", element: <PlatformLegacyRedirect /> },
       { path: "erasure", element: <PlatformLegacyRedirect /> },
       { path: "*", element: <NotFoundPage home="/platform" /> },
     ],

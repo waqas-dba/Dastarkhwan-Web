@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import { getOperationsHealth } from "./api";
+import { listPlatformModules } from "./featureFlags";
 import { operationsSummary } from "./contract";
 import { Card, TableShell, tdCls, thCls } from "./shared";
 
@@ -26,6 +27,7 @@ export default function OperationsPage() {
           </Button>
         }
       />
+      <ModuleInventory />
       {query.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : query.isError || !data ? (
@@ -73,5 +75,49 @@ export default function OperationsPage() {
         </>
       )}
     </div>
+  );
+}
+
+/** VER-03 module inventory (GET /platform/modules, read under the
+ *  same platform.support.read that opens this page): the parts of the
+ *  system as registered in the running build. Its own query, so a
+ *  health failure never hides it and its failure never hides health.
+ *  There is no per-module version — all parts ship together in one
+ *  release (the release line is on the Overview). */
+function ModuleInventory() {
+  const modules = useQuery({
+    queryKey: ["platform", "modules"],
+    queryFn: listPlatformModules,
+  });
+  return (
+    <Card title="Parts of the system (modules)">
+      <p className="mb-2 text-sm text-muted">
+        Every part ships together in one release — there is no separate version per part.
+      </p>
+      {modules.isLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : modules.isError ? (
+        <ErrorState message="The module list could not be loaded." onRetry={() => void modules.refetch()} />
+      ) : (modules.data ?? []).length === 0 ? (
+        <EmptyState title="No modules reported" />
+      ) : (
+        <TableShell>
+          <thead><tr className="border-b border-line">
+            <th className={thCls}>Module</th><th className={thCls}>Data area</th>
+            <th className={thCls}>Database context</th><th className={thCls}>Contracts</th>
+          </tr></thead>
+          <tbody>
+            {(modules.data ?? []).map((m) => (
+              <tr key={m.module} className="border-b border-line/60 last:border-0">
+                <td className={`${tdCls} font-medium`}>{m.module}</td>
+                <td className={`${tdCls} font-mono text-xs`}>{m.schema}</td>
+                <td className={`${tdCls} font-mono text-xs`}>{m.dbContext}</td>
+                <td className={`${tdCls} font-mono text-xs`}>{m.contracts}</td>
+              </tr>
+            ))}
+          </tbody>
+        </TableShell>
+      )}
+    </Card>
   );
 }

@@ -7,7 +7,7 @@ import {
 } from "./featureKeys";
 
 describe("known feature key catalogue", () => {
-  it("bundled fallback mirrors exactly the ten keys the backend reads, with their kinds", () => {
+  it("bundled fallback mirrors exactly the twelve keys the backend reads, with their kinds", () => {
     // Backend registry: KnownEntitlementKeys.All (Subscription.Contracts).
     expect(BUNDLED_KNOWN_FEATURE_KEYS.map((k) => [k.key, k.type])).toEqual([
       ["store.max_branches", "Numeric"],
@@ -20,14 +20,21 @@ describe("known feature key catalogue", () => {
       ["store.custom_domain", "Boolean"],
       ["delivery.max_zones_per_branch", "Numeric"],
       ["store.max_employees_per_branch", "Numeric"],
+      ["reports.advanced", "Boolean"],
+      ["catalog.deals", "Boolean"],
     ]);
+    // Plain names for the two owner-added keys (2026-12-20).
+    expect(knownFeatureKey("reports.advanced")?.name).toBe("Advanced reports");
+    expect(knownFeatureKey("catalog.deals")?.name).toBe("Deals");
     // Every key has a plain name a non-technical operator can pick by.
     expect(BUNDLED_KNOWN_FEATURE_KEYS.every((k) => k.name.length > 3 && k.purpose.length > 10)).toBe(true);
   });
 
   it("never offers permission keys as features", () => {
     expect(knownFeatureKey("orders.discount")).toBeUndefined();
-    expect(BUNDLED_KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("catalog."))).toBe(false);
+    // catalog.deals is a real entitlement since 2026-12-20; permission
+    // keys like orders.discount are still never offered as features.
+    expect(BUNDLED_KNOWN_FEATURE_KEYS.some((k) => k.key === "catalog.deals")).toBe(true);
     expect(BUNDLED_KNOWN_FEATURE_KEYS.some((k) => k.key.startsWith("orders."))).toBe(false);
   });
 

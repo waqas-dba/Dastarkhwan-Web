@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
+import { useServerDown } from "@/lib/api/useServerDown";
 import { money } from "@/lib/format";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { cn } from "@/lib/utils";
@@ -2182,6 +2183,8 @@ function CheckoutInner({
   typeParam?: string | null;
 }) {
   const navigate = useNavigate();
+  // Banner "Try again now" is the single retry while it shows.
+  const serverDown = useServerDown();
   const profileQuery = useQuery({
     queryKey: ["public", "profile", slug],
     queryFn: ({ signal }) => getProfile(slug, signal),
@@ -2288,9 +2291,11 @@ function CheckoutInner({
             <p className="mt-1 text-base text-muted">
               Your connection may have dropped, or the link may be old.
             </p>
-            <Button size="lg" className="mt-5 min-h-touch rounded-none px-6 text-base font-extrabold" onClick={() => void profileQuery.refetch()}>
-              Try again
-            </Button>
+            {!serverDown ? (
+              <Button size="lg" className="mt-5 min-h-touch rounded-none px-6 text-base font-extrabold" onClick={() => void profileQuery.refetch()}>
+                Try again
+              </Button>
+            ) : null}
           </div>
         ) : profile && !profile.digitalMenuEnabled ? (
           <div role="alert" className={`${CARD} mx-auto max-w-xl py-10 text-center`}>

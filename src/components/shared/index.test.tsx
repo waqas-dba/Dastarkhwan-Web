@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { ConfirmDialog, FilterBar, FilterField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ConfirmDialog, ErrorState, FilterBar, FilterField, JourneyBar, PageHeader, Pager, SaveStatus, SectionCard, TableShell, problemMessage, tdCls, thCls } from "./index";
+import { noteNetworkFailure, resetServerDownCircuit } from "@/lib/api/circuit";
 import { CountBadge } from "@/components/ui/misc";
 import { ApiProblem } from "@/lib/api/problem";
 
@@ -48,6 +49,15 @@ describe("ConfirmDialog", () => {
 });
 
 describe("problemMessage", () => {
+  it("deals/reports entitlement refusals are plain, with what still works", () => {
+    expect(problemMessage(new ApiProblem(403, "catalog.deals_not_entitled", "raw"))).toMatch(
+      /does not include deals.*existing deals keep working/i,
+    );
+    expect(problemMessage(new ApiProblem(403, "orders.reports_not_entitled", "raw"))).toMatch(
+      /Advanced reports are not included.*basic summary/i,
+    );
+  });
+
   it("maps concurrency_failure to plain words, bare or namespaced", () => {
     expect(problemMessage(new ApiProblem(409, "concurrency_failure", "raw"))).toBe(
       "That was already done. Please check the page again.",
@@ -55,6 +65,15 @@ describe("problemMessage", () => {
     expect(problemMessage(new ApiProblem(409, "subscription.concurrency_failure", "raw"))).toBe(
       "That was already done. Please check the page again.",
     );
+  });
+
+  it("shows the plain media quota / unreadable-picture refusal with its numbers (MVP-02/03)", () => {
+    expect(problemMessage(new ApiProblem(413, "media.quota_exceeded",
+      "Photo space is full: 500 MB of 500 MB used. Delete pictures you no longer use, then try again.")))
+      .toContain("Photo space is full: 500 MB of 500 MB used.");
+    expect(problemMessage(new ApiProblem(400, "media.image_unreadable",
+      "This picture could not be read safely. Please try a different JPG, PNG or WebP picture.")))
+      .toContain("could not be read safely");
   });
 });
 
@@ -169,5 +188,34 @@ describe("P1 table/pager/filter/journey/save standard", () => {
     expect(screen.getByText("Saving…")).toBeInTheDocument();
     rerender(<SaveStatus state="saved" what="Shop details" />);
     expect(screen.getByText("Shop details saved.")).toBeInTheDocument();
+  });
+});
+
+describe("ErrorState retry dedupe (server-down banner is the single CTA)", () => {
+  afterEach(() => {
+    act(() => resetServerDownCircuit());
+  });
+
+  it("shows its own Try again while the server is reachable", () => {
+    const onRetry = vi.fn();
+    render(<ErrorState message="We could not reach the server." onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("suppresses the local button while the circuit is open, plain error retained, and restores it after", () => {
+    render(<ErrorState message="We could not reach the server." onRetry={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    // Three consecutive network failures open the circuit — the
+    // global banner (with its own "Try again now") takes over.
+    act(() => {
+      noteNetworkFailure();
+      noteNetworkFailure();
+      noteNetworkFailure();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("We could not reach the server.");
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    act(() => resetServerDownCircuit());
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

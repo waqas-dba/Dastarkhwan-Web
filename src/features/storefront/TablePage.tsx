@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, Field, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
+import { useServerDown } from "@/lib/api/useServerDown";
 import { SkeletonPage } from "@/components/ui/misc";
 import { ORDER_STATUS, SESSION_STATUS } from "@/lib/enums";
 import { formatDateTime, money } from "@/lib/format";
@@ -442,6 +443,8 @@ function loadTableGuest(token: string): { name: string; phone: string } {
 }
 
 export default function TablePage() {
+  // Banner "Try again now" is the single retry while it shows.
+  const serverDown = useServerDown();
   useEffect(() => { document.title = "Order at your table — Dastarkhwan"; }, []);
   const { token: tokenParam = "" } = useParams<{ token: string }>();
   // The QR token is a bearer secret in the URL. Once the table validates,
@@ -1484,13 +1487,15 @@ export default function TablePage() {
                   ? ` Your food list (${count} ${count === 1 ? "item" : "items"}) is saved on this phone.`
                   : ""}
               </p>
-              <Button
-                className="mt-5 min-h-[56px] w-full rounded-control text-lg font-extrabold"
-                disabled={tableQuery.isFetching}
-                onClick={() => void tableQuery.refetch()}
-              >
-                {tableQuery.isFetching ? "Trying again…" : "Try again"}
-              </Button>
+              {!serverDown ? (
+                <Button
+                  className="mt-5 min-h-[56px] w-full rounded-control text-lg font-extrabold"
+                  disabled={tableQuery.isFetching}
+                  onClick={() => void tableQuery.refetch()}
+                >
+                  {tableQuery.isFetching ? "Trying again…" : "Try again"}
+                </Button>
+              ) : null}
             </>
           ) : (
             <>
@@ -1612,14 +1617,16 @@ export default function TablePage() {
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
               <span>Connection problem — we could not refresh your table just now. Your food list is saved.</span>
             </p>
-            <Button
-              variant="outline"
-              className="min-h-[48px] rounded-control px-5 font-extrabold"
-              disabled={tableQuery.isFetching}
-              onClick={() => void tableQuery.refetch()}
-            >
-              {tableQuery.isFetching ? "Trying again…" : "Try again"}
-            </Button>
+            {!serverDown ? (
+              <Button
+                variant="outline"
+                className="min-h-[48px] rounded-control px-5 font-extrabold"
+                disabled={tableQuery.isFetching}
+                onClick={() => void tableQuery.refetch()}
+              >
+                {tableQuery.isFetching ? "Trying again…" : "Try again"}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {orderingOffReason && !billAsked ? (

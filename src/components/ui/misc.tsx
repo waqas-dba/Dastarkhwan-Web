@@ -64,6 +64,9 @@ export function CountBadge({
   label?: string;
 }) {
   if (count <= 0) return null;
+  // U-05 (MVP-08): cap the visible count at 99+ like the platform
+  // shell; the screen-reader text keeps the exact count.
+  const visible = count > 99 ? "99+" : String(count);
   return (
     <span
       data-count-badge
@@ -72,7 +75,7 @@ export function CountBadge({
         className,
       )}
     >
-      <span aria-hidden>{count}</span>
+      <span aria-hidden>{visible}</span>
       <span className="sr-only">
         {count} {label}
       </span>

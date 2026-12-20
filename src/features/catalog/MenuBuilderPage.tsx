@@ -12,7 +12,7 @@ import { currencyLabel, money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi, type BranchSummaryDto } from "@/features/store-admin/api";
 import { ImageUpload } from "@/features/media/ImageUpload";
-import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { BranchSizePriceRows } from "./BranchSizePrices";
 import {
   catalogApi,
@@ -339,6 +339,7 @@ export default function MenuBuilderPage() {
         }
       />
       <PlanMenuNote />
+      <DealsPlanNote />
       {/* P1 journey bar: Draft → Check → Preview → Put live, current
           step from real menu state (live+clean = done; checking =
           Check; otherwise Draft). Preview is its own screen. */}
@@ -702,6 +703,9 @@ function Builder({
   onProductMessage: (result: DeleteProductResult) => void;
 }) {
   const queryClient = useQueryClient();
+  // catalog.deals: adding a new deal pauses when the plan is known to
+  // exclude deals; existing deals on the menu stay changeable.
+  const dealsNotEntitled = useDealsNotEntitled();
   const [addFoodGroup, setAddFoodGroup] = useState<string | null | undefined>(undefined); // undefined = closed
   const [addIsDeal, setAddIsDeal] = useState(false);
   const openAdd = (group: string | null, deal: boolean) => {
@@ -1151,9 +1155,11 @@ function Builder({
           <Button size="compact" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, false)}>
             <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add food
           </Button>
+          {!dealsNotEntitled ? (
           <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => openAdd(sectionsSorted.find((sec) => sec.isActive)?.id ?? null, true)}>
             <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add deal
           </Button>
+          ) : null}
           <Button size="compact" variant="outline" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={() => setAddGroupOpen((v) => !v)}>
             <Plus className="h-5 w-5 shrink-0" aria-hidden /> Add group
           </Button>
@@ -2751,6 +2757,9 @@ function ItemEditPanel({
   const shownGroup = groupId === undefined ? (item.sectionId ?? null) : groupId;
   const shownDiscount = discount ?? discountDraftOf(p);
   const isDeal = !!p?.isDeal;
+  // Copying a deal creates a NEW deal (catalog.deals); copying a food
+  // is unaffected, and changing this deal stays open either way.
+  const dealsNotEntitled = useDealsNotEntitled();
   const shownComponents: DealComponentDraft[] =
     dealComponents ??
     (p?.dealComponents ?? []).map((c) => ({
@@ -3059,6 +3068,7 @@ function ItemEditPanel({
         </Button>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3 sm:gap-2" data-item-actions>
+        {!(isDeal && dealsNotEntitled) ? (
         <Button
           size="compact"
           variant="outline"
@@ -3084,6 +3094,7 @@ function ItemEditPanel({
         >
           <Copy className="h-4 w-4 shrink-0" aria-hidden /> <span className="sm:hidden">Copy</span><span className="hidden sm:inline">{isDeal ? "Copy this deal" : "Copy this food"}</span>
         </Button>
+        ) : null}
         <Button
           size="compact"
           variant="outline"

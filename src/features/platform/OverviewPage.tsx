@@ -12,12 +12,14 @@ import { money } from "@/features/subscription/model";
 import { stuckDomains } from "./attention";
 import { duesTotalsByCurrency } from "./dues";
 import {
-  acknowledgePlanPrices, getLaunchReadiness, getOperationsHealth, listAllPlatformDomains,
-  getPlatformAttention, listDeletionRequests, listDues, listPendingPayments, listTenants,
+  acknowledgePlanPrices, currencyTotalsLine, getLaunchReadiness, getOperationsHealth,
+  listAllPlatformDomains, getPlatformAttention, getPlatformOverview,
+  getServerBuild, listDeletionRequests, listDues, listPendingPayments, listTenants,
 } from "./api";
 import { mergeLaunchReadiness } from "./launchReadiness";
 import { SUPPORT_CONTACT } from "@/lib/siteConfig";
 import { operationsSummary } from "./contract";
+import { FRONTEND_BUILD_SHA, releaseLine } from "@/lib/buildInfo";
 import { P, usePlatformAccess } from "./platformAccess";
 import { Card } from "./shared";
 
@@ -43,6 +45,7 @@ export default function OverviewPage() {
   const pending = useQuery({ queryKey: ["platform", "payments", "pending"], queryFn: listPendingPayments, enabled: canMoney });
   const dues = useQuery({ queryKey: ["platform", "payments", "due"], queryFn: listDues, enabled: canMoney });
   const subscriptions = useQuery({ queryKey: ["platform", "attention"], queryFn: getPlatformAttention, enabled: canMoney });
+  const overview = useQuery({ queryKey: ["platform", "overview"], queryFn: () => getPlatformOverview(30), enabled: canMoney });
   const deletions = useQuery({ queryKey: ["platform", "users", "deletion-requests"], queryFn: listDeletionRequests, enabled: canUsers });
   const domains = useQuery({ queryKey: ["platform", "domains"], queryFn: () => listAllPlatformDomains(), enabled: canHealth });
   const tenants = useQuery({ queryKey: ["platform", "tenants", "count"], queryFn: () => listTenants({ pageSize: 1 }), enabled: canTenants });
@@ -52,6 +55,12 @@ export default function OverviewPage() {
     enabled: canTenants,
   });
   const health = useQuery({ queryKey: ["platform", "operations", "health"], queryFn: getOperationsHealth, enabled: canHealth });
+  // MVP-01 release pair: public /version, no permission needed; a
+  // failure reads honestly as "server unknown", never invented.
+  const serverBuild = useQuery({
+    queryKey: ["platform", "server-build"], queryFn: getServerBuild,
+    retry: false, staleTime: Infinity,
+  });
   // MVP-01 / OB-13: launch-data checker (backend catalogue + support contacts).
   const launch = useQuery({ queryKey: ["platform", "launch-readiness"], queryFn: getLaunchReadiness, enabled: canMoney });
   const launchMerged = launch.data ? mergeLaunchReadiness(launch.data, SUPPORT_CONTACT) : null;
@@ -62,7 +71,7 @@ export default function OverviewPage() {
     onSuccess: (data) => queryClient.setQueryData(["platform", "launch-readiness"], data),
   });
 
-  const legs = [pending, dues, subscriptions, deletions, domains, tenants, suspended, health, launch]
+  const legs = [pending, dues, subscriptions, overview, deletions, domains, tenants, suspended, health, launch]
     .filter((q) => q.fetchStatus !== "idle" || q.dataUpdatedAt > 0);
   const freshest = Math.max(0, ...legs.map((q) => q.dataUpdatedAt));
   const anyFetching = legs.some((q) => q.isFetching);
@@ -140,8 +149,8 @@ export default function OverviewPage() {
     if (suspended.isError) attention.push(loadFailed("Suspended businesses", "/platform/tenants?status=Suspended"));
     else if ((suspended.data?.totalCount ?? 0) > 0) attention.push({
       key: "suspended", icon: Building2, tone: "warning", to: "/platform/tenants?status=Suspended",
-      title: `${suspended.data!.totalCount} suspended business${suspended.data!.totalCount === 1 ? "" : "es"}`,
-      detail: "Suspended shops cannot trade. Open the list to review why.",
+      title: `${suspended.data!.totalCount} suspended business${suspended.data!.totalCount === 1 ? "" : "es"} (business account)`,
+      detail: "Suspended shops cannot trade. This counts suspended business accounts; suspended subscriptions are counted separately below. Open the list to review why.",
     });
   }
 
@@ -268,6 +277,48 @@ export default function OverviewPage() {
           </Card>
         </div>
       ) : null}
+      {canMoney ? (
+        <div className="mb-4">
+          <Card title="Business totals">
+            {overview.isLoading ? (
+              <div className="space-y-2" role="status" aria-label="Loading business totals">
+                <Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" />
+              </div>
+            ) : overview.isError || !overview.data ? (
+              <ErrorState message="Business totals could not be loaded — this is not a zero." onRetry={() => void overview.refetch()} />
+            ) : (
+              <>
+                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    ["Active plans", overview.data.activeSubscriptions],
+                    ["Paying", overview.data.payingSubscriptions],
+                    ["On trial", overview.data.trialSubscriptions],
+                    ["In grace (past due)", overview.data.pastDueSubscriptions],
+                    ["Suspended subscriptions", overview.data.suspendedSubscriptions],
+                    ["Waiting to start", overview.data.pendingSubscriptions],
+                  ].map(([label, value]) => (
+                    <div key={label as string} className="rounded-control border border-line/70 p-3">
+                      <dt className="text-sm text-muted">{label}</dt>
+                      <dd className="text-xl font-semibold text-ink">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <ul className="mt-3 space-y-1 text-sm text-ink">
+                  <li>Invoiced (last {overview.data.periodDays} days): <strong>{currencyTotalsLine(overview.data.invoicedByCurrency, money)}</strong></li>
+                  <li>Collected (last {overview.data.periodDays} days): <strong>{currencyTotalsLine(overview.data.collectedByCurrency, money)}</strong></li>
+                  <li>Still outstanding: <strong>{currencyTotalsLine(overview.data.outstandingByCurrency, money)}</strong></li>
+                </ul>
+                <p className="mt-2 text-sm text-muted">
+                  Paying counts active and in-grace plans with a price above zero. Suspended
+                  subscriptions are counted here; suspended business accounts are counted in
+                  Needs attention above — they are different counts. Money in different
+                  currencies is shown side by side, never added together.
+                </p>
+              </>
+            )}
+          </Card>
+        </div>
+      ) : null}
       {stats.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {stats.map(({ label, hint, value, icon: Icon, to }) => (
@@ -298,6 +349,9 @@ export default function OverviewPage() {
         </Card>
       </div>
       ) : null}
+      <p className="mt-4 text-xs text-muted">
+        {releaseLine(FRONTEND_BUILD_SHA, serverBuild.data?.commit ?? health.data?.build?.commit)}
+      </p>
     </div>
   );
 }

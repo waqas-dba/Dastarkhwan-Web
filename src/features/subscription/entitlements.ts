@@ -40,6 +40,9 @@ export const FEATURE_LABELS: Record<string, string> = {
   // Q-02 (L1-09): the tenth key, plain name — never the prettified
   // "Delivery max zones per branch" on plan/pricing screens.
   "delivery.max_zones_per_branch": "Delivery areas per branch",
+  // Owner 2026-12-20: the two added keys, plain names.
+  "reports.advanced": "Advanced reports",
+  "catalog.deals": "Deals",
 };
 
 /** "ordering.dine_in" → "Ordering dine in" for keys we have no label for. */

@@ -25,6 +25,7 @@ const LEGACY_PLATFORM_ROUTES: Record<string, [string, string | null]> = {
   "/platform/users": ["/platform/access", "users"],
   "/platform/audit": ["/platform/access", "activity"],
   "/platform/instructions": ["/platform/settings", null],
+  "/platform/feature-flags": ["/platform/settings", "feature-flags"],
   "/platform/erasure": ["/platform/settings", "erasure"],
 };
 

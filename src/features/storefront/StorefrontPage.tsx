@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
+import { useServerDown } from "@/lib/api/useServerDown";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
 import { firstPaintRetry, getMenu, getProfile } from "./api";
@@ -146,6 +147,10 @@ function StorefrontInner({
   branches: PublicBranch[];
 }) {
   const cart = useCart();
+  // While the global server-down banner shows, its "Try again now"
+  // is the single retry CTA (it refetches errored queries); local
+  // error cards keep their plain message only.
+  const serverDown = useServerDown();
   const theme = useMemo(() => shopLookOf(profile), [profile]);
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -576,14 +581,16 @@ function StorefrontInner({
                     `We could not load the menu. ${problemMessage(menuQuery.error)}`}
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  size="lg"
-                  className="min-h-touch lg:min-h-10 rounded-control px-6 font-extrabold"
-                  onClick={() => void menuQuery.refetch()}
-                  disabled={menuQuery.isFetching}
-                >
-                  {menuQuery.isFetching ? "Trying again…" : "Try again"}
-                </Button>
+                {!serverDown ? (
+                  <Button
+                    size="lg"
+                    className="min-h-touch lg:min-h-10 rounded-control px-6 font-extrabold"
+                    onClick={() => void menuQuery.refetch()}
+                    disabled={menuQuery.isFetching}
+                  >
+                    {menuQuery.isFetching ? "Trying again…" : "Try again"}
+                  </Button>
+                ) : null}
                 {callPhone ? (
                   <a
                     href={telHref(callPhone) ?? undefined}

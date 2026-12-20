@@ -14,10 +14,14 @@ const uploadMedia = vi.fn(async () => ({
   fileName: "logo.jpg",
   contentType: "image/jpeg",
   sizeBytes: 1234,
+  usageBytes: 12 * 1024 * 1024,
+  quotaBytes: 500 * 1024 * 1024,
 }));
 const deleteMedia = vi.fn(async () => null);
-vi.mock("./api", () => ({
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
   uploadMedia: (...args: unknown[]) => uploadMedia(...(args as [])),
+  getMediaUsage: async () => ({ usageBytes: 12 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024 }),
   deleteMedia: (...args: unknown[]) => deleteMedia(...(args as [])),
 }));
 
@@ -45,6 +49,8 @@ describe("ImageUpload never deletes an uploaded file (M1)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
     expect(screen.getByTestId("value").textContent).toBe("none");
     expect(deleteMedia).not.toHaveBeenCalled();
+    // MVP-03: photo-space usage is visible after the upload.
+    expect(screen.getByText(/Photo space: 12 MB of 500 MB used\./)).toBeInTheDocument();
   });
 
   it("replacing with a pasted link does not delete the upload", async () => {

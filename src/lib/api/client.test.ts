@@ -106,6 +106,13 @@ describe("401 -> refresh -> retry once", () => {
     const retryInit = callsTo("/orders")[1]?.[1];
     expect(new Headers(retryInit?.headers).get("Authorization")).toBe("Bearer fresh-token");
     expect(session.getTenantSession()?.accessToken).toBe("fresh-token");
+    // X-App-Release rides every call, refresh included.
+    const { APP_RELEASE } = await import("../buildInfo");
+    expect(new Headers(retryInit?.headers).get("X-App-Release")).toBe(APP_RELEASE);
+    const refreshInit = callsTo("/identity/auth/refresh")[0]?.[1];
+    expect(
+      (refreshInit?.headers as Record<string, string>)["X-App-Release"],
+    ).toBe(APP_RELEASE);
   });
 
   it("retries only once: a second 401 surfaces", async () => {

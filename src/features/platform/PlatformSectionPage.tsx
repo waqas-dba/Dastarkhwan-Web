@@ -32,6 +32,7 @@ const VIEWS: Record<string, ComponentType> = {
   users: lazy(() => import("./UsersPage")),
   activity: lazy(() => import("./AuditPage")),
   instructions: lazy(() => import("./InstructionsPage")),
+  "feature-flags": lazy(() => import("./FeatureFlagsPage")),
   erasure: lazy(() => import("./ErasurePage")),
 };
 

@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   publishAffectedMenus: vi.fn(),
   publishAffectedMenusForProducts: vi.fn(),
   publishAffectedMenusForProduct: vi.fn(),
+  dealsNotEntitled: false,
 }));
 
 vi.mock("./api", async (importOriginal) => {
@@ -56,7 +57,10 @@ vi.mock("./api", async (importOriginal) => {
 });
 vi.mock("./PlanMenuNote", () => ({
   PlanMenuNote: () => null,
+  DealsPlanNote: () =>
+    state.dealsNotEntitled ? <p>Your plan does not include deals.</p> : null,
   useMenuPlanBlocked: () => false,
+  useDealsNotEntitled: () => state.dealsNotEntitled,
 }));
 vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({
@@ -316,6 +320,25 @@ describe("Deals screen smoke (F-6)", () => {
     await waitFor(() => expect(state.copyProduct).toHaveBeenCalledWith("d1"));
     expect(state.activateProduct).not.toHaveBeenCalled();
     expect(await screen.findByText(/turned off like the original/)).toBeInTheDocument();
+  });
+
+  it("catalog.deals not in plan: add/copy hidden, existing deal stays changeable", async () => {
+    state.dealsNotEntitled = true;
+    try {
+      state.listAllProducts.mockImplementation(async (_search?: string, opts?: { isDeal?: boolean }) =>
+        opts?.isDeal ? [deal] : [burger, chips, deal],
+      );
+      renderPage(<DealsPage />);
+      expect(await screen.findByText("Your plan does not include deals.")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /Add deal/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Copy deal Meal Deal" })).toBeNull();
+      // Grandfathered: change / turn on / delete remain.
+      expect(await screen.findByRole("link", { name: /Change/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Delete/ })).toBeInTheDocument();
+    } finally {
+      state.dealsNotEntitled = false;
+    }
   });
 
   it("F-01: copy refusal shows the backend plain words as-is", async () => {

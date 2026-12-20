@@ -3,11 +3,38 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { visualizer } from "rollup-plugin-visualizer";
 import path from "node:path";
+import { execSync } from "node:child_process";
 
 const CSP =
   "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://js.hcaptcha.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss:; frame-src https://challenges.cloudflare.com https://*.hcaptcha.com https://www.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'";
 
+// MVP-01 build identity: the frontend commit stamped into the bundle so
+// the platform overview can name the running pair (FE sha + BE sha).
+// deploy-pair.sh passes VITE_BUILD_SHA; a local build falls back to the
+// checkout's HEAD, then honestly to "unknown". Public fact, no secrets.
+function buildSha(): string {
+  const fromEnv = process.env.VITE_BUILD_SHA?.trim();
+  if (fromEnv && /^[0-9a-f]{7,40}$/i.test(fromEnv)) return fromEnv.toLowerCase();
+  try {
+    return execSync("git rev-parse --short HEAD", { encoding: "utf8" }).trim() || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+// Release id (YYYY.MM.DD.N) stamped into the bundle as the
+// X-App-Release build identity; deploy-pair.sh passes VITE_RELEASE_ID.
+// Unstamped/invalid builds honestly carry "unknown".
+function releaseId(): string {
+  const fromEnv = process.env.VITE_RELEASE_ID?.trim();
+  return fromEnv && /^\d+(\.\d+){1,5}$/.test(fromEnv) ? fromEnv : "unknown";
+}
+
 export default defineConfig(({ mode, command }) => ({
+  define: {
+    __BUILD_SHA__: JSON.stringify(buildSha()),
+    __RELEASE_ID__: JSON.stringify(releaseId()),
+  },
   plugins: [
     react(),
     // A-18: production document CSP (meta). Dev is exempt — Vite's HMR

@@ -30,6 +30,7 @@
  *   identity.users.update       PUT user, MFA reset/enrollment token
  *   identity.users.delete       DELETE user, execute account deletion
  *   platform.orders.data_erasure POST /platform/orders/data-erasure
+ *   platform.feature_flags.manage  /platform/feature-flags (VER-02)
  *
  * The caller's own permissions come from GET /platform/access/me (the
  * platform counterpart of /access/me). Until that answers, nothing
@@ -63,6 +64,7 @@ export const P = {
   usersUpdate: "identity.users.update",
   usersDelete: "identity.users.delete",
   dataErasure: "platform.orders.data_erasure",
+  featureFlagsManage: "platform.feature_flags.manage",
 } as const;
 
 export interface PlatformMe {
@@ -151,6 +153,7 @@ export const PLATFORM_SECTIONS: PlatformSection[] = [
     key: "settings", to: "/platform/settings", label: "Settings",
     views: [
       { key: "instructions", label: "How tenants pay", anyOf: [P.subscriptionsManage], legacyPath: "/platform/instructions" },
+      { key: "feature-flags", label: "Feature flags", anyOf: [P.featureFlagsManage], legacyPath: "/platform/feature-flags" },
       { key: "erasure", label: "Danger zone", anyOf: [P.dataErasure], legacyPath: "/platform/erasure" },
     ],
   },
@@ -314,6 +317,7 @@ const PERMISSION_PLAIN_NAMES: Record<string, string> = {
   "platform.subscriptions.audit": "View subscription admin audit",
   "platform.orders.data_erasure": "Erase tenant customer order data",
   "platform.support.read": "Read tenant, store and orders for support (read-only)",
+  "platform.feature_flags.manage": "Manage feature flags and the emergency stop",
   "store.view": "View store profile and audit",
   "store.manage": "Create and manage the store",
   "catalog.view": "View products, menus and catalog audit",

@@ -15,6 +15,7 @@ import { teamApi } from "@/features/team/api";
 import { memberLabel } from "@/features/team/model";
 import { downloadCsv, storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "@/features/orders/api";
+import { usePlanEntitlements } from "@/features/store-admin/planEntitlements";
 import {
   branchNameFor,
   countRows,
@@ -92,6 +93,14 @@ export default function ReportsPage() {
       : (branchCtx.selectedBranchId ?? "")
     : branchId;
   const branch = effectiveBranchId ? effectiveBranchId : undefined;
+  // reports.advanced (owner 2026-12-20): the five detailed reports
+  // below need the plan's advanced-reports feature. The basic summary
+  // and the orders download are never gated. Pre-gate only on a
+  // positively-read plan; when the plan cannot be read (e.g. a cashier
+  // without billing permission) the queries run and the server's 403
+  // (orders.reports_not_entitled) shows the same plain note instead.
+  const plan = usePlanEntitlements();
+  const advancedKnownNotEntitled = plan.known && !plan.has("reports.advanced");
   const summary = useQuery({
     queryKey: ["orders", "reports", "summary", from, to, branch ?? ""],
     queryFn: () => ordersApi.summary(from, to, branch) as Promise<unknown> as Promise<SummaryDto>,
@@ -100,28 +109,33 @@ export default function ReportsPage() {
   const daily = useQuery({
     queryKey: ["orders", "reports", "daily", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("daily", from, to, branch) as Promise<DailyRow[]>,
-    enabled: rangeValid && allowed,
+    enabled: rangeValid && allowed && !advancedKnownNotEntitled,
   });
   const branchReport = useQuery({
     queryKey: ["orders", "reports", "branches", from, to],
     queryFn: () => ordersApi.report("branches", from, to) as Promise<BranchRow[]>,
-    enabled: rangeValid && allowed && !branch,
+    enabled: rangeValid && allowed && !branch && !advancedKnownNotEntitled,
   });
   const payMethods = useQuery({
     queryKey: ["orders", "reports", "payment-methods", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("payment-methods", from, to, branch) as Promise<PaymentMethodRow[]>,
-    enabled: rangeValid && allowed,
+    enabled: rangeValid && allowed && !advancedKnownNotEntitled,
   });
   const topProducts = useQuery({
     queryKey: ["orders", "reports", "top-products", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("top-products", from, to, branch, 10) as Promise<TopProductRow[]>,
-    enabled: rangeValid && allowed,
+    enabled: rangeValid && allowed && !advancedKnownNotEntitled,
   });
   const staff = useQuery({
     queryKey: ["orders", "reports", "staff-activity", from, to, branch ?? ""],
     queryFn: () => ordersApi.report("staff-activity", from, to, branch) as Promise<StaffRow[]>,
-    enabled: rangeValid && allowed,
+    enabled: rangeValid && allowed && !advancedKnownNotEntitled,
   });
+  const advancedRefused = [daily, branchReport, payMethods, topProducts, staff].some(
+    (query) =>
+      query.error instanceof ApiProblem && query.error.code === "orders.reports_not_entitled",
+  );
+  const advancedNotEntitled = advancedKnownNotEntitled || advancedRefused;
   // B7: staff-activity rows carry displayName from the server; the team
   // list join stays as fallback, then the short id.
   const tenant = useCurrentTenant();
@@ -338,6 +352,27 @@ export default function ReportsPage() {
         </>
       ) : null}
 
+      {advancedNotEntitled ? (
+        <SectionCard ariaLabel="Advanced reports" className="mb-6">
+          <h2 className="mb-1 text-base font-semibold">Advanced reports</h2>
+          <p className="text-sm text-muted">
+            Advanced reports are not included in your plan, so the detailed reports — sales each
+            day, best-selling food, how customers paid, branches compared and team activity — are
+            paused. Your basic summary above and downloading your orders keep working.
+            {canTenant(PERM.subscriptionView) ? (
+              <>
+                {" "}
+                <Link className="font-semibold text-brand underline" to="/app/subscription">
+                  See plans
+                </Link>
+              </>
+            ) : (
+              " Ask the owner about the plan."
+            )}
+          </p>
+        </SectionCard>
+      ) : (
+        <>
       <SectionCard ariaLabel="Daily sales" className="mb-6">
         <h2 className="mb-1 text-base font-semibold">Sales each day</h2>
         {/* D-146C: the backend buckets this series by Pakistan day. */}
@@ -491,6 +526,8 @@ export default function ReportsPage() {
           </ul>
         </SectionCard>
       </div>
+        </>
+      )}
     </div>
   );
 }

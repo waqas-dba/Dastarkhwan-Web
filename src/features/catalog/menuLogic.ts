@@ -342,6 +342,9 @@ export function publishFailureMessage(err: unknown, wasPublished: boolean): stri
     const reason = detail ? ` ${detail}` : "";
     return `Saved, but it could not go live.${reason} A menu needs at least one selling food with a price to go live. ${stillSee} Fix the problem above, then tap “Put live now”.`;
   }
+  if (code === "catalog.deals_not_entitled") {
+    return `Saved, but it is not live for customers yet. Your plan does not include deals, so a new deal cannot be put live. Your existing deals keep working. Choose a plan that includes deals under Plan & bills, then tap “Put live now”. ${stillSee}`;
+  }
   if (code.includes("menu_archived") || /archived/i.test(detail)) {
     return `This menu is closed, so it cannot go live. ${stillSee}`;
   }

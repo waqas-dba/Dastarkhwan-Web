@@ -59,3 +59,13 @@ describe("override vs plan source (D-146C)", () => {
     expect(entitlementView({ featureKey: "store.max_branches", numericValue: 3 }).isOverride).toBe(false);
   });
 });
+
+describe("owner-added entitlement keys (2026-12-20)", () => {
+  it("plain names for advanced reports and deals", () => {
+    expect(featureLabel("reports.advanced")).toBe("Advanced reports");
+    expect(featureLabel("catalog.deals")).toBe("Deals");
+    expect(entitlementView({ featureKey: "catalog.deals", booleanValue: false }).state).toBe(
+      "not-included",
+    );
+  });
+});

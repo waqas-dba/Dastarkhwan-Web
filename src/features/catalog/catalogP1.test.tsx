@@ -60,7 +60,9 @@ vi.mock("./api", async (importOriginal) => {
 });
 vi.mock("./PlanMenuNote", () => ({
   PlanMenuNote: () => null,
+  DealsPlanNote: () => null,
   useMenuPlanBlocked: () => false,
+  useDealsNotEntitled: () => false,
 }));
 vi.mock("@/lib/auth/useSession", () => ({
   usePermissions: () => ({ can: () => true, canTenant: () => true, canInBranch: () => true, canAny: () => true, canAll: () => true, isLoading: false }),

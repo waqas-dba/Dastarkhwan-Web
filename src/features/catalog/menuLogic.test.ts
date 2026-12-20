@@ -192,6 +192,17 @@ describe("menu serving truth", () => {
 });
 
 describe("publishFailureMessage", () => {
+  it("deals not entitled: plain plan words, no pointless retry advice", () => {
+    const msg = publishFailureMessage(
+      { code: "catalog.deals_not_entitled", detail: "raw" },
+      true,
+    );
+    expect(msg).toMatch(/does not include deals/);
+    expect(msg).toMatch(/existing deals keep working/i);
+    expect(msg).toMatch(/Plan & bills/);
+    expect(msg).toMatch(/Customers still see the previous menu/);
+  });
+
   it("selling out the last food says customers still see the previous menu", () => {
     const msg = publishFailureMessage(
       { code: "catalog.publish_validation_failed", detail: "The menu has no sellable items." },

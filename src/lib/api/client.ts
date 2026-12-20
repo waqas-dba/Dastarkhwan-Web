@@ -1,4 +1,5 @@
 import { env } from "../env";
+import { APP_RELEASE } from "../buildInfo";
 import { ApiProblem, networkFailureProblem, parseProblem } from "./problem";
 import {
   beginLogout,
@@ -38,6 +39,13 @@ export {
 } from "./circuit";
 
 export type AuthKind = "none" | "tenant" | "platform";
+
+/** X-App-Release on EVERY API call (VER-04 follow-up): the bundle's
+ *  build-identity release id, so server logs name the client release
+ *  and a configured minimum release can refuse writes from a too-old
+ *  tab with 409 client_too_old. Set here, never by callers — a caller
+ *  header of the same name is overwritten in apiRequest/apiDownload. */
+export const APP_RELEASE_HEADER = { "X-App-Release": APP_RELEASE } as const;
 
 interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
@@ -203,7 +211,7 @@ async function refreshAttempt(
   try {
     res = await fetch(`${env.apiBaseUrl}${REFRESH_PATHS[kind]}`, {
       method: "POST",
-      headers: { "X-Requested-With": "XMLHttpRequest" },
+      headers: { "X-Requested-With": "XMLHttpRequest", ...APP_RELEASE_HEADER },
       credentials: "include", // sends the HttpOnly refresh cookie
       signal: authTimeoutSignal(),
     });
@@ -295,6 +303,7 @@ async function fetchMeWithToken(accessToken: string): Promise<SessionUser | null
     const res = await fetch(`${env.apiBaseUrl}/identity/auth/me`, {
       headers: {
         "X-Requested-With": "XMLHttpRequest",
+        ...APP_RELEASE_HEADER,
         Authorization: `Bearer ${accessToken}`,
       },
       credentials: "include",
@@ -399,6 +408,7 @@ async function retryPendingLogout(kind: SessionKind): Promise<RefreshOutcome> {
         headers: {
           "Content-Type": "application/json",
           "X-Requested-With": "XMLHttpRequest",
+          ...APP_RELEASE_HEADER,
         },
         body: "{}",
         credentials: "include",
@@ -492,6 +502,7 @@ export async function logoutSession(kind: SessionKind): Promise<boolean> {
         headers: {
           "Content-Type": "application/json",
           "X-Requested-With": "XMLHttpRequest",
+          ...APP_RELEASE_HEADER,
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: "{}",
@@ -568,6 +579,7 @@ export async function apiRequestWithHeaders<T>(
   // requires — cookie-based refresh/logout demand this exact header, and a
   // cross-site form cannot set it.
   finalHeaders.set("X-Requested-With", "XMLHttpRequest");
+  finalHeaders.set("X-App-Release", APP_RELEASE);
   let payload: BodyInit | undefined;
   if (body instanceof FormData) {
     payload = body;
@@ -709,6 +721,7 @@ export async function apiDownload(
   const attempt = async (): Promise<Response> => {
     const headers = new Headers(options.headers);
     headers.set("X-Requested-With", "XMLHttpRequest");
+    headers.set("X-App-Release", APP_RELEASE);
     if (auth === "tenant") {
       const s = getTenantSession();
       if (s?.accessToken) headers.set("Authorization", `Bearer ${s.accessToken}`);

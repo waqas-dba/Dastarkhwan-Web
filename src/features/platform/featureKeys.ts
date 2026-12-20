@@ -129,6 +129,27 @@ export const BUNDLED_KNOWN_FEATURE_KEYS: KnownFeatureKey[] = [
     unit: "employees",
     unlimitedAllowed: true,
   },
+  {
+    // Owner 2026-12-20: the eleventh key. Definition only — no plan
+    // values are invented; explicit off is a valid plan value, absent
+    // fails closed. Basic summary + orders export are never gated.
+    key: "reports.advanced",
+    name: "Advanced reports",
+    purpose:
+      "Lets the shop see the detailed sales reports (each day, branches, payment methods, best-selling food, team activity). The basic summary and downloading their own orders stay available on every plan.",
+    type: "Boolean",
+    group: "Reports",
+  },
+  {
+    // Owner 2026-12-20: the twelfth key. Existing deals are
+    // grandfathered — only creating/publishing NEW deals is gated.
+    key: "catalog.deals",
+    name: "Deals",
+    purpose:
+      "Lets the shop create and put live new deals (foods sold together for one price). Deals already created keep working — they can be viewed, changed, turned off and deleted — if a plan lowers this.",
+    type: "Boolean",
+    group: "Catalog",
+  },
 ];
 
 /** Plain-words kind shown wherever a key/feature is selectable. */

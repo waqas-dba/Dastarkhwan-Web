@@ -6,7 +6,10 @@ import { expect, test } from "@playwright/test";
  * Please wait a moment." (no-fake-UI ruling 2026-12-18). Two ways
  * the backend can be down from the customer's seat:
  *  1. API unreachable, app script loads — profile query settles into
- *     the plain server-unreachable error with a Try again button.
+ *     the plain server-unreachable error. Exactly ONE retry CTA:
+ *     the global banner's "Try again now" (which refetches the
+ *     errored profile query); the page-level "Try again" is
+ *     suppressed while the banner shows, plain error retained.
  *  2. Entry script never arrives — the static boot shell would sit
  *     forever; the boot watchdog turns it into a plain error +
  *     Reload after 12s. This is the exact assessment screenshot.
@@ -22,7 +25,8 @@ test("storefront API down: plain server error + retry, bounded", async ({ page }
   await page.goto("/s/shop");
   await expect(page.getByRole("heading", { name: "We could not load this shop" })).toBeVisible();
   await expect(page.getByText(/could not reach the server/i)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /try again/i })).toHaveCount(1);
   await expect(page.getByText("Please wait a moment.")).toHaveCount(0);
 });
 

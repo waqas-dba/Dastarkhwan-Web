@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   isServerDown,
   probePlatformSession,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/auth/session";
 import { ThemeProvider } from "@/lib/theme/theme";
 import { ApiProblem } from "@/lib/api/problem";
+import { VersionRefreshBanner } from "./versionBanner";
 
 /** Query policy (package §16.5): queries retry twice; MUTATIONS NEVER
  *  auto-retry — order/payment submits are protected by idempotency keys and an
@@ -232,6 +233,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <ThemeProvider>
       <QueryClientProvider client={client}>
         <ServerDownBanner />
+        <VersionRefreshBanner />
         {children}
       </QueryClientProvider>
     </ThemeProvider>
@@ -242,8 +244,14 @@ export function AppProviders({ children }: { children: ReactNode }) {
  *  circuit breaker opens (backend unreachable, automatic refresh
  *  paused), say so at the top of every screen instead of leaving a
  *  skeleton or a silent login form. "Try again now" closes the
- *  circuit and re-probes once; any HTTP answer clears the banner. */
+ *  circuit, re-probes once and refetches the active errored
+ *  queries; any HTTP answer clears the banner. It is the SINGLE
+ *  retry CTA while it shows — page-level plain-error states
+ *  (shared ErrorState, storefront error cards) suppress their own
+ *  "Try again" via useServerDown and keep only the plain error
+ *  message, so one outage never shows two retry buttons. */
 function ServerDownBanner() {
+  const queryClient = useQueryClient();
   const [down, setDown] = useState(isServerDown());
   useEffect(() => {
     const update = () => setDown(isServerDown());
@@ -282,6 +290,15 @@ function ServerDownBanner() {
             void probePlatformSession({ backoff: false });
           if (!pathNeedsPlatformSession(pathname) || hasPendingLogout("tenant"))
             void probeTenantSession({ backoff: false });
+          // The page behind the banner is retried too, not just
+          // the session: local "Try again" buttons are suppressed
+          // while this banner shows, so this click must refetch
+          // what they would have. Active errored queries only —
+          // mutations are never replayed.
+          void queryClient.refetchQueries({
+            type: "active",
+            predicate: (query) => query.state.status === "error",
+          });
         }}
       >
         Try again now

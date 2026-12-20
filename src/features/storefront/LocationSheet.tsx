@@ -11,6 +11,7 @@ import {
   requestCurrentPosition,
 } from "@/lib/geolocation";
 import { cn } from "@/lib/utils";
+import { useServerDown } from "@/lib/api/useServerDown";
 import { branchGateEligible, branchOffers, citiesOf, locationMethodLabel, type LocationMethod, type SavedLocation } from "./location";
 import { isBranchClosed } from "./orderType";
 import { areaOf, telHref } from "./shopInfo";
@@ -110,6 +111,8 @@ export function LocationSheet({
   contactPhone?: string | null;
   contactWhatsAppHref?: string | null;
 }) {
+  // Banner "Try again now" is the single retry while it shows.
+  const serverDown = useServerDown();
   const [method, setMethod] = useState<LocationMethod>(current?.method ?? "delivery");
   const [city, setCity] = useState<string>("");
   const [branchCode, setBranchCode] = useState<string>("");
@@ -450,7 +453,7 @@ export function LocationSheet({
             <p className="text-sm font-semibold text-ink">
               We could not load the branches. Please check your connection.
             </p>
-            {onRetryLoad ? (
+            {onRetryLoad && !serverDown ? (
               <Button variant="outline" size="sm" className="mt-2" onClick={onRetryLoad}>
                 Try again
               </Button>

@@ -11,7 +11,7 @@ import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { catalogApi, publishAffectedMenus, publishAffectedMenusForProduct, publishOutcomeNote, type ProductDto } from "./api";
 import { isArchivedMenu } from "./menuLogic";
-import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront, SeeAsCustomerLink } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -53,6 +53,9 @@ export default function ProductsPage() {
   // Writes pause without the plan's online-menu feature (D-146F); saving
   // a copy (export) is exempt server-side and stays available.
   const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  // catalog.deals: adding/copying a deal pauses when the plan is known
+  // to exclude deals; existing deals stay changeable.
+  const dealsNotEntitled = useDealsNotEntitled();
   // Export is a read: the backend gates it on catalog.view at effective
   // scope (a branch-only grant passes), so view-only and branch staff
   // can save a copy too (manage alone does not pass that gate).
@@ -214,7 +217,7 @@ export default function ProductsPage() {
                 </Button>
               </>
             ) : null}
-            {canManage ? (
+            {canManage && !dealsNotEntitled ? (
               <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ variant: "outline" })}>
                 <Plus className="h-5 w-5" aria-hidden /> Add deal
               </Link>
@@ -228,6 +231,7 @@ export default function ProductsPage() {
         }
       />
       <PlanMenuNote />
+      <DealsPlanNote />
       {!canExport ? (
         <p className="mb-4 rounded-control bg-brand-soft/60 px-3 py-2 text-sm text-ink" role="note">
           You can see these foods, but saving a copy of the menu needs permission to see the
@@ -500,9 +504,11 @@ export default function ProductsPage() {
                     >
                       {p.isActive ? "Stop selling" : "Start selling"}
                     </Button>
+                    {!(p.isDeal && dealsNotEntitled) ? (
                     <Button variant="ghost" disabled={busy} onClick={() => void run(() => catalogApi.copyProduct(p.id), "Food copied, with its menu places copied too. The copy is not selling yet — open it and start it selling when you are ready.", { noLiveClaim: true })}>
                       <Copy className="h-4 w-4" aria-hidden /> Copy
                     </Button>
+                    ) : null}
                     <Button variant="ghost" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => setDeleteTarget(p)}>
                       Delete
                     </Button>

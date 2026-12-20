@@ -27,6 +27,13 @@ const api = vi.hoisted(() => ({
   listIdentityAuditPage: vi.fn(),
   listUsers: vi.fn(async () => ({ items: [], totalCount: 0, page: 1, pageSize: 10 })),
   createTenant: vi.fn(),
+  // MVP-01/05 overview legs (mock predated them; without these the
+  // overview render throws on the missing mock exports).
+  getServerBuild: vi.fn(async () => ({
+    service: "dastarkhwan-web", version: "1.0.0", commit: "abc1234", builtAtUtc: null,
+  })),
+  getPlatformOverview: vi.fn(async () => null),
+  currencyTotalsLine: () => "PKR 0",
 }));
 vi.mock("./api", () => api);
 

@@ -56,6 +56,7 @@ describe("platform scope nav (six sections)", () => {
     expect(platformLegacyRedirect("/platform/operations", "")).toBe("/platform?view=operations");
     expect(platformLegacyRedirect("/platform/instructions", "")).toBe("/platform/settings");
     expect(platformLegacyRedirect("/platform/erasure", "")).toBe("/platform/settings?view=erasure");
+    expect(platformLegacyRedirect("/platform/feature-flags", "")).toBe("/platform/settings?view=feature-flags");
     expect(platformLegacyRedirect("/platform/tenants", "")).toBeNull();
     expect(platformLegacyRedirect("/platform/money", "")).toBeNull();
   });
@@ -152,5 +153,17 @@ describe("unenforced permissions are hidden from role editors", () => {
     expect(permissionPlainName(P.supportRead)).toMatch(/read-only/);
     expect(permissionPlainName("access.roles.read", "Custom description")).toBe("Custom description");
     expect(permissionPlainName("unknown.key")).toBe("unknown.key");
+  });
+});
+
+describe("feature flags view (VER-02)", () => {
+  it("only platform.feature_flags.manage opens it; a flags-only role lands there", () => {
+    expect(platformRouteAllowed("/platform/feature-flags", canFor([P.featureFlagsManage]))).toBe(true);
+    expect(platformRouteAllowed("/platform/feature-flags", canFor(BILLING))).toBe(false);
+    expect(platformRouteAllowed("/platform/settings", canFor([P.featureFlagsManage]), "?view=feature-flags")).toBe(true);
+    expect(platformRouteAllowed("/platform/settings", canFor(BILLING), "?view=feature-flags")).toBe(false);
+    expect(labels([P.featureFlagsManage])).toEqual(["Overview", "Settings"]);
+    expect(firstAllowedPath(canFor([P.featureFlagsManage]))).toBe("/platform/settings?view=feature-flags");
+    expect(permissionPlainName(P.featureFlagsManage)).toMatch(/feature flags/i);
   });
 });

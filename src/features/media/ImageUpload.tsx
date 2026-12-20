@@ -3,7 +3,7 @@ import { Camera, FileText, Link2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { problemMessage } from "@/components/shared";
-import { uploadMedia, type UploadResult } from "./api";
+import { getMediaUsage, photoSpaceLine, uploadMedia, type UploadResult } from "./api";
 import { acceptAttribute, isImageUpload, validatePastedUrl, validateUploadFile, type UploadPurpose } from "./validate";
 import { ProofLink } from "./ProofLink";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -81,6 +81,7 @@ export function ImageUpload({
   const [fileName, setFileName] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
+  const [photoSpace, setPhotoSpace] = useState<string | null>(null);
   // Removing/replacing NEVER deletes the uploaded file (M1): this
   // component cannot know whether the parent form has since saved the
   // value, and the backend has no reference count — deleting here could
@@ -93,6 +94,17 @@ export function ImageUpload({
   useEffect(() => {
     onUploadingChange?.(busy);
   }, [busy, onUploadingChange]);
+  // MVP-03: photo space is visible BEFORE an upload hits the quota.
+  // Best-effort only — if usage cannot be read (or this role may not
+  // read it) the line stays absent and an over-quota upload still
+  // refuses with the plain server message; nothing is guessed.
+  useEffect(() => {
+    let live = true;
+    getMediaUsage()
+      .then((u) => { if (live) setPhotoSpace((prev) => prev ?? photoSpaceLine(u.usageBytes, u.quotaBytes)); })
+      .catch(() => { /* line stays absent */ });
+    return () => { live = false; };
+  }, []);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -106,6 +118,8 @@ export function ImageUpload({
     try {
       const result = await uploadMedia(await downscaleImage(file, purpose), purpose);
       setFileName(result.fileName);
+      // MVP-03: show photo-space usage after each upload.
+      setPhotoSpace(photoSpaceLine(result.usageBytes, result.quotaBytes));
       onChange(result.url, result);
     } catch (e) {
       setError(problemMessage(e));
@@ -247,6 +261,7 @@ export function ImageUpload({
       ) : null}
       <p className="mt-1 text-sm text-muted">
         {isProof ? "JPG, PNG, WebP or PDF, up to 5 MB." : "JPG, PNG or WebP, up to 5 MB."}
+        {photoSpace ? ` ${photoSpace}` : ""}
       </p>
     </div>
   );

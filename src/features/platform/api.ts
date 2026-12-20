@@ -1184,6 +1184,40 @@ export interface PlatformAttention {
 export function getPlatformAttention() {
   return apiRequest<PlatformAttention>("/platform/subscriptions/attention", { auth: "platform" });
 }
+
+/** MVP-05 business stock + money aggregates (server-side counts,
+ * currency-separated totals, no MRR). Suspended here counts
+ * SUBSCRIPTIONS; the tenants list counts suspended BUSINESSES — the
+ * overview labels both so the two numbers never read as one. */
+export interface CurrencyTotal { currency: string; amount: number }
+export interface PlatformOverview {
+  activeSubscriptions: number; payingSubscriptions: number; trialSubscriptions: number;
+  pastDueSubscriptions: number; suspendedSubscriptions: number; pendingSubscriptions: number;
+  periodDays: number; generatedAtUtc: string;
+  invoicedByCurrency: CurrencyTotal[]; collectedByCurrency: CurrencyTotal[];
+  outstandingByCurrency: CurrencyTotal[];
+}
+/** MVP-01: the running server build from the public /version stamp
+ * (service/version/commit/build date only — no secrets). Lets the
+ * overview name the app/server pair even for roles without the
+ * operations-health permission, and when health itself fails. */
+export interface ServerBuild { service: string; version: string; commit: string; builtAtUtc?: string | null }
+export function getServerBuild() {
+  return apiRequest<ServerBuild>("/version", { auth: "none" });
+}
+export function getPlatformOverview(days = 30) {
+  return apiRequest<PlatformOverview>(`/platform/subscriptions/overview?days=${days}`, { auth: "platform" });
+}
+
+/** "PKR 12,000 + USD 50" — currencies side by side, never summed.
+ * Empty reads as an honest zero in the platform's main currency. */
+export function currencyTotalsLine(
+  totals: CurrencyTotal[] | undefined,
+  format: (amount: number, currency: string) => string,
+): string {
+  if (!totals || totals.length === 0) return format(0, "PKR");
+  return totals.map((t) => format(t.amount, t.currency)).join(" + ");
+}
 export interface ErasureLogRow {
   id: string; tenantId: string; ordersAnonymised: number;
   tableSessionsAnonymised: number; reason?: string | null; erasedAtUtc: string;

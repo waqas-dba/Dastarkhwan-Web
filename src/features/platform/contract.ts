@@ -133,6 +133,8 @@ export function diffOverrides(
 export interface OutboxHealth { module: string; pendingCount: number; failedCount: number }
 export interface OperationsHealth {
   outboxes: OutboxHealth[];
+  /** MVP-01 backend release stamp; absent on older builds. */
+  build?: { service: string; version: string; commit: string; builtAtUtc?: string | null } | null;
   subscriptionLifecycle: {
     lastSweepAtUtc?: string | null;
     lastProcessedCount?: number | null;

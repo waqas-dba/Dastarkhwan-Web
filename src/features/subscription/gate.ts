@@ -16,9 +16,13 @@
  *   - adding branch employees (store.max_employees_per_branch = 0)
  *   - adding delivery areas (delivery.max_zones_per_branch = 0;
  *     areas already saved keep working)
- * Those ten are every key the backend reads (KnownEntitlementKeys);
+ *   - creating/publishing NEW deals (catalog.deals; existing deals
+ *     keep working — view/edit/turn off/delete/republish stay open)
+ *   - the detailed sales reports (reports.advanced; the basic
+ *     summary and orders CSV export are never gated)
+ * Those twelve are every key the backend reads (KnownEntitlementKeys);
  * this header, the bundled picker fallback and the plain-name labels
- * list all ten (Q-02) — the server registry remains the authority.
+ * list all twelve — the server registry remains the authority.
  * Viewing existing data, shop profile/contacts, hours, tables and team
  * stay open — they are not subscription operations.
  *

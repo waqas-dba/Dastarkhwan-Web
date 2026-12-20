@@ -1,0 +1,121 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ReportsPage from "./ReportsPage";
+import { ApiProblem } from "@/lib/api/problem";
+
+const state = vi.hoisted(() => ({
+  planKnown: true,
+  planHasAdvanced: true,
+  summary: vi.fn(),
+  report: vi.fn(),
+}));
+
+vi.mock("./ReportCharts", () => ({ default: () => null }));
+vi.mock("@/features/orders/api", () => ({
+  ordersApi: {
+    summary: (...args: unknown[]) => state.summary(...args),
+    report: (...args: unknown[]) => state.report(...args),
+  },
+}));
+vi.mock("@/features/store-admin/api", () => ({
+  downloadCsv: vi.fn(),
+  storeApi: { listBranches: vi.fn(async () => ({ items: [] })) },
+}));
+vi.mock("@/features/store-admin/planEntitlements", () => ({
+  usePlanEntitlements: () => ({
+    known: state.planKnown,
+    has: (key: string) => key === "reports.advanced" && state.planHasAdvanced,
+  }),
+}));
+vi.mock("@/features/team/api", () => ({
+  teamApi: { members: vi.fn(async () => ({ items: [] })) },
+}));
+vi.mock("@/lib/auth/useSession", () => ({
+  usePermissions: () => ({ can: () => true, canTenant: () => true }),
+  useCurrentTenant: () => ({ tenantId: "11111111-1111-1111-1111-111111111111" }),
+}));
+vi.mock("@/lib/branch/BranchContext", () => ({
+  useBranch: () => ({
+    hasTenantWideAccess: true,
+    isBranchOnly: false,
+    branches: [],
+    selectedBranchId: null,
+    selectedBranch: null,
+  }),
+}));
+
+const summaryDto = {
+  totalOrders: 3,
+  salesTotal: 1500,
+  collectedAmount: 1200,
+  outstandingAmount: 300,
+  outstandingDueAmount: 300,
+  outstandingUnfinishedAmount: 0,
+  heldOnCancelledAmount: 0,
+  refundedAmount: 0,
+  subtotalTotal: 1500,
+  discountAmountTotal: 0,
+  taxAmountTotal: 0,
+  deliveryChargeTotal: 0,
+  serviceChargeAmountTotal: 0,
+  countByStatus: [],
+  countByType: [],
+  countByChannel: [],
+};
+
+function wrap() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>
+        <ReportsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  state.planKnown = true;
+  state.planHasAdvanced = true;
+  state.summary.mockReset().mockResolvedValue(summaryDto);
+  state.report.mockReset().mockResolvedValue([]);
+});
+
+describe("advanced reports entitlement (reports.advanced)", () => {
+  it("entitled: detailed sections render and all five reports are fetched", async () => {
+    wrap();
+    expect(await screen.findByText("Sales each day")).toBeTruthy();
+    expect(screen.getByText("Best-selling food (top 10)")).toBeTruthy();
+    await waitFor(() => expect(state.report).toHaveBeenCalledTimes(5));
+    expect(state.summary).toHaveBeenCalled();
+  });
+
+  it("known not entitled: no detailed fetch, one plain note, summary + download stay", async () => {
+    state.planHasAdvanced = false;
+    wrap();
+    expect(await screen.findByText(/Advanced reports are not included in your plan/)).toBeTruthy();
+    expect(screen.getByText(/basic summary above and downloading your orders keep working/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "See plans" })).toBeTruthy();
+    expect(screen.queryByText("Sales each day")).toBeNull();
+    expect(screen.queryByText("Team activity")).toBeNull();
+    // Summary (basic) still loads; download button untouched.
+    expect(await screen.findByText("Orders")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Download orders/ })).toBeTruthy();
+    expect(state.summary).toHaveBeenCalled();
+    expect(state.report).not.toHaveBeenCalled();
+  });
+
+  it("plan unreadable + server 403: same plain note instead of five error boxes", async () => {
+    state.planKnown = false;
+    state.report.mockRejectedValue(
+      new ApiProblem(403, "orders.reports_not_entitled", "Advanced reports are not included."),
+    );
+    wrap();
+    expect(await screen.findByText(/Advanced reports are not included in your plan/)).toBeTruthy();
+    expect(screen.queryByText("Sales each day")).toBeNull();
+    expect(await screen.findByText("Orders")).toBeTruthy();
+    expect(state.summary).toHaveBeenCalled();
+  });
+});

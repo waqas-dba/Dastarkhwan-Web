@@ -60,3 +60,42 @@ export function PlanMenuNote() {
     </div>
   );
 }
+
+/**
+ * Deals entitlement (catalog.deals, owner 2026-12-20): creating a NEW
+ * deal — add, copy, convert, or putting a not-yet-live deal live —
+ * needs the plan's deals feature, refused fail-closed without it.
+ * Existing deals are grandfathered: view, change, turn off/on, delete
+ * and republishing an already-live deal stay open. Pre-gate only on a
+ * positively-read plan (same rule as useMenuPlanBlocked): when the
+ * plan cannot be read, nothing is hidden and the server's plain
+ * refusal surfaces instead. A known no-plan/paused state is already
+ * covered by useMenuPlanBlocked, so this is only the entitled-plan-
+ * without-deals case.
+ */
+export function useDealsNotEntitled(): boolean {
+  const plan = usePlanEntitlements();
+  return plan.known && !plan.has("catalog.deals");
+}
+
+export function DealsPlanNote() {
+  const notEntitled = useDealsNotEntitled();
+  const { canTenant } = usePermissions();
+  if (!notEntitled) return null;
+  return (
+    <div className="mb-2 rounded-control bg-warning/10 px-3 py-2 text-sm font-medium text-warning" role="note">
+      Your plan does not include deals, so new deals cannot be added or put live. Your existing
+      deals keep working — you can still change them, turn them off or delete them.
+      {canTenant(PERM.subscriptionView) ? (
+        <>
+          {" "}
+          <Link className="font-semibold underline" to="/app/subscription">
+            See plans
+          </Link>
+        </>
+      ) : (
+        " Ask the owner about the plan."
+      )}
+    </div>
+  );
+}

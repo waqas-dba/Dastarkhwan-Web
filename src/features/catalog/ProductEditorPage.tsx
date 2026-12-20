@@ -11,7 +11,7 @@ import { money } from "@/lib/format";
 import { usePermissions } from "@/lib/auth/useSession";
 import { ImageUpload } from "@/features/media/ImageUpload";
 import { storeApi } from "@/features/store-admin/api";
-import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import {
   catalogApi,
   productWriteBody,
@@ -63,7 +63,12 @@ export default function ProductEditorPage() {
   // Backend catalog writes require catalog.manage; anything else
   // must not render actions the server would refuse.
   const planBlocked = useMenuPlanBlocked();
-  const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  // catalog.deals: a NEW deal pauses when the plan is known to exclude
+  // deals (the note below says why); changing an existing deal — and
+  // every food — stays open.
+  const dealsNotEntitled = useDealsNotEntitled();
+  const canManage =
+    canTenant(PERM.catalogManage) && !planBlocked && !(newIsDeal && dealsNotEntitled);
   const detail = useQuery({
     queryKey: ["catalog", "product-detail", id],
     queryFn: () => catalogApi.getProductDetail(id as string),
@@ -418,6 +423,7 @@ export default function ProductEditorPage() {
         <p className="mb-2"><DealBadge product={detail.data.product} /></p>
       ) : null}
       <PlanMenuNote />
+      {newIsDeal ? <DealsPlanNote /> : null}
       <div className="mb-2"><SeeAsCustomerLink /></div>
       {msg ? <div className="mb-4"><SuccessNote>{msg}</SuccessNote></div> : null}
       {err ? (
@@ -545,7 +551,7 @@ export default function ProductEditorPage() {
             disabled={!canManage}
           />
         </OptionalDisclosure>
-        {!canManage ? (
+        {!canManage && !(newIsDeal && dealsNotEntitled) ? (
           <p className="text-sm text-muted">You can look here. Changing needs menu permission.</p>
         ) : null}
       </section>

@@ -16,7 +16,7 @@ import {
   type ProductDto,
 } from "./api";
 import { componentUnitPrice, dealSavingsPreview, discountDraftOf } from "./menuLogic";
-import { PlanMenuNote, useMenuPlanBlocked } from "./PlanMenuNote";
+import { DealsPlanNote, PlanMenuNote, useDealsNotEntitled, useMenuPlanBlocked } from "./PlanMenuNote";
 import { invalidateCatalogAndStorefront } from "./catalogUi";
 import { DealBadge, DealComponentsLine, DeleteProductDialog, DiscountBadge } from "./productForm";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
@@ -31,6 +31,10 @@ export default function DealsPage() {
   const { canTenant } = usePermissions();
   const planBlocked = useMenuPlanBlocked();
   const canManage = canTenant(PERM.catalogManage) && !planBlocked;
+  // catalog.deals: new deals (add/copy) pause when the plan is known to
+  // exclude them; existing deals below stay changeable (grandfathered).
+  const dealsNotEntitled = useDealsNotEntitled();
+  const canCreateDeal = canManage && !dealsNotEntitled;
   const deals = useQuery({
     queryKey: ["catalog", "products", "deals"],
     queryFn: () => catalogApi.listAllProducts("", { isDeal: true }),
@@ -102,7 +106,7 @@ export default function DealsPage() {
         scope="Whole shop — one menu, branch prices can differ"
         subtitle="Foods sold together for one price."
         action={
-          canManage ? (
+          canCreateDeal ? (
             <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
               <Plus className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> Add deal
             </Link>
@@ -110,6 +114,7 @@ export default function DealsPage() {
         }
       />
       <PlanMenuNote />
+      <DealsPlanNote />
       {!canManage && !planBlocked ? (
         <p className="mb-2 rounded-card border border-line bg-surface px-3 py-2 text-sm text-muted">
           You can look here. Changing needs menu permission.
@@ -156,9 +161,13 @@ export default function DealsPage() {
       {deals.data && deals.data.length === 0 ? (
         <EmptyState
           title="No deals yet"
-          body="Make your first deal from foods you already sell — pick the foods, then write one price for all of them together."
+          body={
+            dealsNotEntitled
+              ? "Deals are foods sold together for one price. They are not included in your plan yet."
+              : "Make your first deal from foods you already sell — pick the foods, then write one price for all of them together."
+          }
           action={
-            canManage ? (
+            canCreateDeal ? (
               <Link to="/app/menu/products/new?deal=1" className={buttonClasses({ size: "compact" })}>
                 <Plus className="h-4 w-4" aria-hidden /> Add deal
               </Link>
@@ -222,6 +231,7 @@ export default function DealsPage() {
                   <Link to={`/app/menu/products/${deal.id}`} className={buttonClasses({ variant: "outline", size: "compact", className: "whitespace-nowrap" })}>
                     <Pencil className="h-4 w-4 shrink-0" aria-hidden /> Change
                   </Link>
+                  {!dealsNotEntitled ? (
                   <Button
                     size="compact" variant="ghost" className="whitespace-nowrap" disabled={busy}
                     aria-label={`Copy deal ${deal.name}`}
@@ -241,6 +251,7 @@ export default function DealsPage() {
                   >
                     <Copy className="h-4 w-4 shrink-0" aria-hidden /> Copy
                   </Button>
+                  ) : null}
                   <Button
                     size="compact" variant="ghost" className="whitespace-nowrap" disabled={busy}
                     onClick={() =>
