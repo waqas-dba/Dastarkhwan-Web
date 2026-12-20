@@ -20,6 +20,7 @@ import {
 } from "@/features/auth/schemas";
 import { AppearanceSection } from "./AppearanceSection";
 import { OrderSoundSection } from "./OrderSoundSection";
+import { PrintingSection } from "./PrintingSection";
 import { usePermissions } from "@/lib/auth/useSession";
 import { PERM } from "@/lib/permissions";
 import { useUnsavedGuard } from "@/components/shared/unsavedGuard";
@@ -31,10 +32,17 @@ export default function SettingsPage() {
   // Order alerts run only for people who can see orders (same gate as
   // TenantShell's useOrderAlerts), so the sound setting shows only to
   // them — nobody else is offered a control that would do nothing.
-  const { can } = usePermissions();
+  const { can, canInAnyBranch } = usePermissions();
   const [searchParams] = useSearchParams();
   const requestedSection = searchParams.get("section");
   const receivesOrderAlerts = can(PERM.ordersView);
+  // Device printing settings belong to people who print receipts or
+  // kitchen tickets — nobody else is offered a control that would
+  // do nothing for them. Any-branch, not selected-branch (review
+  // F-4b): the paper size belongs to this device, so a branch-only
+  // printer user sees it whichever branch is currently selected.
+  const canPrint =
+    canInAnyBranch(PERM.ordersView) || canInAnyBranch(PERM.kitchenView);
   const tenants = useMyTenants();
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -161,7 +169,7 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Your personal account, password, screen appearance, and order alert sound."
+        subtitle="Your personal account, password, screen appearance, order alert sound, and printing on this device."
         scope="My account"
       />
       {unsavedDialog}
@@ -250,6 +258,8 @@ export default function SettingsPage() {
       </SectionCard>
 
       {receivesOrderAlerts ? <OrderSoundSection /> : null}
+
+      {canPrint ? <PrintingSection /> : null}
 
       <AppearanceSection />
 

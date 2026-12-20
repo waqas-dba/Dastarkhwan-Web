@@ -10,7 +10,7 @@ import {
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { ErrorState } from "@/components/shared";
+import { ErrorState, problemMessage } from "@/components/shared";
 import { Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { visibleRefetchInterval } from "@/lib/polling";
@@ -117,7 +117,10 @@ function ShopInfoShell({
     return (
       <main id="main-content" tabIndex={-1} className="sf-root mx-auto w-full max-w-3xl px-4 py-10 outline-none">
         <ErrorState
-          message="We could not load this shop. Please check your connection and try again."
+          // B-01: name the actual failure (server unreachable /
+          // offline / permission), never blame the connection for
+          // a server outage.
+          message={problemMessage(profileQuery.error)}
           onRetry={() => void profileQuery.refetch()}
         />
       </main>

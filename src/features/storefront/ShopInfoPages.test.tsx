@@ -213,10 +213,12 @@ describe("Q-10 info completeness", () => {
     const fallback = screen.getByRole("link", { name: /Call the shop \+923001234567/ });
     expect(fallback.getAttribute("href")).toBe("tel:+923001234567");
     expect(screen.getByRole("link", { name: "WhatsApp the shop" })).toBeTruthy();
-    // Main is pinned: Directions (OSM) on its card and in the footer.
+    // Main is pinned: Directions (OSM) on its card. (Owner 99b85f9
+    // simplified the footer to profile-only — no branch facts or
+    // Directions there any more; this expectation was left stale.)
     // West is not pinned: no dead button for it.
     const directions = screen.getAllByRole("link", { name: /Directions/ });
-    expect(directions).toHaveLength(2);
+    expect(directions).toHaveLength(1);
     expect(directions[0]!.getAttribute("href")).toContain("openstreetmap.org/directions");
     // Saved branch (main) is labelled.
     expect(screen.getByText("Your branch")).toBeTruthy();

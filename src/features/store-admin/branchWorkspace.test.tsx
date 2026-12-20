@@ -106,6 +106,8 @@ vi.mock("@/lib/api/client", () => ({
     if (/^\/store\/branches\/b[12]\/(sections|tables)$/.test(path)) return [];
     if (/^\/store\/branches\/b[12]\/dine-in-verification$/.test(path))
       return { branchId: "b1", areaMode: "disabled", policy: "qr_only", centerLatitude: null, centerLongitude: null, radiusMeters: null, polygon: null, maxAccuracyMeters: 100 };
+    if (/^\/store\/branches\/b[12]\/print-settings$/.test(path))
+      return { branchId: "b1", receiptPrintingEnabled: true, kitchenPrintingEnabled: true, showLogoOnReceipt: true, receiptFooterText: null };
     if (/^\/store\/branches\/b[12]\/qr$/.test(path)) return {};
     if (path === "/store/qr") return {};
     if (path.startsWith("/subscription"))
@@ -148,24 +150,26 @@ beforeEach(() => {
 
 describe("branch tab map + role matrix (unchanged)", () => {
   it("owner sees every branch setting as a tab, in workspace order", () => {
-    const tabs = visibleBranchTabs({ canManageShop: true, canManageTables: true, canSeePeople: true });
+    const tabs = visibleBranchTabs({ canManageShop: true, canManageTables: true, canSeePeople: true, canManagePrinters: true });
     expect(tabs.map((t) => t.key)).toEqual([
       "basics", "address", "hours", "ways-to-order",
-      "delivery", "orders-payments", "tables-qr", "people",
+      "delivery", "orders-payments", "tables-qr", "printers", "people",
     ]);
-    expect(BRANCH_TABS).toHaveLength(8);
+    expect(BRANCH_TABS).toHaveLength(9);
   });
 
   it("branch manager (tables.manage, no whole-shop store.manage): tables tab, no delivery/payment tabs", () => {
-    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: true, canSeePeople: true }).map((t) => t.key);
+    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: true, canSeePeople: true, canManagePrinters: true }).map((t) => t.key);
     expect(keys).toContain("tables-qr");
     expect(keys).not.toContain("delivery");
     expect(keys).not.toContain("orders-payments");
     expect(keys).toContain("people");
+    // branches.manage in this branch opens Printers (write gate).
+    expect(keys).toContain("printers");
   });
 
   it("staff (store.view only): read tabs only, no people/delivery/payment/tables", () => {
-    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: false, canSeePeople: false }).map((t) => t.key);
+    const keys = visibleBranchTabs({ canManageShop: false, canManageTables: false, canSeePeople: false, canManagePrinters: false }).map((t) => t.key);
     expect(keys).toEqual(["basics", "address", "hours", "ways-to-order"]);
   });
 });

@@ -337,6 +337,11 @@ export interface ProductWrite {
    *  food (or the reverse). Non-deals send false + []. */
   isDeal: boolean;
   dealComponents: { componentProductId: string; quantity: number }[];
+  /** Create only (F-01): the group this food is placed in, atomically
+   *  with the create. The backend refuses a create without one
+   *  ("Pick a group for this food, or make a new group."). Edits omit
+   *  it — moving groups is a menu-item update, not a product update. */
+  sectionId?: string | null;
   concurrencyStamp?: string | null;
 }
 /** Build a product write body preserving the stored currency:

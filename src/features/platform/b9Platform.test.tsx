@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AuditPage from "./AuditPage";
@@ -152,13 +152,16 @@ describe("tenant list columns + sort (UX-048)", () => {
       { id: "t2", name: "Blue Books", status: "Pending", createdAt: "2026-12-01", storeSlug: null, ownerDisplayName: null, ownerEmail: null, planName: null },
     ]));
     wrap(<TenantsPage />, "/platform/tenants");
-    expect(await screen.findByText("Green Grocers")).toBeTruthy();
-    expect(screen.getByText("Ali Raza")).toBeTruthy();
-    expect(screen.getByText("ali@example.com")).toBeTruthy();
-    expect(screen.getByText("green-grocers")).toBeTruthy();
-    expect(screen.getByText("Basic")).toBeTruthy();
-    expect(screen.getByText("No owner yet")).toBeTruthy();
-    expect(screen.getByText("No shop yet")).toBeTruthy();
+    // Mobile cards + desktop table both render (CSS shows one), so
+    // column assertions scope to the table.
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Green Grocers")).toBeTruthy();
+    expect(table.getByText("Ali Raza")).toBeTruthy();
+    expect(table.getByText("ali@example.com")).toBeTruthy();
+    expect(table.getByText("green-grocers")).toBeTruthy();
+    expect(table.getByText("Basic")).toBeTruthy();
+    expect(table.getByText("No owner yet")).toBeTruthy();
+    expect(table.getByText("No shop yet")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Sort tenants"), { target: { value: "joined-desc" } });
     await waitFor(() =>

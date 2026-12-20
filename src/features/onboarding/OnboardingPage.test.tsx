@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   branchActivateError: null as Error | null,
   hoursError: false,
   menuError: false,
+  publishError: false,
   productsDelayMs: 0,
   productsError: false,
   cityCoords: null as null | { lat: number; lng: number },
@@ -174,6 +175,8 @@ vi.mock("@/lib/api/client", () => ({
       return item ?? {};
     }
     if (path === "/catalog/menus/menu1/publish") {
+      if (state.publishError)
+        throw new ApiProblem(500, "server.error", "Putting the menu live failed.");
       if (state.menu) state.menu.isPublished = true;
       return { id: "menu1", name: "Main", isPublished: true, status: 1 };
     }
@@ -205,8 +208,17 @@ vi.mock("@/lib/api/client", () => ({
       return { menuId: "menu1", section, product, item, replayed: false };
     }
     if (path.startsWith("/catalog/products") && opts?.method === "POST") {
+      // F-01 backend contract: no group, no create; placement atomic.
+      if (body.sectionId == null)
+        throw new ApiProblem(400, "catalog.validation", "Pick a group for this food, or make a new group.");
       const product = { id: `p${state.products.length + 1}`, ...body, isActive: true, currency: "PKR" };
       state.products.push(product);
+      state.menu?.items.push({
+        id: `item${state.menu.items.length + 1}`, menuId: "menu1",
+        productId: product.id, sectionId: body.sectionId, displayOrder: 0,
+        price: null, description: null, isAvailable: true,
+        dineIn: true, takeaway: true, whatsAppOrdering: true, delivery: true,
+      });
       return product;
     }
     if (path.startsWith("/catalog/products/") && opts?.method === "PUT") {
@@ -345,6 +357,7 @@ function resetWizardState() {
     state.branchActivateError = null;
     state.hoursError = false;
     state.menuError = false;
+    state.publishError = false;
     state.productsDelayMs = 0;
     state.productsError = false;
     state.cityCoords = null;
@@ -365,7 +378,7 @@ describe("onboarding wizard resume", () => {
   it("starts at step 1 (business) when the user has no business yet", async () => {
     renderWizard();
     expect(await screen.findByText("Let's set up your restaurant")).toBeInTheDocument();
-    expect(screen.getByText("Step 1 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 of 9/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Your business name/)).toBeInTheDocument();
   });
 
@@ -374,7 +387,7 @@ describe("onboarding wizard resume", () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: true }];
     renderWizard();
     expect(await screen.findByText("Your restaurant", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText("Step 2 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 2 of 9/)).toBeInTheDocument();
     // The plain-language label for the slug field, never the word "slug".
     expect(screen.getByLabelText(/online menu address/)).toBeInTheDocument();
   });
@@ -402,7 +415,7 @@ describe("onboarding wizard resume", () => {
     state.storeExists = true;
     renderWizard();
     expect(await screen.findByText("Choose your plan", { selector: "h1" }, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByText("Step 4 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 4 of 9/)).toBeInTheDocument();
     expect(await screen.findByText(/Starter/)).toBeInTheDocument();
     expect(screen.getByText(/start free for 14 days/)).toBeInTheDocument();
     // Continue stays disabled until a plan is chosen and entitled.
@@ -431,14 +444,14 @@ describe("onboarding wizard resume", () => {
     renderWizard();
     expect(await screen.findByText("Please confirm your email first")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send the email again" })).toBeInTheDocument();
-    expect(screen.queryByText("Step 1 of 9")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 1 of 9/)).not.toBeInTheDocument();
   });
 
   it("does not push a staff member (non-owner) into owner setup steps", async () => {
     state.tenants = [{ id: "t1", name: "Khan Foods", status: "Active", isOwner: false }];
     renderWizard();
     expect(await screen.findByText(/You are part of Khan Foods/)).toBeInTheDocument();
-    expect(screen.queryByText("Step 2 of 9")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 2 of 9/)).not.toBeInTheDocument();
   });
 
   it("treats a non-404 store error as an error, not as 'no store yet'", async () => {
@@ -446,7 +459,7 @@ describe("onboarding wizard resume", () => {
     state.storeError = new ApiProblem(403, "access.scope_required", "A tenant scope is required.");
     renderWizard();
     expect(await screen.findByText("We could not load your shop. Please try again.")).toBeInTheDocument();
-    expect(screen.queryByText("Step 2 of 9")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 2 of 9/)).not.toBeInTheDocument();
   });
 
   // Live-found: leaving at step 7 with channels never saved resumed at
@@ -477,7 +490,7 @@ describe("onboarding wizard resume", () => {
     state.branches = [savedBranch()];
     renderWizard();
     expect(await screen.findByText("How can customers order?", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText("Step 7 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 7 of 9/)).toBeInTheDocument();
   });
 
   it("re-entry with hours never saved resumes at step 6 (opening hours)", async () => {
@@ -486,7 +499,7 @@ describe("onboarding wizard resume", () => {
     state.hoursWeekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({ day, intervals: [] }));
     renderWizard();
     expect(await screen.findByText("Opening hours", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText("Step 6 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 6 of 9/)).toBeInTheDocument();
   });
 
   // --- A1/A2/A3 round (UX-001..005, UX-008, UX-038 partial) ---
@@ -520,7 +533,7 @@ describe("onboarding wizard resume", () => {
     // No plan either: contacts still come first.
     renderWizard();
     expect(await screen.findByText("How can customers reach you?", { selector: "h1" })).toBeInTheDocument();
-    expect(screen.getByText("Step 3 of 9")).toBeInTheDocument();
+    expect(screen.getByText(/Step 3 of 9/)).toBeInTheDocument();
   });
 
   it("scenario 6: submitted payment is never described as unpaid (UX-005)", async () => {
@@ -984,6 +997,39 @@ describe("onboarding wizard resume", () => {
     // was left alone.
     expect(state.calls.some((c) => c.path === "/catalog/first-food" && c.method === "POST")).toBe(true);
     expect(state.calls.some((c) => c.path === "/catalog/products/p-old")).toBe(false);
+  });
+
+  it("F-01: retry after publish failure moves the placed food and applies channel flags, no second add", async () => {
+    completeBranchSetup();
+    state.products = [
+      { id: "p-old", name: "Chicken Burger", basePrice: 450, isActive: true, isDeal: false, currency: "PKR" },
+    ];
+    state.publishError = true;
+    renderWizard();
+    expect(await screen.findByText(/found the food you started last time/)).toBeInTheDocument();
+    await addAndFinish();
+    // Placed in the default group, but putting live failed: still step 8.
+    expect(await screen.findByText(/putting the menu live did not finish/)).toBeInTheDocument();
+    expect(state.calls.filter((c) => c.path === "/catalog/menus/menu1/items" && c.method === "POST")).toHaveLength(1);
+    // Change the group and retry: the placed-check moves the existing
+    // placement with the Step 7 ways — never a second addItem (409)
+    // and never a second product.
+    state.publishError = false;
+    fireEvent.change(screen.getByLabelText(/^Group/), { target: { value: "Burgers" } });
+    await addAndFinish();
+    expect(await screen.findByText("Your shop is set up, but not open yet")).toBeInTheDocument();
+    expect(state.calls.some((c) => c.path === "/catalog/products" && c.method === "POST")).toBe(false);
+    expect(state.calls.filter((c) => c.path === "/catalog/menus/menu1/items" && c.method === "POST")).toHaveLength(1);
+    const move = state.calls.find(
+      (c) => c.path.startsWith("/catalog/menus/menu1/items/") && c.method === "PUT",
+    );
+    expect(move?.body).toMatchObject({
+      sectionId: "sec2",
+      dineIn: false,
+      takeaway: true,
+      whatsAppOrdering: false,
+      delivery: false,
+    });
   });
 
   it("MF3: adopted food keeps its description, picture, notes and discount on save", async () => {

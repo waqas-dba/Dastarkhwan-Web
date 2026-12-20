@@ -44,6 +44,9 @@ vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string, options?: { body?: { targetStatus?: number; amount?: number } }) => {
     state.calls.push(path);
     if (path === "/orders/o1") return order();
+    // Printer MVP: header print actions read branch policy (a read).
+    if (path === "/store/branches/b1/print-settings")
+      return { branchId: "b1", receiptPrintingEnabled: true, kitchenPrintingEnabled: true, showLogoOnReceipt: true, receiptFooterText: null };
     if (path === "/orders/o1/fulfillment") {
       state.fulfillmentStatus = 1;
       return { ...order(), concurrencyStamp: "stamp-2" };
@@ -104,7 +107,9 @@ describe("guided Finish checklist (UX-018)", () => {
     fireEvent.click(finish);
     fireEvent.click(finish); // double-tap does nothing extra
     expect(await screen.findByText(/Order 1001 is finished/)).toBeInTheDocument();
-    const writes = state.calls.filter((c) => c !== "/orders/o1");
+    const writes = state.calls.filter(
+      (c) => c !== "/orders/o1" && c !== "/store/branches/b1/print-settings",
+    );
     expect(writes).toEqual([
       "/orders/o1/fulfillment",
       "/orders/o1/payments",

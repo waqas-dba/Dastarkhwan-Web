@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { PERM } from "@/lib/permissions";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +15,9 @@ import { usePermissions } from "@/lib/auth/useSession";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
+import { PRINT_POLICY_DEGRADED_NOTE, useBranchPrintPolicy } from "@/features/printing/api";
+import { usePrinterPrefs } from "@/features/printing/printerPrefs";
+import { printReceipt } from "@/features/printing/receiptHtml";
 
 const INTENT_LABEL: Record<string, string> = {
   CashAtCounter: "Cash at the counter",
@@ -22,37 +26,78 @@ const INTENT_LABEL: Record<string, string> = {
 };
 
 /** Itemized bill / receipt from the backend's receipt projection (M11:
- *  every field the DTO carries is printed — rates, refunded, still-to-pay,
- *  payments, payment intent — so a printed bill never claims paid-in-full
- *  after a refund). The staff DTO carries storeSlug, not the store name;
- *  the name comes from the store read the app already holds. */
+ *  rates, refunded, still-to-pay, payments, payment intent — so a bill
+ *  never claims paid-in-full after a refund). "Print bill" renders the
+ *  thermal customer receipt in a hidden iframe (printer MVP): the app
+ *  shell never prints, the discount reason and prep notes never reach
+ *  paper, and printing never changes the order. */
 export default function ReceiptPage() {
   const { id = "" } = useParams();
-  const { can } = usePermissions();
+  const { can, canInBranch } = usePermissions();
   const receipt = useQuery({ queryKey: ["orders", id, "receipt"], queryFn: () => ordersApi.receipt(id) });
   const store = useQuery({
     queryKey: ["store"],
     queryFn: storeApi.getStore,
     enabled: can(PERM.storeView),
   });
+  const branchId = receipt.data?.branchId ?? "";
+  const canPrint = !!branchId && canInBranch(PERM.ordersView, branchId);
+  const printPolicy = useBranchPrintPolicy(branchId, canPrint);
+  const { prefs } = usePrinterPrefs();
+  const [printBusy, setPrintBusy] = useState(false);
+  const [printErr, setPrintErr] = useState<string | null>(null);
   if (receipt.isLoading) return <SkeletonPage />;
   if (receipt.isError || !receipt.data)
     return <ErrorState message={problemMessage(receipt.error)} onRetry={() => void receipt.refetch()} />;
   const r = receipt.data;
   const discountKind = enumName(r.discountType, DISCOUNT_TYPE);
+  const showPrintBill =
+    canPrint && !printPolicy.isLoading && printPolicy.settings.receiptPrintingEnabled;
+  const doPrint = async () => {
+    if (printBusy) return;
+    setPrintBusy(true);
+    setPrintErr(null);
+    try {
+      await printReceipt(r, printPolicy.settings, prefs.receiptWidthMm);
+    } catch {
+      setPrintErr("The print window could not be opened. Nothing was printed — please try again.");
+    } finally {
+      setPrintBusy(false);
+    }
+  };
   return (
     <div>
       <div className="no-print mb-4 flex items-center justify-between">
         <Link to={`/app/orders/${id}`} className="inline-flex min-h-touch items-center gap-1 font-semibold text-brand">
           <ArrowLeft className="h-5 w-5" aria-hidden /> Back to order
         </Link>
-        <Button onClick={() => window.print()}>
-          <Printer className="h-5 w-5" aria-hidden /> Print bill
-        </Button>
+        {/* Hidden while the branch print policy loads — same
+            convention as order detail (review F-4a): no disabled
+            placeholder for an action that may not exist. */}
+        {showPrintBill ? (
+          <Button
+            className="min-h-touch lg:min-h-control"
+            disabled={printBusy}
+            onClick={() => void doPrint()}
+          >
+            <Printer className="h-5 w-5" aria-hidden />
+            {printBusy ? "Opening print…" : "Print bill"}
+          </Button>
+        ) : null}
       </div>
+      {printPolicy.degraded && canPrint ? (
+        <p className="no-print mb-3 text-sm text-muted" role="note">
+          {PRINT_POLICY_DEGRADED_NOTE}
+        </p>
+      ) : null}
+      {printErr ? (
+        <div className="no-print mb-3">
+          <ErrorState message={printErr} />
+        </div>
+      ) : null}
       <div className="mx-auto max-w-md rounded-card border border-line bg-surface p-4">
-        <h1 className="text-center text-xl font-bold">{store.data?.name ?? r.branchName ?? "Receipt"}</h1>
-        {store.data?.name && r.branchName ? <p className="text-center text-sm text-muted">{r.branchName}</p> : null}
+        <h1 className="text-center text-xl font-bold">{r.storeName ?? store.data?.name ?? r.branchName ?? "Receipt"}</h1>
+        {(r.storeName ?? store.data?.name) && r.branchName && r.branchName !== (r.storeName ?? store.data?.name) ? <p className="text-center text-sm text-muted">{r.branchName}</p> : null}
         <p className="text-center text-sm">
           Order <bdi className="font-bold">{r.orderNumber}</bdi> · {formatDateTime(r.createdAtUtc)}
         </p>
@@ -63,7 +108,14 @@ export default function ReceiptPage() {
           <OrderStatusBadge status={r.status} />
           <PaymentStatusBadge status={r.paymentStatus} />
         </div>
+        {r.tableName ? (
+          <p className="mb-2 text-center text-lg font-extrabold">
+            Dine-in · {r.tableName}
+            {r.sectionName && r.sectionName !== r.tableName ? ` · ${r.sectionName}` : ""}
+          </p>
+        ) : null}
         {r.deliveryAddress ? <p className="mb-2 text-sm">Deliver to: {r.deliveryAddress}</p> : null}
+        {r.deliveryInstructions ? <p className="mb-2 text-sm">Delivery instructions: {r.deliveryInstructions}</p> : null}
         {r.notes ? <p className="mb-2 text-sm">Note: {r.notes}</p> : null}
         {(r.items ?? []).length === 0 ? (
           <p className="py-3 text-base text-muted">No items on this bill.</p>

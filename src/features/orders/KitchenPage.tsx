@@ -16,6 +16,8 @@ import { useBranch } from "@/lib/branch/BranchContext";
 import { storeApi } from "@/features/store-admin/api";
 import { ordersApi } from "./api";
 import { DealComponentsLine } from "./DealComponents";
+import { PRINT_POLICY_DEGRADED_NOTE, useBranchPrintPolicy } from "@/features/printing/api";
+import { KitchenPrintButton } from "@/features/printing/PrintActions";
 
 
 /**
@@ -81,6 +83,18 @@ export default function KitchenPage() {
     enabled: !!activeBranch,
     refetchInterval: visibleRefetchInterval(30_000),
   });
+  // Kitchen-ticket printing follows this branch's printer policy
+  // (kitchen.view here); a failed policy read degrades to defaults
+  // with a plain notice, never silently.
+  const printPolicy = useBranchPrintPolicy(
+    activeBranch,
+    !!activeBranch && canInBranch(PERM.kitchenView, activeBranch),
+  );
+  const canPrintKitchen =
+    !!activeBranch &&
+    canInBranch(PERM.kitchenView, activeBranch) &&
+    !printPolicy.isLoading &&
+    printPolicy.settings.kitchenPrintingEnabled;
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -173,6 +187,11 @@ export default function KitchenPage() {
             }}
           />
         </div>
+      ) : null}
+      {printPolicy.degraded ? (
+        <p className="mb-4 rounded-card bg-white/10 p-4 text-center" role="note">
+          {PRINT_POLICY_DEGRADED_NOTE}
+        </p>
       ) : null}
       <StaleDataBanner show={queue.isError && !!queue.data} />
       {queue.isError && !queue.data ? <ErrorState message={problemMessage(queue.error)} onRetry={() => void queue.refetch()} /> : null}
@@ -282,6 +301,13 @@ export default function KitchenPage() {
                     {busyId === o.id ? "Please wait…" : "Food is ready"}
                   </Button>
                 )
+              ) : null}
+              {canPrintKitchen ? (
+                <KitchenPrintButton
+                  order={o}
+                  branchName={activeBranchName}
+                  onError={setErr}
+                />
               ) : null}
             </article>
           );

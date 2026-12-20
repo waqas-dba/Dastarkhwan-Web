@@ -7,6 +7,7 @@ import DealsPage from "./DealsPage";
 import PreviewPage from "./PreviewPage";
 import { ModifierGroupsEditor } from "./VariantsExtrasEditor";
 import type { ModifierGroupDto } from "./api";
+import { ApiProblem } from "@/lib/api/problem";
 
 const state = vi.hoisted(() => ({
   listAllMenus: vi.fn(),
@@ -315,6 +316,21 @@ describe("Deals screen smoke (F-6)", () => {
     await waitFor(() => expect(state.copyProduct).toHaveBeenCalledWith("d1"));
     expect(state.activateProduct).not.toHaveBeenCalled();
     expect(await screen.findByText(/turned off like the original/)).toBeInTheDocument();
+  });
+
+  it("F-01: copy refusal shows the backend plain words as-is", async () => {
+    state.listAllProducts.mockImplementation(async (_search?: string, opts?: { isDeal?: boolean }) =>
+      opts?.isDeal ? [deal] : [burger, chips, deal],
+    );
+    state.copyProduct.mockRejectedValue(
+      new ApiProblem(400, "catalog.validation", "Pick a group for this food, or make a new group."),
+    );
+    renderPage(<DealsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Copy deal Meal Deal" }));
+    expect(
+      await screen.findByText("Pick a group for this food, or make a new group."),
+    ).toBeInTheDocument();
+    expect(state.activateProduct).not.toHaveBeenCalled();
   });
 });
 

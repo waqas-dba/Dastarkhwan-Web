@@ -504,6 +504,13 @@ img { max-width: 100%; }
 }
 @media print {
   .no-print { display: none !important; }
+  /* Belt-and-braces (printer MVP): thermal documents print from a
+     hidden iframe, but a stray browser print of any staff screen
+     must still never carry the app shell — sidebar, topbars and the
+     phone bottom bar stay off paper. */
+  .workspace-sidebar, .workspace-topbar, .workspace-mobile-bar,
+  .workspace-shell header { display: none !important; }
+  .workspace-main { padding: 0 !important; max-width: none !important; }
   :root { --color-bg: 255 255 255 !important; --color-surface: 255 255 255 !important; --color-ink: 23 33 28 !important; --color-muted: 95 111 102 !important; --color-line: 228 231 236 !important; --color-status-new: 122 74 0 !important; --color-status-new-bg: 255 243 214 !important; --color-status-accepted: 23 74 124 !important; --color-status-accepted-bg: 227 238 249 !important; --color-status-preparing: 138 59 0 !important; --color-status-preparing-bg: 255 232 214 !important; --color-status-ready: 15 81 50 !important; --color-status-ready-bg: 223 242 228 !important; --color-status-completed: 74 66 62 !important; --color-status-completed-bg: 237 232 226 !important; --color-status-refused: 143 29 18 !important; --color-status-refused-bg: 251 227 222 !important; --color-status-cancelled: 69 75 82 !important; --color-status-cancelled-bg: 232 235 238 !important; }
   body { background: #fff; }
 }

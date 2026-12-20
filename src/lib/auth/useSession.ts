@@ -151,6 +151,19 @@ export function canAccess(
   return !!access && access.permissions.includes(permission);
 }
 
+/** Whole-business set ∪ every branch's set: the person holds the
+ *  permission somewhere, regardless of the branch currently selected.
+ *  For device-level controls (e.g. printer paper size) that belong to
+ *  the person, not to the working branch. */
+export function canAccessAnyBranch(
+  access: EffectiveAccess | null | undefined,
+  permission: string,
+): boolean {
+  if (!access) return false;
+  if (access.permissions.includes(permission)) return true;
+  return (access.branches ?? []).some((b) => b.permissions.includes(permission));
+}
+
 /** Whole-business set ∪ one branch's set (or, with no branch named, the
  *  selected branch's; before a selection exists, the union of the person's
  *  branches so navigation does not flicker empty while the provider picks
@@ -177,7 +190,8 @@ export function effectivePermissions(
  *  from THIS, never from a role-template name. `can` is the effective set for
  *  the branch being worked in (whole-business ∪ selected branch);
  *  `canTenant` is whole-business only (shop settings, plan & bills);
- *  `canInBranch` checks a named branch. Route guards are UX only; the
+ *  `canInBranch` checks a named branch; `canInAnyBranch` checks every
+ *  branch (device-level controls). Route guards are UX only; the
  *  server re-checks every permission on every call. */
 export function usePermissions() {
   const tenant = useCurrentTenant();
@@ -227,6 +241,8 @@ export function usePermissions() {
     effectivePermissions(access, branchId === undefined ? (selectedBranchId ?? undefined) : branchId).has(
       permission,
     );
+  const canInAnyBranch = (permission: Permission | string): boolean =>
+    canAccessAnyBranch(access, permission);
   const canAny = (permissions: readonly (Permission | string)[]): boolean =>
     permissions.some((p) => effective.has(p));
   const canAll = (permissions: readonly (Permission | string)[]): boolean =>
@@ -236,6 +252,7 @@ export function usePermissions() {
     can,
     canTenant,
     canInBranch,
+    canInAnyBranch,
     canAny,
     canAll,
     effectivePermissions: effective,

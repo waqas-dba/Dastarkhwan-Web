@@ -30,6 +30,8 @@ export const qk = {
   storeBoundary: ["store", "boundary"] as const,
   dineInVerification: (branchId: string) =>
     ["store", "branches", branchId, "dine-in-verification"] as const,
+  printSettings: (branchId: string) =>
+    ["store", "branches", branchId, "print-settings"] as const,
   deliveryOrder: (id: string) => ["delivery", "orders", id] as const,
   unreadCount: (branchId?: string | null) =>
     ["orders", "notifications", "unread", branchId ?? "all"] as const,

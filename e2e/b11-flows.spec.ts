@@ -271,6 +271,9 @@ test("onboarding: full 9-step happy path to an open, ready shop", async ({ page 
   await page.getByRole("radio", { name: /Starter/ }).click();
   await page.getByRole("button", { name: "Choose Starter" }).click();
   await expect(planContinue).toBeEnabled();
+  // Phone: the plan cards fill the viewport; centre Continue before
+  // tapping so the card above cannot intercept the tap point.
+  await planContinue.scrollIntoViewIfNeeded();
   await planContinue.click();
 
   // Step 5 — main branch: full address + map pin.

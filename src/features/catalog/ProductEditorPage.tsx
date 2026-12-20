@@ -107,6 +107,9 @@ export default function ProductEditorPage() {
   // so a retry after a lost response finishes the remaining steps
   // instead of creating a second food.
   const createdRef = useRef<{ productId: string; sectionId: string | null; placed: boolean; deactivated: boolean } | null>(null);
+  // A new group made for this food, remembered even if the food
+  // create then fails, so a retry reuses it instead of remaking it.
+  const createdSectionIdRef = useRef<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const { confirmZero, dialog: zeroDialog } = useZeroPriceConfirm();
@@ -277,45 +280,71 @@ export default function ProductEditorPage() {
     });
     try {
       if (isNew) {
+        // F-01: resolve the main menu and the group first — the
+        // group rides the create and placement is atomic, so there
+        // is no addItem after (re-adding the same group 409s).
+        const menuId = defaultMenu.data?.id ?? (await catalogApi.getDefaultMenu()).id;
+        let sectionId: string;
+        if (newGroupName !== null) {
+          if (!createdSectionIdRef.current) {
+            const section = await catalogApi.createSection(menuId, {
+              name: newGroupName.trim(),
+              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
+            });
+            createdSectionIdRef.current = section.id;
+          }
+          sectionId = createdSectionIdRef.current;
+        } else {
+          sectionId = newGroupId;
+        }
         // Retry-safe: reuse the food a previous attempt already made
         // (updating it with the current form), never create a duplicate.
         let createdId = createdRef.current?.productId;
         if (createdId) {
           await catalogApi.updateProduct(createdId, body);
         } else {
-          const created = await catalogApi.createProduct(body);
+          const created = await catalogApi.createProduct({ ...body, sectionId });
           createdId = created.id;
-          createdRef.current = { productId: createdId, sectionId: null, placed: false, deactivated: false };
+          createdRef.current = { productId: createdId, sectionId, placed: true, deactivated: false };
         }
         const progress = createdRef.current!;
         if (isDeal && !selling && !progress.deactivated) {
           await catalogApi.deactivateProduct(createdId);
           progress.deactivated = true;
         }
-        // Put it on the main menu in its group straight away.
-        const menuId = defaultMenu.data?.id;
-        if (menuId && !progress.placed) {
-          let sectionId = progress.sectionId ?? newGroupId;
-          if (newGroupName !== null && !progress.sectionId) {
-            const section = await catalogApi.createSection(menuId, {
-              name: newGroupName.trim(),
-              displayOrder: (defaultMenuDetail.data?.sections ?? []).length,
+        // Retry with a different group than the create placed it in:
+        // move the placement (or place a pre-atomic-placement food).
+        if (progress.sectionId !== sectionId || !progress.placed) {
+          const fresh = await catalogApi.getMenu(menuId);
+          const placed = fresh.items.find((i) => i.productId === createdId);
+          if (!placed) {
+            await catalogApi.addItem(menuId, {
+              productId: createdId,
+              sectionId,
+              price: null,
+              description: null,
+              displayOrder: fresh.items.filter((i) => i.sectionId === sectionId).length,
+              isAvailable: true,
+              dineIn: true,
+              takeaway: true,
+              whatsAppOrdering: true,
+              delivery: true,
             });
-            sectionId = section.id;
-            progress.sectionId = sectionId;
+          } else if ((placed.sectionId ?? null) !== sectionId) {
+            await catalogApi.updateItem(menuId, placed.id, {
+              sectionId,
+              price: placed.price ?? null,
+              description: placed.description ?? null,
+              displayOrder: fresh.items.filter((i) => i.sectionId === sectionId && i.id !== placed.id).length,
+              isAvailable: placed.isAvailable,
+              dineIn: placed.dineIn,
+              takeaway: placed.takeaway,
+              whatsAppOrdering: placed.whatsAppOrdering,
+              delivery: placed.delivery,
+              concurrencyStamp: placed.concurrencyStamp ?? null,
+            });
           }
-          await catalogApi.addItem(menuId, {
-            productId: createdId,
-            sectionId,
-            price: null,
-            description: null,
-            displayOrder: (defaultMenuDetail.data?.items ?? []).filter((i) => i.sectionId === sectionId).length,
-            isAvailable: true,
-            dineIn: true,
-            takeaway: true,
-            whatsAppOrdering: true,
-            delivery: true,
-          });
+          progress.sectionId = sectionId;
           progress.placed = true;
         }
         const created = { id: createdId };

@@ -170,10 +170,23 @@ export interface ReceiptDto {
   orderId: string;
   orderNumber: string;
   branchId: string;
+  /** Snapshot-first branch name: a reprint after a branch rename
+   *  matches the original (printer MVP). */
   branchName: string;
-  /** Staff receipt carries the slug, not the store name (the UI already
-   *  knows its store) — read the name from the store read. */
   storeSlug: string;
+  /** Printer MVP identity projection (all nullable; absent on older
+   *  backends): snapshot store name + live store/branch contact
+   *  identity for the thermal receipt header. */
+  storeName?: string | null;
+  storeLogoUrl?: string | null;
+  storePhone?: string | null;
+  branchPhone?: string | null;
+  branchAddress?: string | null;
+  branchTimezone?: string | null;
+  /** Dine-in table/section snapshots; null otherwise. */
+  tableName?: string | null;
+  sectionName?: string | null;
+  deliveryInstructions?: string | null;
   channel: string | number;
   orderType: string | number;
   status: string | number;

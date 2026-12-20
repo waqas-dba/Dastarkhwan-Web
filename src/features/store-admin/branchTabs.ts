@@ -2,7 +2,7 @@
  * Branch workspace (B3, UX-012/029/031): every branch setting lives as a
  * tab of /app/store/branches/:branchId/:tab — Basics, Address & map,
  * Opening hours, Ways to order, Delivery, Orders & payments,
- * Tables & QR, Employees. Delivery / Orders & payments / Tables & QR
+ * Tables & QR, Printers, Employees. Delivery / Orders & payments / Tables & QR
  * embed the same page components their Shop-workspace / Delivery-area
  * homes render, with the branch fixed (no picker inside a branch).
  *
@@ -16,6 +16,9 @@
  * - Tables & QR: tables.manage OR whole-business store.manage, the
  *   backend any-of its Shop tab keeps — a branch manager who could set
  *   up tables before still can, here and there.
+ * - Printers: store.manage OR branches.manage in this branch — the
+ *   exact write gate of PUT .../print-settings, so the tab is hidden
+ *   from people who could only look at disabled controls.
  * - Employees: assignments-read in this branch or whole-business.
  * The Shop-workspace tabs and /app/delivery?tab=settings stay as the
  * whole-shop entry points with a (synced) branch picker; their old
@@ -31,6 +34,7 @@ export type BranchTabKey =
   | "delivery"
   | "orders-payments"
   | "tables-qr"
+  | "printers"
   | "people";
 
 export interface BranchTab {
@@ -46,6 +50,7 @@ export const BRANCH_TABS: BranchTab[] = [
   { key: "delivery", label: "Delivery areas" },
   { key: "orders-payments", label: "Payment ways" },
   { key: "tables-qr", label: "Table setup" },
+  { key: "printers", label: "Printers" },
   { key: "people", label: "Team at this branch" },
 ];
 
@@ -76,6 +81,8 @@ const SECTION_ALIASES: Record<string, BranchTabKey> = {
   qr: "tables-qr",
   tables: "tables-qr",
   employees: "people",
+  printer: "printers",
+  printing: "printers",
   delivery: "delivery",
 };
 
@@ -107,6 +114,9 @@ export interface BranchTabAccess {
   canManageTables: boolean;
   /** access assignments-read in this branch or whole-business. */
   canSeePeople: boolean;
+  /** store.manage (whole-business) or branches.manage in this branch:
+   *  the print-settings write gate. */
+  canManagePrinters: boolean;
 }
 
 /** Tabs this person may open, in workspace order. Role matrix unchanged. */
@@ -118,6 +128,8 @@ export function visibleBranchTabs(access: BranchTabAccess): BranchTab[] {
         return access.canManageShop;
       case "tables-qr":
         return access.canManageTables || access.canManageShop;
+      case "printers":
+        return access.canManagePrinters;
       case "people":
         return access.canSeePeople;
       default:

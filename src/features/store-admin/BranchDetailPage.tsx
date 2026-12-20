@@ -47,6 +47,7 @@ import { canReadDeliverySettings } from "@/features/delivery/model";
 import { branchChecklist, checklistComplete } from "./completeness";
 import { formatClock } from "@/features/storefront/orderType";
 import { shopStatusWords } from "@/lib/shopStatus";
+import { PrinterSettings } from "@/features/printing/PrinterSettings";
 
 const MapEditorDialog = lazy(() =>
   import("@/components/shared/map-editor/MapEditorDialog").then((m) => ({
@@ -76,7 +77,8 @@ export default function BranchDetailPage() {
 /**
  * Branch workspace (B3, UX-012/029/031): every branch setting is a tab
  * here — Basics, Address & map, Opening hours, Ways to order,
- * Delivery, Orders & payments, Tables & QR, Employees. No link-as-tab
+ * Delivery, Orders & payments, Tables & QR, Printers, Employees.
+ * No link-as-tab
  * out to another home. Visited tabs stay mounted (hidden) so unsaved
  * edits survive a tab switch; switching away from a dirty tab warns
  * and keeps the edits, leaving the branch with any dirty tab is
@@ -96,6 +98,8 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
     canManageShop: canManage,
     canManageTables: can(PERM.tablesManage),
     canSeePeople,
+    // Print-settings write gate: store.manage or branches.manage here.
+    canManagePrinters: canManage,
   });
   const creationNotice = location.state as { branchCreated?: boolean; copyFailed?: string[] } | null;
   const branch = useQuery({ queryKey: qk.branch(id), queryFn: () => storeApi.getBranch(id) });
@@ -364,6 +368,22 @@ function BranchWorkspace({ branchId: id, section }: { branchId: string; section?
                   Open Shop delivery settings
                 </Link>
               </SectionCard>
+            ) : key === "printers" ? (
+              <PrinterSettings
+                branchId={id}
+                branchName={b.name}
+                storeName={store.data?.name}
+                logoUrl={store.data?.logoUrl}
+                branchPhone={b.phone}
+                branchAddress={
+                  [b.address?.building, b.address?.street, b.address?.locality, b.address?.city]
+                    .filter(Boolean)
+                    .join(", ") || null
+                }
+                canEdit={canManage}
+                frozen={frozen}
+                onDirtyChange={(d) => reportDirty("printers", d)}
+              />
             ) : key === "orders-payments" ? (
               <Suspense fallback={<SkeletonPage />}>
                 <OrdersPaymentsPage

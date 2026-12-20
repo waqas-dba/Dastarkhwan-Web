@@ -147,7 +147,7 @@ export const NAV: NavItem[] = [
   // inside the existing Shop workspace and available in navigation search.
   { to: "/app", label: "Today", icon: Home, synonyms: ["home", "dashboard", "overview"] },
 
-  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list"] },
+  { to: "/app/orders", label: "Orders", icon: ClipboardList, group: "Daily work", requirement: { allOf: [PERM.ordersView] }, synonyms: ["sales orders", "order list", "print receipt", "receipt", "bill"] },
   {
     to: "/app/orders/new",
     label: "New order",
@@ -156,7 +156,7 @@ export const NAV: NavItem[] = [
     requirement: { anyOf: [PERM.ordersCreate] },
     synonyms: ["take order", "create order", "counter order"],
   },
-  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board"] },
+  { to: "/app/kitchen", label: "Kitchen", icon: ChefHat, group: "Daily work", requirement: { allOf: [PERM.kitchenView] }, synonyms: ["cooking", "chef", "kitchen board", "kitchen ticket", "print kitchen ticket"] },
   {
     to: "/app/delivery",
     label: "Delivery board",
@@ -258,7 +258,7 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=online", label: "Online storefront", icon: Globe, searchOnly: true, activeTabs: ["online", "look", "domain"], requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["online shop", "shop link", "share shop", "website address", "slug", "look", "colours", "theme", "custom domain"] },
   { to: "/app/store?tab=look", label: "Look & colours", icon: Palette, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["shop look", "colours", "colors", "theme", "design"] },
   { to: "/app/store?tab=domain", label: "Custom domain", icon: Link2, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["own web address", "domain", "website", "custom domain"] },
-  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways"] },
+  { to: "/app/store?tab=branches", label: "Branches", icon: MapPin, group: "Shop", requirement: { allOf: [PERM.storeView] }, synonyms: ["branch", "locations", "opening hours", "hours", "payment ways", "printer", "printers", "print receipt", "kitchen ticket"] },
   { to: "/app/store?tab=delivery", label: "Delivery settings", icon: Truck, group: "Shop", requirement: { anyOf: [PERM.storeManage, PERM.branchesManage] }, synonyms: ["delivery fee", "delivery on off", "delivery area", "zones", "delivery areas"] },
   { to: "/app/store?tab=tables-qr", label: "Tables & QR", icon: QrCode, group: "Shop", requirement: { anyOf: [PERM.tablesManage, PERM.storeManage] }, synonyms: ["table setup", "tables and qr", "table setup & qr", "qr code", "qr codes", "qr", "table qr", "add table", "table areas", "dine in check"] },
   { to: "/app/store?tab=boundary", label: "Building boundary", icon: SquareDashed, searchOnly: true, requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["boundary", "building", "map boundary", "geofence"] },
@@ -275,7 +275,7 @@ export const NAV: NavItem[] = [
   { to: "/app/store?tab=business", label: "Business account", icon: Building2, group: "Business", requirement: { allOf: [PERM.storeManage], tenantOnly: true }, synonyms: ["business", "business name", "exports", "downloads", "activity"] },
   { to: "/app/subscription", label: "Plan & bills", icon: CreditCard, group: "Business", requirement: { allOf: [PERM.subscriptionView], tenantOnly: true }, synonyms: ["bills", "plan", "subscription", "payment due", "renew"] },
 
-  { to: "/app/settings", label: "Settings", icon: SettingsIcon, synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account"] },
+  { to: "/app/settings", label: "Settings", icon: SettingsIcon, synonyms: ["account", "my account", "password", "appearance", "dark mode", "switch business", "sound", "delete account", "printer", "printing", "paper size", "test print"] },
 ];
 
 /** One icon per nav group (UX-022/051): the group header button and the

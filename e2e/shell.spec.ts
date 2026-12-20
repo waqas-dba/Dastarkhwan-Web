@@ -36,10 +36,13 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await signIn(page);
   await expect.poll(() => new URL(page.url()).pathname).toBe("/app");
   await page.setViewportSize({ width: 1280, height: 800 });
-  // Task groups + Preview menu + Shop overview in sidebar.
+  // Task groups in sidebar; groups start collapsed on first use, so
+  // expand Menu + Shop to reach Preview menu + Shop overview.
   for (const group of ["Today", "Daily work", "Menu", "Insights", "Shop", "Business", "Settings"])
     await expect(page.getByText(group, { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Menu group" }).click();
   await expect(page.getByRole("link", { name: "Preview menu" })).toBeVisible();
+  await page.getByRole("button", { name: "Shop group" }).click();
   await expect(page.getByRole("link", { name: "Shop overview", exact: true })).toBeVisible();
   // Desktop density (F-5): nav rows compact 36px at lg, not 44px touch.
   const homeRow = await page.locator("aside nav a").first().boundingBox();
@@ -55,7 +58,8 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/app\/store\?tab=tax/);
 
-  // Orders + menu representative screens.
+  // Orders + menu representative screens (Daily work starts collapsed).
+  await page.getByRole("button", { name: "Daily work group" }).click();
   await page.getByRole("link", { name: "Orders", exact: true }).first().click();
   await shot(page, "orders");
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
@@ -87,8 +91,13 @@ test("management shell: hierarchy, search, rail, tablet drawer, mobile More", as
   expect(await overflowX(page)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Open full menu" }).click();
   const drawer = page.getByRole("dialog", { name: "Main menu" });
+  // Business + Daily work groups may be collapsed in the drawer.
+  const business = drawer.getByRole("button", { name: "Business group" });
+  if ((await business.getAttribute("aria-expanded")) !== "true") await business.click();
   await expect(drawer.getByRole("link", { name: "Plan & bills" })).toBeVisible();
   await shot(page, "tablet-drawer");
+  const daily = drawer.getByRole("button", { name: "Daily work group" });
+  if ((await daily.getAttribute("aria-expanded")) !== "true") await daily.click();
   await drawer.getByRole("link", { name: "Kitchen" }).click();
   await expect(page).toHaveURL(/\/app\/kitchen/);
   await expect(page.getByRole("dialog", { name: "Main menu" })).toHaveCount(0);

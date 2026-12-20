@@ -206,13 +206,16 @@ describe("platform dues (money to chase)", () => {
     wrap(<DuesPage />);
     expect(await screen.findByText(/2 open due\(s\)/)).toBeTruthy();
     expect(screen.getByText(/2,500/)).toBeTruthy(); // 1500 + 1000 outstanding
-    expect(screen.getByText(/Renewal bill/)).toBeTruthy();
-    expect(screen.getByText(/First bill/)).toBeTruthy();
-    expect(screen.getByText("2 days")).toBeTruthy();
-    expect(screen.getByText("Not yet")).toBeTruthy();
-    expect(screen.getByText(/500.*paid/)).toBeTruthy();
+    // Mobile cards + desktop table both render (CSS shows one), so
+    // row assertions scope to the table.
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText(/Renewal bill/)).toBeTruthy();
+    expect(table.getByText(/First bill/)).toBeTruthy();
+    expect(table.getByText("2 days")).toBeTruthy();
+    expect(table.getByText("Not yet")).toBeTruthy();
+    expect(table.getByText(/500.*paid/)).toBeTruthy();
     // Only the row with an owner link gets a reminder button.
-    const buttons = screen.getAllByRole("button", { name: /Send reminder on WhatsApp/ });
+    const buttons = table.getAllByRole("button", { name: /Send reminder on WhatsApp/ });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
     expect(open).toHaveBeenCalledWith("https://wa.me/923001234567?text=due", "_blank", "noopener,noreferrer");
@@ -237,7 +240,7 @@ describe("platform payments review (verify / reject money)", () => {
   it("verify confirm names amount + tenant and calls verifyPayment with trimmed note", async () => {
     api.listPendingPayments.mockResolvedValue(page([payment]));
     wrap(<PaymentsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: /Verify/ }));
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Verify/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/1,500/)).toBeTruthy();
     expect(within(dialog).getByText(/Green Grocers/)).toBeTruthy();
@@ -251,7 +254,7 @@ describe("platform payments review (verify / reject money)", () => {
   it("reject is blocked until a reason is written, then calls rejectPayment", async () => {
     api.listPendingPayments.mockResolvedValue(page([payment]));
     wrap(<PaymentsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: /Reject/ }));
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Reject/ }));
     const dialog = await screen.findByRole("dialog");
     const submit = within(dialog).getByRole("button", { name: "Reject payment" });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
@@ -269,11 +272,12 @@ describe("platform payments review (verify / reject money)", () => {
     api.listPendingPayments.mockResolvedValue(page([payment]));
     api.verifyPayment.mockRejectedValue(new Error("already decided"));
     wrap(<PaymentsPage />);
-    fireEvent.click(await screen.findByRole("button", { name: /Verify/ }));
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: /Verify/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Verify payment" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText("Green Grocers")).toBeTruthy();
+    // Queue row stays behind the dialog (cards + table both render).
+    expect(screen.getAllByText("Green Grocers").length).toBeGreaterThan(0);
   });
 
   it("empty queue is honest", async () => {
@@ -387,8 +391,9 @@ describe("platform users (lifecycle + MFA + permission gates)", () => {
     granted = new Set([]);
     api.listUsers.mockResolvedValue(page([user]));
     wrap(<UsersPage />);
-    expect(await screen.findByText("Staff One")).toBeTruthy();
-    expect(screen.getByText("Read only")).toBeTruthy();
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Staff One")).toBeTruthy();
+    expect(table.getByText("Read only")).toBeTruthy();
     for (const name of [/New user/, /Edit/, /Enrollment token/, /Reset authenticator/, /Deactivate/, /Delete/])
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
@@ -396,7 +401,7 @@ describe("platform users (lifecycle + MFA + permission gates)", () => {
   it("search + status filter go to the server query", async () => {
     api.listUsers.mockResolvedValue(page([user]));
     wrap(<UsersPage />);
-    await screen.findByText("Staff One");
+    await screen.findAllByText("Staff One");
     fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "staff@" } });
     await waitFor(() =>
       expect(api.listUsers).toHaveBeenCalledWith(
@@ -410,7 +415,7 @@ describe("platform users (lifecycle + MFA + permission gates)", () => {
   it("deactivate needs confirm naming the email, then updateUser isActive=false", async () => {
     api.listUsers.mockResolvedValue(page([user]));
     wrap(<UsersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+    fireEvent.click(within(await screen.findByRole("table")).getByRole("button", { name: "Deactivate" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/staff@example\.com/)).toBeTruthy();
     expect(api.updateUser).not.toHaveBeenCalled();
@@ -424,14 +429,15 @@ describe("platform users (lifecycle + MFA + permission gates)", () => {
       { ...user, id: "u10", email: "owner@example.com", displayName: "Owner", isPlatformMember: false, mfaEnrolled: false },
     ]));
     wrap(<UsersPage />);
-    await screen.findByText("Staff One");
-    // Non-member row gets no MFA controls: exactly one of each.
-    expect(screen.getAllByRole("button", { name: /Reset authenticator/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: /Enrollment token/ }));
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Staff One")).toBeTruthy();
+    // Non-member row gets no MFA controls: exactly one of each (table).
+    expect(table.getAllByRole("button", { name: /Reset authenticator/ })).toHaveLength(1);
+    fireEvent.click(table.getByRole("button", { name: /Enrollment token/ }));
     expect(await screen.findByText("tok-123")).toBeTruthy();
     expect(api.userMfaEnrollmentToken).toHaveBeenCalledWith("u9");
     fireEvent.click(screen.getByRole("button", { name: "Close and hide" }));
-    fireEvent.click(screen.getByRole("button", { name: /Reset authenticator/ }));
+    fireEvent.click(table.getByRole("button", { name: /Reset authenticator/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Reset authenticator" }));
     await waitFor(() => expect(api.resetUserMfa).toHaveBeenCalledWith("u9"));

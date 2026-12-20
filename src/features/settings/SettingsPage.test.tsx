@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "./SettingsPage";
@@ -8,7 +8,12 @@ import SettingsPage from "./SettingsPage";
  *  only for people who receive order alerts (orders.view — the same
  *  gate TenantShell uses to run useOrderAlerts). */
 
-const state = vi.hoisted(() => ({ permissions: [] as string[] }));
+const state = vi.hoisted(() => ({
+  permissions: [] as string[],
+  // Permissions held in some branch but not the selected one (F-4b);
+  // null = same as the selected-branch set.
+  anyBranchPermissions: null as string[] | null,
+}));
 
 vi.mock("@/lib/auth/useSession", () => ({
   useTenantSession: () => ({
@@ -19,6 +24,8 @@ vi.mock("@/lib/auth/useSession", () => ({
     can: (p: string) => state.permissions.includes(p),
     canTenant: (p: string) => state.permissions.includes(p),
     canInBranch: (p: string) => state.permissions.includes(p),
+    canInAnyBranch: (p: string) =>
+      (state.anyBranchPermissions ?? state.permissions).includes(p),
     canAny: (ps: string[]) => ps.some((p) => state.permissions.includes(p)),
     canAll: (ps: string[]) => ps.every((p) => state.permissions.includes(p)),
     access: null,
@@ -47,7 +54,11 @@ function renderSettings(path = "/app/settings") {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <SettingsPage />
+        <Routes>
+          <Route path="/app/settings" element={<SettingsPage />} />
+          <Route path="/app/subscription" element={<div>Plan and bills body</div>} />
+          <Route path="/app/store" element={<div>Store setup body</div>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -55,6 +66,7 @@ function renderSettings(path = "/app/settings") {
 
 beforeEach(() => {
   localStorage.clear();
+  state.anyBranchPermissions = null;
 });
 
 describe("SettingsPage order sound gate", () => {
@@ -72,22 +84,61 @@ describe("SettingsPage order sound gate", () => {
     expect(screen.queryByRole("heading", { name: /New order sound/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Test sound/ })).not.toBeInTheDocument();
   });
+
+  it("shows Printing on this device to orders.view and kitchen.view, hides it otherwise", async () => {
+    state.permissions = ["orders.view"];
+    const first = renderSettings();
+    expect(
+      await screen.findByRole("heading", { name: /Printing on this device/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Test receipt/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Test kitchen ticket/ })).toBeInTheDocument();
+    first.unmount();
+
+    state.permissions = ["kitchen.view"];
+    const second = renderSettings();
+    expect(
+      await screen.findByRole("heading", { name: /Printing on this device/ }),
+    ).toBeInTheDocument();
+    second.unmount();
+
+    state.permissions = ["catalog.view"];
+    renderSettings();
+    expect(await screen.findByRole("heading", { name: /Your account/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /Printing on this device/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows Printing on this device to a branch-only printer user in another branch (F-4b)", async () => {
+    // Selected branch grants no printing permission; another branch does.
+    state.permissions = ["catalog.view"];
+    state.anyBranchPermissions = ["catalog.view", "kitchen.view"];
+    renderSettings();
+    expect(
+      await screen.findByRole("heading", { name: /Printing on this device/ }),
+    ).toBeInTheDocument();
+    // Order sound stays selected-branch gated.
+    expect(
+      screen.queryByRole("heading", { name: /New order sound/ }),
+    ).not.toBeInTheDocument();
+  });
 });
 
-describe("SettingsPage section views (P1)", () => {
-  it("?section=plan lands on the plan view, account sections hidden", async () => {
+describe("SettingsPage legacy section deep links", () => {
+  // Settings is account-only now; shop/plan sections live at their own
+  // destinations, so the old ?section= links redirect there.
+  it("?section=plan redirects to Plan & bills", async () => {
     state.permissions = ["store.manage", "subscription.view"];
     renderSettings("/app/settings?section=plan");
-    expect(await screen.findByRole("tab", { name: "Plan & bills", selected: true })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open Plan & bills/ })).toBeInTheDocument();
+    expect(await screen.findByText("Plan and bills body")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
   });
 
-  it("without shop/plan permission only My account tab exists; deep link falls back", async () => {
+  it("?section=shop redirects to Store setup", async () => {
     state.permissions = ["orders.view"];
     renderSettings("/app/settings?section=shop");
-    expect(await screen.findByRole("tab", { name: "My account", selected: true })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "My shop" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Plan & bills" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Store setup body")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Your account/ })).not.toBeInTheDocument();
   });
 });

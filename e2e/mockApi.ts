@@ -471,6 +471,19 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         items: [{ id: "b1", name: "Main", code: "main", status: "Open", isMain: true }],
         totalCount: 1,
       });
+    // Printer MVP: branch policy defaults (printing on) for journeys
+    // that do not exercise the settings form.
+    const printSettingsMatch = /^\/store\/branches\/([^/]+)\/print-settings$/.exec(path);
+    if (printSettingsMatch) {
+      const body = req.method() === "PUT" ? requestBody() : {};
+      return json({
+        branchId: printSettingsMatch[1],
+        receiptPrintingEnabled: body.receiptPrintingEnabled !== false,
+        kitchenPrintingEnabled: body.kitchenPrintingEnabled !== false,
+        showLogoOnReceipt: body.showLogoOnReceipt !== false,
+        receiptFooterText: (body.receiptFooterText as string | null) ?? null,
+      });
+    }
     // Anything else the shell probes: honest empty/404, never a hang.
     return problem(404, "not_found", "Not found in mock API.");
   });
@@ -513,6 +526,8 @@ export interface B11World {
   staffOrder: Dict | null;
   importSession: { session: Dict; rows: Dict[] } | null;
   employees: Dict[];
+  /** Printer MVP branch policy (defaults: printing on). */
+  printSettings: Dict;
 }
 
 const B11_ENTITLEMENTS = [
@@ -535,6 +550,8 @@ const b11Branch = (over: Dict = {}): Dict => ({
   latitude: 31.5, longitude: 74.3, timezone: "Asia/Karachi",
   dineInEnabled: true, takeawayEnabled: true, whatsAppOrderingEnabled: true,
   cashAtCounterEnabled: true, cashOnDeliveryEnabled: true,
+  receiptPrintingEnabled: true, kitchenPrintingEnabled: true,
+  showLogoOnReceipt: true, receiptFooterText: null,
   status: 1, ...over,
 });
 
@@ -602,6 +619,11 @@ export function b11World(over: Partial<B11World> = {}): B11World {
     ],
     staffOrder: null,
     importSession: null,
+    printSettings: {
+      branchId: "b1", receiptPrintingEnabled: true,
+      kitchenPrintingEnabled: true, showLogoOnReceipt: true,
+      receiptFooterText: null,
+    },
     employees: [{
       userId: "u1", displayName: "Owner", email: "owner@example.com", mobile: "03001234567",
       status: "active", isOwner: true,
@@ -724,6 +746,26 @@ function b11Handle(
     const rest = branchMatch[2] ?? "";
     if (rest === "/hours" && method === "GET")
       return done({ timezone: "Asia/Karachi", weekly: w.hoursWeekly, specialDates: [] });
+    // Branch workspace probes: tables/sections lists (empty world),
+    // dine-in verification defaults, QR state.
+    if ((rest === "/tables" || rest === "/sections") && method === "GET") return done([]);
+    if (rest === "/dine-in-verification" && method === "GET")
+      return done({
+        branchId: branchMatch[1], areaMode: "disabled", policy: "qr_only",
+        activationMode: "scan_and_order", centerLatitude: null,
+        centerLongitude: null, radiusMeters: null, polygon: null,
+        maxAccuracyMeters: 100,
+      });
+    if (rest === "/qr" && method === "GET") return done({});
+    if (rest === "/print-settings" && method === "GET") return done(w.printSettings);
+    if (rest === "/print-settings" && method === "PUT") {
+      record();
+      if (typeof body.receiptFooterText === "string" && body.receiptFooterText.length > 120)
+        return fail(400, "store.validation", "Receipt footer is too long.");
+      w.printSettings = { branchId: branchMatch[1], ...body };
+      if (branch) Object.assign(branch, body);
+      return done(w.printSettings);
+    }
     if (rest === "/hours" && method === "PUT") {
       record();
       w.hoursWeekly = (body.days as Dict[]) ?? w.hoursWeekly;
@@ -994,6 +1036,36 @@ function b11Handle(
     if (body.targetStatus === 3)
       w.kitchenOrders = w.kitchenOrders.filter((o) => o.id !== kitchenMatch[1]);
     return done(order ?? {});
+  }
+  const receiptMatch = /^\/orders\/([^/]+)\/receipt$/.exec(path);
+  if (receiptMatch && method === "GET") {
+    if (!w.staffOrder || receiptMatch[1] !== w.staffOrder.id)
+      return fail(404, "orders.not_found", "Order not found.");
+    const o = w.staffOrder;
+    return done({
+      orderId: o.id, orderNumber: o.orderNumber, branchId: o.branchId,
+      branchName: "Main Branch", storeSlug: "shop", storeName: "Shop",
+      storeLogoUrl: null, storePhone: "0300 1234567",
+      branchPhone: "0300 1234567", branchAddress: "Main Road, Lahore",
+      branchTimezone: "Asia/Karachi", tableName: o.tableName ?? null,
+      sectionName: null, deliveryInstructions: o.deliveryInstructions ?? null,
+      channel: o.channel, orderType: o.orderType, status: o.status,
+      paymentStatus: o.paymentStatus, fulfillmentStatus: o.fulfillmentStatus,
+      customerName: o.customerName, customerPhone: o.customerPhone,
+      deliveryAddress: o.deliveryAddress ?? null, notes: o.notes ?? null,
+      items: o.items, subtotal: o.subtotal, discountType: o.discountType ?? 0,
+      discountValue: o.discountValue ?? 0, discountAmount: o.discountAmount ?? 0,
+      discountReason: o.discountReason ?? null,
+      taxRatePercent: o.taxRatePercent ?? 0, taxAmount: o.taxAmount ?? 0,
+      serviceChargeRatePercent: o.serviceChargeRatePercent ?? 0,
+      serviceChargeAmount: o.serviceChargeAmount ?? 0,
+      deliveryCharge: o.deliveryCharge ?? 0, total: o.total,
+      currency: o.currency ?? "PKR", amountPaid: o.amountPaid ?? 0,
+      amountRefunded: o.amountRefunded ?? 0,
+      outstandingAmount: Math.max(0, Number(o.total) - Number(o.amountPaid ?? 0)),
+      createdAtUtc: o.createdAtUtc, payments: o.payments ?? [],
+      paymentIntent: o.paymentIntent ?? 0,
+    });
   }
   if (/^\/orders\/[^/]+$/.test(path) && method === "GET") {
     return w.staffOrder && path === `/orders/${w.staffOrder.id}`

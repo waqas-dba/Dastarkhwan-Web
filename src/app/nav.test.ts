@@ -112,6 +112,18 @@ describe("permission-true task navigation", () => {
     expect(searchNav(owner, "qr").map((item) => item.label)).toEqual(["Tables & QR"]);
     expect(searchNav(owner, "staff").map((item) => item.label)).toContain("Team");
     expect(searchNav(searchableNav(canFor(WAITER)), "tax")).toEqual([]);
+    // Printer words find the branch Printers tab (via Branches) and
+    // device printing (via Settings); ticket/receipt words find the
+    // screens that print them.
+    expect(searchNav(owner, "printer").map((item) => item.label)).toEqual(
+      expect.arrayContaining(["Branches", "Settings"]),
+    );
+    expect(searchNav(owner, "print receipt").map((item) => item.label)).toEqual(
+      expect.arrayContaining(["Orders", "Branches"]),
+    );
+    expect(searchNav(owner, "kitchen ticket").map((item) => item.label)).toEqual(
+      expect.arrayContaining(["Kitchen", "Branches"]),
+    );
   });
 });
 

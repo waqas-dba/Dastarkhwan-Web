@@ -35,17 +35,21 @@
          largest content for ~97s. React replaces this on mount.
          Inline styles only; CSP allows style-src 'unsafe-inline'. -->
     <div id="root">
-      <div aria-hidden="true" style="min-height:100dvh;background:#F6F1E7;font-family:Inter,system-ui,'Segoe UI',Roboto,sans-serif">
+      <div id="boot-placeholder" aria-hidden="true" style="min-height:100dvh;background:#F6F1E7;font-family:Inter,system-ui,'Segoe UI',Roboto,sans-serif">
         <div style="height:3px;background:linear-gradient(90deg,#145A46,#D99A2B)"></div>
         <div style="display:flex;align-items:center;min-height:64px;padding:8px 16px;background:#FFFDF8;border-bottom:1px solid #E3DCCB">
           <span style="font-size:20px;font-weight:800;letter-spacing:-.02em;color:#0F4435">Dastarkhwan</span>
         </div>
-        <div style="padding:32px 16px;max-width:72rem;margin:0 auto">
-          <p style="font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-.02em;color:#1B2420;margin:0 0 8px">Loading…</p>
-          <p style="font-size:16px;line-height:1.5;color:#55645B;margin:0">Please wait a moment.</p>
+        <div data-boot-box style="padding:32px 16px;max-width:72rem;margin:0 auto">
+          <p data-boot-heading style="font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-.02em;color:#1B2420;margin:0 0 8px">Loading…</p>
+          <p data-boot-body style="font-size:16px;line-height:1.5;color:#55645B;margin:0">Please wait a moment.</p>
         </div>
       </div>
     </div>
+    <!-- B-01: if the entry script never arrives, this turns the static
+         shell into a plain error + reload after 12s instead of an
+         indefinite "Loading…". No-op once React mounts. -->
+    <script src="/boot-watchdog.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

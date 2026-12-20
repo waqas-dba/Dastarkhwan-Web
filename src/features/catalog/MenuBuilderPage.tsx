@@ -2332,9 +2332,13 @@ function AddFoodPanel({
         }
         sectionId = createdSectionId.current;
       }
+      const retrying = !!createdProductId.current;
       if (!createdProductId.current) {
+        // F-01: the group rides the create — placement is atomic, so
+        // there is no addItem after (re-adding the same group 409s).
         const product = await catalogApi.createProduct(
           productWriteBody(null, {
+            sectionId,
             name: name.trim(),
             description: description.trim() || null,
             imageUrl: photo,
@@ -2367,18 +2371,39 @@ function AddFoodPanel({
           }),
         );
       }
-      await catalogApi.addItem(menuId, {
-        productId: createdProductId.current,
-        sectionId,
-        price: null,
-        description: null,
-        displayOrder: nextOrderFor(sectionId),
-        isAvailable: true,
-        dineIn: true,
-        takeaway: true,
-        whatsAppOrdering: true,
-        delivery: true,
-      });
+      // Retry after a partial save: the food was placed in its group
+      // at create, so only a group changed since needs a move (or, for
+      // a food made before atomic placement, its first placement).
+      // A fresh create above is already placed — nothing to do.
+      if (retrying) {
+        const fresh = await catalogApi.getMenu(menuId);
+        const placed = fresh.items.find((i) => i.productId === createdProductId.current);
+        if (!placed) {
+          await catalogApi.addItem(menuId, {
+            productId: createdProductId.current,
+            sectionId,
+            price: null,
+            description: null,
+            displayOrder: nextDisplayOrder(fresh.items.filter((i) => (i.sectionId ?? null) === sectionId)),
+            isAvailable: true,
+            dineIn: true,
+            takeaway: true,
+            whatsAppOrdering: true,
+            delivery: true,
+          });
+        } else if ((placed.sectionId ?? null) !== sectionId) {
+          await catalogApi.updateItem(
+            menuId,
+            placed.id,
+            itemBody(placed, {
+              sectionId,
+              displayOrder: nextDisplayOrder(
+                fresh.items.filter((i) => (i.sectionId ?? null) === sectionId && i.id !== placed.id),
+              ),
+            }),
+          );
+        }
+      }
       if (isDealMode && !dealSelling) await catalogApi.deactivateProduct(createdProductId.current);
     }, isDealMode && !dealSelling
       ? `${name.trim()} deal added to your menu, turned off. Turn it on when you are ready to sell it.`

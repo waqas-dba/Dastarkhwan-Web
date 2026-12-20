@@ -9,6 +9,7 @@ import MenuBuilderPage from "./MenuBuilderPage";
 import ImportPage from "./ImportPage";
 import { PutOnMenu } from "./PutOnMenu";
 import ProductEditorPage from "./ProductEditorPage";
+import { ApiProblem } from "@/lib/api/problem";
 
 const state = vi.hoisted(() => ({
   listAllMenus: vi.fn(),
@@ -424,10 +425,47 @@ describe("group required to add a food (owner rule 2026-12-16)", () => {
     expect(state.createProduct).not.toHaveBeenCalled();
     expect(state.addItem).not.toHaveBeenCalled();
     // No groups yet: the new-group name box is already open. Name it,
-    // then save works and the food lands in that group.
+    // then save works: F-01 — the group rides the create (atomic
+    // placement), and no addItem follows it.
     fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
     fireEvent.click(screen.getByRole("button", { name: "Save food" }));
-    await waitFor(() => expect(state.addItem).toHaveBeenCalledWith("m1", expect.objectContaining({ productId: "p9", sectionId: "s9" })));
+    await waitFor(() =>
+      expect(state.createProduct).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Fries", sectionId: "s9" }),
+      ),
+    );
+    expect(state.addItem).not.toHaveBeenCalled();
+  });
+
+  it("F-01: a refused create shows the backend words as-is; retry reuses the group, still no addItem", async () => {
+    state.listAllMenus.mockResolvedValue([menu(false)]);
+    state.getDefaultMenu.mockResolvedValue(menu(false));
+    state.getMenu.mockResolvedValue(detail(false));
+    state.createSection.mockResolvedValue({ id: "s9", name: "Sides" });
+    state.createProduct
+      .mockRejectedValueOnce(
+        new ApiProblem(400, "catalog.validation", "Pick a group for this food, or make a new group."),
+      )
+      .mockResolvedValue({ id: "p9", name: "Fries" });
+    renderPage(<MenuBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add food" }));
+    await screen.findByRole("heading", { name: "Add a food" });
+    fireEvent.change(document.getElementById("addFoodName")!, { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("addFoodPrice")!, { target: { value: "200" } });
+    fireEvent.change(screen.getByLabelText("New group name"), { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    // The plain backend refusal, verbatim — not a generic failure.
+    expect(
+      await screen.findByText("Pick a group for this food, or make a new group."),
+    ).toBeInTheDocument();
+    // Panel and typed words stay; saving again reuses the made group.
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(2));
+    expect(state.createSection).toHaveBeenCalledTimes(1);
+    expect(state.createProduct).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Fries", sectionId: "s9" }),
+    );
+    expect(state.addItem).not.toHaveBeenCalled();
   });
 });
 
@@ -470,6 +508,28 @@ describe("new food/deal never reads saved before save", () => {
     fireEvent.change(screen.getByLabelText("Deal name"), { target: { value: "Burger Deal" } });
     expect(screen.getByText(/Unsaved Deal changes/)).toBeInTheDocument();
     expect(screen.queryByText("Deal saved.")).toBeNull();
+  });
+
+  it("F-01: new food makes its group first, create carries sectionId, no addItem after", async () => {
+    state.createSection.mockResolvedValue({ id: "s9", name: "Sides" });
+    state.createProduct.mockResolvedValue({ id: "p9", name: "Fries" });
+    renderEditor("/app/menu/products/new");
+    await screen.findByRole("heading", { name: "Add your food item" });
+    fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Fries" } });
+    fireEvent.change(document.getElementById("pprice")!, { target: { value: "200" } });
+    fireEvent.change(document.getElementById("pgroup")!, { target: { value: "__new" } });
+    fireEvent.change(document.getElementById("pgroup-name")!, { target: { value: "Sides" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save food" }));
+    await waitFor(() =>
+      expect(state.createProduct).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Fries", sectionId: "s9" }),
+      ),
+    );
+    // Group was resolved before the create, and placement was atomic.
+    expect(state.createSection.mock.invocationCallOrder[0]).toBeLessThan(
+      state.createProduct.mock.invocationCallOrder[0]!,
+    );
+    expect(state.addItem).not.toHaveBeenCalled();
   });
 
   it("existing food with no edits truthfully reads saved", async () => {

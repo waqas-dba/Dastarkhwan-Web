@@ -38,6 +38,7 @@ import {
 } from "./ReasonPicker";
 import { hasUsableWhatsAppNumber, openStaffWhatsApp } from "@/lib/whatsapp";
 import { deliveryApi } from "@/features/delivery/api";
+import { OrderPrintButtons } from "@/features/printing/PrintActions";
 import {
   changeDue,
   finishSteps,
@@ -367,11 +368,18 @@ export default function OrderDetailPage() {
         scope={`Order branch: ${o.branchName ?? "this branch"}`}
         subtitle={`${o.customerName} · ${o.customerPhone} · ${dineInTableLabel(o) ?? orderTypeLabel(o.orderType)} · ${orderChannelLabel(o.channel)} · ${formatDateTime(o.createdAtUtc)}${o.acceptedByName ? ` · Accepted by ${o.acceptedByName}` : ""}${o.waiterName ? ` · Waiter ${o.waiterName}` : ""}`}
         action={
-          <Link to={`/app/orders/${o.id}/receipt`}>
-            <Button variant="outline">
-              <Printer className="h-5 w-5" aria-hidden /> Bill / receipt
-            </Button>
-          </Link>
+          <div className="flex flex-wrap items-start gap-2">
+            <Link to={`/app/orders/${o.id}/receipt`}>
+              <Button variant="outline" className="min-h-touch lg:min-h-control">
+                <Printer className="h-5 w-5" aria-hidden /> Bill / receipt
+              </Button>
+            </Link>
+            {/* Thermal print actions (outline; status actions stay
+                primary). Header placement keeps reprint reachable on
+                finished/cancelled orders; gated on this order's
+                branch policy + orders.view there. */}
+            <OrderPrintButtons orderId={o.id} branchId={o.branchId} />
+          </div>
         }
       />
       <div className="mb-4 flex flex-wrap gap-2">

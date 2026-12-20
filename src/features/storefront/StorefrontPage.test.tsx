@@ -4,6 +4,7 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import StorefrontPage from "./StorefrontPage";
 import { storedCartLines } from "./cart";
+import { ApiProblem } from "@/lib/api/problem";
 
 /* Mutable fixture the mocked API reads; each test sets it before render. */
 const fixture = vi.hoisted(() => ({
@@ -21,11 +22,13 @@ const fixture = vi.hoisted(() => ({
   sizedItem: false,
   menuFails: false,
   manyItems: false,
+  profileError: null as unknown,
 }));
 
 vi.mock("@/lib/api/client", () => ({
   apiRequest: vi.fn(async (path: string) => {
     fixture.paths.push(path);
+    if (path === "/s/shop" && fixture.profileError) throw fixture.profileError;
     if (path === "/s/shop") {
       return {
         slug: "shop",
@@ -200,6 +203,7 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     fixture.sizedItem = false;
     fixture.menuFails = false;
     fixture.manyItems = false;
+    fixture.profileError = null;
     fixture.channels = { dineIn: true, takeaway: true, whatsAppOrdering: false, delivery: true };
   });
 
@@ -350,7 +354,11 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     expect(root.style.getPropertyValue("--sf-primary")).toBe("#145A46");
   });
 
-  it("WhatsApp is a contact link only, never an ordering bypass", async () => {
+  it("no WhatsApp ordering bypass or floating button on the menu page", async () => {
+    // Owner c64e765 removed the WhatsApp floating button from the
+    // storefront; WhatsApp contact lives on the Contact page / gate.
+    // This test previously expected a WhatsApp link here and was
+    // left stale by that commit.
     localStorage.setItem(
       "dk.location.shop",
       JSON.stringify({ method: "delivery", branchCode: "main", city: "Mirpur", area: "Cantt" }),
@@ -358,9 +366,47 @@ describe("mandatory location gate + order type (GloriaFood)", () => {
     renderShop();
     await screen.findByText("Zinger Burger");
     expect(screen.queryByText(/Order on WhatsApp/i)).toBeNull();
-    const contacts = screen.getAllByRole("link", { name: /WhatsApp/i });
-    expect(contacts.length).toBeGreaterThan(0);
-    for (const c of contacts) expect(c.getAttribute("href")).toContain("https://wa.me/923001234567");
+    expect(screen.queryByRole("link", { name: /WhatsApp/i })).toBeNull();
+    expect(screen.getAllByRole("link", { name: /Contact us/i }).length).toBeGreaterThan(0);
+  });
+
+  // B-01: backend-down ends in a plain error + retry that names the
+  // actual failure — server unreachable vs device offline vs
+  // permission — never a generic "check your connection".
+  it("profile server-unreachable: plain server error + Try again", async () => {
+    fixture.profileError = new ApiProblem(
+      0,
+      "network.server_unreachable",
+      "We could not reach the server. Please try again in a moment.",
+    );
+    renderShop();
+    expect(await screen.findByRole("heading", { name: "We could not load this shop" }, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(/could not reach the server/i)).toBeTruthy();
+    expect(screen.queryByText(/check your connection/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("profile offline: plain no-internet error + Try again", async () => {
+    fixture.profileError = new ApiProblem(
+      0,
+      "network.offline",
+      "No internet connection. Check your connection and try again.",
+    );
+    renderShop();
+    expect(await screen.findByText(/No internet connection/i, undefined, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("profile permission refusal: plain permission words, not connection blame", async () => {
+    fixture.profileError = new ApiProblem(
+      403,
+      "http.403",
+      "You do not have permission for this, or it is not included in your plan.",
+    );
+    renderShop();
+    expect(await screen.findByText(/do not have permission/i)).toBeTruthy();
+    expect(screen.queryByText(/check your connection/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
   it("sized food with add-ons: card shows sizes/add-ons and + opens choices, never silent add", async () => {
     fixture.sizedItem = true;

@@ -12,7 +12,7 @@ import {
 import { Skeleton, SlowLoadingNote } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ErrorState } from "@/components/shared";
+import { ErrorState, problemMessage } from "@/components/shared";
 import { ApiProblem } from "@/lib/api/problem";
 import { applyShareMeta } from "@/lib/shareMeta";
 import { cn } from "@/lib/utils";
@@ -571,7 +571,9 @@ function StorefrontInner({
               <p className="text-base font-semibold text-ink">
                 {menuMissing
                   ? "The menu is not ready yet. Please try again in a little while, or call the restaurant."
-                  : "We could not load the menu. Please check your connection and try again."}
+                  : // B-01: same distinction as the profile error —
+                    // server unreachable vs offline vs permission.
+                    `We could not load the menu. ${problemMessage(menuQuery.error)}`}
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <Button
@@ -1109,7 +1111,12 @@ export default function StorefrontPage() {
           message={
             notFound
               ? "We could not find this shop. Please check the link."
-              : "We could not load this shop. Please check your connection and try again."
+              : // B-01: name the actual failure — server unreachable,
+                // device offline, permission, or server fault —
+                // instead of blaming the customer's connection for
+                // every outage (problemMessage maps network.* /
+                // 403 / 5xx to their plain words).
+                problemMessage(profileQuery.error)
           }
           onRetry={() => void profileQuery.refetch()}
         />

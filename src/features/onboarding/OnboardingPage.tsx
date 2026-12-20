@@ -807,7 +807,10 @@ function OnboardingWizard() {
           <div className="h-1.5 rounded-full bg-brand transition-all" style={{ width: `${progress.percent}%` }} />
         </div>
         {/* Plan-wizard-style labelled step bar (clickable for completed / earlier steps). */}
-        <ol className="mt-3 flex gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Setup steps">
+        {/* relative: the sr-only "(done)" spans are absolutely positioned;
+            without a positioned ancestor they escape the scroll clip and
+            widen the page on phones (horizontal scroll, tap offset). */}
+        <ol className="relative mt-3 flex gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" aria-label="Setup steps">
           {STEP_NAMES.map((name, i) => {
             const n = i + 1;
             const isDone = progress.doneSteps.has(n);
@@ -1791,39 +1794,12 @@ function OnboardingWizard() {
                 // created it — in this session, or found unplaced on
                 // resume after a reload. Never add it twice.
                 let productId = createdItemId;
-                // Preserve the adopted food's existing fields (MF3):
-                // only name and price are this step's to change.
-                const productFields = {
-                  name: itemName.trim(),
-                  description: adoptedProduct?.description ?? null,
-                  imageUrl: adoptedProduct?.imageUrl ?? null,
-                  basePrice: Number(itemPrice),
-                  prepNotes: adoptedProduct?.prepNotes ?? null,
-                  discountEnabled: adoptedProduct?.discountEnabled ?? false,
-                  discountType: adoptedProduct?.discountType ?? null,
-                  discountValue: adoptedProduct?.discountValue ?? null,
-                  isDeal: false,
-                  dealComponents: [] as { componentProductId: string; quantity: number }[],
-                };
-                if (!productId) {
-                  const product = await catalogApi.createProduct({
-                    ...productFields,
-                    currency: store.data?.defaultCurrency ?? "PKR",
-                  });
-                  productId = product.id;
-                  setCreatedItemId(product.id);
-                  setAdoptedProduct(product);
-                } else {
-                  // Retry: push the current name and price onto the
-                  // already-created product, otherwise fixing the price
-                  // here changes nothing and publish fails forever.
-                  const updated = await catalogApi.updateProduct(
-                    productId,
-                    productWriteBody(adoptedProduct, productFields),
-                  );
-                  setAdoptedProduct(updated);
-                }
-                stage = "food";
+                // F-01: resolve the menu and group first — a create
+                // carries its sectionId and placement is atomic, so
+                // no addItem follows it (same group again 409s). The
+                // placed-check below then only moves/re-flags an
+                // already-placed food, or places an adopted one that
+                // predates atomic placement.
                 const menu = await catalogApi.getDefaultMenu();
                 let detail = await catalogApi.getMenu(menu.id);
                 // Create-or-reuse the group by name (the backend treats
@@ -1857,6 +1833,44 @@ function OnboardingWizard() {
                 if (!section.isActive) {
                   section = await catalogApi.toggleSection(menu.id, section.id, true);
                 }
+                // Preserve the adopted food's existing fields (MF3):
+                // only name and price are this step's to change.
+                const productFields = {
+                  name: itemName.trim(),
+                  description: adoptedProduct?.description ?? null,
+                  imageUrl: adoptedProduct?.imageUrl ?? null,
+                  basePrice: Number(itemPrice),
+                  prepNotes: adoptedProduct?.prepNotes ?? null,
+                  discountEnabled: adoptedProduct?.discountEnabled ?? false,
+                  discountType: adoptedProduct?.discountType ?? null,
+                  discountValue: adoptedProduct?.discountValue ?? null,
+                  isDeal: false,
+                  dealComponents: [] as { componentProductId: string; quantity: number }[],
+                };
+                if (!productId) {
+                  const product = await catalogApi.createProduct({
+                    ...productFields,
+                    sectionId: section.id,
+                    currency: store.data?.defaultCurrency ?? "PKR",
+                  });
+                  productId = product.id;
+                  setCreatedItemId(product.id);
+                  setAdoptedProduct(product);
+                  // The create placed it; re-read so the placed-check
+                  // below applies the Step 7 channel flags to that
+                  // placement instead of adding it a second time.
+                  detail = await catalogApi.getMenu(menu.id);
+                } else {
+                  // Retry: push the current name and price onto the
+                  // already-created product, otherwise fixing the price
+                  // here changes nothing and publish fails forever.
+                  const updated = await catalogApi.updateProduct(
+                    productId,
+                    productWriteBody(adoptedProduct, productFields),
+                  );
+                  setAdoptedProduct(updated);
+                }
+                stage = "food";
                 // Channel flags are the fresh Step 7 facts read above.
                 const placed = detail.items.find((i) => i.productId === productId);
                 if (!placed) {
