@@ -231,6 +231,7 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   busy,
+  confirmDisabled,
   children,
 }: {
   open: boolean;
@@ -242,6 +243,9 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
   busy?: boolean;
+  /** Confirm stays disabled (without the busy label) until the
+   *  caller's own requirement — e.g. a required reason — is met. */
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -264,7 +268,7 @@ export function ConfirmDialog({
           <Button
             variant={destructive ? "destructive" : "primary"}
             className="flex-1"
-            disabled={!ok || busy}
+            disabled={!ok || busy || confirmDisabled}
             onClick={onConfirm}
           >
             {busy ? "Please wait…" : confirmLabel}

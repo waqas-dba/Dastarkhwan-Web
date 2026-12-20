@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiProblem } from "@/lib/api/problem";
 import FeatureFlagsPage from "./FeatureFlagsPage";
 import type { FeatureFlagDto } from "./featureFlags";
 
@@ -70,6 +71,7 @@ const flag: FeatureFlagDto = {
   entitlementKeyDependency: "reports.advanced",
   introducedInRelease: null,
   configRevision: 1,
+  concurrencyStamp: "stamp-1",
   createdAtUtc: "2026-12-20T00:00:00Z",
   updatedAtUtc: null,
   overrides: [
@@ -119,14 +121,16 @@ beforeEach(() => {
 });
 
 describe("feature flags page (VER-02)", () => {
-  it("lists flags with plain stage, default, environments and individual counts", async () => {
+  it("lists flags in plain words: who gets it, plan feature needed, no key or module", async () => {
     wrap();
     expect((await screen.findAllByText("Advanced reports")).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("reports.advanced").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Preview").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Preview businesses only").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Production").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/1 turned on · 0 turned off/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/also needs plan feature reports\.advanced/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Plan feature needed: Advanced reports/).length).toBeGreaterThan(0);
+    // System identifier and application area stay out of the list.
+    expect(screen.queryByText("reports.advanced")).toBeNull();
+    expect(screen.queryByText("Orders")).toBeNull();
   });
 
   it("empty state explains that features are added by developers", async () => {
@@ -173,42 +177,265 @@ describe("feature flags page (VER-02)", () => {
     expect(key).toBe("reports.advanced");
     expect(form.killSwitch).toBe(true);
     expect(form.reason).toBe("Totals are wrong");
-    expect(await screen.findByText(/Emergency stop engaged/)).toBeTruthy();
+    expect(await screen.findByText(/Emergency stop engaged for Advanced reports/)).toBeTruthy();
   });
 
-  it("businesses dialog lists overrides and sets a new one via the picker", async () => {
+  it("businesses dialog lists overrides; turning a business on needs a reason", async () => {
     wrap();
     fireEvent.click((await screen.findAllByRole("button", { name: "Businesses" }))[0]!);
     expect(await screen.findByText("Turned on")).toBeTruthy();
     expect(screen.getByText("pilot")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Pick Pilot Foods" }).at(-1)!);
-    fireEvent.click(screen.getByRole("button", { name: "Save business setting" }));
+    // Allow without a reason is gated (backend refuses it too).
+    const save = screen.getByRole("button", { name: "Save business setting" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByLabelText(/Reason \(required — turning this business on\)/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Pilot shop" },
+    });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
     await waitFor(() =>
       expect(state.setOverride).toHaveBeenCalledWith(
         "reports.advanced",
         "22222222-2222-2222-2222-222222222222",
         0,
-        "",
+        "Pilot shop",
       ),
     );
   });
 
-  it("history shows plain operations with reason and before/after", async () => {
+  it("removing a turn-off (Block) needs a reason; removing a turn-on does not", async () => {
+    state.list.mockResolvedValue([
+      {
+        ...flag,
+        lifecycle: 3,
+        defaultEnabled: true,
+        overrides: [
+          { tenantId: "11111111-1111-1111-1111-111111111111", state: 1, reason: "excluded", changedBy: null, changedAtUtc: "2026-12-20T01:00:00Z" },
+        ],
+      },
+    ]);
+    state.listOverrides.mockResolvedValue({
+      page: 1, pageSize: 25, total: 1,
+      items: [{ tenantId: "11111111-1111-1111-1111-111111111111", state: 1, reason: "excluded", changedBy: null, changedAtUtc: "2026-12-20T01:00:00Z" }],
+    });
+    state.removeOverride.mockResolvedValue(flag);
+    wrap();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Businesses" }))[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const confirm = await screen.findByRole("button", { name: "Remove setting" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason \(required — this business may get the feature back\)/), {
+      target: { value: "Exclusion over" },
+    });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(state.removeOverride).toHaveBeenCalledWith(
+        "reports.advanced",
+        "11111111-1111-1111-1111-111111111111",
+        "Exclusion over",
+      ),
+    );
+  });
+
+  it("history shows the feature name, plain operations, and JSON behind a disclosure", async () => {
     wrap();
     await screen.findAllByText("Advanced reports");
     fireEvent.click(screen.getByRole("button", { name: "Show history" }));
     expect(await screen.findByText("Flag created")).toBeTruthy();
     expect(screen.getByText("pilot release")).toBeTruthy();
-    expect(screen.getByText(/Before \/ after/)).toBeTruthy();
+    // The row names the feature; the raw key appears only inside the
+    // closed technical-details disclosure.
+    const summary = screen.getByText("Technical details");
+    const details = summary.closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("reports.advanced");
+    expect(screen.getAllByText("Advanced reports").length).toBeGreaterThan(1);
   });
 
-  it("configuration keeps registered details read-only", async () => {
+  it("settings dialog is one who-gets-it choice with details collapsed", async () => {
     wrap();
     await screen.findAllByText("Advanced reports");
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(await screen.findByText("Feature details")).toBeTruthy();
-    expect(screen.getAllByText("reports.advanced").length).toBeGreaterThan(0);
+    expect(await screen.findByText("Who gets it?")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /Nobody/ })).toBeTruthy();
+    expect((screen.getByRole("radio", { name: /Preview businesses only/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("radio", { name: /Everyone/ })).toBeTruthy();
+    // No stage/default/emergency-stop controls, no registry form fields.
+    expect(screen.queryByLabelText("Stage")).toBeNull();
+    expect(screen.queryByText(/On by default when Released/)).toBeNull();
     expect(screen.queryByLabelText("Key")).toBeNull();
-    expect(screen.queryByLabelText("Plain name")).toBeNull();
+    expect(screen.queryByText("Feature details")).toBeNull();
+    // Plan feature needed is one muted line with the plain name.
+    // (Mobile card + desktop row + the dialog's muted line.)
+    expect(screen.getAllByText("Plan feature needed: Advanced reports").length).toBeGreaterThan(2);
+    // Key/module only behind the closed technical-details disclosure.
+    const tech = screen.getByText("Technical details").closest("details");
+    expect(tech?.open).toBe(false);
+    expect(tech?.textContent).toContain("reports.advanced");
+    expect(tech?.textContent).toContain("Orders");
+    // Environments sit behind More settings, closed at first.
+    const more = screen.getByText("More settings").closest("details");
+    expect(more?.open).toBe(false);
+    fireEvent.click(screen.getByText("More settings"));
+    expect(screen.getByLabelText(/Production/)).toBeTruthy();
+    // Live after-saving summary for the current choice.
+    expect(screen.getByText(/After saving: only preview businesses/)).toBeTruthy();
+  });
+
+  it("choosing Everyone updates the summary live and requires a reason", async () => {
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Everyone/ }));
+    expect(screen.getByText(/After saving: every business gets this feature whose plan includes Advanced reports/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText(/Give a reason when turning this on for everyone/)).toBeTruthy();
+    expect(state.update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Pilot went well" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [key, form] = state.update.mock.calls[0] as [string, Record<string, unknown>];
+    expect(key).toBe("reports.advanced");
+    expect(form).toMatchObject({
+      audience: "everyone",
+      lifecycle: 3, // Released
+      defaultEnabled: true,
+      killSwitch: false,
+      reason: "Pilot went well",
+      concurrencyStamp: "stamp-1",
+    });
+    expect(form).not.toHaveProperty("name");
+    expect(form).not.toHaveProperty("owningModule");
+    expect(await screen.findByText(/Settings saved for Advanced reports/)).toBeTruthy();
+  });
+
+  it("a 409 keeps the dialog open with a plain reload message and refreshes the list", async () => {
+    state.update.mockRejectedValue(
+      new ApiProblem(409, "feature_flags.concurrency_conflict", "raw backend detail"),
+    );
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    const listCalls = state.list.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Nobody/ }));
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Totals are wrong" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText(/changed by someone else while you were working/)).toBeTruthy();
+    expect(screen.getByText(/open it again to see the latest settings/)).toBeTruthy();
+    // Dialog stays open; the list behind it was invalidated/refetched.
+    expect(screen.getByText("Who gets it?")).toBeTruthy();
+    await waitFor(() => expect(state.list.mock.calls.length).toBeGreaterThan(listCalls));
+  });
+
+  it("releasing a stop back to everyone requires a reason", async () => {
+    state.list.mockResolvedValue([
+      { ...flag, lifecycle: 3, defaultEnabled: true, killSwitch: true },
+    ]);
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getAllByRole("button", { name: "Release stop" })[0]!);
+    const release = await screen.findByRole("button", { name: "Release stop" });
+    expect((release as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Totals fixed" },
+    });
+    expect((release as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(release);
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [, form] = state.update.mock.calls[0] as [string, { killSwitch: boolean; reason: string; concurrencyStamp: string }];
+    expect(form.killSwitch).toBe(false);
+    expect(form.reason).toBe("Totals fixed");
+    expect(form.concurrencyStamp).toBe("stamp-1");
+    expect(await screen.findByText(/Emergency stop released for Advanced reports/)).toBeTruthy();
+  });
+
+  it("a non-concurrency 409 shows the server's plain message, not the reload prompt", async () => {
+    state.update.mockRejectedValue(
+      new ApiProblem(409, "feature_flags.retired_immutable", "This feature is retired and cannot be changed."),
+    );
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Nobody/ }));
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Totals are wrong" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("This feature is retired and cannot be changed.")).toBeTruthy();
+    expect(screen.queryByText(/changed by someone else/)).toBeNull();
+  });
+
+  it("Released with the default off is labelled individual-only, never Preview", async () => {
+    state.list.mockResolvedValue([
+      { ...flag, lifecycle: 3, defaultEnabled: false, allowOverrideCount: 1, blockOverrideCount: 0 },
+    ]);
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    expect(screen.getAllByText("Only businesses you turned on individually").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Preview businesses only")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const radio = await screen.findByRole("radio", { name: /Only businesses you turned on individually/ });
+    expect((radio as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/not on for internal\/test businesses either/)).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /Preview businesses only/ })).toBeNull();
+    // No-op save: reason is optional and not demanded.
+    expect(screen.getByLabelText(/Reason for this change/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+  });
+
+  it("narrowing Everyone to individual-only demands no reason", async () => {
+    state.list.mockResolvedValue([{ ...flag, lifecycle: 3, defaultEnabled: true }]);
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Only businesses you turned on individually|Preview businesses only/ }));
+    expect(screen.getByLabelText(/Reason for this change/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Reason \(required/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+    const [, form] = state.update.mock.calls[0] as [string, Record<string, unknown>];
+    expect(form).toMatchObject({ lifecycle: 3, defaultEnabled: false, killSwitch: false, reason: "" });
+  });
+
+  it("releasing a stop back to Preview requires a reason", async () => {
+    state.list.mockResolvedValue([{ ...flag, killSwitch: true }]); // Preview underneath
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    fireEvent.click(screen.getAllByRole("button", { name: "Release stop" })[0]!);
+    const release = await screen.findByRole("button", { name: "Release stop" }) as HTMLButtonElement;
+    expect(release.disabled).toBe(true);
+    expect(screen.getByLabelText(/Reason \(required — this turns it back on\)/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Pilot resumes" },
+    });
+    expect(release.disabled).toBe(false);
+    fireEvent.click(release);
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1));
+  });
+
+  it("a Retired flag disables businesses, stop, environments and save", async () => {
+    state.list.mockResolvedValue([
+      { ...flag, lifecycle: 6, defaultEnabled: false, environments: ["Production"], effectiveEnvironments: ["Production"], supportedEnvironments: ["Production", "Staging"] },
+    ]);
+    wrap();
+    await screen.findAllByText("Advanced reports");
+    for (const b of screen.getAllByRole("button", { name: "Businesses" }))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    for (const b of screen.getAllByRole("button", { name: "Emergency stop" }))
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(await screen.findByText(/has been removed, so who gets it cannot be changed/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("More settings"));
+    expect((screen.getByLabelText(/Production/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Staging/) as HTMLInputElement).disabled).toBe(true);
   });
 });

@@ -11,26 +11,42 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
-import { Badge, Skeleton, Switch } from "@/components/ui/misc";
+import { Badge, Skeleton } from "@/components/ui/misc";
 import { formatDateTime } from "@/lib/format";
 import {
+  AUDIENCE_OPTIONS,
+  FLAG_CONFLICT_MESSAGE,
+  INDIVIDUAL_ONLY_HELP,
+  INDIVIDUAL_ONLY_LABEL,
+  LIFECYCLE,
   LIFECYCLE_OPTIONS,
   OVERRIDE_STATE,
+  afterSavingSummary,
+  applyAudience,
+  audienceOf,
+  audienceOption,
   auditOperationLabel,
+  engagesStop,
   environmentLabel,
   environmentOptions,
   flagFormFromDto,
-  lifecycleChoices,
-  lifecycleOption,
+  isEveryoneOn,
+  isFlagConflict,
+  isIndividualOnly,
+  lifecycleLabel,
   listFeatureFlagAudit,
   listFeatureFlags,
   listTenantOverrides,
+  planFeatureNeededLabel,
+  reasonRequired,
   removeTenantOverride,
   setTenantOverride,
+  turnsOnForAnyone,
   updateFeatureFlag,
   validateFeatureFlagForm,
   type FeatureFlagDto,
   type FeatureFlagForm,
+  type FlagAudience,
   type OverrideStateValue,
 } from "./featureFlags";
 import { TenantPicker } from "./pickers";
@@ -40,6 +56,31 @@ import { Feedback, TableShell, TenantCell, errText, tdCls, thCls } from "./share
 import { shortId } from "./contract";
 
 const AUDIT_PAGE_SIZE = 50;
+
+/** Plain "who gets it" badge for list rows, with the stage named
+ *  underneath only when it adds something the badge does not say. */
+function AudienceBadge({ flag }: { flag: FeatureFlagDto }) {
+  const audience = audienceOption(audienceOf(flag));
+  const tone = audience.value === "nobody" && !flag.killSwitch ? "neutral" : audience.tone;
+  // Released/Being-removed with the default off is not Preview:
+  // internal/test businesses do not get it, only individually
+  // turned-on businesses do — the badge says exactly that.
+  const individualOnly = isIndividualOnly(flag);
+  const note = flag.killSwitch
+    ? "Emergency stop is on"
+    : individualOnly
+      ? `${lifecycleLabel(flag.lifecycle)} · off by default`
+      : flag.lifecycle === LIFECYCLE.Preview ||
+          (flag.lifecycle === LIFECYCLE.Released && flag.defaultEnabled)
+        ? null
+        : lifecycleLabel(flag.lifecycle);
+  return (
+    <>
+      <Badge tone={tone}>{individualOnly ? INDIVIDUAL_ONLY_LABEL : audience.label}</Badge>
+      {note ? <span className="block text-xs text-muted">{note}</span> : null}
+    </>
+  );
+}
 
 /**
  * Feature flags (VER-02): platform release gates. This screen is the
@@ -61,7 +102,6 @@ export default function FeatureFlagsPage() {
   const [overridesFor, setOverridesFor] = useState<FeatureFlagDto | null>(null);
   const [stopFor, setStopFor] = useState<FeatureFlagDto | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [areaFilter, setAreaFilter] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [availabilityFilter, setAvailabilityFilter] = useState("");
   const [environmentFilter, setEnvironmentFilter] = useState("");
@@ -89,12 +129,9 @@ export default function FeatureFlagsPage() {
 
   const all = flags.data ?? [];
   const q = search.trim().toLowerCase();
-  const areas = [...new Set(all.map((f) => f.owningModule))].sort();
   const environments = [...new Set(all.flatMap((f) => f.environments))].sort();
   const visible = all.filter((f) =>
-    (!q || f.key.toLowerCase().includes(q) || f.name.toLowerCase().includes(q)
-      || f.owningModule.toLowerCase().includes(q))
-    && (!areaFilter || f.owningModule === areaFilter)
+    (!q || f.key.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
     && (!stageFilter || String(f.lifecycle) === stageFilter)
     && (!availabilityFilter || String(f.defaultEnabled) === availabilityFilter)
     && (!environmentFilter || f.environments.includes(environmentFilter))
@@ -126,17 +163,13 @@ export default function FeatureFlagsPage() {
             <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
             <Input
               aria-label="Search feature flags"
-              placeholder="Search feature name or system identifier"
+              placeholder="Search by feature name"
               className="ps-9"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
-            <Select aria-label="Filter by application area" value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)}>
-              <option value="">All application areas</option>
-              {areas.map((area) => <option key={area} value={area}>{area}</option>)}
-            </Select>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
             <Select aria-label="Filter by release status" value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
               <option value="">All release statuses</option>
               {LIFECYCLE_OPTIONS.map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
@@ -152,8 +185,8 @@ export default function FeatureFlagsPage() {
             </Select>
             <Select aria-label="Filter by subscription requirement" value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}>
               <option value="">Any subscription requirement</option>
-              <option value="required">Requires a plan feature</option>
-              <option value="none">No plan feature required</option>
+              <option value="required">Plan feature needed</option>
+              <option value="none">No plan feature needed</option>
             </Select>
           </div>
         </div>
@@ -178,7 +211,6 @@ export default function FeatureFlagsPage() {
         <>
         <div className="space-y-2 lg:hidden">
           {visible.map((flag) => {
-            const stage = lifecycleOption(flag.lifecycle);
             const registered = flag.isRegistered !== false;
             const allows = flag.allowOverrideCount ?? flag.overrides.filter((o) => o.state === OVERRIDE_STATE.Allow).length;
             const blocks = flag.blockOverrideCount ?? (flag.overrides.length - allows);
@@ -187,9 +219,8 @@ export default function FeatureFlagsPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="text-sm font-semibold">{flag.name}</h2>
-                    <p className="break-all font-mono text-xs text-muted">{flag.key}</p>
                   </div>
-                  <Badge tone={stage.tone}>{stage.label}</Badge>
+                  <div className="shrink-0 text-end"><AudienceBadge flag={flag} /></div>
                 </div>
                 {!registered ? (
                   <p className="mt-2 rounded-control bg-warning/10 px-2 py-1 text-xs font-medium text-warning">
@@ -197,20 +228,18 @@ export default function FeatureFlagsPage() {
                   </p>
                 ) : null}
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                  <div><dt className="text-muted">Application area</dt><dd>{flag.owningModule}</dd></div>
-                  <div><dt className="text-muted">Default</dt><dd>{flag.defaultEnabled ? "On" : "Off"}</dd></div>
                   <div><dt className="text-muted">Environments</dt><dd className="break-words">{flag.environments.map(environmentLabel).join(", ") || "None"}</dd></div>
                   <div><dt className="text-muted">Business settings</dt><dd>{allows} on · {blocks} off</dd></div>
                 </dl>
                 {flag.entitlementKeyDependency ? (
-                  <p className="mt-1 break-words text-xs text-muted">Requires plan feature: {flag.entitlementKeyDependency}</p>
+                  <p className="mt-1 break-words text-xs text-muted">{planFeatureNeededLabel(flag.entitlementKeyDependency)}</p>
                 ) : null}
-                {flag.killSwitch ? <p className="mt-1 text-xs font-medium text-danger">Emergency stop is on</p> : null}
                 {registered ? (
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={() => setEditing(flag)}>Settings</Button>
-                    <Button size="sm" variant="outline" onClick={() => setOverridesFor(flag)}>Businesses</Button>
-                    <Button size="sm" variant={flag.killSwitch ? "outline" : "destructive"} onClick={() => setStopFor(flag)}>
+                    {/* Retired is terminal: businesses and the stop can no longer change. */}
+                    <Button size="sm" variant="outline" disabled={flag.lifecycle === LIFECYCLE.Retired} onClick={() => setOverridesFor(flag)}>Businesses</Button>
+                    <Button size="sm" variant={flag.killSwitch ? "outline" : "destructive"} disabled={flag.lifecycle === LIFECYCLE.Retired} onClick={() => setStopFor(flag)}>
                       {flag.killSwitch ? "Release stop" : "Emergency stop"}
                     </Button>
                   </div>
@@ -223,9 +252,8 @@ export default function FeatureFlagsPage() {
         <TableShell minWidthClassName="min-w-[720px]">
           <thead>
             <tr className="border-b border-line">
-              <th className={thCls}>Flag</th>
-              <th className={thCls}>Stage</th>
-              <th className={thCls}>Default</th>
+              <th className={thCls}>Feature</th>
+              <th className={thCls}>Who gets it</th>
               <th className={thCls}>Environments</th>
               <th className={thCls}>Businesses set individually</th>
               <th className={thCls}>Actions</th>
@@ -233,7 +261,6 @@ export default function FeatureFlagsPage() {
           </thead>
           <tbody>
             {visible.map((flag) => {
-              const stage = lifecycleOption(flag.lifecycle);
               const registered = flag.isRegistered !== false;
               const allowCount = flag.allowOverrideCount ?? flag.overrides.filter((o) => o.state === OVERRIDE_STATE.Allow).length;
               const blockCount = flag.blockOverrideCount ?? (flag.overrides.length - allowCount);
@@ -241,25 +268,25 @@ export default function FeatureFlagsPage() {
                 <tr key={flag.key} className="border-b border-line/60 last:border-0">
                   <td className={tdCls}>
                     <span className="font-medium">{flag.name}</span>
-                    <span className="block font-mono text-xs text-muted">{flag.key}</span>
-                    <span className="block text-xs text-muted">
-                      {flag.owningModule}
-                      {flag.introducedInRelease ? ` · since ${flag.introducedInRelease}` : ""}
-                      {flag.entitlementKeyDependency
-                        ? ` · also needs plan feature ${flag.entitlementKeyDependency}`
-                        : ""}
-                    </span>
-                    {flag.killSwitch ? (
-                      <Badge tone="danger" className="mt-1">Emergency stop on — off for everyone</Badge>
+                    {flag.entitlementKeyDependency || flag.introducedInRelease ? (
+                      <span className="block text-xs text-muted">
+                        {[
+                          flag.entitlementKeyDependency
+                            ? planFeatureNeededLabel(flag.entitlementKeyDependency)
+                            : null,
+                          flag.introducedInRelease ? `Since ${flag.introducedInRelease}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
                     ) : null}
                     {!registered ? (
                       <Badge tone="warning" className="mt-1">Not registered in this app version — off; settings kept</Badge>
                     ) : null}
                   </td>
                   <td className={tdCls}>
-                    <Badge tone={stage.tone}>{stage.label}</Badge>
+                    <AudienceBadge flag={flag} />
                   </td>
-                  <td className={tdCls}>{flag.defaultEnabled ? "On" : "Off"}</td>
                   <td className={tdCls}>{flag.environments.map(environmentLabel).join(", ") || "None"}</td>
                   <td className={tdCls}>
                     {(flag.overrideCount ?? flag.overrides.length) === 0
@@ -270,11 +297,12 @@ export default function FeatureFlagsPage() {
                     {registered ? (
                       <span className="flex flex-wrap gap-1.5">
                         <Button size="sm" variant="outline" onClick={() => setEditing(flag)}>Change</Button>
-                        <Button size="sm" variant="outline" onClick={() => setOverridesFor(flag)}>Businesses</Button>
+                        {/* Retired is terminal: businesses and the stop can no longer change. */}
+                        <Button size="sm" variant="outline" disabled={flag.lifecycle === LIFECYCLE.Retired} onClick={() => setOverridesFor(flag)}>Businesses</Button>
                         {flag.killSwitch ? (
-                          <Button size="sm" variant="outline" onClick={() => setStopFor(flag)}>Release stop</Button>
+                          <Button size="sm" variant="outline" disabled={flag.lifecycle === LIFECYCLE.Retired} onClick={() => setStopFor(flag)}>Release stop</Button>
                         ) : (
-                          <Button size="sm" variant="destructive" onClick={() => setStopFor(flag)}>Emergency stop</Button>
+                          <Button size="sm" variant="destructive" disabled={flag.lifecycle === LIFECYCLE.Retired} onClick={() => setStopFor(flag)}>Emergency stop</Button>
                         )}
                       </span>
                     ) : "—"}
@@ -336,6 +364,13 @@ export default function FeatureFlagsPage() {
   );
 }
 
+/**
+ * Slim settings dialog: one "Who gets it?" choice, a live after-saving
+ * summary, environments behind More settings, and the registry details
+ * collapsed to a muted line (key/module only under Technical details).
+ * A 409 keeps the dialog open with a plain reload message and refreshes
+ * the list behind it.
+ */
 function FlagFormDialog({
   editing,
   onClose,
@@ -345,49 +380,100 @@ function FlagFormDialog({
   onClose: () => void;
   onSaved: (flag: FeatureFlagDto) => void;
 }) {
+  const qc = useQueryClient();
   const [form, setForm] = useState<FeatureFlagForm>(() => flagFormFromDto(editing));
   const [submitted, setSubmitted] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const errors = submitted ? validateFeatureFlagForm(form) : {};
-  const stage = lifecycleOption(form.lifecycle);
+  const retired = editing.lifecycle === LIFECYCLE.Retired;
   const envOptions = useMemo(
     () => {
       const supported = editing.supportedEnvironments ?? editing.environments;
-      return environmentOptions(editing.environments, supported);
+      // Options follow the seeded (effective) allowlist, so a legacy
+      // "*" or unsupported stored name is not offered back for saving.
+      return environmentOptions(editing.effectiveEnvironments ?? editing.environments, supported);
     },
-    [editing.supportedEnvironments, editing.environments],
+    [editing.supportedEnvironments, editing.environments, editing.effectiveEnvironments],
   );
+  const blockCount =
+    editing.blockOverrideCount ??
+    editing.overrides.filter((o) => o.state === OVERRIDE_STATE.Block).length;
+  const summary = afterSavingSummary(form, {
+    entitlementKeyDependency: editing.entitlementKeyDependency,
+    blockOverrideCount: blockCount,
+  });
+  const needsReason = reasonRequired(form);
+  // Choosing the middle option from Released/Being-removed never
+  // reaches true Preview (the stage cannot move back): it lands on
+  // individual-only, so the choice is labelled that way up front.
+  const previewIsIndividualOnly =
+    form.before.lifecycle === LIFECYCLE.Released ||
+    form.before.lifecycle === LIFECYCLE.Deprecated;
+  // The label names the actual transition: engaging the stop, turning
+  // it on for everyone, or turning it on for more businesses (Preview,
+  // an added environment, releasing the stop). Narrowing and no-op
+  // saves demand nothing and say so.
+  const reasonLabel = engagesStop(form)
+    ? "Reason (required for the emergency stop)"
+    : turnsOnForAnyone(form.before, form)
+      ? isEveryoneOn(form) && !isEveryoneOn(form.before)
+        ? "Reason (required — this turns it on for everyone)"
+        : "Reason (required — this turns it on for more businesses)"
+      : "Reason for this change";
 
-  const set = <K extends keyof FeatureFlagForm>(key: K, value: FeatureFlagForm[K]) => {
-    setForm((f) => ({ ...f, [key]: value }));
+  const chooseAudience = (audience: FlagAudience) => {
     setServerError(null);
+    // Re-picking the current choice changes nothing, so a flag that is
+    // already off for everyone (e.g. still Planned) is not forced into
+    // the emergency stop just by opening and saving this dialog.
+    setForm((f) => (f.audience === audience ? f : applyAudience(f, audience)));
   };
 
   const saveMut = useMutation({
     mutationFn: () => updateFeatureFlag(editing.key, form),
     onSuccess: (flag) => onSaved(flag),
-    onError: (e) => setServerError(errText(e)),
+    onError: (e) => {
+      if (isFlagConflict(e)) {
+        setServerError(FLAG_CONFLICT_MESSAGE);
+        void qc.invalidateQueries({ queryKey: ["platform", "feature-flags"] });
+      } else {
+        setServerError(errText(e));
+      }
+    },
   });
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setSubmitted(true);
-    if (Object.keys(validateFeatureFlagForm(form)).length > 0) return;
+    const problems = validateFeatureFlagForm(form);
+    if (problems.environments) setMoreOpen(true);
+    if (Object.keys(problems).length > 0) return;
     saveMut.mutate();
   }
+
+  const mutedLine = [
+    editing.description,
+    editing.entitlementKeyDependency
+      ? planFeatureNeededLabel(editing.entitlementKeyDependency)
+      : null,
+    editing.introducedInRelease ? `Since ${editing.introducedInRelease}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Dialog
       open
       onClose={saveMut.isPending ? () => {} : onClose}
-      title={`Configure feature — ${editing.name}`}
+      title={`Feature settings — ${editing.name}`}
       size="md"
       footer={
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" disabled={saveMut.isPending} onClick={onClose}>
             Go back
           </Button>
-          <Button className="flex-1" disabled={saveMut.isPending} onClick={submit}>
+          <Button className="flex-1" disabled={saveMut.isPending || retired} onClick={submit}>
             {saveMut.isPending ? "Saving…" : "Save settings"}
           </Button>
         </div>
@@ -395,86 +481,123 @@ function FlagFormDialog({
     >
       <form onSubmit={submit} noValidate>
         <Feedback error={serverError} />
-        <section className="mb-3 rounded-control border border-line px-3 py-2" aria-label="Registered feature details">
-          <h3 className="text-sm font-semibold">Feature details</h3>
-          {editing.description ? <p className="mt-1 text-sm text-muted">{editing.description}</p> : null}
-          <dl className="mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
+        {mutedLine ? <p className="mb-1 text-sm text-muted">{mutedLine}</p> : null}
+        <details className="mb-3">
+          <summary className="cursor-pointer text-xs font-semibold text-brand">
+            Technical details
+          </summary>
+          <dl className="mt-1 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
             <div><dt className="text-muted">System identifier</dt><dd className="break-all font-mono">{editing.key}</dd></div>
             <div><dt className="text-muted">Application area</dt><dd>{editing.owningModule}</dd></div>
-            <div><dt className="text-muted">Required subscription entitlement</dt><dd>{editing.entitlementKeyDependency ?? "None"}</dd></div>
-            <div><dt className="text-muted">Introduced in release</dt><dd>{editing.introducedInRelease ?? "Not recorded"}</dd></div>
           </dl>
-          <p className="mt-2 text-xs text-muted">These details are maintained by the application. You can change operational settings below.</p>
-        </section>
-        <Field label="Stage" htmlFor="flag-lifecycle" helper={stage.help} error={errors.lifecycle}>
-          <Select
-            id="flag-lifecycle"
-            value={form.lifecycle}
-            onChange={(e) => set("lifecycle", Number(e.target.value))}
-          >
-            {lifecycleChoices(form.lifecycle).map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </Select>
-        </Field>
-        <Switch
-          checked={form.defaultEnabled}
-          onChange={(v) => set("defaultEnabled", v)}
-          label="On by default when Released (businesses not set individually)"
-        />
-        <Field
-          label="Environments"
-          htmlFor="flag-environments"
-          helper="Only environments supported by this feature are listed."
-          error={errors.environments}
-        >
-          <div id="flag-environments" className="flex flex-wrap gap-x-4 gap-y-1">
-            {envOptions.map((env) => (
-              <label key={env} className="flex min-h-touch items-center gap-2 text-sm lg:min-h-control">
+          <p className="mt-1 text-xs text-muted">
+            These details are set by the application and cannot be changed here.
+          </p>
+        </details>
+        <fieldset className="mb-3">
+          <legend className="mb-1 text-sm font-semibold">Who gets it?</legend>
+          {retired ? (
+            <p className="mb-2 text-sm text-muted">
+              This feature has been removed, so who gets it cannot be changed.
+            </p>
+          ) : null}
+          <div className="space-y-2">
+            {AUDIENCE_OPTIONS.map((option) => (
+              <label
+                key={option.value}
+                htmlFor={`flag-audience-${option.value}`}
+                className="flex min-h-touch cursor-pointer items-start gap-2 rounded-control border border-line px-3 py-2 lg:min-h-control"
+              >
                 <input
-                  type="checkbox"
-                  className="h-4 w-4"
-                  checked={form.environments.some(
-                    (e) => e.toLowerCase() === env.toLowerCase(),
-                  )}
-                  onChange={(e) =>
-                    set(
-                      "environments",
-                      e.target.checked
-                        ? [...form.environments, env]
-                        : form.environments.filter(
-                            (x) => x.toLowerCase() !== env.toLowerCase(),
-                          ),
-                    )
-                  }
+                  id={`flag-audience-${option.value}`}
+                  type="radio"
+                  name="flag-audience"
+                  className="mt-1 h-4 w-4 shrink-0"
+                  checked={form.audience === option.value}
+                  disabled={retired}
+                  onChange={() => chooseAudience(option.value)}
                 />
-                {environmentLabel(env)}
+                <span className="text-sm font-medium">
+                  {option.value === "preview" && previewIsIndividualOnly
+                    ? INDIVIDUAL_ONLY_LABEL
+                    : option.label}
+                  <span className="block text-xs font-normal text-muted">
+                    {option.value === "preview" && previewIsIndividualOnly
+                      ? INDIVIDUAL_ONLY_HELP
+                      : option.value === "everyone" && editing.entitlementKeyDependency
+                        ? `Every business whose plan includes it, except any business you turned off individually.`
+                        : option.help}
+                  </span>
+                </span>
               </label>
             ))}
           </div>
-        </Field>
-        <Switch
-          checked={form.killSwitch}
-          onChange={(v) => set("killSwitch", v)}
-          label="Emergency stop — off for every business"
-        />
-        {form.killSwitch ? (
-          <p className="mb-2 rounded-control bg-danger/10 px-3 py-2 text-sm font-medium text-danger" role="note">
-            While the emergency stop is on, no business gets this feature. Releasing it restores the stage settings.
-          </p>
-        ) : null}
+        </fieldset>
+        <p
+          className="mb-3 rounded-control bg-line/40 px-3 py-2 text-sm font-medium text-ink"
+          role="status"
+          aria-live="polite"
+        >
+          {summary}
+        </p>
+        <details
+          className="mb-3"
+          open={moreOpen}
+          onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}
+        >
+          <summary className="cursor-pointer text-sm font-semibold text-brand">
+            More settings
+          </summary>
+          <Field
+            label="Environments"
+            htmlFor="flag-environments"
+            helper="Only environments supported by this feature are listed."
+            error={errors.environments}
+          >
+            <div id="flag-environments" className="flex flex-wrap gap-x-4 gap-y-1">
+              {envOptions.map((env) => (
+                <label key={env} className="flex min-h-touch items-center gap-2 text-sm lg:min-h-control">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    disabled={retired}
+                    checked={form.environments.some(
+                      (e) => e.toLowerCase() === env.toLowerCase(),
+                    )}
+                    onChange={(e) => {
+                      setServerError(null);
+                      setForm((f) => ({
+                        ...f,
+                        environments: e.target.checked
+                          ? [...f.environments, env]
+                          : f.environments.filter(
+                              (x) => x.toLowerCase() !== env.toLowerCase(),
+                            ),
+                      }));
+                    }}
+                  />
+                  {environmentLabel(env)}
+                </label>
+              ))}
+            </div>
+          </Field>
+        </details>
         <Field
-          label={form.killSwitch ? "Reason (required for the emergency stop)" : "Reason for this change"}
+          label={reasonLabel}
           htmlFor="flag-reason"
-          optional={!form.killSwitch}
+          optional={!needsReason}
           helper="Kept in the flag history."
           error={errors.reason}
         >
           <Textarea
             id="flag-reason"
+            disabled={retired}
             value={form.reason}
             maxLength={500}
-            onChange={(e) => set("reason", e.target.value)}
+            onChange={(e) => {
+              setServerError(null);
+              setForm((f) => ({ ...f, reason: e.target.value }));
+            }}
           />
         </Field>
       </form>
@@ -483,8 +606,10 @@ function FlagFormDialog({
 }
 
 /** Engage/release the emergency stop without opening the full form.
- *  Engaging needs a reason (backend refuses without one); both
- *  directions confirm first because every business is affected. */
+ *  Engaging needs a reason, and so does releasing it back to any
+ *  on-audience (Preview, everyone, or businesses turned on
+ *  individually) — the backend transition rule, via reasonRequired.
+ *  Both directions confirm first because every business is affected. */
 function KillSwitchDialog({
   flag,
   onClose,
@@ -494,23 +619,31 @@ function KillSwitchDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
+  const qc = useQueryClient();
   const engaging = !flag.killSwitch;
+  const base = flagFormFromDto(flag);
+  const form = engaging
+    ? applyAudience(base, "nobody")
+    : { ...base, killSwitch: false, audience: audienceOf({ ...flag, killSwitch: false }) };
+  const reasonNeeded = reasonRequired(form);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const mut = useMutation({
-    mutationFn: () => {
-      const form = flagFormFromDto(flag);
-      form.killSwitch = engaging;
-      form.reason = reason;
-      return updateFeatureFlag(flag.key, form);
-    },
+    mutationFn: () => updateFeatureFlag(flag.key, { ...form, reason }),
     onSuccess: () =>
       onDone(
         engaging
-          ? `Emergency stop engaged for ${flag.key}. All app instances apply the change within 30 seconds.`
-          : `Emergency stop released for ${flag.key}. Its stage settings apply again.`,
+          ? `Emergency stop engaged for ${flag.name}. All app instances apply the change within 30 seconds.`
+          : `Emergency stop released for ${flag.name}. Its previous settings apply again.`,
       ),
-    onError: (e) => setError(errText(e)),
+    onError: (e) => {
+      if (isFlagConflict(e)) {
+        setError(FLAG_CONFLICT_MESSAGE);
+        void qc.invalidateQueries({ queryKey: ["platform", "feature-flags"] });
+      } else {
+        setError(errText(e));
+      }
+    },
   });
 
   return (
@@ -527,7 +660,7 @@ function KillSwitchDialog({
           <Button
             variant={engaging ? "destructive" : "primary"}
             className="flex-1"
-            disabled={mut.isPending || (engaging && !reason.trim())}
+            disabled={mut.isPending || (reasonNeeded && !reason.trim())}
             onClick={() => mut.mutate()}
           >
             {mut.isPending ? "Please wait…" : engaging ? "Engage emergency stop" : "Release stop"}
@@ -538,13 +671,21 @@ function KillSwitchDialog({
       <Feedback error={error} />
       <p className="mb-3 text-sm leading-snug text-ink">
         {engaging
-          ? "This turns the feature off for every business, including businesses turned on individually. Every app instance applies the change within 30 seconds. The flag keeps its stage, so releasing the stop later restores it exactly."
-          : "The flag returns to its stage and default settings. Business-specific settings apply again within 30 seconds on all app instances."}
+          ? "This turns the feature off for every business, including businesses turned on individually. Every app instance applies the change within 30 seconds. Releasing the stop later restores the previous settings exactly."
+          : "The feature returns to its previous settings. Business-specific settings apply again within 30 seconds on all app instances."}
       </p>
       <Field
-        label={engaging ? "Reason (required)" : "Reason"}
+        label={
+          engaging
+            ? "Reason (required)"
+            : reasonNeeded
+              ? isEveryoneOn(form)
+                ? "Reason (required — this turns it back on for everyone)"
+                : "Reason (required — this turns it back on)"
+              : "Reason"
+        }
         htmlFor="kill-reason"
-        optional={!engaging}
+        optional={!reasonNeeded}
         helper="Kept in the flag history."
       >
         <Textarea
@@ -586,8 +727,16 @@ function OverridesDialog({
   const [reason, setReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ tenantId: string; state: number } | null>(null);
   const [removeReason, setRemoveReason] = useState("");
+  const retired = flag.lifecycle === LIFECYCLE.Retired;
+  // Backend reason gates: turning one business ON (Allow) always
+  // needs a reason; turning one off (Block) does not. Removing a
+  // turn-off (Block) needs one too — the business may get the
+  // feature back — while removing a turn-on (Allow) does not.
+  const allowReasonMissing = state === OVERRIDE_STATE.Allow && !reason.trim();
+  const removeReasonMissing =
+    removeTarget?.state === OVERRIDE_STATE.Block && !removeReason.trim();
 
   const setMut = useMutation({
     mutationFn: (tenantId: string) => setTenantOverride(flag.key, tenantId, state, reason),
@@ -602,8 +751,8 @@ function OverridesDialog({
       );
       onChanged(
         state === OVERRIDE_STATE.Allow
-          ? `Business turned on individually for ${flag.key}.`
-          : `Business turned off individually for ${flag.key}.`,
+          ? `Business turned on individually for ${flag.name}.`
+          : `Business turned off individually for ${flag.name}.`,
       );
     },
     onError: (e) => setFormError(errText(e)),
@@ -614,7 +763,7 @@ function OverridesDialog({
       setRemoveTarget(null);
       setRemoveReason("");
       setLocalSuccess("Individual setting removed. The flag default applies again.");
-      onChanged(`Individual setting removed for ${flag.key}. The flag default applies again.`);
+      onChanged(`Individual setting removed for ${flag.name}. The usual setting applies again.`);
     },
     onError: (e) => {
       setRemoveTarget(null);
@@ -637,6 +786,10 @@ function OverridesDialog({
       setFormError("The reason is too long (max 500 characters).");
       return;
     }
+    if (allowReasonMissing) {
+      setFormError("Give a reason when turning this feature on for a business.");
+      return;
+    }
     setFormError(null);
     setMut.mutate(tenantId);
   }
@@ -645,7 +798,7 @@ function OverridesDialog({
     <Dialog open onClose={onClose} title={`Businesses set individually — ${flag.name}`} size="md">
       <p className="mb-3 text-sm text-muted">
         One setting per business. Turning a business on here works from Preview onward, but it
-        cannot bypass the emergency stop, environment restrictions, or required subscription plan.
+        cannot bypass the emergency stop, environment restrictions, or the plan feature needed.
       </p>
       {canSearchTenants ? (
         <div className="mb-3 flex items-end gap-2">
@@ -665,7 +818,7 @@ function OverridesDialog({
       ) : overridesQuery.isPending ? (
         <Skeleton className="h-24 w-full" />
       ) : (overridesQuery.data?.total ?? 0) === 0 ? (
-        <EmptyState title="No business is set individually" body="Every business follows the flag stage and default." />
+        <EmptyState title="No business is set individually" body="Every business follows the usual setting for this feature." />
       ) : (
         <TableShell minWidthClassName="min-w-[520px]">
           <thead>
@@ -697,8 +850,8 @@ function OverridesDialog({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={removeMut.isPending}
-                    onClick={() => setRemoveTarget(o.tenantId)}
+                    disabled={removeMut.isPending || retired}
+                    onClick={() => setRemoveTarget({ tenantId: o.tenantId, state: o.state })}
                   >
                     Remove
                   </Button>
@@ -727,6 +880,11 @@ function OverridesDialog({
         <h3 className="mb-2 flex items-center gap-2 text-section text-ink">
           <Flag className="h-4 w-4" aria-hidden /> Set one business
         </h3>
+        {retired ? (
+          <p className="mb-2 text-sm text-muted">
+            This feature has been removed, so business settings cannot be changed.
+          </p>
+        ) : null}
         <Feedback error={formError} />
         {canSearchTenants ? (
           <TenantPicker
@@ -743,6 +901,7 @@ function OverridesDialog({
           >
             <Input
               id="flag-override-tenant-id"
+              disabled={retired}
               value={tenantIdText}
               onChange={(e) => setTenantIdText(e.target.value)}
               placeholder="00000000-0000-0000-0000-000000000000"
@@ -753,6 +912,7 @@ function OverridesDialog({
         <Field label="Setting for this business" htmlFor="flag-override-state">
           <Select
             id="flag-override-state"
+            disabled={retired}
             value={state}
             onChange={(e) => setState(Number(e.target.value) as OverrideStateValue)}
           >
@@ -762,15 +922,25 @@ function OverridesDialog({
             <option value={OVERRIDE_STATE.Block}>Turn off for this business</option>
           </Select>
         </Field>
-        <Field label="Reason" htmlFor="flag-override-reason" optional helper="Kept in the flag history.">
+        <Field
+          label={
+            state === OVERRIDE_STATE.Allow
+              ? "Reason (required — turning this business on)"
+              : "Reason"
+          }
+          htmlFor="flag-override-reason"
+          optional={state !== OVERRIDE_STATE.Allow}
+          helper="Kept in the flag history."
+        >
           <Textarea
             id="flag-override-reason"
+            disabled={retired}
             value={reason}
             maxLength={500}
             onChange={(e) => setReason(e.target.value)}
           />
         </Field>
-        <Button type="submit" size="sm" disabled={setMut.isPending}>
+        <Button type="submit" size="sm" disabled={setMut.isPending || retired || allowReasonMissing}>
           {setMut.isPending ? "Saving…" : "Save business setting"}
         </Button>
       </form>
@@ -778,16 +948,26 @@ function OverridesDialog({
       <ConfirmDialog
         open={removeTarget !== null}
         title="Remove this business setting?"
-        body="The business goes back to following the flag stage and default."
+        body="The business goes back to following the usual setting for this feature."
         confirmLabel="Remove setting"
         destructive
         busy={removeMut.isPending}
+        confirmDisabled={removeReasonMissing}
         onClose={() => setRemoveTarget(null)}
         onConfirm={() => {
-          if (removeTarget) removeMut.mutate(removeTarget);
+          if (removeTarget && !removeReasonMissing) removeMut.mutate(removeTarget.tenantId);
         }}
       >
-        <Field label="Reason" htmlFor="flag-remove-reason" optional helper="Kept in the flag history.">
+        <Field
+          label={
+            removeTarget?.state === OVERRIDE_STATE.Block
+              ? "Reason (required — this business may get the feature back)"
+              : "Reason"
+          }
+          htmlFor="flag-remove-reason"
+          optional={removeTarget?.state !== OVERRIDE_STATE.Block}
+          helper="Kept in the flag history."
+        >
           <Textarea
             id="flag-remove-reason"
             value={removeReason}
@@ -814,7 +994,7 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
   return (
     <div className="mt-3 space-y-3">
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="Only this flag" htmlFor="flag-history-filter">
+        <Field label="Only this feature" htmlFor="flag-history-filter">
           <Select
             id="flag-history-filter"
             className="w-auto"
@@ -824,9 +1004,9 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
               setPage(1);
             }}
           >
-            <option value="">All flags</option>
+            <option value="">All features</option>
             {flags.map((f) => (
-              <option key={f.key} value={f.key}>{f.name} ({f.key})</option>
+              <option key={f.key} value={f.key}>{f.name}</option>
             ))}
           </Select>
         </Field>
@@ -851,7 +1031,7 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
           <thead>
             <tr className="border-b border-line">
               <th className={thCls}>When</th>
-              <th className={thCls}>Flag</th>
+              <th className={thCls}>Feature</th>
               <th className={thCls}>What happened</th>
               <th className={thCls}>Business</th>
               <th className={thCls}>Reason</th>
@@ -861,7 +1041,9 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
             {rows.map((row) => (
               <tr key={row.id} className="border-b border-line/60 last:border-0">
                 <td className={tdCls}>{formatDateTime(row.occurredAtUtc)}</td>
-                <td className={`${tdCls} font-mono text-xs`}>{row.featureKey}</td>
+                <td className={tdCls}>
+                  {flags.find((f) => f.key === row.featureKey)?.name ?? row.featureKey}
+                </td>
                 <td className={tdCls}>
                   {auditOperationLabel(row.operation)}
                   {row.actorId ? (
@@ -870,7 +1052,7 @@ function FlagHistory({ flags }: { flags: FeatureFlagDto[] }) {
                   {row.beforeJson || row.afterJson ? (
                     <details className="mt-1">
                       <summary className="cursor-pointer text-xs font-semibold text-brand">
-                        Before / after
+                        Technical details
                       </summary>
                       <pre className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-all rounded-control bg-line/40 p-2 font-mono text-xs">
                         {`Before: ${row.beforeJson ?? "—"}\nAfter: ${row.afterJson ?? "—"}`}
