@@ -51,15 +51,32 @@ function attribution(value: unknown): string {
   return text;
 }
 
+/** Google's public OAuth client ID shape
+ *  (<id>.apps.googleusercontent.com). Anything else — a secret, a URL,
+ *  a truncated paste — is dropped and Google stays off, so a bad
+ *  backend value can never render a button that cannot work. */
+function googleClientId(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const id = value.trim();
+  if (!id || id.length > 255) return "";
+  return /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id) ? id : "";
+}
+
 /** Pure parser: unknown payload in, validated config out. Exported for tests. */
 export function parseRuntimeConfig(payload: unknown): RuntimeConfig {
   if (!isRecord(payload)) return { ...EMPTY_RUNTIME_CONFIG };
   const map = isRecord(payload.map) ? payload.map : {};
+  const google = isRecord(payload.google) ? payload.google : {};
+  const clientId = googleClientId(google.clientId);
   return {
     platformHosts: parsePlatformHosts(payload.platformHosts),
     mapTileUrl: publicHttpUrl(map.tileUrl),
     mapTileAttribution: attribution(map.tileAttribution),
     geocodingUrl: publicHttpUrl(map.geocodingUrl),
+    // Enabled only with a usable public client ID: enabled-without-id
+    // is a partial config and must fail closed (no fake button).
+    googleEnabled: google.enabled === true && clientId !== "",
+    googleClientId: clientId,
   };
 }
 

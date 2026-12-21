@@ -555,6 +555,10 @@ function isCredentialPath(path: string): boolean {
     clean === "/identity/auth/verify-email" ||
     clean === "/identity/auth/resend-verification" ||
     clean === "/identity/auth/activate-employee" ||
+    // Google credential endpoints (complete/link/status): a 401 is the
+    // answer — replaying would re-spend the one-time pending record or
+    // double-count the password proof.
+    clean.startsWith("/identity/auth/google/") ||
     clean === "/platform/auth/login" ||
     clean === "/platform/auth/refresh" ||
     clean === "/platform/auth/logout" ||

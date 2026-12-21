@@ -9,12 +9,20 @@ export interface RuntimeConfig {
   mapTileUrl: string;
   mapTileAttribution: string;
   geocodingUrl: string;
+  /** Google sign-in (public facts only): the server says whether it is
+   *  on and names the PUBLIC OAuth client ID. The client secret never
+   *  leaves the backend and must never be added here. Both default
+   *  off/empty, so an unconfigured backend renders no Google button. */
+  googleEnabled: boolean;
+  googleClientId: string;
 }
 export const EMPTY_RUNTIME_CONFIG: RuntimeConfig = {
   platformHosts: [],
   mapTileUrl: "",
   mapTileAttribution: "",
   geocodingUrl: "",
+  googleEnabled: false,
+  googleClientId: "",
 };
 let snapshot: RuntimeConfig = EMPTY_RUNTIME_CONFIG;
 export function runtimeConfigSnapshot(): RuntimeConfig {

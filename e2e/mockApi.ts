@@ -99,6 +99,16 @@ export interface MockState {
     profile?: Record<string, unknown>;
     calls?: { method: string; path: string; body: Record<string, unknown> }[];
   };
+  /** Google sign-in (mock OIDC journey): absent = runtime config does
+   *  not enable Google, so no button renders anywhere. */
+  google?: {
+    connected?: boolean;
+    hasPassword?: boolean;
+    /** complete answers check-email instead of a session. */
+    checkEmail?: boolean;
+    completeBodies?: Record<string, unknown>[];
+    linkBodies?: Record<string, unknown>[];
+  };
 }
 
 /** Published customer-policy documents, exact public contract shape:
@@ -204,7 +214,7 @@ export const shopMenu = {
 const API_PREFIXES = [
   "/identity/", "/tenants/", "/access/", "/subscription/", "/store", "/payments/",
   "/catalog/", "/orders", "/delivery/", "/printing/", "/feature-flags/", "/media/", "/qr/", "/onboarding/", "/domains/",
-  "/notifications/", "/platform/", "/health",
+  "/notifications/", "/platform/", "/health", "/runtime-config",
 ];
 
 export async function mockApi(page: Page, state: MockState): Promise<void> {
@@ -250,6 +260,76 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         return {};
       }
     };
+    if (path === "/runtime-config") {
+      if (!state.google) return route.continue();
+      return json({
+        platformHosts: ["127.0.0.1"],
+        google: {
+          enabled: true,
+          clientId: "1234567890-abcdef.apps.googleusercontent.com",
+        },
+      });
+    }
+    if (path === "/identity/auth/google/pending" && state.google) {
+      return json({
+        email: "owner@gmail.com",
+        displayName: "Owner",
+        emailConfirmedByGoogle: true,
+      });
+    }
+    if (path === "/identity/auth/google/complete" && state.google) {
+      state.google.completeBodies = [...(state.google.completeBodies ?? []), requestBody()];
+      if (state.google.checkEmail)
+        return json({
+          outcome: "check-email",
+          emailConfirmationRequired: true,
+          rememberMe: true,
+          accessToken: null,
+          accessTokenExpiresAt: null,
+          user: null,
+          returnTo: null,
+        });
+      state.cookieSession = true;
+      state.cookieRememberMe = true;
+      state.tenantCookieValue = nextCookieValue("tenant-refresh");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        headers: {
+          "set-cookie": refreshCookie("dk_refresh", "/identity/auth", true, state.tenantCookieValue),
+        },
+        body: JSON.stringify({
+          outcome: "signed-in",
+          emailConfirmationRequired: false,
+          rememberMe: true,
+          accessToken: unscopedToken,
+          accessTokenExpiresAt: accessTokenExpiresAt(),
+          user: mockUser(state),
+          returnTo: "/app",
+        }),
+      });
+    }
+    if (path === "/identity/auth/google/status" && state.google) {
+      return json({
+        enabled: true,
+        linked: !!state.google.connected,
+        connected: !!state.google.connected,
+        email: state.google.connected ? "owner@gmail.com" : null,
+        linkedAtUtc: state.google.connected ? "2026-12-21T00:00:00Z" : null,
+        hasPassword: state.google.hasPassword !== false,
+      });
+    }
+    if (path === "/identity/auth/google/link" && state.google) {
+      state.google.linkBodies = [...(state.google.linkBodies ?? []), requestBody()];
+      if (req.method() === "DELETE") {
+        state.google.connected = false;
+        state.cookieSession = false;
+        return json({ connected: false, sessionsRevoked: true });
+      }
+      return json({
+        startUrl: "/identity/auth/google/start?intent=link",
+      });
+    }
     if (path === "/identity/auth/login") {
       const rememberMe = requestBody().rememberMe !== false;
       state.cookieSession = true;

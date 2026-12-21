@@ -18,7 +18,10 @@ export interface LoginResponse {
   user: SessionUser;
 }
 
-function adoptSession(res: LoginResponse, rememberMe?: boolean, credentialSignIn = false): LoginResponse {
+/** The one session-adoption path: password login, switch-tenant and
+ *  Google completion all land here, so push-binding revoke-on-other-
+ *  user and the missing-user refusal apply identically. */
+export function adoptSession(res: LoginResponse, rememberMe?: boolean, credentialSignIn = false): LoginResponse {
   // switch-tenant answers with a bare token (no user object): keep the
   // signed-in user rather than wiping the session's identity (and keep
   // a known mustChangePassword when the payload omits it).

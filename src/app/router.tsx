@@ -35,6 +35,8 @@ const ForgotPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "F
 const ResetPasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ResetPasswordPage");
 const ActivateEmployeePage = lazyDefault(() => import("@/features/auth/pages"), "ActivateEmployeePage");
 const ChangePasswordPage = lazyDefault(() => import("@/features/auth/pages"), "ChangePasswordPage");
+const GoogleCompletePage = lazyDefault(() => import("@/features/auth/pages"), "GoogleCompletePage");
+const GoogleReturnPage = lazyDefault(() => import("@/features/auth/pages"), "GoogleReturnPage");
 
 // Storefront (own bundle: no tenant/platform code may land here)
 const StorefrontPage = lazy(() => import("@/features/storefront/StorefrontPage"));
@@ -146,6 +148,10 @@ export const router = createBrowserRouter([
       { path: "/reset-password", element: wrap(<ResetPasswordPage />) },
       { path: "/activate-employee", element: wrap(<ActivateEmployeePage />) },
       { path: "/change-password", element: wrap(<ChangePasswordPage />) },
+      // Google sign-in landings (backend callback redirects here; no
+      // token or identity data in these URLs — see googleApi.ts).
+      { path: "/google/complete", element: wrap(<GoogleCompletePage />) },
+      { path: "/google/return", element: wrap(<GoogleReturnPage />) },
     ],
   },
   {

@@ -31,6 +31,10 @@ export interface SessionUser {
    *  only change-password / me / platform-logout. The UI routes to
    *  /change-password and nothing else. */
   mustChangePassword?: boolean;
+  /** False for a Google-only account that never set a password
+   *  (UserDto.hasPassword). Absent on older payloads — treat only
+   *  an explicit false as "no password". */
+  hasPassword?: boolean;
 }
 
 export type SessionKind = "tenant" | "platform";

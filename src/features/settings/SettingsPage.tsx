@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, LogOut, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
   PASSWORD_TOO_SHORT,
 } from "@/features/auth/schemas";
 import { AppearanceSection } from "./AppearanceSection";
+import { GoogleSection } from "./GoogleSection";
 import { OrderSoundSection } from "./OrderSoundSection";
 // Lazy: the phone-alerts card (and its push client) must not ride the
 // customer first-load entry chunk — Settings is a staff-only surface.
@@ -262,6 +263,8 @@ export default function SettingsPage() {
         </Button>
       </SectionCard>
 
+      <GoogleSection />
+
       {receivesOrderAlerts ? <OrderSoundSection /> : null}
 
       {/* Phone alerts sit beside New order sound. Shown to every signed-in
@@ -286,8 +289,23 @@ export default function SettingsPage() {
 
       <SectionCard ariaLabel="Password" className="mb-6">
         <h2 className="mb-3 flex items-center gap-2 text-base font-semibold">
-          <KeyRound className="h-5 w-5 text-brand" aria-hidden /> Change password
+          <KeyRound className="h-5 w-5 text-brand" aria-hidden />{" "}
+          {account?.hasPassword === false ? "Set a password" : "Change password"}
         </h2>
+        {account?.hasPassword === false ? (
+          // Google-only account: the first password is set only
+          // through the verified-email reset flow, never from a
+          // signed-in session alone (security review P1-2).
+          <p className="max-w-md text-base">
+            This account signs in with Google and has no password yet. To set a
+            password, use{" "}
+            <Link className="font-semibold text-brand underline" to="/forgot-password">
+              Forgot password
+            </Link>{" "}
+            — we will email a link to your verified email address.
+          </p>
+        ) : (
+        <>
         <div className="max-w-md">
           <Field label="Current password" htmlFor="curPw" error={pwErrors.curPw}>
             <PasswordInput label="Current password" id="curPw" value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} />
@@ -306,6 +324,8 @@ export default function SettingsPage() {
           For your safety, changing your password signs you out everywhere — this device too. You will sign in again
           with your new password.
         </p>
+        </>
+        )}
       </SectionCard>
 
       <SectionCard ariaLabel="Delete account" variant="danger">

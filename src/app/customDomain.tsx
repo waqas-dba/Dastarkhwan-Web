@@ -5,6 +5,9 @@ import { effectivePlatformHosts } from "@/lib/runtimeConfig";
 import { apiRequest } from "@/lib/api/client";
 import { ApiProblem } from "@/lib/api/problem";
 import { NotFoundPage } from "./shells";
+import { hostKind, type HostKind } from "@/lib/hostKind";
+
+export { hostKind, type HostKind } from "@/lib/hostKind";
 
 /**
  * Custom-domain boot (D-150): the same SPA bundle serves the platform
@@ -24,16 +27,6 @@ import { NotFoundPage } from "./shells";
  * hosts (backend runtime config, merged over the VITE_PLATFORM_HOSTS
  * build-time fallback) and gets the strict plain not-found.
  */
-
-const DEV_PLATFORM_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
-export type HostKind = "platform" | "custom-strict" | "custom-tolerant";
-
-export function hostKind(hostname: string, platformHosts: string[]): HostKind {
-  const host = hostname.trim().toLowerCase();
-  if (DEV_PLATFORM_HOSTS.has(host) || platformHosts.includes(host)) return "platform";
-  return platformHosts.length > 0 ? "custom-strict" : "custom-tolerant";
-}
 
 export type RootDecision =
   | { kind: "platform-home" }

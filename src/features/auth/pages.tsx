@@ -26,14 +26,23 @@ import {
   PASSWORD_MIN_LENGTH,
   PASSWORD_TOO_LONG,
   PASSWORD_TOO_SHORT,
+  isValidPakistaniMobile,
   registerSchema,
   resetSchema,
   type LoginInput,
   type RegisterInput,
 } from "./schemas";
 import { CaptchaWidget, useCaptcha } from "./captcha";
+import { GoogleSignInButton } from "./googleButton";
+import {
+  completeGoogleSignUp,
+  fetchGooglePending,
+  googleOutcomeMessage,
+  isCheckEmailResult,
+  type GooglePending,
+} from "./googleApi";
 import { useTenantSession } from "@/lib/auth/useSession";
-import { safeTenantReturnTo } from "@/lib/auth/session";
+import { getTenantSession, safeTenantReturnTo } from "@/lib/auth/session";
 import { probeTenantSession } from "@/lib/api/client";
 
 /** Compact contextual alert with honest tone (never green SuccessNote for
@@ -193,6 +202,18 @@ function FormError({ message }: { message: string | null }) {
   );
 }
 
+/** Plain-words result of a Google round trip (?google=cancelled etc.).
+ *  Unknown values render nothing; no internal detail ever rides the URL. */
+function GoogleOutcomeBanner({ value }: { value: string | null }) {
+  const message = googleOutcomeMessage(value);
+  if (!message) return null;
+  return (
+    <div className="mb-4">
+      <InlineAlert tone={message.tone}>{message.text}</InlineAlert>
+    </div>
+  );
+}
+
 /** "Send the confirmation email again" — the anonymous resend endpoint
  *  takes an EMAIL address and answers silently either way, so this form
  *  always asks for (or is handed) an email, never a mobile number, and
@@ -263,6 +284,7 @@ function ResendVerification({ initialEmail = "" }: { initialEmail?: string }) {
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [serverError, setServerError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const {
@@ -313,7 +335,9 @@ export function RegisterPage() {
         <strong className="text-ink">Owners:</strong> create your account, then follow the quick setup to open your shop.{" "}
         <strong className="text-ink">Staff:</strong> sign up and confirm your email, then your manager adds you.
       </p>
+      <GoogleOutcomeBanner value={params.get("google")} />
       <FormError message={serverError} />
+      <GoogleSignInButton intent="register" rememberMe returnTo="/app" />
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <ErrorSummary errors={errors} submitCount={submitCount} />
         <Field label="Your full name" htmlFor="displayName" error={errors.displayName?.message}>
@@ -365,9 +389,16 @@ export function LoginPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState<string | null>(null);
   const captcha = useCaptcha();
+  // Existing-email Google guidance: after the password sign-in, land
+  // in Settings where Connect Google lives (unless a real returnTo
+  // was already asked for).
+  const effectiveReturnTo =
+    params.get("returnTo") ??
+    (params.get("google") === "link-needed" ? "/app/settings" : null);
   const {
     register,
     handleSubmit,
+    getValues: getLoginValues,
     formState: { errors, isSubmitting, submitCount },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -397,8 +428,8 @@ export function LoginPage() {
       navigate("/change-password", { replace: true });
       return;
     }
-    navigate(safeTenantReturnTo(params.get("returnTo")), { replace: true });
-  }, [isSignedIn, user?.mustChangePassword, navigate, params]);
+    navigate(safeTenantReturnTo(effectiveReturnTo), { replace: true });
+  }, [isSignedIn, user?.mustChangePassword, navigate, effectiveReturnTo]);
 
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
@@ -410,7 +441,7 @@ export function LoginPage() {
       navigate(
         res.user?.mustChangePassword
           ? "/change-password"
-          : safeTenantReturnTo(params.get("returnTo")),
+          : safeTenantReturnTo(effectiveReturnTo),
         { replace: true },
       );
     } catch (e) {
@@ -484,7 +515,13 @@ export function LoginPage() {
           </InlineAlert>
         </div>
       ) : null}
+      <GoogleOutcomeBanner value={params.get("google")} />
       <FormError message={serverError} />
+      <GoogleSignInButton
+        intent="login"
+        rememberMe={() => getLoginValues("rememberMe")}
+        returnTo={effectiveReturnTo}
+      />
       {needsVerification ? (
         <div className="mb-4 rounded-control bg-warning/10 px-3 py-3 text-sm" role="alert">
           <p className="mb-2 font-medium text-warning">Please confirm your email first. Check your inbox for the link.</p>
@@ -523,6 +560,324 @@ export function LoginPage() {
           {"Get started — choose your plan"}
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** Mobile completion for a new Google account: Google gives name and
+ *  email, never a Pakistani mobile, and email + mobile are both
+ *  mandatory — so one short step collects the mobile before the
+ *  account exists. The pending Google identity is held server-side;
+ *  GET /pending says whose account this is (and whether Google gave
+ *  a name — when it did not, the name is asked here too, because the
+ *  backend requires it). Errors are enumeration-safe: they never say
+ *  whether the email or the mobile is the problem. */
+export function GoogleCompletePage() {
+  const navigate = useNavigate();
+  const [mobile, setMobile] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [checkEmail, setCheckEmail] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<GooglePending | null>(null);
+  const [pendingState, setPendingState] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
+  const [pendingAttempt, setPendingAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    setPendingState("loading");
+    fetchGooglePending()
+      .then((res) => {
+        if (!live) return;
+        setPending(res);
+        setPendingState("ready");
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        if (e instanceof ApiProblem && e.code === "auth.google_pending_expired") {
+          setExpired(true);
+        } else {
+          setPendingState("failed");
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [pendingAttempt]);
+
+  const needsName = pendingState === "ready" && !pending?.displayName?.trim();
+
+  const submit = async () => {
+    setServerError(null);
+    if (needsName && !displayName.trim()) {
+      setNameError("Please write your name");
+      return;
+    }
+    setNameError(null);
+    if (!mobile.trim()) {
+      setFieldError("Please write your mobile number");
+      return;
+    }
+    if (!isValidPakistaniMobile(mobile)) {
+      setFieldError("Use a Pakistani mobile number, like 0300 1234567");
+      return;
+    }
+    setFieldError(null);
+    setBusy(true);
+    try {
+      const res = await completeGoogleSignUp(
+        mobile.trim(),
+        needsName ? displayName.trim() : undefined,
+      );
+      if (isCheckEmailResult(res)) {
+        setCheckEmail(true);
+        setBusy(false);
+        return;
+      }
+      navigate(res.user.mustChangePassword ? "/change-password" : "/onboarding", {
+        replace: true,
+      });
+    } catch (e) {
+      setBusy(false);
+      if (e instanceof ApiProblem && e.code === "auth.google_pending_expired") {
+        setExpired(true);
+      } else if (
+        e instanceof ApiProblem &&
+        e.code === "auth.google_completion_conflict"
+      ) {
+        // Enumeration-safe: never reveal which detail is taken.
+        setServerError(
+          "We could not finish creating your account with those details. Check the number and try again — or sign in if you already have an account.",
+        );
+      } else if (e instanceof ApiProblem && e.isRateLimited) {
+        setServerError("Too many tries. Please wait a few minutes and try again.");
+      } else if (e instanceof ApiProblem && e.code.startsWith("network.")) {
+        setServerError(e.detail);
+      } else {
+        setServerError("We could not finish creating your account just now. Please try again in a moment.");
+      }
+    }
+  };
+
+  if (checkEmail) {
+    return (
+      <div className="text-center">
+        <MailCheck className="mx-auto mb-3 h-12 w-12 text-brand" aria-hidden />
+        <h1 className="mb-2 text-xl font-semibold">Please check your email</h1>
+        <p className="mb-6 text-muted">
+          We sent you an email with a link. Tap the link to confirm your email, then sign in
+          with Google or your password.
+        </p>
+        <Button size="lg" className="mb-6 min-h-touchlg w-full" onClick={() => navigate("/login")}>
+          {"Sign in"}
+        </Button>
+        <div className="text-start">
+          <p className="mb-2 text-sm text-muted">No email arrived? Check your spam folder, or send it again:</p>
+          <ResendVerification initialEmail={pending?.email ?? ""} />
+        </div>
+      </div>
+    );
+  }
+
+  if (expired) {
+    return (
+      <div>
+        <h1 className="mb-1 text-xl font-semibold">This took too long</h1>
+        <p className="mb-6 text-muted">
+          For your safety, the Google sign-up step ended. Start again — it only takes a moment.
+        </p>
+        <Button size="lg" className="min-h-touchlg w-full" onClick={() => navigate("/register")}>
+          {"Start again"}
+        </Button>
+      </div>
+    );
+  }
+
+  if (pendingState === "loading") {
+    return (
+      <div className="text-center" role="status">
+        <h1 className="mb-2 text-xl font-semibold">One more step</h1>
+        <p className="text-muted">One moment.</p>
+      </div>
+    );
+  }
+
+  if (pendingState === "failed" || !pending) {
+    return (
+      <div>
+        <h1 className="mb-1 text-xl font-semibold">One more step</h1>
+        <p className="mb-6 text-muted">
+          We could not load your Google sign-up just now. Please try again in a moment.
+        </p>
+        <Button
+          size="lg"
+          className="mb-3 min-h-touchlg w-full"
+          onClick={() => setPendingAttempt((a) => a + 1)}
+        >
+          {"Try again"}
+        </Button>
+        <Button
+          size="lg"
+          variant="outline"
+          className="min-h-touchlg w-full"
+          onClick={() => navigate("/register")}
+        >
+          {"Start again"}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h1 className="mb-1 text-xl font-semibold">One more step</h1>
+      <p className="mb-4 text-sm text-muted">
+        {pending.emailConfirmedByGoogle ? (
+          <>
+            Google confirmed <bdi>{pending.email}</bdi>. Add your mobile number to finish
+            creating your account.
+          </>
+        ) : (
+          <>
+            You are creating your account with <bdi>{pending.email}</bdi>. Add your mobile
+            number to finish. We will also send you an email to confirm this address.
+          </>
+        )}{" "}
+        You can sign in with this number later, once you set a password.
+      </p>
+      <FormError message={serverError} />
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        {needsName ? (
+          <Field label="Your full name" htmlFor="googleDisplayName" error={nameError ?? undefined}>
+            <Input
+              id="googleDisplayName"
+              maxLength={200}
+              autoComplete="name"
+              placeholder="e.g. Ahmed Khan"
+              value={displayName}
+              onChange={(e) => {
+                setDisplayName(e.target.value);
+                setNameError(null);
+              }}
+            />
+          </Field>
+        ) : null}
+        <Field
+          label="Mobile number"
+          htmlFor="googleMobile"
+          helper="A Pakistani mobile number, like 0300 1234567."
+          error={fieldError ?? undefined}
+        >
+          <Input
+            id="googleMobile"
+            maxLength={50}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder="0300 1234567"
+            value={mobile}
+            onChange={(e) => {
+              setMobile(e.target.value);
+              setFieldError(null);
+            }}
+          />
+        </Field>
+        <Button type="submit" size="lg" className="min-h-touchlg w-full" disabled={busy}>
+          {busy ? "Please wait…" : "Finish creating my account"}
+        </Button>
+      </form>
+      <p className="mt-4 text-center text-sm text-muted">
+        {"By creating an account you agree to the"}{" "}
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/terms">
+          {"Terms"}
+        </Link>{" "}
+        {"and"}{" "}
+        <Link className="inline-flex min-h-touch sm:min-h-[38px] items-center px-1 font-semibold text-brand" to="/privacy">
+          {"Privacy Policy"}
+        </Link>
+        {"."}
+      </p>
+    </div>
+  );
+}
+
+/** Landing after a successful Google callback: the backend set the
+ *  usual HttpOnly refresh cookie, so adopt the session through the
+ *  existing refresh probe (access token stays in memory only) and go
+ *  to the safe returnTo. No token ever rides this URL. */
+export function GoogleReturnPage() {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [state, setState] = useState<"working" | "failed" | "retry">("working");
+  const [attempt, setAttempt] = useState(0);
+  const outcome = googleOutcomeMessage(params.get("google"));
+
+  useEffect(() => {
+    let live = true;
+    setState("working");
+    void probeTenantSession({ backoff: false }).then((result) => {
+      if (!live) return;
+      if (result === "ok") {
+        navigate(
+          getTenantSession()?.user.mustChangePassword
+            ? "/change-password"
+            : safeTenantReturnTo(params.get("returnTo")),
+          { replace: true },
+        );
+      } else {
+        setState(result === "transient" ? "retry" : "failed");
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // params is read once per attempt; a new search string is a new landing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+
+  if (state === "working") {
+    return (
+      <div className="text-center" role="status">
+        <h1 className="mb-2 text-xl font-semibold">Signing you in…</h1>
+        <p className="text-muted">One moment.</p>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <h1 className="mb-1 text-xl font-semibold">Google sign-in did not finish</h1>
+      <p className="mb-6 text-muted">
+        {outcome?.text ??
+          "We could not sign you in with Google just now. Please try again, or use your email and password."}
+      </p>
+      {state === "retry" ? (
+        <Button
+          size="lg"
+          className="mb-3 min-h-touchlg w-full"
+          onClick={() => setAttempt((a) => a + 1)}
+        >
+          {"Try again"}
+        </Button>
+      ) : null}
+      <Button
+        size="lg"
+        variant="outline"
+        className="min-h-touchlg w-full"
+        onClick={() => navigate("/login")}
+      >
+        {"Sign in with email and password"}
+      </Button>
     </div>
   );
 }

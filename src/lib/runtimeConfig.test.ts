@@ -65,6 +65,8 @@ describe("parseRuntimeConfig", () => {
       mapTileUrl: "https://tiles.example.com/{z}/{x}/{y}.png",
       mapTileAttribution: "&copy; Example Maps",
       geocodingUrl: "https://geocode.example.com/search",
+      googleEnabled: false,
+      googleClientId: "",
     });
   });
 
@@ -105,8 +107,47 @@ describe("parseRuntimeConfig", () => {
         mapTileUrl: "",
         mapTileAttribution: "",
         geocodingUrl: "",
+        googleEnabled: false,
+        googleClientId: "",
       });
     }
+  });
+});
+
+describe("parseRuntimeConfig Google sign-in", () => {
+  const clientId = "1234567890-abcdef.apps.googleusercontent.com";
+
+  it("accepts enabled + a public client ID", () => {
+    const parsed = parseRuntimeConfig({ google: { enabled: true, clientId } });
+    expect(parsed.googleEnabled).toBe(true);
+    expect(parsed.googleClientId).toBe(clientId);
+  });
+
+  it("fails closed on partial or malformed Google config", () => {
+    for (const google of [
+      { enabled: true },
+      { enabled: true, clientId: "" },
+      { enabled: true, clientId: "not-a-client-id" },
+      { enabled: true, clientId: "https://evil.example.com/x.apps.googleusercontent.com" },
+      { enabled: "yes", clientId },
+      { clientId },
+      "enabled",
+    ]) {
+      const parsed = parseRuntimeConfig({ google });
+      expect(parsed.googleEnabled).toBe(false);
+    }
+    // A usable ID with Google off stays off (born-dark).
+    const off = parseRuntimeConfig({ google: { enabled: false, clientId } });
+    expect(off.googleEnabled).toBe(false);
+    expect(off.googleClientId).toBe(clientId);
+  });
+
+  it("never stores a secret-shaped Google field", () => {
+    const parsed = parseRuntimeConfig({
+      google: { enabled: true, clientId, clientSecret: "must be ignored" },
+    });
+    expect(JSON.stringify(parsed)).not.toContain("must be ignored");
+    expect(JSON.stringify(parsed)).not.toContain("clientSecret");
   });
 });
 
@@ -126,6 +167,8 @@ describe("loadRuntimeConfig fallback honesty", () => {
       mapTileUrl: "",
       mapTileAttribution: "",
       geocodingUrl: "",
+      googleEnabled: false,
+      googleClientId: "",
     });
   });
 
