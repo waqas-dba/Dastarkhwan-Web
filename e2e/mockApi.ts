@@ -62,7 +62,29 @@ export interface MockState {
   codCalls?: string[];
   codCollectBody?: Record<string, unknown>;
   mustChangePassword?: boolean;
+  /** Customer policies (checkpoint surface): published flags ride the
+   *  public profile and the documents serve at /s/shop/policies/*.
+   *  Absent = nothing published (profile flags false, documents 404),
+   *  the historical mock behaviour. */
+  customerPolicies?: { privacyPublished?: boolean; termsPublished?: boolean };
 }
+
+/** Published customer-policy documents, exact public contract shape
+ *  (PublishedCustomerPolicy): versionId/version/content/sha/published. */
+export const mockPrivacyPolicy = {
+  versionId: "privacy-v1",
+  version: 1,
+  content: "We use your phone number only to handle your order.",
+  contentSha256: "privacy-sha-1",
+  publishedAtUtc: "2026-12-20T08:00:00Z",
+};
+export const mockOrderingTerms = {
+  versionId: "terms-v2",
+  version: 2,
+  content: "Please check your order when it arrives. Cash on delivery.",
+  contentSha256: "terms-sha-2",
+  publishedAtUtc: "2026-12-20T08:00:00Z",
+};
 
 export const shopProfile = {
   slug: "shop",
@@ -395,8 +417,24 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       return json({ stage: "create_business", emailConfirmed: true, preferredTenantId: null, tenants: [] });
     }
     if (path === "/store") return problem(404, "store.not_found", "This tenant has no store yet.");
-    if (path === "/s/shop") return json(shopProfile);
+    if (path === "/s/shop") {
+      return json({
+        ...shopProfile,
+        hasPublishedPrivacyPolicy: !!state.customerPolicies?.privacyPublished,
+        hasPublishedOrderingTerms: !!state.customerPolicies?.termsPublished,
+      });
+    }
     if (path === "/s/shop/branches") return json(shopProfile.branches);
+    if (path === "/s/shop/policies/privacy") {
+      return state.customerPolicies?.privacyPublished
+        ? json(mockPrivacyPolicy)
+        : problem(404, "store.policy_not_found", "Not published.");
+    }
+    if (path === "/s/shop/policies/terms") {
+      return state.customerPolicies?.termsPublished
+        ? json(mockOrderingTerms)
+        : problem(404, "store.policy_not_found", "Not published.");
+    }
     if (path.startsWith("/s/shop/") && path.includes("/menu")) return json(shopMenu);
     if (path.startsWith("/s/shop/") && path.includes("/whatsapp-link")) {
       return json({ url: "https://wa.me/923001234567?text=order" });

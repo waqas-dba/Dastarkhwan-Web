@@ -64,13 +64,21 @@ test("focused menu, hero hours popup, and compact footer", async ({ page }) => {
   await expect(page.getByRole("dialog")).toContainText("Open now");
   await page.screenshot({ path: `${SHOT_DIR}/opening-hours-${page.viewportSize()?.width}.png` });
   await page.getByRole("button", { name: "Close" }).click();
-  // Exactly one compact footer with Contact and legal links.
+  // Exactly one compact footer (hybrid footer, owner ruling
+  // 2026-12-21): identity + the customer's saved-branch facts
+  // ("Your branch", area, open status) + Contact/Branches links.
+  // Legal links are this shop's own published policies only — the
+  // mock shop has published none, so neither link may appear.
   const footer = page.locator("footer");
   await expect(footer).toHaveCount(1);
   await expect(footer).toContainText("Shop");
-  await expect(footer).toContainText("Contact");
-  await expect(footer).not.toContainText("Cantt, Mirpur");
-  await expect(footer).not.toContainText("Open now");
+  await expect(footer).toContainText("Your branch: Main");
+  await expect(footer).toContainText("Cantt, Mirpur");
+  await expect(footer).toContainText("Open now");
+  await expect(footer.getByRole("link", { name: "Contact", exact: true })).toBeVisible();
+  await expect(footer.getByRole("link", { name: "Branches", exact: true })).toBeVisible();
+  await expect(footer.getByRole("link", { name: "Privacy", exact: true })).toHaveCount(0);
+  await expect(footer.getByRole("link", { name: "Ordering Terms", exact: true })).toHaveCount(0);
   await expect(footer).toContainText("Powered by Dastarkhwan");
 });
 
